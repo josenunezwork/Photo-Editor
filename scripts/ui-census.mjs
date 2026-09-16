@@ -113,6 +113,8 @@ function parseArgs(argv) {
     out: '.artifacts/ui-census',
     contexts: Object.keys(CONTEXTS),
     shots: 'all',
+    fromReport: null,
+    outBaseline: null,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -129,6 +131,8 @@ function parseArgs(argv) {
       case '--out': options.out = value(); break;
       case '--contexts': options.contexts = value().split(',').map((name) => name.trim()).filter(Boolean); break;
       case '--shots': options.shots = value(); break;
+      case '--from-report': options.fromReport = value(); break;
+      case '--out-baseline': options.outBaseline = value(); break;
       case '--help': options.help = true; break;
       default: throw new Error(`Unknown flag ${flag}. Run with --help.`);
     }
@@ -138,6 +142,9 @@ function parseArgs(argv) {
   }
   if (!['all', 'key', 'none'].includes(options.shots)) {
     throw new Error('--shots must be all, key, or none.');
+  }
+  if (options.fromReport && !options.update) {
+    throw new Error('--from-report only makes sense with --update: it writes a baseline, it does not compare.');
   }
   const unknown = options.contexts.filter((name) => !(name in CONTEXTS));
   if (unknown.length) {
@@ -154,6 +161,11 @@ const HELP = `ui-census — the five-viewport UI regression census.
   --out <dir>        Report and screenshot directory (default .artifacts/ui-census).
   --contexts <csv>   Subset of ${Object.keys(CONTEXTS).join(',')}.
   --shots <mode>     all (default) | key (one per context) | none.
+  --from-report <p>  With --update: build the baseline from an existing report.json (e.g. CI's
+                     browser-canary-diagnostics/ui-census/report.json) WITHOUT touring. The
+                     platform and commit come from the report. Refused when the target is this
+                     platform's own committed baseline — that would launder an untoured report.
+  --out-baseline <p> Write the baseline here instead of scripts/ui-census.baseline.<platform>.json.
 
   UI_CENSUS_SELFTEST=1 lowers every baseline counter by one before comparing: the gate's own
   fail-closed proof. It must print "UI census: FAIL".
@@ -1105,9 +1117,49 @@ function printGroup(title, entries) {
 
 // ── Main ────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * G5 — the Linux baseline without a Linux machine. CI's build-and-test job runs the census and
+ * uploads its `report.json`; this reduces that artifact to a baseline offline, taking the
+ * platform and the commit from the report rather than from the machine running the flag. Two
+ * refusals keep it honest: a report that does not carry every context would write a partial
+ * baseline that reads as a clean bill of health, and writing this platform's own committed
+ * baseline from an untoured report would launder a stale darwin run back over itself.
+ */
+function baselineFromReport(options) {
+  const reportPath = resolve(process.cwd(), options.fromReport);
+  const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+  const platform = report.platform;
+  if (typeof platform !== 'string' || !platform) {
+    throw new Error(`${reportPath} carries no "platform"; it was produced by a census older than UX9.`);
+  }
+  const missing = Object.keys(CONTEXTS).filter((key) => !report.contexts?.[key]);
+  if (missing.length) {
+    throw new Error(`${reportPath} is missing context(s) ${missing.join(', ')}: a baseline must come from a full five-context tour, not a --contexts subset.`);
+  }
+  const canonical = resolve(ROOT, `scripts/ui-census.baseline.${platform}.json`);
+  const target = options.outBaseline ? resolve(process.cwd(), options.outBaseline) : canonical;
+  if (target === resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`)) {
+    throw new Error(`Refusing to write ${target} from a report: it is this machine's own committed baseline, and nothing was toured. Run the tour with --update instead.`);
+  }
+  const baseline = toBaseline(report, report.commit ?? 'unknown');
+  baseline.platform = platform;
+  writeFileSync(target, `${JSON.stringify(baseline, null, 2)}\n`);
+  console.log(`UI census: wrote ${target} from ${reportPath} (platform ${platform}, commit ${String(baseline.commit).slice(0, 12)}, ${Object.keys(baseline.contexts).length.toString()} contexts). No tour was run.`);
+  return 0;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) { console.log(HELP); return 0; }
+  if (options.fromReport) {
+    try {
+      return baselineFromReport(options);
+    } catch (error) {
+      // A refusal is a message, not a stack: this flag is run by hand from a CI artifact.
+      console.error(`UI census: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  }
 
   const outDir = resolve(ROOT, options.out);
   mkdirSync(resolve(outDir, 'shots'), { recursive: true });
