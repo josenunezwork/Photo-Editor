@@ -66,8 +66,8 @@ import type {
   AutomationLibraryDocumentSummary,
   AutomationLibraryProjectSummary,
 } from '@/ui/automation/shared/librarySummaries';
-import { createBlankDocument } from '@/model/Document';
-import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
+import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
+import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   useEditorCommandRegistry,
@@ -315,16 +315,7 @@ function currentAutomationStatus(): AutomationEditorStatus {
 }
 
 function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload): AutomationEditorStatus {
-  const document = createBlankDocument(payload.width, payload.height, payload.name ?? 'Untitled', payload.dpi);
-  const state = useEditorStore.getState();
-
-  initializeBlankDocumentResources(document, state.resourceBridge);
-
-  state.setDocument(document, {
-    dirty: true,
-    savedProjectName: null,
-    startContext: 'blank-canvas',
-  });
+  createAutomationBlankDocument(payload);
 
   return currentAutomationStatus();
 }

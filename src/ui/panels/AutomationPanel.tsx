@@ -15,7 +15,7 @@ import { automationRecipeDefaultVariables, automationRecipeParameterIds, parseAu
 import {
   automationCreativeBriefExample,
 } from '@/lib/automation/recipe/briefs';
-import { automationCommandExample, parseAutomationCommandJson, type AutomationCreateBlankDocumentPayload } from '@/lib/automation/recipe/commands';
+import { automationCommandExample, parseAutomationCommandJson } from '@/lib/automation/recipe/commands';
 import {
   MCP_INBOX_POLL_INTERVAL_MS,
   mcpInboxArrivalViewsV1,
@@ -80,8 +80,8 @@ import {
 } from '@/lib/automation/recipe/runtime';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { saveTextFile } from '@/lib/export/encode';
-import { createBlankDocument } from '@/model/Document';
-import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
+import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -289,19 +289,6 @@ function creativeBriefPlanSummary(result: AutomationCreativeBriefAgentPlan): str
     + result.summary.bundleCount.toString()
     + ' bundles'
     + (result.summary.warningCount > 0 ? ' / ' + result.summary.warningCount.toString() + ' warning' + (result.summary.warningCount === 1 ? '' : 's') : '');
-}
-
-function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload) {
-  const document = createBlankDocument(payload.width, payload.height, payload.name ?? 'Untitled', payload.dpi);
-  const state = useEditorStore.getState();
-
-  initializeBlankDocumentResources(document, state.resourceBridge);
-
-  state.setDocument(document, {
-    dirty: true,
-    savedProjectName: null,
-    startContext: 'blank-canvas',
-  });
 }
 
 // ── 3. Automation Panel Closure ────────────────────────────────────────────────
@@ -575,7 +562,7 @@ export function AutomationPanel() {
         useEditorStore.getState().assertDocumentTransitionIdle();
       },
       createBlankDocument: (payload) => {
-        createAutomationDocument(payload);
+        createAutomationBlankDocument(payload);
         return currentAutomationStatus();
       },
       getEditorCommands: () => editorCommandRegistry.getCommands(),
