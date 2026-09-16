@@ -344,17 +344,16 @@ export function useEditorGuardController(
       cache.beginSession(observation.documentSessionId, inspection);
     })();
     /*
-     * CR8c-wire (2026-09-04): the cleanup must RELEASE the one-shot latch.
+     * The cleanup must RELEASE the one-shot latch, not only set `cancelled`.
      *
      * `seededRef` is set before the evaluator import is awaited, so a cleanup
-     * that only sets `cancelled` leaves a session marked seeded that never was:
-     * `cache.baseline` stays null and every committed command is dropped by the
-     * capture effect below. React StrictMode's development mount → unmount →
-     * mount does exactly that on the first mount, which made the Guard
-     * unreachable in every dev session; in a production build the same
-     * interleaving happens whenever one of this effect's deps moves while the
-     * import is in flight, and silences the Guard for the rest of the document
-     * session. Clearing the latch here lets the re-run seed.
+     * that leaves it set marks a session seeded that never was: `cache.baseline`
+     * stays null and every committed command is dropped by the capture effect
+     * below, silencing the Guard for the rest of the document session. React
+     * StrictMode's development mount → unmount → mount does this on the first
+     * mount; in a production build the same interleaving happens whenever one
+     * of this effect's deps moves while the import is in flight. Clearing the
+     * latch here lets the re-run seed.
      */
     return () => { cancelled = true; seededRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -409,13 +408,12 @@ export function useEditorGuardController(
         calibration, report: entry.report, runtime: runtime.adapter,
       });
       /*
-       * CR8c-wire (2026-09-04): two of the eight critics describe the SAME
-       * absent receipt ("Perceptual change: not measured (no ΔE receipt).")
-       * because the Guard carries no checkpoint diff, so the raw list renders
-       * one sentence twice — and, since `EditorGuardLine` keys detail rows by
-       * their text, React warned about duplicate keys on every measured edit.
-       * A repeated sentence is noise either way: each distinct reading is
-       * stated once.
+       * Two of the eight critics describe the SAME absent receipt ("Perceptual
+       * change: not measured (no ΔE receipt).") because the Guard carries no
+       * checkpoint diff, so an unfiltered list renders one sentence twice — and
+       * `EditorGuardLine` keys detail rows by their text, so React warns about
+       * duplicate keys on every measured edit. A repeated sentence is noise
+       * either way: each distinct reading is stated once.
        */
       const detail = [...new Set([
         ...projection.rows.map((row) => runtime.adapter.describeFinding({
@@ -427,16 +425,14 @@ export function useEditorGuardController(
         ? null
         : entry.report.findings.find((candidate) => candidate.code === lineCode) ?? null;
       /*
-       * CR8c-wire (2026-09-04): a clean report is a MEASUREMENT, and used to
-       * render as `missingEvidence`.
+       * A clean report is a MEASUREMENT, not missing evidence.
        *
-       * Three different facts reach this branch and they were collapsed into
-       * one sentence that was false for two of them. `rows` carries every valid
-       * finding (the projection filters only the two-row VOICE list), and
-       * `notMeasured` carries every code whose evidence was absent, so the
-       * three cases separate exactly:
+       * Three different facts reach this branch and one sentence is false for
+       * two of them. `rows` carries every valid finding (the projection filters
+       * only the two-row VOICE list), and `notMeasured` carries every code
+       * whose evidence was absent, so the three cases separate exactly:
        *   · findings exist but none is speakable here — point at the readings;
-       *   · every code is unmeasured — the original "not measured" sentence;
+       *   · every code is unmeasured — the "not measured" sentence;
        *   · otherwise something ran and reported nothing — say so.
        */
       const everyCodeUnmeasured =

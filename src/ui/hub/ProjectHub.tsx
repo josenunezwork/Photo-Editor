@@ -58,7 +58,7 @@ const HUB_SEARCH_LIST_ID = 'hub-search-results';
 /**
  * Render `text` with the fuzzy-match `ranges` wrapped in accent `<mark>`s.
  * Replicates the command-palette `highlightTitle` idiom so hub-search results
- * highlight identically (CommandPalette.tsx:49-57).
+ * highlight identically (`highlightTitle` in `CommandPalette.tsx`).
  */
 function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode {
   if (ranges.length === 0) return text;

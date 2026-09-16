@@ -86,7 +86,7 @@ import {
 //   7. Responsive Workspace Controls      — Narrow Agent and panel-dock hooks, sheets, and resize controls share viewport policy.
 //   8. Dock Resize and Restore Controls   — Wide-layout dock affordances retain one keyboard and pointer interaction contract.
 //   9. Zen Mode Chrome                    — The final canvas-only escape surface remains local to the application frame.
-// Search for "── N." to jump. Readers that parse this file as text: none.
+// Search for "── N." to jump. Readers that parse this file as text: AppShell.test.tsx, and the eager-shell feature boundary contract in src/ui/automation/agentRun/look/.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
@@ -148,10 +148,9 @@ const PanelDock = lazy(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }));
 
-// IMP30 Lane A — the dedicated Agent workspace. It replaces the right column
-// while it is open and hands the column straight back on close, so it never
-// rewrites the person's experience mode, panel visibility, or dock layout the
-// way the old "Pro workspace enabled for the Automation panel" path did.
+// The dedicated Agent workspace. It replaces the right column while it is open
+// and hands the column straight back on close, so it never rewrites the
+// person's experience mode, panel visibility or dock layout.
 //
 // Lazy for the same reason as everything else agent-shaped: ADR 0024 keeps the
 // whole agent graph in the on-demand `agent-lazy/` segment, and a static import
@@ -210,12 +209,6 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
   'data-agent-workspace-modal-layer';
 
 /**
- * Isolate every sibling branch around the active Agent sheet without ever
- * making an ancestor of the sheet inert. The ownership marker matters because
- * automation recovery has an independent inert boundary: cleanup removes only
- * attributes this scope added itself.
- */
-/**
  * CR1 — the one sheet snapshot AppShell owns. `insetPx` is the peek strip's
  * measured border-box block size, published as a CSS variable so every canvas
  * overlay that owns a bottom corner avoids the strip by its real height.
@@ -223,12 +216,6 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
 type AgentSheetModeState = Readonly<{ mode: AgentWorkspaceSheetMode; insetPx: number }>;
 const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as const, insetPx: 0 });
 
-/*
- * Off-screen until focused, then it slides into the top-left corner. The strip
- * that wraps the links owns the position, so this string carries only the look
- * and the reveal — repeating ~230 characters once per link would be bytes spent
- * on nothing.
- */
 /*
  * `pointer-events-auto` on the link, `pointer-events-none` on the row that holds it.
  *
@@ -241,9 +228,21 @@ const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as
  */
 const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
 
+/*
+ * Off-screen until focused, then it slides into the top-left corner. The strip
+ * that wraps the links owns the position, so this string carries only the look
+ * and the reveal — repeating ~230 characters once per link would be bytes spent
+ * on nothing.
+ */
 const SKIP_LINK_CLASS =
   'focus-ring pointer-events-auto -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
 
+/**
+ * Isolate every sibling branch around the active Agent sheet without ever
+ * making an ancestor of the sheet inert. The ownership marker matters because
+ * automation recovery has an independent inert boundary: cleanup removes only
+ * attributes this scope added itself.
+ */
 export function isolateAgentWorkspaceModalBackground(
   host: HTMLElement,
 ): () => void {
@@ -449,7 +448,7 @@ export function AppShell() {
     (state) => state.panelDockFocusRequest?.generation ?? null,
   );
   const narrowWorkspace = useNarrowPanelDockWorkspace();
-  // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
+  // The agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
   const agentEditorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
   const creativeStudioOpen = useCreativeStudioLayoutStore((state) => state.open);
@@ -637,10 +636,9 @@ export function AppShell() {
   // command listener can stay subscribed and the panels retain their state
   // while the user temporarily returns to the canvas.
   //
-  // IMP30 Lane A: both automation commands now name the *Automation panel*.
-  // They used to split — `focus` opened a drawer titled "Agent Run" — because
-  // Agent Run was rendered inside that panel. It has its own workspace now, so
-  // a drawer with that title would be showing recipes under the agent's name.
+  // Both automation commands name the *Automation panel*: Agent Run has its own
+  // workspace, so a drawer carrying that title would be showing recipes under
+  // the agent's name.
   useEffect(() => {
     const receiveAutomationPanelCommand = (event: Event) => {
       if (!narrowWorkspace || deliveringNarrowAutomationCommandRef.current) {
@@ -1565,9 +1563,9 @@ function NarrowPanelDockSheet({
     let attempt = 0;
     const focusInitialTarget = () => {
       const content = contentRef.current;
-      // IMP30 Lane A: the drawer no longer hosts a surface with its own
-      // designated first target — Agent Run has its own workspace — so it
-      // focuses its own container and lets Tab do the rest.
+      // The drawer hosts no surface with its own designated first target —
+      // Agent Run has its own workspace — so it focuses its own container and
+      // lets Tab do the rest.
       const target = content;
       const active = document.activeElement;
       if (
@@ -1870,15 +1868,15 @@ function PanelDockResizeHandle({
         aria-valuemin={PANEL_DOCK_MIN_WIDTH}
         aria-valuenow={panelWidth}
         className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
-        // Pre-existing, reproduced at IMP30 lane A: this handle owns
-        // ArrowLeft/ArrowRight/Home/End and calls `preventDefault`, which the
-        // canvas's window-level keydown honours (`event.defaultPrevented`,
-        // useCanvasInteraction.ts:4529). ArrowUp/ArrowDown are NOT handled here,
-        // so they fell through to the Move-tool nudge at :4720 — focusing this
-        // separator and pressing ArrowUp moved the active layer by a pixel
-        // (measured: y 0 -> -1). The boundary attribute is the general fix: it
-        // covers the keys this control does not handle, and keeps covering them
-        // if the key list here ever changes.
+        // This handle owns ArrowLeft/ArrowRight/Home/End and calls
+        // `preventDefault`, which the canvas's window-level keydown honours
+        // (the `event.defaultPrevented` guards in `useCanvasInteraction`'s
+        // global-key hook). ArrowUp/ArrowDown are NOT handled here, so without
+        // the boundary attribute below they reach the Move-tool nudge: focusing
+        // this separator and pressing ArrowUp moves the active layer by a pixel.
+        // The attribute is the general fix — it covers every key this control
+        // does not handle, and keeps covering them if the key list here ever
+        // changes.
         data-automation-workspace-host="true"
         onDoubleClick={() => updateWidth(PANEL_DOCK_DEFAULT_WIDTH)}
         onKeyDown={handleKeyDown}

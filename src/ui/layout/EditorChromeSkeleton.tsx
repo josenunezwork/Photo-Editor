@@ -1,19 +1,18 @@
 /**
- * UX8 U8-C — the editor chrome's Suspense seat.
+ * The editor chrome's Suspense seat.
  *
  * The five chrome surfaces (`ToolOptionsBar`, `Toolbar`, `DocumentTabStrip`,
- * `PanelDock`, `StatusBar`) all resolve from the one lazy `EditorChrome` chunk,
- * and `AppShell` used to seat every one of them behind `Suspense
- * fallback={null}`. The tracks that hold them are not the problem: `.app-chrome`
- * templates `var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)`
+ * `PanelDock`, `StatusBar`) all resolve from the one lazy `EditorChrome` chunk.
+ * The tracks that hold them are not the problem: `.app-chrome` templates
+ * `var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)`
  * and the editor `<main>` templates `var(--toolbar-w) minmax(0, 1fr) 4px <dock>px`
  * whether the chunk has arrived or not. What breaks is AUTO-PLACEMENT: a `null`
  * fallback renders no grid item, so every later sibling slides one track earlier.
  * With the rail absent the canvas stage takes the rail's column; with the options
- * bar absent `<main>` takes the options-bar row. Round 7's e2e measured exactly
- * that — `#canvas-workspace` at 52 × 38 before the chunk resolved, which is
- * `--toolbar-w` (52px) wide by `--optionsbar-h` (40px) minus the 2px `border-y`
- * `<main>` draws. Not a coincidence, and not a hole in a track: a shift.
+ * bar absent `<main>` takes the options-bar row. Not a hole in a track: a shift.
+ * `AppShell.test.tsx`'s editor-chrome Suspense-seat contract holds the
+ * measurement that pinned it down and is what stands between the tree and a
+ * return to `fallback={null}`.
  *
  * So the fix is a real element in each seat. These are decorative: no text, no
  * icon, no animation, no role, `aria-hidden` so assistive technology never meets
