@@ -1,14 +1,11 @@
 /*
- * IMP30 Lane A — the Agent workspace's layout state.
+ * The Agent workspace's layout state: its own surface, with its own open/closed
+ * state, resizable column width and ledger drawer.
  *
- * Agent Run used to live three levels deep inside the Pro dock's
- * "Inspector & precision" accordion, and opening it silently rewrote the whole
- * app to the Pro experience mode. This module is the replacement seam: the
- * agent workspace is its own surface with its own open/closed state, its own
- * resizable column width, and its own ledger drawer. **It is deliberately
- * independent of `experienceMode`** — opening the agent never rewrites the
- * Essentials/Pro switch, and closing it restores exactly the dock the person
- * had before.
+ * **It is deliberately independent of `experienceMode`** — opening the agent
+ * never rewrites the Essentials/Pro switch, and closing it restores exactly the
+ * dock the person had before. The contract is
+ * `.codex/imp30-agent-ux-foundation.md`.
  *
  * The module is intentionally free of any `src/ui/automation` import. AppShell
  * and MenuBar are on the eager boot path, so anything they can reach statically
@@ -20,9 +17,8 @@
 import { create } from 'zustand';
 
 /**
- * Column sizing. The old dock gave Agent Run ~330 px; the foundation contract
- * (.codex/imp30-agent-ux-foundation.md) fixes the new column at a 380 px floor,
- * a 460 px default, and a 640 px ceiling.
+ * Column sizing: a 380 px floor, a 460 px default and a 640 px ceiling, fixed by
+ * `.codex/imp30-agent-ux-foundation.md`.
  */
 export const AGENT_WORKSPACE_MIN_WIDTH = 380;
 export const AGENT_WORKSPACE_DEFAULT_WIDTH = 460;
@@ -39,31 +35,19 @@ export const AGENT_WORKSPACE_KEYBOARD_LARGE_STEP = 48;
 export const AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899;
 
 /**
- * The height half of the same rule (R72, ledger decision 5 of 2026-09-07).
+ * The height half of the column-versus-sheet rule. At or below this viewport
+ * height the column cannot hold the compacted header, one decision and the
+ * composer at once, so the workspace presents as a sheet.
  *
- * CP1 §3 asks for the panel to be reduced toward its minimum first and for
- * sheet presentation only "when layout cannot satisfy that constraint" — and
- * the constraint is not only horizontal. In the column the Ask surface is the
- * layout viewport minus roughly 109 px of editor chrome, and the compacted
- * chrome still needs the header's 167 px, the composer's 127 px, one decision
- * (101 px for a Keep card) and the body's 32 px compacted floor. Measured in
- * Chromium at 1440 px wide on 2026-09-07: 540 px of viewport height fits with
- * 5 px of body slack, 520 px is 15 px short (header band 152 against 167) and
- * 500 px is 35 px short (132 against 167) — so the header withdraws the
- * involvement selector, which CP1 §3 calls secondary, exactly as R72 reported.
+ * Deliberately above the measured cliff: the cliff is computed from today's
+ * 101 px decision card, and a taller card (a partial result measures 133 px)
+ * would scroll the header again at a threshold sized exactly to it.
  *
- * The threshold is 640 rather than that measured 535 px cliff for two reasons.
- * 535 is the cliff for *today's* 101 px decision card; the compacted decision
- * band is capped at 40% of the surface and a partial-result card measures 133 px
- * on the phone rows, so a threshold at the cliff would scroll the header again
- * the first time a taller decision is on screen. And 640 was already THE
- * short-viewport number in this experience when R72 landed. R94 (2026-09-07)
- * separated the two questions it was answering: this constant still decides
- * column-versus-sheet, while the chrome's own compaction moved to the higher
- * `ASK_SHORT_CHROME_MAX_HEIGHT` (800, in `AskWorkspaceFrame.tsx`), because
- * between 641 and 775 the column is kept and the uncompacted 248 px header does
- * not fit it. So at or below 640 the chrome compacts *and* the workspace
- * presents as a sheet; between 641 and 800 it compacts and stays a column.
+ * This answers column-versus-sheet only. The chrome's own compaction is a
+ * separate and higher threshold (`ASK_SHORT_CHROME_MAX_HEIGHT` in
+ * `AskWorkspaceFrame.tsx`), because between the two the column is kept while
+ * the uncompacted header does not fit it. Measurements and the band:
+ * `.codex/cp1-ask-experience.md` § 3 (the R72 and R94 amendments).
  */
 export const AGENT_WORKSPACE_SHORT_MAX_HEIGHT = 640;
 
@@ -354,13 +338,10 @@ export function acquireAgentAutopilotPreparationV1(): () => void {
 }
 
 /**
- * Open the dedicated Agent workspace.
- *
- * This is the whole fix for the old entry point: it changes nothing except
- * this surface. No `setExperienceMode`, no `togglePanels`, no
- * `setAllPanelsCollapsed`, no toast announcing a mode the person did not ask
- * for. Closing the workspace hands the right column straight back to whatever
- * dock was already there.
+ * Open the dedicated Agent workspace, and change nothing else: no
+ * `setExperienceMode`, no `togglePanels`, no `setAllPanelsCollapsed`, no toast
+ * announcing a mode the person did not ask for. Closing the workspace hands the
+ * right column straight back to whatever dock was already there.
  */
 export function openAgentWorkspace(): void {
   const state = useAgentWorkspaceStore.getState();
