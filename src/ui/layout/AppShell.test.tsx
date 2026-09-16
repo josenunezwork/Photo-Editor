@@ -1136,7 +1136,7 @@ describe('AppShell service-worker update notice', () => {
     expect(banner?.className).not.toContain('bottom-3');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Dismiss update notice' }));
+    await user.click(screen.getByRole('button', { name: 'Later: dismiss update notice' }));
     expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
 
     act(() => {

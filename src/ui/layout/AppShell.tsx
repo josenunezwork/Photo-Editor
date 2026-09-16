@@ -1343,7 +1343,7 @@ function ServiceWorkerUpdateBanner() {
           Reload
         </button>
         <button
-          aria-label="Dismiss update notice"
+          aria-label="Later: dismiss update notice"
           className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={() => dismissUpdateNotice()}
           type="button"
