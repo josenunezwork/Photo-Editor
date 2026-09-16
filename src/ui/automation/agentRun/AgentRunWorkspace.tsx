@@ -12457,6 +12457,9 @@ export function AgentRunWorkspace({
       const grant = createAgentAutopilotTaskGrantV1({
         executionEpoch: taskEpoch, initialGoal: prompt, nowMs: startedAt, resolvedRoute: route,
         operationPolicySnapshot, outputDocument: fence(output.document), outputDocumentObject: output.document,
+        // ADR 0088: the intake declares the rung. Deriving it from what the person
+        // supplied beside the prompt is a later milestone; today one prompt is `task`.
+        proofRule: 'task',
         providerRecipient, runId: taskRunId, runSource: source,
         sourceDocument: sourceDocument ? fence(sourceDocument) : null, sourceDocumentObject: sourceDocument,
       });

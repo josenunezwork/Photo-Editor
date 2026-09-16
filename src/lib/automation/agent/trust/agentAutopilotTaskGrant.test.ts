@@ -7,6 +7,8 @@ import {
   consumeAgentAutopilotVisualObservationV1,
   createAgentAutopilotTaskGrantV1,
   deriveAgentAutopilotCallProofV1,
+  agentAutopilotCallProofRefusalV1,
+  AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1,
   revokeAgentAutopilotTaskGrantV1,
   reserveAgentAutopilotProviderRequestV1,
   reserveAgentAutopilotProviderTurnV1,
@@ -20,7 +22,7 @@ const outputObject = {};
 const policySnapshot = Object.freeze({});
 const base = {
   executionEpoch: 3, initialGoal: 'Make this feel cinematic.', nowMs: 100, operationPolicySnapshot: policySnapshot,
-  outputDocument: output, outputDocumentObject: outputObject, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', sourceDocument: source, sourceDocumentObject: sourceObject,
+  outputDocument: output, outputDocumentObject: outputObject, proofRule: 'task' as const, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', sourceDocument: source, sourceDocumentObject: sourceObject,
 };
 const call = { arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' }, name: 'gimpshop.manage_effect' };
 const proofInput = { actionDigest: 'action-digest', actionId: 'action-1', basedOnObservationDigest: 'observation-digest', executionEpoch: 3, initialGoal: base.initialGoal, nowMs: 101, operationPolicySnapshot: base.operationPolicySnapshot, outputDocument: output, outputDocumentObject: outputObject, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', sourceDocument: source, sourceDocumentObject: sourceObject, toolCall: call };
@@ -51,6 +53,28 @@ describe('Agent Autopilot task grants', () => {
     expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, toolCall: { name: 'gimpshop.request_export', arguments: {} } })).toBeNull();
     revokeAgentAutopilotTaskGrantV1(grant);
     expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
+  });
+
+  it('refuses to mint without a declared ADR 0088 proof rule', () => {
+    const undeclared = { ...base } as Partial<typeof base>;
+    delete undeclared.proofRule;
+    expect(createAgentAutopilotTaskGrantV1(undeclared as typeof base)).toBeNull();
+    expect(createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'each-mutation' })).not.toBeNull();
+    expect(createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'everything' as unknown as typeof base.proofRule })).toBeNull();
+  });
+
+  it('refuses the model an exact-call proof under the marked-region and checked-local rungs', () => {
+    for (const proofRule of ['marked-region', 'checked-local'] as const) {
+      const grant = createAgentAutopilotTaskGrantV1({ ...base, proofRule })!;
+      expect(grant).not.toBeNull();
+      expect(agentAutopilotCallProofRefusalV1(grant)).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
+      expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
+      expect(agentAutopilotTaskGrantBudgetV1(grant, 101)).toMatchObject({ active: true, remainingMutations: 8 });
+    }
+    const watch = createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'each-mutation' })!;
+    expect(agentAutopilotCallProofRefusalV1(watch)).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(watch, proofInput)).not.toBeNull();
+    expect(agentAutopilotCallProofRefusalV1({})).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
   });
 
   it('rejects backward clocks, mutable policy, and aliased source output', () => {
