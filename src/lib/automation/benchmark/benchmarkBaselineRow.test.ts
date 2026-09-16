@@ -22,7 +22,7 @@ import type { AgentSelectionCoverageInputV1 } from '@/lib/automation/agent/agent
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { selectByColor } from '@/tools/select/fuzzy';
 
 import {
@@ -290,6 +290,12 @@ async function executeTaskOutcome(
     });
   }
   useEditorStore.getState().setDocument(benchmarkDocument(task));
+  // The mask operation now allocates its plane through the resource bridge, as
+  // the native editor's `addLayerMask` does, and refuses without one; the
+  // headless harness therefore needs a bridge to execute a canvas-backed task.
+  useEditorStore.getState().setResourceBridge({
+    createMask: () => {}, deleteMask: () => {}, disposeLayer: () => {}, uploadMask: () => {},
+  } as unknown as LayerResourceBridge);
   const calls = plannerCallsForTask(task);
   let coverage: AgentSelectionCoverageInputV1 | null = null;
   for (let index = 0; index < calls.length; index += 1) {

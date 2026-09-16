@@ -20,7 +20,7 @@ import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { selectByColor } from '@/tools/select/fuzzy';
 
 import { agentBenchmarkFixtureById, renderAgentBenchmarkFixtureV1 } from './benchmarkFixtures';
@@ -273,6 +273,12 @@ async function executeBenchmarkTask(
   calls = plannerCallsForTask(task),
 ): Promise<ExecutedBenchmarkTaskV1> {
   useEditorStore.getState().setDocument(benchmarkDocument(task));
+  // The mask operation now allocates its plane through the resource bridge, as
+  // the native editor's `addLayerMask` does, and refuses without one; the
+  // headless harness therefore needs a bridge to execute a canvas-backed task.
+  useEditorStore.getState().setResourceBridge({
+    createMask: () => {}, deleteMask: () => {}, disposeLayer: () => {}, uploadMask: () => {},
+  } as unknown as LayerResourceBridge);
   let coverage: AgentSelectionCoverageInputV1 | null = null;
   for (let index = 0; index < calls.length; index += 1) {
     const published = await executePlannerCall(task, calls[index]!);
