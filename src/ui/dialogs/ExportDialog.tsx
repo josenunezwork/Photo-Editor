@@ -856,6 +856,7 @@ export function ExportDialog({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
                     <ToggleGroup
+                      coarse="floor"
                       items={[
                         { value: 'transparent', label: 'Grid', tooltip: 'Checkerboard transparency preview' },
                         { value: 'white', label: 'White', tooltip: 'Inspect edges on white' },
@@ -909,6 +910,7 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   <ToggleGroup
+                    coarse="floor"
                     items={[
                       { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
                       {
@@ -980,6 +982,7 @@ export function ExportDialog({
                     <div>
                       <span className="mb-1 block text-[10px] text-muted">Output matte</span>
                       <ToggleGroup
+                        coarse="floor"
                         items={[
                           {
                             disabled: opaqueMatteRequired,
@@ -1014,6 +1017,7 @@ export function ExportDialog({
                     <div className="pt-1">
                       <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
                       <ToggleGroup
+                        coarse="floor"
                         items={[
                           { value: '8', label: '8-bit', tooltip: 'Standard 8 bits per channel' },
                           {
