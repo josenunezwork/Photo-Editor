@@ -98,6 +98,23 @@ describe('canvas bottom-right corner seats', () => {
     expect(VIEW_BAR_HEIGHT_REM.coarse).toBeGreaterThan(VIEW_BAR_HEIGHT_REM.fine);
   });
 
+  it('clears the view bar on BOTH pointer tiers at sm and wider', () => {
+    /*
+      The fine tier was `sm:bottom-12`, 3 rem, against a fine bar whose top is
+      0.75 + 2.375 = 3.125 rem — a 2 px overlap, measured at 1440x900 on
+      2026-09-16 (strip bottom 825, bar top 823). The module used to guess that
+      the 2 px came from a different containing block; it does not. The portal
+      and the bar bottom out on the same edge (both 873 in that measurement),
+      so the two insets are directly comparable and the arithmetic below is the
+      whole story. `bottom-14` is the smallest quarter-rem step that clears the
+      fine bar, and it clears it by the same 0.375 rem of air the bell takes.
+    */
+    const viewBarFineTop = VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine;
+
+    expect(STRIP_SEAT.wideFine).toBeGreaterThanOrEqual(viewBarFineTop + 0.25);
+    expect(STRIP_SEAT.wideFine - viewBarFineTop).toBeCloseTo(0.375, 5);
+  });
+
   it('lifts the strip clear of the view bar at sm and wider on a coarse pointer', () => {
     // The standing census debt this closes: `sm:bottom-12` is 3rem, and the view
     // bar on a coarse pointer occupies 0.75rem to 4.125rem, so the strip sat
@@ -123,6 +140,7 @@ describe('canvas bottom-right corner seats', () => {
 
     expect(CONTEXTUAL_ACTION_BAR).toContain("import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';");
     expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-12');
+    expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-14');
 
     // The Jobs launcher renders in `automationRuntime`, outside `.app-chrome`,
     // and deliberately does NOT import this module: a boot-resident constants
