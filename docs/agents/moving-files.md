@@ -40,6 +40,16 @@ extensionless browser paths, discover computed browser imports or `eval`, or inf
 runtime-computed reader value or repo-wide walker; those reader cases stay visible in the unresolved
 bucket. This remains an inventory aid, not an import-graph or runtime-proof tool.
 
+Cross-check the inventory against a `chmod 000` probe in both directions, because each one has a
+blind spot the other covers (ADR 0068 §4.2; SHAPE2, 2026-09-16). The probe undercounts in two
+ways: a test that both imports the file and reads it as text fails at the import first, so its
+text assertion never runs and the probe files it as an importer (the store's AST walker in
+`creativeStudioCanvasPublication.test.ts` was invisible this way); and Vitest groups consecutive
+failing suites under one shared `EACCES`, so counting only the `FAIL` headers that print their own
+error misses the rest of the group (five `src/ui/canvas` suites in one run). The inventory
+undercounts by resolving only static path literals — 33 named readers against 53 probed for
+`CanvasView.tsx`, 1 against 11 for `editorStore.ts`. The reader set is the union.
+
 ## 2. Classify source-text readers
 
 ADR 0068 §1.3 and §4 define three classes:

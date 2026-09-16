@@ -230,7 +230,7 @@ deferred-seams list; still priced above value.
 > the crop refusal that never reaches the interaction hook's commit, and the engine-absent
 > silence of flatten, stamp, merge down and the multi-layer merge.
 
-### `src/ui/automation/AgentRunWorkspace.tsx` — mixed; core is the point
+### `src/ui/automation/agentRun/AgentRunWorkspace.tsx` — mixed; core is the point
 The authority/orchestration spine: run state machine, every consent grant, checkpoint/revert/
 refund ledger, transports, and the promise-resolver bridges — ~63 useState + ~106 useRef and
 three serial closures (`prepareExactPreview` :2176, `executeProposal` :2338–3073, `run`
@@ -423,7 +423,9 @@ Distilled from five rounds of recorded history; binding on lanes:
 
 1. **Measure the claimed cost first.** IMP54's 0.31 ms killed a whole round's premise.
 2. **Discover the real reader set empirically** — chmod 000 the file and run every candidate
-   suite; grep undercounts (2 named → 4 assumed → 8 real).
+   suite; grep undercounts (2 named → 4 assumed → 8 real). The probe has its own blind spot: a
+   reader that also imports the file fails at the import, so its text assertion never runs.
+   Take the union of the probe and `npm run docs:source-pins` (`docs/agents/moving-files.md` §1).
 3. **Rewrite class-B/C scanners BEFORE moving code**, each rewrite proven by two-direction
    mutation; class-A walkers need nothing.
 4. **Extract only module-scope code or template-conforming hooks**, with a hook-call-sequence

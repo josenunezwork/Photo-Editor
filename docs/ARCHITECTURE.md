@@ -469,7 +469,7 @@ src/ui/automation/                             review, consent, previews, operat
 src/ui/automation/agentBrief/                  Agent Brief attachments and handoffs
 src/ui/automation/agentRun/                    run orchestration, review, history, trust
 src/ui/automation/agentRun/workspace/          extracted shell, composer, cards, copy, types, focus
-src/ui/automation/agentRun/run/                run regions, controls, receipts, rollback UI
+src/ui/automation/agentRun/run/                run regions, controls, receipts, rollback UI, and the workspace's pure run helpers
 src/ui/automation/agentRun/plan/               reviewed plans, scorecards, tighten-only edits
 src/ui/automation/agentRun/proposal/           proposal review and outcome presentation
 src/ui/automation/agentRun/repair/             repair offers, outlook, and ledger copy
@@ -1076,7 +1076,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/layout/`: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
 - `src/ui/canvas/`: eager `CanvasView`, canvas actions context, optional-surface loader, and transient-document lifecycle;
   these are the entry seams that own the WebGL host, browser input, and renderer lifetime.
-- `src/ui/canvas/hooks/` and `src/ui/canvas/geometry/`: canvas interaction/document I/O coordinators and local transform geometry.
+- `src/ui/canvas/hooks/` and `src/ui/canvas/geometry/`: canvas interaction/document I/O coordinators (the export and merge families in `useCompositeExport.ts` and `useLayerMergeActions.ts`; the input sub-hooks and `gestureGeometry.ts` beside the gesture coordinator) and local transform geometry.
 - `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates — including the bottom-right view bar (`CanvasViewBar.tsx`), the corner's four seat insets (`canvasCornerSeats.ts`, one declaration with a strictly-increasing test), and the contextual strip's mount (`ContextualActionBarMount.tsx`).
 - `src/ui/canvas/pixelOps/`: canvas-scoped pixel helpers plus checked whole-layer, bounded-region, and reviewed spatial transactions;
   the implementation-heavy whole-image algorithms remain separately routed under `src/lib/pixelOps/`.

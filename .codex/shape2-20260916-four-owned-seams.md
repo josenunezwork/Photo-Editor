@@ -322,9 +322,64 @@ own — and the store's public surface is proven unchanged by a fixture, not by 
 `npm run ui:census` (counters must not rise), `npx vite-node scripts/check-bundle-budget.ts` (boot
 ±0.1 kB per lane against the base line). Evidence under `/private/tmp/photo-shape2-evidence-20260916/`.
 
-## Integration record
+## Integration record (root, 2026-09-16)
 
-_(root writes this after the lanes land)_
+Planned by root (Fable) from direct reconnaissance — no planning subagents; four Opus lanes in
+manual worktrees `.claude/worktrees/shape2-{A..D}`, all cut from the spec commit `2522b130`, ran in
+one wave for 20–37 minutes each and merged serially with zero conflicts: **A** `19b67468`, **B**
+`555526ed`, **C** `f4b66114`, **D** `f48bfbb1` (typecheck and cached lint green after each). The
+four ADR 0068 §2 addenda landed in four different regions of one file without touching. Root's
+closeout commits: the moving-files playbook and ADR §4.2 gain the probe's blind spot (below), the
+ADR's AgentRunWorkspace heading gets the path the file has had since NAV3, and the architecture
+map names the new owners.
+
+What ADR 0068 §4 produced, per lane (numbers from the lanes' reports and receipts under
+`/private/tmp/photo-shape2-evidence-20260916/`):
+
+- **A — CanvasView.** Reader set **53** (47 text, 6 importers; grep named 33). Export/clipboard
+  family measured at **5** ports (not G1's 9 — `documentTabsRef`, `history` and `document` were
+  comment words and a store read), merges at **5** (not 10 — `busyLabel` was a property access and
+  `previewDocument` a shadowed local); both extracted as `hooks/useCompositeExport.ts` (nine
+  callbacks including `quickExportPng` and `copyCompositeToClipboard`) and
+  `hooks/useLayerMergeActions.ts`. Inline text **10** ports but only 2 of its 7 refs exclusive —
+  priced, not extracted, on exclusivity. Whole-image 19, recovery 51 — priced. Hook-call
+  sequence: 14 `useCallback` out, two hook calls in at the first declaration's position, nothing
+  else moved. One class-C reader (`guideAnnouncement.contract`) followed the merges with a
+  two-direction receipt. Boot **+0.37 kB** on Node 26 (port literals and dependency arrays; SHAPE1's
+  bar cost +0.33) — accepted, recorded here rather than in the ±0.1 kB the spec guessed at.
+- **B — useCanvasInteraction.** Reader set **38** (grep named 14). §5's helpers left as
+  `pixelOps/strokeSamples.ts` and `hooks/gestureGeometry.ts`, the three §4 sub-hooks as their own
+  files, all at **0–1** closure reads; `useCanvasInteraction.ts` re-exports
+  `useCanvasInteractionState`. `circleItRingGestureFinishedV1` stayed: it is CR7's consent boundary
+  and `.codex/cr7-circle-it.md` records its mutation guard at this path (a semantic boundary
+  overruled the destination, `moving-files.md` §5). One class-B reader (`sessionMachineWiring`)
+  rewritten with two-direction receipts and its 520-line machine budget left at the same 515.
+  Hook-call sequence of the coordinator: **identical** (104 → 104). 25 new direct tests on the
+  helpers the ADR said could not be covered, nine mutation receipts. Boot −0.02 kB.
+- **C — AgentRunWorkspace.** Reader set **38** (source-pins named 13; ADR §1.3 recorded 8).
+  Every seam priced and none extracted: residual ports after owned refs — instant window **39**,
+  CR3 strength **46**, checkpointing **52**, settings **23**, rollback **52**. §1's module scope
+  moved (eleven types to `workspace/types.ts`, five `run/` modules) with nine re-exports (the spec
+  named three); hook-call sequence **identical** (250 → 250); public surface 11 → 11. Bundle ±0.01.
+- **D — editorStore.** Reader set **493** (11 text, 472 importers, 10 unrelated; source-pins named
+  1). Public-surface fixture (294 keys) committed first and byte-identical after. Layer styles (7
+  actions) and layer placement (9) extracted as slices at **2** ports each; `flipLayer`,
+  `cropLayerToBounds`, `duplicateLayerStyle` priced and left. Sixteen moved bodies differ by exactly
+  one line each. Root's `store.py` had three phantom facts (nested-call commas, a substring `set(`
+  match, comment commas) — the lane replaced it before acting.
+
+**The method lesson this round adds.** The chmod-000 probe is blind to a reader that also imports
+the file (the import fails first), and Vitest groups consecutive failing suites under one `EACCES`;
+the source-pin inventory is blind to computed readers. Take the union — now in
+`docs/agents/moving-files.md` §1 and ADR 0068 §4.2.
+
+Lane DEVIATIONs are accepted as written in the lanes' reports (evidence directory); the ones that
+change the spec's ground truth are the port recounts above, lane A's finding that
+`commitCropRef` is declared and assigned in `useCanvasInteraction.ts` (G2 said CanvasView), and
+lane C's finding that `:65–:644` is a 570-line import tail, not one constant.
+
+CHANGELOG: no lane owes a line — every string, label, role, test ID, history label and public
+surface is byte-identical, and the ADR addenda are the record.
 
 ## Outcome
 
