@@ -5363,7 +5363,7 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
   await expect
     .poll(async () => (await job.textContent()) ?? '', { timeout: 60_000 })
     .toMatch(
-      /Succeeded: 1 processed · 1 browser download requests initiated · 0 skipped\./,
+      /Succeeded: 1 processed · 1 browser download request initiated · 0 skipped\./,
     );
   browserErrors.assertClean();
 });
@@ -5585,7 +5585,7 @@ test('imports a compound frozen-look plan, reviews ordered steps, and queues its
   await expect
     .poll(async () => (await job.textContent()) ?? '', { timeout: 60_000 })
     .toMatch(
-      /Succeeded: 1 processed · 1 browser download requests initiated · 0 skipped\./,
+      /Succeeded: 1 processed · 1 browser download request initiated · 0 skipped\./,
     );
   browserErrors.assertClean();
 });
