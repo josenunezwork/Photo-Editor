@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### SHAPE1 — owned seams and one copy sweep (2026-09-15)
+
+- Moved the canvas's bottom-right view bar into its own component and the corner's four seat insets into one module with a test, so a change to either no longer goes through `CanvasView.tsx`.
+- Lifted the contextual suggestion strip clear of the zoom bar on tablets: at 1024 × 768 with a touch pointer the two no longer overlap.
+- Moved the contextual suggestion strip's mount, collapsed state and persistence next to the strip itself, so its behaviour is owned in one place instead of inside the menu bar.
+- Dimensions now read `1600 × 1000 px` everywhere, Export included, and sample grids read `3×3` and `5×5`; the ASCII `x` survives only in the `-2x` export filename suffix.
+- Before-and-after summaries and menu paths now use `→`; "Use File → New to continue." replaces the ASCII forms.
+- Counts now agree with their nouns: the Layers panel status no longer reads "1 groups, 1 text layers", and the notification bell no longer reads "1 errors".
+- The picker sample-size commands are titled "Color Picker: 3×3 Average" and "Color Picker: 5×5 Average"; typing `3x3` still finds them.
+- Three UI-contract rules (14–16) now fence the dimension glyph, the arrow glyph and bare plurals after a count, each with a two-way backlog for the identifiers and search aliases that are never rendered.
+
 ### UX8 — the tour becomes a gate (2026-09-15)
 
 - Added a five-viewport UI census (`npm run ui:census`) that tours the hub, editor, panels, menus, dialogs, palette, Ask and the Pro workspace in a headless browser and fails the build when a layout, contrast, naming, overlap or page-error count rises against a committed per-platform baseline; `npm run ui:census:update` rewrites the baseline, and CI runs the census after the Agent Run browser canary and uploads its report with the other browser diagnostics.

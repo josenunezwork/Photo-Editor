@@ -785,6 +785,27 @@ export screenshot needs regenerating. Delivery is local on `main`; no push or de
 was requested or performed.
 
 
+## SHAPE1 — two owned seams in the canvas chrome, and one copy sweep (2026-09-15) ✅
+
+Spec `.codex/shape1-20260915-owned-seams-and-copy-sweep.md` (planned by root under ADR 0068 §4; Opus
+lanes implemented). **S-A** moved the bottom-right view bar into `src/ui/canvas/overlay/CanvasViewBar.tsx`
+and the corner's four seat insets into `canvasCornerSeats.ts` (one declaration, a strictly-increasing
+test on both pointer tiers; the contextual strip gained a coarse tier, closing the census's standing
+`bar×viewBar` overlap at 1024 × 768 touch) — empirical reader set 52 files, three class-B/C scanners
+rewritten first, hook-call sequence diffed, the bar's rendered subtree byte-identical to its baseline.
+**S-B** moved the contextual strip's mount, collapsed state and persistence into
+`ContextualActionBarMount.tsx` (reader set 30, zero rewrites needed). **S-C** replaced five private
+dimension helpers and six private plural helpers with `src/lib/shell/copyFormat.ts` (`dimensionText`,
+`gridText`, `arrowText`, `countNoun`), swept every `×`/`x`, `->` and naive-plural site to zero, and fenced
+them with UI-contract rules 14–16. The win is stated as ownership: a lane can now take the view bar, the
+corner seats or the strip without owning `CanvasView.tsx` or `MenuBar.tsx`, and one copy idea has one spelling.
+
+**Verification.** Final executable source `264a8d71` on Node 24.20.0 on the frozen merged tree:
+`npm run verify` exit 0; serial Vitest 18,819 passed, 32 skipped, 1,488 files; default Playwright 175 passed (2.9 min; pass 1 at c6a8f84b was 2 failed / 173 — see the integration record); Agent Run
+Playwright 253 passed (6.7 min); `npm run ui:census` PASS against the darwin baseline lowered at c6a8f84b (overlaps −6; no standing debt printed); bundle entry 206.66/340, boot 540.30/700,
+install-precached 1109.54/1126, Agent Run 629.71/642, non-Agent 346.27/351 kB gzip. Evidence
+`/private/tmp/photo-ux7-evidence-20260915/shape1/`.
+
 ## UX8 — the tour becomes a gate, and the browser suites stop being probabilistic (2026-09-15) ✅
 
 Spec `.codex/ux8-20260915-census-gate-and-suite-hardening.md`. Three Opus lanes: **U8-A** the
