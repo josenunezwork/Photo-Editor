@@ -184,6 +184,38 @@ describe('MenuBar lazy dialog group', () => {
     expect(screen.getByTestId('menu-dialog-group-sentinel')).toBeTruthy();
   });
 
+  it('returns focus to the menu trigger after Escape closes a lazily mounted dialog', async () => {
+    /*
+     * G11. Preferences lives in this lazy group, so on its first open the menu has
+     * closed and unmounted before the dialog mounts: nothing in the document is
+     * still `[aria-expanded="true"][aria-haspopup]`, and Escape used to land on the
+     * canvas workspace. MenuBar now records the trigger inside the item's own
+     * handler, while the menu is still open, which is what this stand-in trigger
+     * represents — it is expanded when the item is activated and never named by the
+     * dialog afterwards.
+     */
+    const user = renderEditorMenuBar();
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.textContent = 'Edit';
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-haspopup', 'menu');
+    document.body.append(trigger);
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Preferences…' }));
+      await screen.findByRole('dialog', { name: 'Preferences' });
+      // The menu is gone by now, exactly as in the product.
+      trigger.setAttribute('aria-expanded', 'false');
+
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Preferences' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+    } finally {
+      trigger.remove();
+    }
+  });
+
   it('mounts the group when the store-driven saved-selection flag opens', async () => {
     renderEditorMenuBar();
     expect(screen.queryByTestId('menu-dialog-group-sentinel')).toBeNull();

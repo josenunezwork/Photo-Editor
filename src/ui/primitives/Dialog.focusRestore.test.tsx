@@ -14,12 +14,13 @@
 // unmounted. Both halves are pinned here, and the third case proves the 46
 // `<Dialog>` hosts and 18 `<ConfirmDialog>` hosts inherit it from one place.
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog } from './Dialog';
 import { TooltipProvider } from './Tooltip';
+import { rememberDialogOpener } from './useDialogFocusRestore';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
 class ResizeObserverMock {
@@ -251,5 +252,185 @@ describe('Dialog focus restore from a menu', () => {
     await settle();
 
     expect(document.activeElement?.id).toBe('layer-menu-trigger');
+  });
+});
+
+
+/*
+ * A LAZY dialog opened from a menu, which is the same problem one beat later.
+ *
+ * `MenuOpenerHost` above still has the dying menu mounted when the dialog mounts,
+ * so `aria-labelledby` can name the trigger. Preferences does not: it is one of the
+ * `menuBarDialogs` chunk (`MenuBar.tsx`), so its first open awaits an `import()`
+ * and the menu is gone — unmounted, trigger back to `aria-expanded="false"` —
+ * before the dialog ever commits. Nothing in the document names the opener at that
+ * point, `openerFor` keeps `<body>`, and Escape landed on the canvas workspace.
+ *
+ * `rememberDialogOpener` is the answer: MenuBar calls it inside the item's own
+ * handler, while the menu is still open. These cases pin that the slot is honoured,
+ * that it is consumed exactly once, and that it expires rather than leaking into an
+ * unrelated dialog opened later without a menu.
+ */
+function LazyMenuDialogHost({ open }: { readonly open: boolean }) {
+  const [, setClosed] = useState(false);
+
+  return (
+    <TooltipProvider>
+      <div id="canvas-workspace" tabIndex={-1} />
+      {/* The menu closed and unmounted while the dialog chunk loaded. */}
+      <button aria-expanded="false" aria-haspopup="menu" id="edit-menu-trigger" type="button">
+        Edit
+      </button>
+      <Dialog onOpenChange={() => setClosed(true)} open={open} title="Preferences">
+        <p>Body</p>
+      </Dialog>
+    </TooltipProvider>
+  );
+}
+
+describe('Dialog focus restore for a lazily mounted menu dialog', () => {
+  afterEach(() => {
+    rememberDialogOpener(null);
+  });
+
+  it('returns focus to the menu trigger recorded at open intent, not to the canvas', async () => {
+    const view = render(<LazyMenuDialogHost open={false} />);
+    const trigger = document.getElementById('edit-menu-trigger');
+
+    expect(trigger).not.toBeNull();
+    // What MenuBar does inside the `Preferences…` item's own handler, while the
+    // menu is still open and its trigger still expanded.
+    rememberDialogOpener(trigger);
+
+    // The chunk resolves some frames later; by now focus is nowhere in particular.
+    (document.activeElement as HTMLElement | null)?.blur();
+    view.rerender(<LazyMenuDialogHost open />);
+    await settle();
+
+    view.rerender(<LazyMenuDialogHost open={false} />);
+    await settle();
+
+    expect(document.activeElement?.id).toBe('edit-menu-trigger');
+    expect(document.activeElement?.id).not.toBe('canvas-workspace');
+  });
+
+  it('keeps the opener through the StrictMode remount a dialog that mounts open performs', async () => {
+    /*
+     * Every lazy dialog MOUNTS open: its chunk resolves and it commits with
+     * `open` already true. The dev build then runs setup → cleanup → setup on it,
+     * and the cleanup is this hook's unmount restore — so the opener was captured,
+     * discarded by that cleanup, and never recaptured, because the second setup saw
+     * no `open` transition. The first `Edit › Preferences` of a session landed on the
+     * canvas for that reason alone; the second open, no longer a mount, was correct.
+     */
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.id = 'strict-menu-trigger';
+    document.body.append(trigger);
+
+    try {
+      rememberDialogOpener(trigger);
+
+      const view = render(
+        <StrictMode>
+          <LazyMenuDialogHost open />
+        </StrictMode>,
+      );
+      await settle();
+
+      view.rerender(
+        <StrictMode>
+          <LazyMenuDialogHost open={false} />
+        </StrictMode>,
+      );
+      await settle();
+
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      trigger.remove();
+    }
+  });
+
+  it('does not lend the recorded trigger to a second dialog opened without a menu', async () => {
+    const first = render(<LazyMenuDialogHost open={false} />);
+    const trigger = document.getElementById('edit-menu-trigger');
+
+    rememberDialogOpener(trigger);
+    first.rerender(<LazyMenuDialogHost open />);
+    await settle();
+    first.rerender(<LazyMenuDialogHost open={false} />);
+    await settle();
+    cleanup();
+
+    expect(trigger?.isConnected).toBe(false);
+
+    // The command palette opens the same dialog: no menu was ever expanded, so the
+    // slot is empty and the ordinary opener rules apply.
+    const view = render(<OpenerHost open={false} />);
+    const opener = screen.getByRole('button', { name: 'Open Canvas Size' });
+    opener.focus();
+
+    view.rerender(<OpenerHost open />);
+    await settle();
+    view.rerender(<OpenerHost open={false} />);
+    await settle();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('never answers with <body>, which is what holds focus when a lazy dialog first commits', async () => {
+    /*
+     * A dialog that mounts open is committed before anything has focus, so the
+     * opener query runs with `document.activeElement === document.body`. `<body>`
+     * is not an opener — it is the dropped-focus state this hook exists to prevent —
+     * and treating it as one made the restore focus `<body>` deliberately and skip
+     * the canvas fallback. Measured on `Preferences` opened from the command
+     * palette: it landed on `BODY` where it must reach a real element.
+     */
+    function BodyOpenerHost({ open }: { readonly open: boolean }) {
+      const [, setClosed] = useState(false);
+
+      return (
+        <TooltipProvider>
+          <div id="canvas-workspace" tabIndex={-1} />
+          <Dialog onOpenChange={() => setClosed(true)} open={open} title="Preferences">
+            <p>Body</p>
+          </Dialog>
+        </TooltipProvider>
+      );
+    }
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    const view = render(<BodyOpenerHost open />);
+    await settle();
+
+    view.rerender(<BodyOpenerHost open={false} />);
+    await settle();
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.id).toBe('canvas-workspace');
+  });
+
+  it('clears the slot when the opener is not an element, which is what a palette run records', async () => {
+    render(<LazyMenuDialogHost open={false} />);
+    rememberDialogOpener(document.getElementById('edit-menu-trigger'));
+    // `withRememberedDialogOpener` runs for palette invocations too; with no menu
+    // expanded its query returns null, and that must empty the slot rather than
+    // leave the previous menu's trigger sitting in it.
+    rememberDialogOpener(null);
+    cleanup();
+
+    const view = render(<OpenerHost open={false} />);
+    const opener = screen.getByRole('button', { name: 'Open Canvas Size' });
+    opener.focus();
+
+    view.rerender(<OpenerHost open />);
+    await settle();
+    view.rerender(<OpenerHost open={false} />);
+    await settle();
+
+    expect(document.activeElement).toBe(opener);
   });
 });

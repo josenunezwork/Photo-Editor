@@ -118,6 +118,7 @@ import {
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -3419,13 +3420,29 @@ export function MenuBar() {
     return menus.map((menu) => ({
       label: menu.label,
       items: mapDropdownItems(menu.items, (item) => {
-        if (item.label === '-' || !item.disabled || !item.onSelect || item.disabledReason) {
-          return item;
+        /*
+         * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
+         *
+         * A dialog can only ask who opened it when it mounts, and the lazy ones
+         * (Preferences, Export for Web, every other member of the
+         * `menuBarDialogs` chunk) mount an `import()` later — by which time the
+         * menu has unmounted and its trigger reports `aria-expanded="false"`, so
+         * Escape dropped the user on the canvas instead of back on `Edit`. This
+         * wrapper runs inside the item's own handler, which is the last instant
+         * the answer still exists, and it is applied here rather than at the ~90
+         * definition sites so every dialog-opening item gets it.
+         */
+        const recorded = item.label === '-' || !item.opensDialog || !item.onSelect
+          ? item
+          : { ...item, onSelect: withRememberedDialogOpener(item.onSelect) };
+
+        if (recorded.label === '-' || !recorded.disabled || !recorded.onSelect || recorded.disabledReason) {
+          return recorded;
         }
 
         return {
-          ...item,
-          disabledReason: paletteDisabledReason(menu.label, menuCommandTitle(item)),
+          ...recorded,
+          disabledReason: paletteDisabledReason(menu.label, menuCommandTitle(recorded)),
         };
       }),
     }));
