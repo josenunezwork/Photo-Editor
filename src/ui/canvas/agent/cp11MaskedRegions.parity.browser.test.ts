@@ -341,6 +341,12 @@ describe('CP11 full-size native masked region qualification', () => {
     browser = host.browser;
   }, 60_000);
   afterAll(async () => { await host?.close(); });
+  // 3 MP native qualification runs: 14.4 s (RGBA8=false) and 9.2 s (RGBA8=true)
+  // here, unchanged under `--coverage` because the work happens inside the page.
+  // A two-core ubuntu runner on software WebGL is far slower than that and blew
+  // the old 180 s ceiling in CI run 35139293215, so these take the same 900 s
+  // ceiling the heaviest sibling parity run already carries. It is there to stop
+  // a hang, not to police throughput.
   for (const fallback of [false, true]) it(`3MP S0 three ordered masks, refinement, removal and history (RGBA8=${fallback})`, async () => {
     const page = await browser.newPage();
     try {
@@ -358,5 +364,5 @@ describe('CP11 full-size native masked region qualification', () => {
         expect(audit.liveTextures).toBe(0); expect(audit.liveBytes).toBe(0);
       }
     } finally { await page.close(); }
-  }, 180_000);
+  }, 900_000);
 });
