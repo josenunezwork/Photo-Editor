@@ -1,5 +1,4 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 
 import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -34,8 +33,6 @@ import {
 import { commandPaletteLauncherMeta, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
-  loadContextualActionBarCollapsed,
-  persistContextualActionBarCollapsed,
   runContextualActionBarSuggestion,
 } from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/shell/contextualCommands';
@@ -112,7 +109,7 @@ import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/w
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { useCanvasActions, type CanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
-import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
   colorRangeSelectionFromPixels,
   openColorRangeDialog as requestColorRangeDialogOpen,
@@ -135,7 +132,9 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 //   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
 //   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
 //   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
-// Search for "── N." to jump. Readers that parse this file as text: toolStatus.test.ts, MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: toolStatus.test.ts, MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts, MenuBar.experienceToggle.test.tsx.
+// A chmod-000 audit (SHAPE1 S-B, 2026-09-15) put the real reader set at 30 files; the rest are repo-wide walkers that survive any move. One of them forbids this file
+// from naming its own feature, so it is deliberately unnamed here: the agent-look feature boundary asserts that no eager shell file mentions it at all.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Deferred UI boundaries ────────────────────────────────────────────────
@@ -602,11 +601,6 @@ export function MenuBar() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
-  // Seeded lazily from storage, like the automation panel four lines above:
-  // hiding a strip that stands on the image is a decision about the picture,
-  // and a reload that undoes it makes the person take it twice.
-  const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(loadContextualActionBarCollapsed);
-  const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   // Latches on first open so the lazy dialog module only loads on demand, then
@@ -771,10 +765,6 @@ export function MenuBar() {
     const handle = window.setTimeout(load, 300);
     return () => { cancelled = true; window.clearTimeout(handle); };
   }, [commandAliasKeywords, commandPaletteOpen]);
-
-  useEffect(() => {
-    setContextualActionBarPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
-  }, []);
 
   useEffect(() => {
     const syncAutomationPanelVisibility = (event: Event) => {
@@ -3802,22 +3792,14 @@ export function MenuBar() {
         </CommandPaletteLoadBoundary>
       ) : null}
       {commandPaletteLoadFailed ? <CommandPaletteLoadFailureNotice onDismiss={() => setCommandPaletteLoadFailed(false)} onReload={reloadAfterCommandPaletteLoadFailure} /> : null}
-      {contextualActionBarPortal && contextualActionBarVisible
-        ? createPortal(
-            <ContextualActionBar
-              collapsed={contextualActionBarCollapsed}
-              commandCount={hubScopedPaletteCommands.length}
-              onCollapsedChange={(collapsed) => {
-                setContextualActionBarCollapsed(collapsed);
-                persistContextualActionBarCollapsed(collapsed);
-              }}
-              onMoreActions={() => setCommandPaletteOpen(true)}
-              onRun={runContextualAction}
-              suggestions={contextualSuggestions}
-            />,
-            contextualActionBarPortal,
-          )
-        : null}
+      {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
+      <ContextualActionBarMount
+        commandCount={hubScopedPaletteCommands.length}
+        onMoreActions={() => setCommandPaletteOpen(true)}
+        onRun={runContextualAction}
+        suggestions={contextualSuggestions}
+        visible={contextualActionBarVisible}
+      />
       <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
         <button
           aria-current={hubOpen ? 'page' : undefined}
