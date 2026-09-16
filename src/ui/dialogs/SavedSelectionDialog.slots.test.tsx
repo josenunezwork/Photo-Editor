@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+
 import { cleanup, render, screen } from '@testing-library/react';
 import { fireEvent } from '@testing-library/dom';
 import type { ReactNode } from 'react';
@@ -220,5 +222,21 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     typeName('Sky');
     expect(screen.queryByText(/Only 8 selections can be stored per document\./u)).toBeNull();
     expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+  });
+});
+
+// UX9 G9. Every ToggleGroup in SavedSelectionDialog was 28 px tall on a touch screen, half
+// the 44 px this dialog's own buttons honour. The primitive's default stays put
+// for the 40 px tool options bar, so each dialog call site opts in explicitly —
+// and a new group added later has to opt in too.
+describe('SavedSelectionDialog coarse-pointer targets', () => {
+  it('opts every one of its toggle groups into the 44px floor', () => {
+    const source = readFileSync('src/ui/dialogs/SavedSelectionDialog.tsx', 'utf8');
+    const groups = source.split('<ToggleGroup').slice(1);
+
+    expect(groups.length).toBe(1);
+    for (const group of groups) {
+      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
+    }
   });
 });

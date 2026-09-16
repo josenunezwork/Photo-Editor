@@ -79,6 +79,7 @@ export function ColorRangeDialog({
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Combine</span>
           <ToggleGroup
+            coarse="floor"
             items={COLOR_RANGE_MODE_OPTIONS.map((option) => ({
               ariaLabel: option.label + ' color range selection',
               label: option.label,
@@ -107,6 +108,7 @@ export function ColorRangeDialog({
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Edge</span>
           <ToggleGroup
+            coarse="floor"
             items={[
               { ariaLabel: 'Smooth color range edge', label: 'Smooth', value: 'on' },
               { ariaLabel: 'Hard color range edge', label: 'Hard', value: 'off' },

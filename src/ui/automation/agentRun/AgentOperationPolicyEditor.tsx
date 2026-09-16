@@ -331,6 +331,7 @@ export function AgentOperationPolicyEditor({
                         )}
                       </span>
                       <ToggleGroup
+                        coarse="floor"
                         items={STATE_ITEMS.map((item) => ({
                           ariaLabel: `${CLASS_TITLES[id] ?? id}: ${item.label}`,
                           label: item.label,
