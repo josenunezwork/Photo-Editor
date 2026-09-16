@@ -720,6 +720,23 @@ const TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE:
       })
     : undefined;
 
+/**
+ * The two status codes that stand for an explicit human Keep verdict.
+ *
+ * One list, two readers: the CR9b kept-canary witness below is derived from
+ * it, and the mount route probe refuses to overwrite a code in it. They must
+ * agree — a probe that could still clobber one of these codes would revoke the
+ * witness by an event ADR 0075 Decision 3 does not list.
+ */
+const KEPT_CANARY_STATUS_CODES_V1: readonly string[] = Object.freeze([
+  'result-kept',
+  'instant-window-kept',
+]);
+
+function isKeptCanaryStatusCodeV1(code: string): boolean {
+  return KEPT_CANARY_STATUS_CODES_V1.includes(code);
+}
+
 // ── 2. Component state and authority ref belt ──
 
 /**
@@ -1974,11 +1991,13 @@ export function AgentRunWorkspace({
   // (`run-rewound-to-checkpoint`), a rollback (`run-rolled-back`), a Stop, or
   // any further turn replaces the witness with `null` on the same render that
   // records the event — which is exactly ADR 0075 Decision 3's revocation on
-  // canary undo/rewind, without a second latch to keep in step.
-  const keptCanaryWitnessV1 =
-    statusCode === 'result-kept' || statusCode === 'instant-window-kept'
-      ? `agent-run-keep:v1:${runIdRef.current ?? ''}:${statusCode}`
-      : null;
+  // canary undo/rewind, without a second latch to keep in step. The one writer
+  // that is NOT a run event — the asynchronous route probe — is held off these
+  // two codes at its own call site, so the list it refuses to overwrite and the
+  // list this derivation accepts are the same one.
+  const keptCanaryWitnessV1 = isKeptCanaryStatusCodeV1(statusCode)
+    ? `agent-run-keep:v1:${runIdRef.current ?? ''}:${statusCode}`
+    : null;
   /**
    * Which Assignment this run was drafted from, for correlation only.
    *
@@ -2304,8 +2323,29 @@ export function AgentRunWorkspace({
       previousTransportKind !== nextKind
         ? 'source-changed-recapture-required'
         : fallback;
+    /*
+      FIX1 — the probe reports the ROUTE, never the run's verdict.
+
+      Both awaits below can resolve long after the run they were started
+      beside has ended: under load lane FLAKE measured this terminal write
+      landing 658-841 ms after `addTimeline('result-kept')`. `statusCode` is
+      one field, so that write used to replace the kept code, and with it the
+      CR9b witness derived from it — revoking a Keep by a provider route
+      probe, which is not one of ADR 0075 Decision 3's five revoking events,
+      and closing the rollout gate for the rest of the session.
+
+      The functional updater is what makes this race-free: it reads the code
+      React is actually holding at commit time rather than the one this
+      closure captured when the probe started. The companion's own state is
+      published separately by `setCompanionState`, which is unguarded, so the
+      provider surface still says exactly what the route answered.
+    */
+    const writeRouteProbeStatus = (code: string) =>
+      setStatusCode((current) =>
+        isKeptCanaryStatusCodeV1(current) ? current : code,
+      );
     setCompanionState('checking');
-    setStatusCode('checking-companion');
+    writeRouteProbeStatus('checking-companion');
     // The dev loopback companion, where compiled in and ready, stays the
     // provider transport unchanged.
     if (loadAgentCompanion !== null) {
@@ -2316,7 +2356,7 @@ export function AgentRunWorkspace({
         if (status.ready) {
           setProviderTransport('companion', null);
           setCompanionState('ready');
-          setStatusCode(
+          writeRouteProbeStatus(
             statusAfterRouteProbe('companion', 'companion-ready'),
           );
           return;
@@ -2324,7 +2364,7 @@ export function AgentRunWorkspace({
         if (status.reason === 'incompatible') {
           setProviderTransport(null, null);
           setCompanionState('incompatible');
-          setStatusCode(
+          writeRouteProbeStatus(
             statusAfterRouteProbe(null, 'companion-incompatible'),
           );
           return;
@@ -2350,11 +2390,11 @@ export function AgentRunWorkspace({
     if (hosted) {
       setProviderTransport('hosted', hosted);
       setCompanionState('ready');
-      setStatusCode(statusAfterRouteProbe('hosted', 'companion-ready'));
+      writeRouteProbeStatus(statusAfterRouteProbe('hosted', 'companion-ready'));
     } else {
       setProviderTransport(null, null);
       setCompanionState('unavailable');
-      setStatusCode(
+      writeRouteProbeStatus(
         statusAfterRouteProbe(null, 'companion-unavailable'),
       );
     }
