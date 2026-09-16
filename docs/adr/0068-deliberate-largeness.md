@@ -105,6 +105,74 @@ deferred-seams list; still priced above value.
 > `toggleRulers`, `togglePixelGrid`, `toggleCompareEffects`) that no surviving line referenced.
 > Nothing was reordered and nothing was added.
 
+> **Addendum (2026-09-16, SHAPE2 lane A).** Two more families left this file under §4, and
+> four were priced and left alone.
+>
+> **What moved.** `src/ui/canvas/hooks/useCompositeExport.ts` owns the composite export and
+> clipboard family — `runCompositeExport`, `exportComposite`, `exportCompositeWithMetadata`,
+> `deepColorExportAvailable`, `prepareReviewedExport`, `downloadPreparedExport`,
+> `discardPreparedExport`, `quickExportPng`, `copyCompositeToClipboard` — plus the four
+> module-scope helpers nothing else called (`reviewedPreviewSnapshot`, `canvasPngBlob`,
+> `createBoundedReviewedExportPreview`, `normalizeExportFileName`).
+> `src/ui/canvas/hooks/useLayerMergeActions.ts` owns `cropToSelection`, `flattenImage`,
+> `stampVisible`, `mergeDown`, `runMultiLayerMerge`. Bodies are unchanged; the only edit
+> inside one is its dependency array, because a ref that arrives as a port is an ordinary
+> value to `react-hooks/exhaustive-deps` where a same-component `useRef` was exempt (the
+> IMP61D deviation pattern, commented once at each hook's head). Neither hook imports
+> `CanvasView.tsx`: `compositeSnapshotIdentityMatches` and `reviewedExportSourceFitsBound`
+> stay here, because the cross-document copy, the agent capture gateway and the spatial
+> family read them too, and they arrive as ports rather than as an import that would make a
+> leaf depend on its coordinator.
+>
+> **The reader set was found empirically** (§4.2). `chmod 000` plus the whole unit corpus
+> failed **55** suites; two are the non-readers SHAPE1 recorded (`scripts/ai-treatment-run.test.ts`
+> times out the same way on a readable tree, `scripts/run-agent-ladder-mounted-evidence.test.ts`
+> is a corpus-load flake), leaving **53 readers: 47 read this file as text and 6 import it**.
+> Vitest groups consecutive `FAIL` headers under one shared error, so counting only headers
+> that print their own `EACCES` undercounts by five. Exactly one reader pinned moved code:
+> `CanvasView.guideAnnouncement.contract.test.ts`'s retained-buffer accounting, which slices
+> between `const flattenImage = useCallback`, `const stampVisible = useCallback`,
+> `const mergeDown = useCallback` and the Exposure Fusion comment. It was rewritten at the
+> hook file before the move and proven in both directions. Sixty-six distinctive string
+> literals from the four moved ranges appear in none of the 53.
+>
+> **The ports table** (component scope `:1381–9811`, measured with comments, string literals
+> and locally shadowed names stripped — the raw script scores all three, and did here):
+>
+> | Family | Ports | Refs | Setters | Outcome |
+> | --- | --- | --- | --- | --- |
+> | export/clipboard | **5** | `compositorRef`, `consumedReviewedExportsRef`, `reviewedExportsRef` | — | extracted (`quickExportPng` 1 and `copyCompositeToClipboard` 2 on their own) |
+> | merges | **5** | `commitCropRef`, `compositorRef` | — | extracted |
+> | inline text | **10** | 7 (only 2 exclusive) | 2 | priced, not extracted |
+> | whole-image ops | **19** | 11 | 2 | priced, not extracted |
+> | recovery/tabs | **51** | 31 | 10 | priced, not extracted |
+>
+> Three of the round's planning numbers were wrong and are corrected here. The export family
+> does **not** read `documentTabsRef` or `history` (zero occurrences in its range); the merge
+> family does **not** read `busyLabel` (only `summary.busyLabel`, a property access) or
+> `previewDocument` (a local `const` inside `mergeDown` shadows the component-scope binding).
+> Inline text fails §4 not on its count but on exclusivity: five of its seven `inlineText*`
+> refs and its `[inlineTextEdit]` state are read by effects declared before the family, by
+> the rAF loop and by the JSX, so extracting it would leave the moved bodies talking to the
+> coordinator through a back-channel. The two reviewed-export refs could not move either — an
+> unmount effect at `:1453–1457` revokes every prepared blob URL — so they are ports.
+>
+> **The proof** (§4.4): the hook-call sequence of `CanvasView` lost exactly fourteen
+> `useCallback` calls and gained the two new hook calls, each at the position of the first
+> declaration it replaced (388 → 376). No `useRef`, `useState`, `useMemo`, `useEffect` or
+> store selector moved, nothing was reordered, and nothing was added. Every pre-existing
+> export and merge test passes unedited; `src/ui/canvas` is green at 147 files.
+>
+> **The win** (§4.5, never a line count): an export lane — the Export dialog, Export for Web,
+> clipboard scale, the reviewed-export receipt — and a layer-stack lane — flatten, stamp,
+> merge down, Exposure Fusion — each own a hook file and its test instead of the coordinator
+> that 75 distinct round prefixes had to own in sixty days. And both families now have direct
+> unit tests of paths that previously needed a WebGL2 mount to reach: the export engine's
+> refusal sentence on both its throwing and its swallowing caller, the one-shot
+> prepared-download ledger and its replay, the release path that revokes without consuming,
+> the crop refusal that never reaches the interaction hook's commit, and the engine-absent
+> silence of flatten, stamp, merge down and the multi-layer merge.
+
 ### `src/ui/automation/AgentRunWorkspace.tsx` — mixed; core is the point
 The authority/orchestration spine: run state machine, every consent grant, checkpoint/revert/
 refund ledger, transports, and the promise-resolver bridges — ~63 useState + ~106 useRef and
