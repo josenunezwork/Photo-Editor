@@ -3840,9 +3840,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
               }
             }
             // Redo can push the far end of the undo stack past the depth/memory
-            // bound. Those commands were previously discarded without their
-            // disposers running; release them here, after publication, so the
-            // helper's re-check sees the timeline they were detached from.
+            // bound. Release those commands here, after publication, so the
+            // helper's re-check sees the timeline they were detached from;
+            // dropping one without running its disposer strands its memory.
             if (result.retiredCommands.length > 0) {
               try {
                 disposeCommandsThatRemainDetached(result.retiredCommands);
@@ -4267,7 +4267,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           includeSelection,
         );
         // updateLayerSet returns the same document when no layer changed, so an all-no-op label
-        // still pushes no command — exactly what the single-layer early return used to guarantee.
+        // still pushes no command — the same guarantee the single-layer early return gives.
         return updateLayerSet(document, layerIds, (current) => (
           current.colorLabel === colorLabel ? current : { ...current, colorLabel }
         ));
