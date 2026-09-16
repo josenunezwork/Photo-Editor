@@ -1,3 +1,4 @@
+import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import {
   dpiFromPixelsPerCentimeter,
   dpiFromPixelsPerMeter,
@@ -22,7 +23,6 @@ const MAX_HEADER_SCAN_BYTES = 512 * 1024;
 /** Bound on chunk/segment/IFD-entry walks. */
 const MAX_SCAN_ENTRIES = 512;
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const EXIF_IDENTIFIER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
 const JFIF_IDENTIFIER = [0x4a, 0x46, 0x49, 0x46, 0x00] as const;
 

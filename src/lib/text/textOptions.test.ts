@@ -15,7 +15,7 @@ describe('textLayerSetupSummary', () => {
       letterSpacing: 0,
       lineHeight: 1.25,
       name: 'Text 1',
-    })).toBe('Text 1 · Text layer · Sans (Inter) · 48 px Bold · Left · Line 1.25 · Track 0 · #F2F2F4 · "New text"');
+    })).toBe('Text 1 · Text layer · Sans (Inter) · 48 px Bold · Left · Line 1.25 · Track 0 · #F2F2F4 · “New text”');
   });
 
   it('uses automatic-name and no-text fallbacks while preserving custom font labels', () => {
@@ -45,6 +45,6 @@ describe('textLayerSetupSummary', () => {
       letterSpacing: Number.NaN,
       lineHeight: Number.NaN,
       name: 'Hero copy',
-    })).toBe('Hero copy · Text layer · Serif · 24 px Bold italic · Center · Line 1.25 · Track 0 · CURRENTCOLOR · "Studio headline with careful spac..."');
+    })).toBe('Hero copy · Text layer · Serif · 24 px Bold italic · Center · Line 1.25 · Track 0 · CURRENTCOLOR · “Studio headline with careful spacin…”');
   });
 });

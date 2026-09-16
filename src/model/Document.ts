@@ -121,13 +121,6 @@ export function withLutAsset(document: Document, asset: import('./LutAsset').Lut
   return bumpRevision({ ...document, lutAssets: Object.freeze(assets) });
 }
 
-export function withoutLutAsset(document: Document, assetId: string): Document {
-  if (!document.lutAssets[assetId]) return document;
-  const remaining = Object.assign(Object.create(null), document.lutAssets);
-  delete remaining[assetId];
-  return bumpRevision({ ...document, lutAssets: Object.freeze(remaining) });
-}
-
 /**
  * LUT bytes are document-owned only while an effect references their exact
  * local id. This is revision-neutral because callers have already made the

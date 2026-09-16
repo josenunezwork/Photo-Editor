@@ -210,7 +210,7 @@ describe('TextLayerDialog', () => {
     }));
 
     expect(screen.getByText(
-      'Hero · Text layer · Serif · 31 px Bold italic · Right · Line 1.35 · Track 2.5 · #12AB34 · "A headline"',
+      'Hero · Text layer · Serif · 31 px Bold italic · Right · Line 1.35 · Track 2.5 · #12AB34 · “A headline”',
     )).toBeTruthy();
   });
 

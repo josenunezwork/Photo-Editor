@@ -246,10 +246,6 @@ export function saveTextFile(fileName: string, text: string, type = 'text/plain;
   downloadBlob(new Blob([text], { type }), fileName);
 }
 
-export async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
-  return new Uint8Array(await blob.arrayBuffer());
-}
-
 export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const buffer = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buffer).set(bytes);

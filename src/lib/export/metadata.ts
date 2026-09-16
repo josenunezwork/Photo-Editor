@@ -1,3 +1,5 @@
+import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { concatenateBytes as concatenate } from '@/lib/bytes';
 import type { ExportFormat } from './encode';
 import { normalizeImageDpi, pixelsPerMeterFromDpi } from './resolution';
 
@@ -26,22 +28,8 @@ const EXPORT_METADATA_UTF8_LIMITS = Object.freeze({
   total: 11_264,
 });
 const EXPORT_METADATA_FIELDS = ['author', 'copyright', 'description'] as const;
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const XMP_APP1_IDENTIFIER = 'http://ns.adobe.com/xap/1.0/\0';
 const textEncoder = new TextEncoder();
-
-function concatenate(parts: readonly Uint8Array[]): Uint8Array {
-  const byteLength = parts.reduce((total, part) => total + part.byteLength, 0);
-  const bytes = new Uint8Array(byteLength);
-  let offset = 0;
-
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.byteLength;
-  }
-
-  return bytes;
-}
 
 function bytesStartWith(bytes: Uint8Array, expected: ArrayLike<number>, offset = 0): boolean {
   for (let index = 0; index < expected.length; index += 1) {

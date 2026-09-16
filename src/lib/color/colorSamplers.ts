@@ -1,4 +1,5 @@
 import { normalizeHexColor } from '@/lib/color/color';
+import { isRecord } from '@/lib/guards';
 
 export const PINNED_COLOR_SAMPLERS_STORAGE_KEY = 'gimpshop:pinnedColorSamplers';
 export const MAX_PINNED_COLOR_SAMPLERS = 24;
@@ -48,9 +49,7 @@ interface CreatePinnedColorSamplerOptions {
 }
 
 function objectRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
+  return isRecord(value) ? value : null;
 }
 
 function finiteInteger(value: unknown): number | null {

@@ -1,3 +1,4 @@
+import { retainedBufferBytes as sharedRetainedBufferBytes } from '@/lib/retainedBufferBytes';
 import {
   clamp01,
   createSelectionFromNormalizedMask,
@@ -137,28 +138,11 @@ export function nextSavedSelectionName(existing: readonly { readonly name: strin
  * lower bound, not the retained cost. `validateSavedSelection` copies any view
  * that does not own its buffer outright, which is what normally collapses the
  * two — but a record built elsewhere, or one over a resizable buffer that can
- * still grow after admission, must be billed at the allocation. Same rule and
- * same shape as `retainedSelectionBufferBytes` in `@/model/Selection`.
+ * still grow after admission, must be billed at the allocation. The charge
+ * itself is `retainedBufferBytes` in `@/lib/retainedBufferBytes`.
  */
 function retainedBufferBytes(data: Uint8Array): number {
-  const buffer = data.buffer;
-  const maxByteLength = intrinsicBufferMaxByteLength(ArrayBuffer.prototype, buffer)
-    ?? (typeof SharedArrayBuffer === 'undefined'
-      ? null
-      : intrinsicBufferMaxByteLength(SharedArrayBuffer.prototype, buffer));
-  const bytes = maxByteLength ?? buffer.byteLength;
-
-  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.MAX_SAFE_INTEGER;
-}
-
-function intrinsicBufferMaxByteLength(prototype: object, buffer: ArrayBufferLike): number | null {
-  try {
-    const getter = Object.getOwnPropertyDescriptor(prototype, 'maxByteLength')?.get;
-    const value = getter?.call(buffer);
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
-  } catch {
-    return null;
-  }
+  return sharedRetainedBufferBytes(data.buffer);
 }
 
 function chargeRetained(retained: Map<ArrayBufferLike, number>, records: readonly SavedSelection[]): void {

@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 import type { VectorContent } from './VectorContent';
@@ -244,53 +245,52 @@ export function parseTextCaps(value: unknown): TextCaps | undefined {
  * record states no usable override, so an empty style can never become a run.
  */
 function sanitizeTextRunStyle(value: unknown): TextRunStyle | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return undefined;
   }
 
-  const source = value as Record<string, unknown>;
   const style: {
     -readonly [K in keyof TextRunStyle]: TextRunStyle[K];
   } = {};
 
-  if (typeof source.fontFamily === 'string' && source.fontFamily.trim().length > 0) {
-    style.fontFamily = source.fontFamily;
+  if (typeof value.fontFamily === 'string' && value.fontFamily.trim().length > 0) {
+    style.fontFamily = value.fontFamily;
   }
-  if (typeof source.fontSize === 'number' && Number.isFinite(source.fontSize) && source.fontSize > 0) {
-    style.fontSize = source.fontSize;
+  if (typeof value.fontSize === 'number' && Number.isFinite(value.fontSize) && value.fontSize > 0) {
+    style.fontSize = value.fontSize;
   }
-  if (typeof source.color === 'string' && source.color.trim().length > 0) {
-    style.color = source.color;
+  if (typeof value.color === 'string' && value.color.trim().length > 0) {
+    style.color = value.color;
   }
-  if (typeof source.bold === 'boolean') {
-    style.bold = source.bold;
+  if (typeof value.bold === 'boolean') {
+    style.bold = value.bold;
   }
-  if (typeof source.italic === 'boolean') {
-    style.italic = source.italic;
+  if (typeof value.italic === 'boolean') {
+    style.italic = value.italic;
   }
-  if (typeof source.fontWeight === 'number' && Number.isFinite(source.fontWeight)) {
-    style.fontWeight = clampNumeric(source.fontWeight, 1, 1000);
+  if (typeof value.fontWeight === 'number' && Number.isFinite(value.fontWeight)) {
+    style.fontWeight = clampNumeric(value.fontWeight, 1, 1000);
   }
-  if (typeof source.fontStretch === 'number' && Number.isFinite(source.fontStretch)) {
-    style.fontStretch = clampNumeric(source.fontStretch, 50, 200);
+  if (typeof value.fontStretch === 'number' && Number.isFinite(value.fontStretch)) {
+    style.fontStretch = clampNumeric(value.fontStretch, 50, 200);
   }
-  if (typeof source.letterSpacing === 'number' && Number.isFinite(source.letterSpacing)) {
-    style.letterSpacing = source.letterSpacing;
+  if (typeof value.letterSpacing === 'number' && Number.isFinite(value.letterSpacing)) {
+    style.letterSpacing = value.letterSpacing;
   }
 
-  const baselineShift = boundedNumber(source.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX);
+  const baselineShift = boundedNumber(value.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX);
 
   if (baselineShift !== undefined) {
     style.baselineShift = baselineShift;
   }
-  if (typeof source.underline === 'boolean') {
-    style.underline = source.underline;
+  if (typeof value.underline === 'boolean') {
+    style.underline = value.underline;
   }
-  if (typeof source.strikethrough === 'boolean') {
-    style.strikethrough = source.strikethrough;
+  if (typeof value.strikethrough === 'boolean') {
+    style.strikethrough = value.strikethrough;
   }
 
-  const caps = parseTextCaps(source.caps);
+  const caps = parseTextCaps(value.caps);
 
   if (caps !== undefined) {
     style.caps = caps;
@@ -305,27 +305,26 @@ function sanitizeTextRunStyle(value: unknown): TextRunStyle | undefined {
  * style can never become a paragraph entry.
  */
 function sanitizeTextParagraphStyle(value: unknown): TextParagraphStyle | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return undefined;
   }
 
-  const source = value as Record<string, unknown>;
   const style: {
     -readonly [K in keyof TextParagraphStyle]: TextParagraphStyle[K];
   } = {};
-  const align = parseTextAlign(source.align);
+  const align = parseTextAlign(value.align);
 
   if (align !== undefined) {
     style.align = align;
   }
 
-  const spaceBefore = boundedNumber(source.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+  const spaceBefore = boundedNumber(value.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
 
   if (spaceBefore !== undefined) {
     style.spaceBefore = spaceBefore;
   }
 
-  const spaceAfter = boundedNumber(source.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+  const spaceAfter = boundedNumber(value.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
 
   if (spaceAfter !== undefined) {
     style.spaceAfter = spaceAfter;
@@ -333,7 +332,7 @@ function sanitizeTextParagraphStyle(value: unknown): TextParagraphStyle | undefi
 
   // Negative is a hanging indent, which is a real typographic form rather than a
   // malformed positive one.
-  const firstLineIndent = boundedNumber(source.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX);
+  const firstLineIndent = boundedNumber(value.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX);
 
   if (firstLineIndent !== undefined) {
     style.firstLineIndent = firstLineIndent;
@@ -496,13 +495,12 @@ export function normalizeTextRuns(content: string, runs: unknown): readonly Text
   const snapUp = (offset: number): number => { let value = offset; while (value < limit && !boundaries.has(value)) value += 1; return value; };
 
   for (const entry of runs) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+    if (!isRecord(entry)) {
       continue;
     }
 
-    const record = entry as Record<string, unknown>;
-    const rawStart = record.start;
-    const rawEnd = record.end;
+    const rawStart = entry.start;
+    const rawEnd = entry.end;
 
     if (typeof rawStart !== 'number' || typeof rawEnd !== 'number'
       || !Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) {
@@ -519,7 +517,7 @@ export function normalizeTextRuns(content: string, runs: unknown): readonly Text
       continue;
     }
 
-    const style = sanitizeTextRunStyle(record.style);
+    const style = sanitizeTextRunStyle(entry.style);
 
     if (!style) {
       continue;
@@ -593,12 +591,11 @@ export function normalizeTextParagraphs(content: string, paragraphs: unknown): r
   const candidates: TextParagraph[] = [];
 
   for (const entry of paragraphs) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+    if (!isRecord(entry)) {
       continue;
     }
 
-    const record = entry as Record<string, unknown>;
-    const index = record.index;
+    const index = entry.index;
 
     // Refused, not rounded and not clamped into range: a paragraph that does not
     // exist has no style, and inventing the nearest one that does would attach
@@ -607,7 +604,7 @@ export function normalizeTextParagraphs(content: string, paragraphs: unknown): r
       continue;
     }
 
-    const style = sanitizeTextParagraphStyle(record.style);
+    const style = sanitizeTextParagraphStyle(entry.style);
 
     if (!style) {
       continue;
@@ -662,43 +659,42 @@ export type TextTypographyDefaults = Partial<Pick<TextContent, typeof TEXT_TYPOG
  * pre-DT6a meaning (0 / false / 'none') applies.
  */
 export function parseTextTypographyDefaults(value: unknown): TextTypographyDefaults {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return {};
   }
 
-  const source = value as Record<string, unknown>;
   const defaults: { -readonly [K in keyof TextTypographyDefaults]: TextTypographyDefaults[K] } = {};
-  const baselineShift = boundedNumber(source.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX);
+  const baselineShift = boundedNumber(value.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX);
 
   if (baselineShift !== undefined) {
     defaults.baselineShift = baselineShift;
   }
-  if (typeof source.underline === 'boolean') {
-    defaults.underline = source.underline;
+  if (typeof value.underline === 'boolean') {
+    defaults.underline = value.underline;
   }
-  if (typeof source.strikethrough === 'boolean') {
-    defaults.strikethrough = source.strikethrough;
+  if (typeof value.strikethrough === 'boolean') {
+    defaults.strikethrough = value.strikethrough;
   }
 
-  const caps = parseTextCaps(source.caps);
+  const caps = parseTextCaps(value.caps);
 
   if (caps !== undefined) {
     defaults.caps = caps;
   }
 
-  const spaceBefore = boundedNumber(source.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+  const spaceBefore = boundedNumber(value.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
 
   if (spaceBefore !== undefined) {
     defaults.spaceBefore = spaceBefore;
   }
 
-  const spaceAfter = boundedNumber(source.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+  const spaceAfter = boundedNumber(value.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
 
   if (spaceAfter !== undefined) {
     defaults.spaceAfter = spaceAfter;
   }
 
-  const firstLineIndent = boundedNumber(source.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX);
+  const firstLineIndent = boundedNumber(value.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX);
 
   if (firstLineIndent !== undefined) {
     defaults.firstLineIndent = firstLineIndent;

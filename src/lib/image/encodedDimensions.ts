@@ -27,7 +27,8 @@ export interface AiExampleEncodedDimensions {
   width: number;
 }
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+/** The eight-byte PNG file signature every PNG stream opens with. */
+export const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const WEBP_RIFF = 'RIFF';
 const WEBP_MAGIC = 'WEBP';
 

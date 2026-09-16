@@ -1,3 +1,4 @@
+import { bufferMaxCapacityBytes } from '@/lib/retainedBufferBytes';
 import type { Document } from '@/model/Document';
 import { clamp01 } from '@/lib/mathUtils';
 
@@ -614,26 +615,14 @@ export function selectionRetainedBuffer(selection: Selection | null | undefined)
 
 /**
  * A resizable or growable backing store can expand after a history descriptor
- * is recorded. Its maximum capacity is therefore the only stable retained
- * allocation charge; fixed buffers report that same value as their byte size.
+ * is recorded, so the charge is its maximum capacity — see
+ * `@/lib/retainedBufferBytes`. Unlike the admission budgets there, this
+ * estimator reports the raw capacity: it informs a history size estimate and
+ * refuses nothing, so a nonsensical capacity must not become a safe-integer
+ * ceiling that would swamp the estimate.
  */
 function retainedSelectionBufferBytes(data: Float32Array): number {
-  const buffer = data.buffer;
-  const maxByteLength = intrinsicBufferMaxByteLength(ArrayBuffer.prototype, buffer)
-    ?? (typeof SharedArrayBuffer === 'undefined'
-      ? null
-      : intrinsicBufferMaxByteLength(SharedArrayBuffer.prototype, buffer));
-  return maxByteLength ?? buffer.byteLength;
-}
-
-function intrinsicBufferMaxByteLength(prototype: object, buffer: ArrayBufferLike): number | null {
-  try {
-    const getter = Object.getOwnPropertyDescriptor(prototype, 'maxByteLength')?.get;
-    const value = getter?.call(buffer);
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
-  } catch {
-    return null;
-  }
+  return bufferMaxCapacityBytes(data.buffer);
 }
 
 /**

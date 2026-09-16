@@ -1,3 +1,4 @@
+import { concatenateBytes as concatenate } from '@/lib/bytes';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './encode';
@@ -59,19 +60,6 @@ const textEncoder = new TextEncoder();
 
 function ascii(value: string): Uint8Array {
   return textEncoder.encode(value);
-}
-
-function concatenate(parts: readonly Uint8Array[]): Uint8Array {
-  const byteLength = parts.reduce((total, part) => total + part.byteLength, 0);
-  const bytes = new Uint8Array(byteLength);
-  let offset = 0;
-
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.byteLength;
-  }
-
-  return bytes;
 }
 
 function indirectObject(objectNumber: number, body: readonly Uint8Array[]): Uint8Array {
