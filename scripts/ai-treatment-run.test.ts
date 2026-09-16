@@ -1148,6 +1148,20 @@ describe('AI treatment external runner guards', () => {
     }
   }, 20_000);
 
+  it('sees the claimed port through the colourized banner CI makes Vite print', async () => {
+    // With `CI` set, Vite colourizes even on a pipe and the escape codes land
+    // inside the URL, which used to hide the ready line until the budget ran
+    // out. The startup wait must read what was printed, not how it was styled.
+    const child = new FakeViteChild();
+    const startup = startViteOnPort(5181, { spawn: () => child, startupTimeoutMs: 2_000 });
+    child.stdout.emit('data', Buffer.from(
+      '  \u001B[32m\u2192\u001B[39m  \u001B[1mLocal\u001B[22m:   '
+      + '\u001B[36mhttp://127.0.0.1:\u001B[1m5181\u001B[22m/\u001B[39m\n',
+    ));
+    await expect(startup).resolves.toMatchObject({ url: 'http://127.0.0.1:5181/' });
+    expect(child.signals).toEqual([]);
+  }, 10_000);
+
   it('rejects a spawn error without an unhandled child event or orphaned kill', async () => {
     const child = new FakeViteChild();
     const startup = startViteOnPort(5179, { spawn: () => child, startupTimeoutMs: 50 });
