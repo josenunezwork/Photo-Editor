@@ -69,6 +69,40 @@ import call-sites, mount boundaries, and callback order to this file. Mild margi
 whole-image op family (:5684–6411) and export/clipboard (:3752–4200, :4599–4878) — IMP4's own
 deferred-seams list; still priced above value.
 
+> **Addendum (2026-09-15, SHAPE1 lane S-A).** Two things left this file under §4. The
+> bottom-right **view bar** — its nine controls, its seven metas, its zoom-draft state and its two
+> callbacks — is now `src/ui/canvas/overlay/CanvasViewBar.tsx`, reading the store selectors it
+> always read and taking one prop (`onZoomReadout`, because the zoom readout is CanvasView-local
+> state rendered above the bar). The **corner's seat arithmetic** — the four bottom-right insets
+> that were declared in four files and related to each other only in a comment here — is now
+> `src/ui/canvas/overlay/canvasCornerSeats.ts`; `CANVAS_PEEK_INSET_VARIABLE` is declared there and
+> re-exported from this file under the name its scanner has always pinned, because a seat computed
+> at module scope cannot import it back without a boot-time cycle.
+>
+> **The reader set was found empirically, not by grep** (§4.2). `chmod 000` plus the whole unit
+> corpus failed **52 files**: 45 read this file as text and 7 import it (two unrelated
+> browser-dependent script suites failed for their own reasons, both at the base commit too). Grep
+> had named two readers of the bar, and those two were indeed the only ones pinning bar text —
+> but the same probe found a third pin the bar's move did not touch and the seats' move did:
+> `overlay/NotificationCenter.test.tsx`, which pinned the bell's seat as a source line. All three
+> were rewritten before code moved, each proven in two directions. The `SECTION MAP` comment in
+> the file names the nine readers it has always named; the empirical 52 is recorded here.
+>
+> **The win** (§4.5, never a line count): a lane can now own the view bar and the corner seats
+> without owning `CanvasView.tsx` — round 7 sent four separate changes through this file to touch
+> nine controls in one bar — and the four seats are constants with a test that reads their
+> arithmetic back and checks each seat clears the control below it in both pointer tiers. That
+> test also closed a standing UI-census overlap: the contextual strip's wide-viewport seat sat
+> inside the view bar on a coarse pointer, and it now takes the bell's row instead.
+>
+> Byte-identity was the acceptance bar: the bar's rendered subtree was captured from this file's
+> own JSX at the base commit, at both document states, and is asserted against the extracted
+> component's render (`CanvasViewBar.test.tsx`). The hook-call sequence of `CanvasView` lost
+> exactly one `useRef`, one `useState`, two `useCallback` — and, as §4.4 expects of a real
+> extraction rather than a prediction, the four `useEditorStore` selectors (`zoomTo`,
+> `toggleRulers`, `togglePixelGrid`, `toggleCompareEffects`) that no surviving line referenced.
+> Nothing was reordered and nothing was added.
+
 ### `src/ui/automation/AgentRunWorkspace.tsx` — mixed; core is the point
 The authority/orchestration spine: run state machine, every consent grant, checkpoint/revert/
 refund ledger, transports, and the promise-resolver bridges — ~63 useState + ~106 useRef and
