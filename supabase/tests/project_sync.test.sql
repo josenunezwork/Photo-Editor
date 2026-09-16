@@ -221,7 +221,7 @@ select set_config('gimpshop_test.begin_mismatch', public.begin_project_backup_wr
 ))::text, true);
 reset role;
 select is(current_setting('gimpshop_test.begin_one')::jsonb ->> 'outcome', 'ready', 'first explicit create is prepared');
-select like(
+select alike(
   current_setting('gimpshop_test.path_one'),
   '30000000-0000-4000-8000-000000000001/v2/alpha/%/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1/doc-one/%',
   'begin derives the immutable owner/generation/operation path'

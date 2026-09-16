@@ -304,7 +304,7 @@ select is(
   'create_or_reconcile',
   'first Checkout call reserves a provider attempt'
 );
-select like(
+select alike(
   (select server_idempotency_key from checkout_initial),
   'gimpshop-checkout-%',
   'Checkout idempotency is generated from the persisted attempt'
