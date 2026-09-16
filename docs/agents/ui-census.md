@@ -39,7 +39,7 @@ workspace, nine menus and nine dialogs. On each surface it counts:
 | --- | --- |
 | `tightInputs` | An input whose value is wider than its content box: the number the user needs is cut. |
 | `truncated` | Text with `text-overflow: ellipsis` that is actually being cut (`scrollWidth > clientWidth`). |
-| `clipped` | An interactive control whose rect escapes its nearest overflow ancestor. |
+| `clipped` | An interactive control whose rect escapes its nearest overflow ancestor. Each entry also carries `scrollable` (the ancestor really scrolls on the clipping axis, so the control is reachable by scrolling) and `host` (that ancestor's accessible name or class) — read both before calling a `clipped` entry unreachable. The counter itself does not distinguish the two. |
 | `unspaced` | A target under 24 px that also fails the spacing exception (a 24 px box on its centre touches another target). |
 | `lowContrast` | Visible text below AA (4.5, or 3 for large text) against its effective background. |
 | `unnamed` | A focusable control with no accessible name. |
