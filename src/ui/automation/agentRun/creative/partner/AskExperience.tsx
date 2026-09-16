@@ -77,12 +77,12 @@ export function AskExperience(props: AskExperienceProps) {
   const showMarkArea = Boolean(onMarkArea) && view.decision?.kind !== 'target';
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
-  // D9-1 in the column. The strip's predicate is the floor — work actually in flight — and the
-  // column adds the one thing the strip cannot show: a settled assignment, which Stop abandons
-  // (it revokes Keep and leaves the draft unkept). Before the first words there is no brief, no
-  // draft and nothing to stop, so the button sat live beside a correctly greyed Mark Area and
-  // taught that grey means unavailable while offering to stop nothing. Presentation only: no
-  // availability is widened and `assignmentLifecycle` is untouched.
+  // The strip's predicate is the floor — work actually in flight — and the column adds the one
+  // thing the strip cannot show: a settled assignment, which Stop abandons (it revokes Keep and
+  // leaves the draft unkept). `view.brief !== null` is what keeps Stop out of the empty state,
+  // where there is no brief, no draft and nothing to stop: a live Stop beside a correctly greyed
+  // Mark Area teaches that grey means unavailable. Presentation only: no availability is widened
+  // and `assignmentLifecycle` is untouched.
   const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
