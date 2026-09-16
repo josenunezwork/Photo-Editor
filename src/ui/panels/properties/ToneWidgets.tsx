@@ -453,12 +453,14 @@ export function HistogramStrip({ histogram }: { histogram: HistogramData | null 
     <div className="p-2">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <ToggleGroup
+          coarse="floor"
           items={HISTOGRAM_CHANNEL_ITEMS}
           label="Histogram channel"
           onValueChange={(value) => setChannel(value as CurveChannel | LevelsChannel)}
           value={channel}
         />
         <ToggleGroup
+          coarse="floor"
           items={[
             { value: 'lin', label: 'Lin', tooltip: 'Linear scale' },
             { value: 'log', label: 'Log', tooltip: 'Log scale — reveals detail hidden under tall spikes' },
