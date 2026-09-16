@@ -202,10 +202,17 @@ import type {
 //   1. Shared gesture policies         — Constants, pressure normalization, refusal gates, and brush defaults precede raster side effects.
 //   2. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
 //   3. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
-//   4. Input sub-hooks and contracts    — Global input, coordinate caching, state refs, and public ports keep frame-hot identities stable.
-//   5. Tool geometry and pixel helpers  — Selection, livewire, healing, hit-test, move, and guide helpers bound per-tool math and work limits.
+//   4. Interaction contracts            — Ports, the ring seam, the result surface, and the re-export of the three input sub-hooks.
+//   5. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
 //   6. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
-// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, nudgeListenerPhase.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, useCanvasInteraction.pressure.test.ts, sessionMachineWiring.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, nudgeListenerPhase.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, transformTouchExits.test.ts, useCanvasInteraction.pressure.test.ts, useCanvasInteraction.circleIt.test.ts, wandPreviewReadbackCache.test.ts, sessionMachineWiring.test.ts, ../manualDocumentGeometryHistory.test.ts, ../pixelOps/pickerSample.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts, @/lib/shell/toolHints.test.ts.
+// 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
+// useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
+// useCanvasInteractionState.ts (the last re-exported here under the name CanvasView imports);
+// §5's pure helpers are gestureGeometry.ts and ../pixelOps/strokeSamples.ts, both with direct
+// tests. A chmod-000 probe of this file failed 40 suites — 38 are real readers (13 repo-wide
+// walkers, 12 text readers named above plus this list's own additions, 11 importers) — so run the
+// probe, not grep, before moving anything else out.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Shared gesture policies ───────────────────────────────────────────────
@@ -999,7 +1006,7 @@ const liquifySessionMachine = createLayerSessionMachine<
   planFinish: () => ({ kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan: { status: 'unavailable' }, options: undefined }),
 });
 
-// ── 4. Input sub-hooks and contracts ─────────────────────────────────────────
+// ── 4. Interaction contracts ─────────────────────────────────────────────────
 
 export interface CanvasInteractionPorts {
   readonly state: CanvasInteractionState;
@@ -1124,7 +1131,7 @@ interface CachedWandPreview {
  */
 export { useCanvasInteractionState, type CanvasInteractionState };
 
-// ── 5. Tool geometry and pixel helpers ───────────────────────────────────────
+// ── 5. Tool session types ────────────────────────────────────────────────────
 
 /**
  * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
