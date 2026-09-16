@@ -115,11 +115,6 @@ export function isAiTreatmentCapabilityGapError(value: unknown): value is AiTrea
     || (isRecord(value) && value.code === 'capability-gap');
 }
 
-/**
- * Closed, browser-safe terminal outcomes for the local-only companion. These
- * codes intentionally describe the route state, never provider prose or the
- * submitted goal/images.
- */
 /** @deprecated Use LocalPlanningFailureCode. */
 export type AiTreatmentCompanionFailureCode = LocalPlanningFailureCode;
 

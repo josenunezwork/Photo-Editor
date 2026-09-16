@@ -1,42 +1,17 @@
 /**
- * The seam where DT2's council plugs into the quality lab (DT8).
+ * The seam where a candidate source plugs into the quality lab.
  *
- * ## Why the lab does not import the council today
+ * `LabCandidateSourceV1` is the whole contract a corpus must satisfy;
+ * `labCorpusSourceV1` is the hand-authored implementation the gate runs today.
+ * A source is pure over committed data — cassettes only, never a provider call.
+ * `assertLabCandidateSourceV1` verifies determinism by asking twice; it cannot
+ * see a network call, so offline-ness stays a contract stated in words. A live
+ * call inside a scored path destroys the determinism the gate's verdict rests
+ * on, whether or not it succeeds.
  *
- * DT8 was built while DT2 was live in `studio/council/**`. A gate whose verdict
- * depends on another lane's in-flight modules — and on cassette fixtures that do
- * not exist yet — is a gate that goes red for reasons that have nothing to do
- * with quality, and a red build nobody believes is worse than no build at all.
- *
- * So the corpus is hand-authored (`labCorpus.ts`) and the scorecard says exactly
- * what that means: it measures **the compiler and the evaluators over a fixed set
- * of designs**, not whether a model proposes good ones.
- *
- * ## What this module is
- *
- * A port, not a stub. `LabCandidateSourceV1` is the whole contract a council-fed
- * corpus has to satisfy, `assertLabCandidateSourceV1` is the check that a source
- * actually satisfies it, and `labCorpusSourceV1` is the hand-authored
- * implementation the gate runs today. When DT2's cassettes land, the work is:
- *
- *   1. Write a `LabCandidateSourceV1` that replays recorded council responses
- *      into `DesignCandidateSpecV2` records. It must be offline, deterministic,
- *      and free of any provider call — `assertLabCandidateSourceV1` checks the
- *      determinism directly, by asking twice and comparing.
- *   2. Pass it to `runDesignLabV1`. Nothing in the scorecard, the baseline, the
- *      regression gate or the blind-review export changes shape.
- *   3. Re-baseline once, with the written reason, in the same commit — and drop
- *      the "council is not in this loop" line from the scorecard header, because
- *      it will no longer be true.
- *
- * The one thing that must NOT happen at step 1 is a live provider call. The
- * lab's determinism is the reason anyone would trust a red build, and a network
- * round trip inside a scored path destroys it whether or not it happens to
- * succeed. `assertLabCandidateSourceV1` cannot detect a network call; it can only
- * detect the non-determinism one produces, which is why the contract below says
- * "cassettes only" in words as well.
- *
- * Pure: no capability, no I/O, no clock, no network.
+ * Swapping in a cassette-backed source changes nothing downstream, and needs
+ * one re-baseline with a written reason plus dropping the scorecard header's
+ * "council is not in this loop" line. See `.codex/dt8-quality-lab.md`.
  */
 import { buildDesignLabCorpusV1, type LabBoardV1 } from './labCorpus';
 

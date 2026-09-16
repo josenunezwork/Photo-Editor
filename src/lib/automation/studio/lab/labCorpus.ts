@@ -1,32 +1,24 @@
 /**
- * The offline design-eval corpus (DT8).
+ * The offline design-eval corpus.
  *
  * Thirty-two candidates across eight boards, six deliverable classes, and five
  * awkward cases that are in the corpus **on purpose**: very long copy, a
  * one-colour brand, a reference set that contradicts itself, a brief with no
  * image, and required copy that cannot fit. An eval set made only of the cases a
- * system handles is a set that cannot tell you when the system got worse.
+ * system handles cannot tell you when the system got worse.
  *
- * ## What a "case" is here, and what it is not
+ * A case is a `{ brief, brand kit, reference facts, specification }` tuple whose
+ * specification is authored here rather than produced by the council in
+ * `studio/council/`, so the scorecard measures the **compiler and the evaluators
+ * over a fixed set of designs** and not whether a model proposes good ones — the
+ * scorecard header says so. `labCouncilSeam.ts` is where a council-fed source
+ * plugs in, and nothing in the scorecard, the baseline or the blind-review
+ * export changes when it does.
  *
- * A case is a `{ brief, brand kit, reference facts, specification }` tuple. The
- * specification is authored in this file rather than produced by DT2's council,
- * for one stated reason: DT2 is a live lane, and a corpus that imported it would
- * make this gate's verdict depend on another lane's in-flight code and on
- * cassette fixtures that do not exist yet. `labCouncilSeam.ts` is where that
- * plugs in, and the seam is designed so nothing in the scorecard, the baseline
- * or the blind-review export changes when it does.
- *
- * So the scorecard measures the **compiler and the evaluators over a fixed set
- * of designs**, which is exactly the regression surface DT8 was asked to track.
- * It does not measure whether a model proposes good designs. The scorecard
- * header says so.
- *
- * ## Determinism
- *
- * Every digest is `labDigestV1(label)`; every reference raster is a closed-form
- * function of its coordinates. No `Math.random`, no clock, no network, no
- * filesystem. The corpus is a value.
+ * Every digest is `labDigestV1(label)` and every reference raster is a
+ * closed-form function of its coordinates: no `Math.random`, no clock, no
+ * network, no filesystem. A corpus that stops being a value makes the gate's
+ * verdict unreproducible. See `.codex/dt8-quality-lab.md`.
  *
  * Pure: no capability, no I/O, no clock.
  */

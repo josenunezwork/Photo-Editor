@@ -252,16 +252,6 @@ export const AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA = {
 } as const;
 
 /**
- * Commands that can be completed without opening their dialog, keyed by the
- * pinned command id.
- *
- * Keyed by id rather than declared at the menu-item definition site because the
- * id is itself pinned (`editorCommandCatalogPin.ts`): a menu label can be
- * renamed, an id cannot. One closed table also means the whole set of commands
- * an automation caller may drive headlessly is auditable in one place, and the
- * default — for every other command in the catalog — remains "no".
- */
-/**
  * Derived, never hand-copied: the automation enum for a dialog-backed parameter
  * is the dialog's own option list.
  *
@@ -277,6 +267,16 @@ const COLOR_RANGE_MODE_VALUES: readonly string[] = Object.freeze(
   COLOR_RANGE_MODE_OPTIONS.map((option) => option.value),
 );
 
+/**
+ * Commands that can be completed without opening their dialog, keyed by the
+ * pinned command id.
+ *
+ * Keyed by id rather than declared at the menu-item definition site because the
+ * id is itself pinned (`editorCommandCatalogPin.ts`): a menu label can be
+ * renamed, an id cannot. One closed table also means the whole set of commands
+ * an automation caller may drive headlessly is auditable in one place, and the
+ * default — for every other command in the catalog — remains "no".
+ */
 export const EDITOR_COMMAND_PARAMETERS_V1: Readonly<Record<string, readonly EditorCommandParamSpec[]>> = Object.freeze({
   // Image ▸ the 21 parameterised photo actions (IMP32), derived from the same descriptor table the
   // dialog renders from — never hand-transcribed, for the reason stated above. Giving those filters
