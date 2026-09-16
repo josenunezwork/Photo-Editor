@@ -1,5 +1,5 @@
 /**
- * Provider-free local planner for Agent Run (IMP15 lane E).
+ * Provider-free local planner for Agent Run.
  *
  * `planLocalTurn` plays the role the Gemini provider plays — one bounded
  * proposal per turn — as a pure, deterministic state machine over the same

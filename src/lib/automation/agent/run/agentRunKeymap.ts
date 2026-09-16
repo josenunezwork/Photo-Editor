@@ -12,25 +12,24 @@
  * a context where its action is unavailable: the resolver returns `null` rather
  * than an action the surface would then reject.
  *
- * ## Editor-keymap collision check (2026-08-05)
- *
+ * ## Editor-keymap collision check
  * The dock is already fenced off from the global editor keymap:
- * `shouldIgnoreGlobalEditorKeymapEvent` (`src/lib/shell/keymap.ts`) returns the whole
- * event to automation UI for any target inside
- * `[data-automation-workspace-host]`, which the Agent Run `<section>` sets. So a
+ * `shouldIgnoreGlobalEditorKeymapEvent` (`src/lib/shell/keymap.ts`) returns the
+ * whole event to automation UI for any target inside
+ * `[data-automation-workspace-host]`, which the Agent Run `<section>` sets, so a
  * binding here cannot mutate the editor document. It can still *shadow* a
- * shortcut a user expects, so every key below was checked against `SHORTCUTS`
- * and `TOOL_SHORTCUTS` in `src/lib/shell/keymap.ts` and the palette catalog in
+ * shortcut a user expects, so every key below is checked against `SHORTCUTS` and
+ * `TOOL_SHORTCUTS` in `src/lib/shell/keymap.ts` and the palette catalog in
  * `src/lib/command/commandPalette.ts`:
  *
  * - `Alt`/`Option` chords are unclaimed everywhere — the global keymap returns
  *   early on `event.altKey`, and no tool or palette entry uses Alt.
- * - `Cmd/Ctrl+Enter` is unclaimed by the editor, the palette, and the browser.
- *   It is claimed **twice** in this table on purpose (IMP35, ux lens #2): the
- *   chord names the current primary pipeline action, so it approves while a
- *   proposal is pending and otherwise prepares the exact preview when that is
- *   the next step. Table order is the precedence; the resolver walks past a
- *   binding whose gate is closed instead of refusing the chord outright.
+ * - `Cmd/Ctrl+Enter` is unclaimed by the editor, the palette, and the browser,
+ *   and is claimed **twice** in this table on purpose: the chord names the
+ *   current primary pipeline action, so it approves while a proposal is pending
+ *   and otherwise prepares the exact preview. Table order is the precedence; the
+ *   resolver walks past a binding whose gate is closed rather than refusing the
+ *   chord outright.
  * - `?` (`SHORTCUTS.keyboardShortcuts`) is deliberately **not** rebound here:
  *   the cheat sheet uses `Alt+K` so that `?` keeps its one global meaning.
  * - `Escape` is claimed globally only for zen/compare/solo, all of which the

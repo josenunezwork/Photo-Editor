@@ -5,12 +5,12 @@
  * proven mutations into a reusable `AutomationRecipe` draft, or refuses with
  * closed coded reasons naming exactly which committed edits blocked it.
  *
- * The mint grants nothing. Its output is an ordinary automation recipe draft:
- * queueing it against a project goes through the exact same human-consented
- * project-batch flow as any hand-written recipe (project review, target
+ * The mint grants nothing. Its output is an ordinary automation recipe draft, so
+ * queueing it against a project goes through the same human-consented
+ * project-batch flow as any hand-written recipe — project review, target
  * selection, test-photo canary, explicit queue gesture, and
- * `assertProjectBatchActionPolicy` / `validateAutomationRecipe` at every
- * enqueue). Nothing here submits, schedules, or executes anything.
+ * `assertProjectBatchActionPolicy` / `validateAutomationRecipe` at every enqueue.
+ * Nothing here submits, schedules, or executes anything.
  *
  * ## The closed expressibility check
  * Each committed mutation must map onto an existing `AutomationRecipeStep`
@@ -40,14 +40,13 @@
  * them. Emission is all-or-nothing — a recipe that silently drops a committed
  * edit would claim to replay a result it does not produce.
  *
- * ## Provenance (the `ai-treatment-plan-v1` idiom, recipe-schema edition)
- * The minted draft carries a versioned mint marker in fields the recipe
- * schema already owns: the closed `agent-run-recipe-mint-v1` tag plus a fixed
- * name/description naming the reviewed interactive origin. The durable Jobs
+ * ## Provenance
+ * The minted draft carries the closed `agent-run-recipe-mint-v1` tag plus a
+ * fixed name/description naming its reviewed interactive origin. The marker
+ * rides `tags`/`description` rather than a new field because the durable Jobs
  * snapshot decoder (`decodeRecipeSnapshot`) canonicalizes recipes against the
- * closed schema, so the marker deliberately rides `tags`/`description` — the
- * same channel the Jobs view model already reads for `ai-treatment` — rather
- * than a new field. No goal text, document identity, layer identity, or image
+ * closed schema, and that is the channel the Jobs view model already reads for
+ * `ai-treatment`. No goal text, document identity, layer identity, or image
  * bytes enter the recipe beyond what the recipe schema already carries.
  */
 import {

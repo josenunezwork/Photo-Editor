@@ -2,11 +2,11 @@
  * Agent Run burndown — a pure projection from live telemetry to a bounded
  * view-model for the in-run budget HUD.
  *
- * The recorder in `agentRunTelemetry` already counts what a run has spent
- * (turns, mutation authority, visual observations) and how long the device has
- * waited on the provider. What it does not do is say how close any of those is
- * to its ceiling, so a run reads as healthy right up until dispatch refuses it
- * with `budget-exhausted`. This module turns those raw counts into one frozen
+ * `agentRunTelemetry` counts what a run has spent (turns, mutation authority,
+ * visual observations) and how long the device has waited on the provider, but
+ * not how close any of those is to its ceiling — so without this projection a
+ * run reads as healthy right up until dispatch refuses it with
+ * `budget-exhausted`. This module turns those raw counts into one frozen
  * {@link AgentRunBurndownV1}: one axis per budgeted resource with an integer
  * basis-point fraction and a closed pressure level, plus a single overall
  * pressure.

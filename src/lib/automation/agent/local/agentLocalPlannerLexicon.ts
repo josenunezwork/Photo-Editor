@@ -1,5 +1,5 @@
 /**
- * Closed goal lexicon for the provider-free local planner (IMP15 lane E).
+ * Closed goal lexicon for the provider-free local planner.
  *
  * This module is DATA plus two pure functions: a whole-word goal matcher and a
  * bounded proposal builder. It performs no I/O, reads no DOM, and calls no

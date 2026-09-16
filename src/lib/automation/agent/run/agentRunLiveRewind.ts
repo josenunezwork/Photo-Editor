@@ -26,18 +26,17 @@
  *     automation execution gate, which this module cannot see and therefore
  *     demands as an input.
  *
- * Pure: DOM-free, React-free, store-free, I/O-free, clock-free. It consumes
- * the same plain data the workspace already derives for the terminal planner,
- * plus the marks the provenance writer produced. Every uncertain state is a
- * coded refusal from the closed vocabulary below — never a guess, never a
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock. It
+ * consumes the same plain data the workspace already derives for the terminal
+ * planner, plus the marks the provenance writer produced. Every uncertain state
+ * is a coded refusal from the closed vocabulary below — never a guess, never a
  * repair, and never a partial undo left half-applied.
  *
- * ## What this module cannot do
- * It cannot execute. `planAgentRunLiveRewindV1` returns an opaque, one-use
- * token, and the token is the only thing `admitAgentRunLiveRewindStepV1` will
- * act on. A caller cannot hand-build a successful proof: the token registry is
- * module-private, tokens are consumed on settlement, and a token minted for
- * one checkpoint index is meaningless at another.
+ * It cannot execute: `planAgentRunLiveRewindV1` returns an opaque, one-use
+ * token, and that token is the only thing `admitAgentRunLiveRewindStepV1` acts
+ * on. A caller cannot hand-build a successful proof — the token registry is
+ * module-private, tokens are consumed on settlement, and a token minted for one
+ * checkpoint index is meaningless at another.
  *
  * ## What a successful rewind means
  * Instant ends. A rewind is the operator saying the window was wrong, so the

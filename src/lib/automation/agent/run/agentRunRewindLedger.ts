@@ -7,25 +7,19 @@ import type {
 } from './agentRunRollback';
 
 /**
- * The persisted checkpoint ledger for one finished Interactive Agent Run
- * (IMP18 lane D): the codec, plus the rehydration proof that decides whether a
- * ledger read back from the local-only history database may stand in for the
- * live witnessed rollback context.
- *
- * This module is DOM-free, React-free, store-free, and I/O-free. It mints one
- * page-session nonce and otherwise consumes only plain data.
+ * The persisted checkpoint ledger for one finished Interactive Agent Run: the
+ * codec, plus the rehydration proof that decides whether a ledger read back from
+ * the local-only history database may stand in for the live witnessed rollback
+ * context. Pure apart from one minted page-session nonce: no DOM, no React, no
+ * storage, no I/O, no clock.
  *
  * ## Scope, stated honestly
- * A page reload cannot execute a rewind and this module does not pretend
- * otherwise. `Command` is a closure over GPU resources
- * (`src/state/history.ts`), never serialized, and `sessionRecovery` restores no
- * history stacks — after a reload the undo stack is empty and there is nothing
- * to press. What a persisted ledger buys is the case that actually loses the
- * offer today: the Automation panel is collapsed (and therefore the workspace
- * unmounted) while the document and its native History stack are completely
- * intact. So the ledger survives **workspace unmount, panel collapse, and
- * document-tab switches within one page session**, and refuses with a coded
- * reason after a real page reload.
+ * A page reload cannot execute a rewind, and this module does not pretend
+ * otherwise: `Command` is a closure over GPU resources (`src/state/history.ts`),
+ * never serialized, and `sessionRecovery` restores no history stacks. The
+ * ledger survives **workspace unmount, panel collapse, and document-tab switches
+ * within one page session** — the case that actually loses the offer — and
+ * refuses with a coded reason after a real reload.
  *
  * ## A rehydrated proof is strictly weaker, and says so
  * The live proof compares the exact document object by reference. That object
