@@ -1,49 +1,40 @@
 /**
- * The lab's deterministic software rasterizer (DT8).
+ * The lab's deterministic software rasterizer.
  *
- * ## Why this module exists at all
+ * The lab drives the pure compiler — `compileDesignCandidateV2`, where every
+ * colour, font, size, frame and refusal lives — and rasterizes the resulting
+ * `DesignMaterializationPlanV2` here. The shipped preparer cannot be used
+ * offline: `renderTextToPixels` needs `document.createElement` and
+ * `renderVectorToPixels` returns an all-zero buffer without a DOM and says
+ * nothing about it, so a corpus that called it would score a black rectangle
+ * and report a contrast ratio for it.
  *
- * DT3's evaluators read pixels and nothing else. DT1's preparer produces those
- * pixels through `renderTextToPixels` (which needs `document.createElement`)
- * and `renderVectorToPixels` (which returns an all-zero buffer with no DOM, and
- * says nothing about it). An offline corpus that called the preparer would score
- * a black rectangle and report a contrast ratio for it.
+ * What that costs, because it bounds every number printed from a lab run:
  *
- * So the lab drives the *compiler* — `compileDesignCandidateV2`, which is pure
- * and is where every colour, font, size, frame and refusal actually lives — and
- * rasterizes the resulting `DesignMaterializationPlanV2` here.
- *
- * ## What that costs, stated once, because it bounds every printed number
- *
- * - **Refusals in the scorecard are DT1's.** Every compile refusal came out of
- *   the shipped compiler. This module's own refusals are counted separately and
- *   never merged into that number.
- * - **Line breaking is the shipped wrapper's.** `resolveTextEditingLayout` takes
- *   an injected measurer, so the lab supplies advances (`labTextMetrics.ts`) and
- *   the real wrapper does the wrapping, the auto-fit search and the `maxLines`
- *   clamp. Only glyph *advances* are modelled.
+ * - **Refusals in the scorecard are the compiler's.** This module's own
+ *   refusals are counted separately and never merged into that number.
+ * - **Line breaking is the shipped wrapper's.** `resolveTextEditingLayout`
+ *   takes an injected measurer, so the lab supplies advances
+ *   (`labTextMetrics.ts`) and the real wrapper does the wrapping, the auto-fit
+ *   search and the `maxLines` clamp. Only glyph *advances* are modelled.
  * - **Glyph shapes are a coverage model, not outlines.** Ink is painted as
  *   per-character stems over a cap/x-height/descender band at a weight-derived
  *   stem ratio. Contrast is measured between real composited ink and real
  *   composited ground, at modelled glyph coverage.
- * - **Edges are aliased.** Shapes are point-sampled at pixel centres. An
- *   antialiased edge would change edge-density numbers by an amount nobody has
- *   measured, so the lab does the plain thing and says so.
+ * - **Edges are aliased.** Shapes are point-sampled at pixel centres; an
+ *   antialiased edge would move edge-density numbers by an unmeasured amount.
  * - **The treatment layer is not rasterized.** A document-wide adjustment needs
- *   the GPU op graph. Candidates carrying one are counted and the count is
- *   printed beside the contrast numbers, so a reader can see how many results a
- *   treatment could have moved.
+ *   the GPU op graph, so candidates carrying one are counted and the count is
+ *   printed beside the contrast numbers.
  * - **Only the four sRGB-space blend modes are implemented.** `multiply`,
  *   `darken`, `lighten` and `normal` are `blendSpace: 0` in
- *   `src/engine/blendModes.ts`, so their CPU form is exactly the shader's.
- *   `screen`, `overlay`, `soft-light` and `hard-light` are `blendSpace: 1` and
- *   would need the compositor's linear-space family mixing to be faithful;
- *   guessing at them would silently move every contrast number in the run. They
- *   are REFUSED, by name, and counted.
- * - **Paper is opaque white.** A `background: {kind:'none'}` spec has no ground,
- *   and a `DesignRenderSampleV1` must be an opaque composite.
- *   `LAB_PAPER_COLOR_V1` is a stated lab convention, not a value any spec
- *   authored.
+ *   `src/engine/blendModes.ts`, so their CPU form is exactly the shader's. The
+ *   `blendSpace: 1` modes would need the compositor's linear-space family
+ *   mixing to be faithful and guessing at them would silently move every
+ *   contrast number in the run, so they are REFUSED, by name, and counted.
+ * - **Paper is opaque white.** A `background: {kind:'none'}` spec has no ground
+ *   and a `DesignRenderSampleV1` must be an opaque composite;
+ *   `LAB_PAPER_COLOR_V1` is a stated lab convention, not an authored value.
  *
  * Pure: no capability, no I/O, no clock, no randomness, no network.
  */

@@ -1,46 +1,32 @@
 /**
  * The closed grammar one council role replies in, and the harness-owned
- * composition that turns it into a `DesignCandidateSpecV2` (DT2).
+ * composition that turns it into a `DesignCandidateSpecV2`.
  *
- * ## Why a reply is not simply a specification
+ * Seven of a specification's fields are *identity*, not design: `version`,
+ * `kind`, `briefDigest`, `brandKitDigest`, `referenceBoardDigest`, `source` and
+ * `directionDigest` are each a sha-256 over a local artifact or a constant
+ * naming the grammar, so a model cannot know them and must not author them. A
+ * reply therefore carries a **body** — the specification minus those seven —
+ * and the harness composes `{...bindings, ...body}` and parses the result with
+ * the *pinned* `parseDesignCandidateSpecV2`. Nothing is corrected: a body that
+ * names a binding field is REFUSED rather than stripped, so "the model tried to
+ * author its own briefDigest" surfaces as a refusal, not a silent overwrite.
  *
- * A `DesignCandidateSpecV2` carries seven fields that are *identity*, not
- * design: `version`, `kind`, `briefDigest`, `brandKitDigest`,
- * `referenceBoardDigest`, `source` and `directionDigest`. Every one of them is
- * a sha-256 over a local artifact, or a constant naming the grammar. A model
- * cannot know them and must not author them.
- *
- * So a reply carries a **body** — the specification minus those seven — and the
- * harness composes `{...bindings, ...body}` and parses the result with the
- * *pinned* `parseDesignCandidateSpecV2`. Nothing is corrected: a body that names
- * a binding field is REFUSED rather than stripped, so "the model tried to author
- * its own briefDigest" surfaces as a refusal instead of a silent overwrite. The
- * harness supplies only what the harness alone can know, and refuses any attempt
- * to supply it twice.
- *
- * ## Why the direction stub carries no title
- *
- * `directionDigest` is a binding, so it has to exist before the body is composed
- * and therefore before the reply is parsed. It is the digest of a **direction
- * stub**: `role`, `mandate`, `briefDigest` — all three known before the call is
- * made. An earlier draft of this lane put the model's `title` in the stub, and
- * that is wrong twice over.
- *
- * The first reason is mechanical. `requireStructuredOutputV1` classifies a reply
- * synchronously, and a parser that has to await a digest cannot throw inside
- * that classification — its rejection would arrive after the single corrective
- * re-ask had already been declined, so the most likely failure of all (an
- * invalid specification) would never earn the retry the whole retry contract
- * exists for. Everything that can refuse therefore refuses synchronously, and
- * `specDigest` — a hash of an already-valid specification, which cannot fail —
- * is computed afterwards by `sealDesignCouncilDirectionV2`.
- *
- * The second is about meaning. With the title in the stub, the corrective re-ask
- * would bind the retried specification to a *different* direction identity
- * whenever the model reworded its own title, so "the same direction, fixed"
- * and "a different direction" would be indistinguishable. The identity of a
- * council direction is which role was asked what about which brief; the title is
- * how that role named it, and it rides on the record rather than in its digest.
+ * `directionDigest` is a binding, so it exists before the reply is parsed. It
+ * digests a direction **stub** — `role`, `mandate`, `briefDigest`, all known
+ * before the call — and deliberately not the model's `title`, for two reasons.
+ * Mechanically, `requireStructuredOutputV1` classifies a reply synchronously
+ * and a parser that had to await a digest could not throw inside that
+ * classification: its rejection would arrive after the single corrective
+ * re-ask had been declined, so the likeliest failure of all — an invalid
+ * specification — would never earn the retry the retry contract exists for.
+ * Everything that can refuse refuses synchronously, and `specDigest`, a hash of
+ * an already-valid specification, is computed afterwards by
+ * `sealDesignCouncilDirectionV2`. In meaning, a title in the stub would bind a
+ * retried specification to a different direction identity whenever the model
+ * reworded its own title, making "the same direction, fixed" and "a different
+ * direction" indistinguishable. A direction's identity is which role was asked
+ * what about which brief; the title rides on the record, not in its digest.
  *
  * Authority: none. This module parses, digests and refuses. It never calls a
  * provider, never renders, never grades and never writes storage (ADR 0041).

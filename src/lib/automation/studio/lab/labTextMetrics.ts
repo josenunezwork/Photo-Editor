@@ -1,31 +1,17 @@
 /**
- * The lab's font model (DT8).
+ * The lab's font model — deterministic advance widths for an offline corpus,
+ * supplied to `resolveTextEditingLayout`'s injected measurer. The shipped
+ * wrapper still does the line breaking, the auto-fit search and the `maxLines`
+ * clamp; only advances come from here.
  *
- * `resolveTextEditingLayout` — the shipped wrapper that does the line breaking,
- * the auto-fit search and the `maxLines` clamp — takes its measurer as a
- * parameter. So an offline lab does not have to reimplement text layout: it has
- * to supply advances. That is the whole of this module.
- *
- * **What this is not.** It is not a font. It has no kerning table, no hinting,
- * no ligatures and no real glyph outlines, and the absolute pixel widths it
- * returns are not the widths a browser will produce for the same string in the
- * same family. What it is, exactly:
- *
- * - **Deterministic.** The same string in the same style is the same width
- *   forever, on every machine, with no font files installed. A quality gate that
- *   changed its verdict because a CI box lacked Georgia would be worthless.
- * - **Differentiating.** The five metric classes below have genuinely different
- *   advance widths and x-heights, so a spec that picks a condensed grotesque and
- *   one that picks a wide serif do not wrap identically. A single flat advance
- *   would make every typographic choice invisible to the corpus, which would
- *   make the corpus useless for the thing it exists to measure.
- * - **Monotone in the ways that matter.** Wider class ⇒ wider line ⇒ more wraps.
- *   Heavier weight ⇒ thicker stem ⇒ more ink. A candidate that overflows in the
- *   model is a candidate whose copy is genuinely long for its box.
- *
- * Any absolute typographic number the scorecard prints is therefore "in the lab
- * font model", and the scorecard header says so. Comparisons *between* runs and
- * *between* candidates are what the model supports.
+ * Not a font: no kerning, hinting, ligatures or outlines, and the absolute
+ * widths are not a browser's. The five metric classes separate in the direction
+ * real faces separate, so between-run and between-candidate comparisons hold
+ * and absolute numbers do not — every number printed from it is "in the lab
+ * font model", and the scorecard header says so. A flat advance would make
+ * every typographic choice invisible to the corpus it exists to measure, and a
+ * model that read installed fonts would change its verdict on a CI box without
+ * Georgia. See `.codex/dt8-quality-lab.md`.
  *
  * Pure: no capability, no I/O, no clock, no randomness.
  */
@@ -66,9 +52,9 @@ export interface LabFontMetricV1 {
  * x-height is famously large (0.48 em) against a narrower advance; a monospace
  * has one advance for every character by definition.
  *
- * They are approximations of real faces, chosen so the classes separate in the
- * direction real faces separate. They are NOT measurements of the installed
- * fonts, and this comment is the only place that claim is made or denied.
+ * They approximate representative faces, chosen so the classes separate in the
+ * direction real faces separate; they are not measurements of any installed
+ * font.
  */
 export const LAB_FONT_METRICS_V1: Readonly<Record<LabFontClassV1, LabFontMetricV1>> = Object.freeze({
   grotesque: Object.freeze({ meanAdvanceEm: 0.512, spaceAdvanceEm: 0.278, capHeightEm: 0.717, xHeightEm: 0.523, ascenderEm: 0.041, descenderEm: 0.212, stemEm: 0.084 }),
@@ -104,23 +90,15 @@ export const LAB_FONT_CLASS_BY_CATALOG_V1: Readonly<Record<DesignFontCatalogIdV2
 
 /**
  * A compiled plan carries a resolved CSS font *stack*, not a catalog id, so the
- * measurer has to classify a string like `'Inter, system-ui, sans-serif'`.
+ * measurer has to classify e.g. `'Inter, system-ui, sans-serif'`. Two rules:
  *
- * Two rules, both of which an earlier draft of this module got wrong in a way
- * that silently invalidated every typographic number it produced:
- *
- * 1. **Classify by the FIRST family that is recognised, walking the stack in
- *    order.** A substring search over the whole stack finds whichever needle
- *    appears earliest in this table, not whichever family the browser would
- *    actually use — so `'Inter, system-ui, sans-serif'` came back `humanist`
- *    because `system-ui` sits above `inter` here.
- * 2. **`sans-serif` must be tested before `serif`, because it CONTAINS it.**
- *    With the generic keywords in the other order, every stack ending in the
- *    near-universal `sans-serif` fallback classified as a serif. That is not a
- *    rounding error: it made the grotesque, humanist and wide-sans classes
- *    unreachable for the entire shipped catalog, and the module's claim to
- *    "separate in the direction real faces separate" was false for every
- *    candidate in the corpus while every test stayed green.
+ * 1. Classify by the FIRST recognised family, walking the stack in order — a
+ *    substring search over the whole stack finds whichever needle appears
+ *    earliest in this table, which is not what the browser would pick.
+ * 2. `sans-serif` is tested before `serif`, because it CONTAINS it. Reversed,
+ *    every stack ending in the near-universal `sans-serif` fallback classifies
+ *    as a serif, which makes the grotesque, humanist and wide-sans classes
+ *    unreachable for the whole catalog while every test stays green.
  *
  * Generic keywords sit last so a named family always wins over the fallback it
  * is followed by.
@@ -326,26 +304,21 @@ export function createLabTextMeasurerV1(): LabTextMeasurerV1 {
 }
 
 /**
- * How wide the rasterizer paints one character's ink, in pixels.
+ * How wide the rasterizer paints one character's ink, in pixels: the
+ * character's TOTAL ink as one solid bar of equivalent area,
+ * `LAB_GLYPH_INK_FACTOR_V1` stems wide.
  *
- * NOT one stem. A lowercase `n` is two stems and an arch; an `o` is a closed
- * bowl. Painting a single stem per character models roughly 17 % ink coverage
- * over the x-height band, where real Latin lowercase runs nearer 35 %, and that
- * gap is not cosmetic: it is measured directly by DT3's `small-size-legibility`
- * evaluator, which asks how much contrast survives a 4x and an 8x downsample.
- * Under-inking by half makes every candidate lose that contrast and reports a
- * concern about the model rather than about the design.
+ * NOT one stem. A lowercase `n` is two stems and an arch, an `o` a closed bowl,
+ * so one stem per character models ~17 % coverage over the x-height band where
+ * real Latin lowercase runs nearer 35 %. That gap is measured directly by the
+ * `small-size-legibility` evaluator, which asks how much contrast survives a 4x
+ * and an 8x downsample: under-inking by half makes every candidate lose that
+ * contrast and reports a concern about the model rather than the design.
  *
- * So the painted block is the character's TOTAL ink expressed as one solid bar
- * of equivalent area — `LAB_GLYPH_INK_FACTOR_V1` stems wide. It is still a
- * coverage model and still not an outline, and no absolute legibility number the
- * lab prints should be read as a claim about a real face. What it supports is
- * comparison: between candidates in a run, and between runs.
- *
- * A floor of one pixel is not a repair — it is the statement that a stroke
- * thinner than a device pixel still leaves a mark, which is the fact
- * `small-size-legibility` exists to measure the loss of. Returning zero would
- * delete the text from the render and take the contrast finding with it.
+ * The one-pixel floor is not a repair. It states that a stroke thinner than a
+ * device pixel still leaves a mark — the fact `small-size-legibility` exists to
+ * measure the loss of. Returning zero deletes the text from the render and
+ * takes the contrast finding with it.
  */
 export const LAB_GLYPH_INK_FACTOR_V1 = 2;
 

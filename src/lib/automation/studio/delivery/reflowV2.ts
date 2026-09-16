@@ -1,62 +1,35 @@
 /**
- * Reflow a Design Spec V2 onto a different canvas (DT7).
+ * Reflow a Design Spec V2 onto a different canvas.
  *
  * The output is a NEW `DesignCandidateSpecV2`, re-parsed before it is returned,
- * so an adaptation is a first-class specification that DT1 compiles, DT3
- * measures and the checked publication path publishes exactly like the original.
- * There is no "adaptation mode" anywhere downstream, which is what keeps an
- * adaptation editable instead of a flattened copy.
+ * so an adaptation is a first-class specification that the compiler, the
+ * evaluators and the checked publication path treat exactly like the original.
+ * There is no "adaptation mode" downstream, which is what keeps an adaptation
+ * editable rather than a flattened copy.
  *
- * ## The one piece of arithmetic worth reading carefully
+ * Frames are permille of the canvas PER AXIS, so reusing permille numbers across
+ * aspects is a non-uniform stretch. Reflow works in pixels and scales by the
+ * contain ratio `min(Wt/Ws, Ht/Hs)` — the unique scale at which the whole source
+ * composition still fits, so `proportional` is a behaviour rather than a gamble.
+ * Type does NOT follow it: `DESIGN_TYPE_SIZE_REFERENCE_V2` pins `sizePm` to the
+ * canvas MIN EDGE and the authored type scale is carried over unchanged, so type
+ * scales by `min(Wt,Ht)/min(Ws,Hs)`. That divergence is reported as
+ * `geometryScaleBp` and `typeScaleBp` and checked by the `type-scale-divergence`
+ * class; rescaling the type scale to match would hide a design decision inside a
+ * resize. See `.codex/dt7-delivery-matrix.md` § "Frames scale by the contain
+ * ratio; the type divergence is measured".
  *
- * Frames are permille of the canvas, PER AXIS. Handing the same permille numbers
- * to a different aspect is therefore a non-uniform stretch. Reflow instead works
- * in pixels: it converts the source frame to source pixels, decides a target
- * pixel box from the element's declared anchor and growth, and converts back.
+ * Round the EDGES, never the offset and the extent. V2 permille is quantized to
+ * 10, so rounding `x` and `width` independently can add 10 permille to
+ * `x + width` and push a frame that genuinely fitted outside the canvas.
+ * Rounding both edges and taking the width as their difference makes containment
+ * survive rounding by construction.
  *
- * The scale it uses is the **contain ratio**, `min(Wt/Ws, Ht/Hs)`. That is the
- * unique scale at which the whole source composition still fits the target
- * canvas, which is what makes `proportional` a behaviour rather than a gamble: an
- * element that was inside the page stays inside it, at every anchor, without a
- * single clamp. For a same-aspect resize it equals both axis ratios, so a plain
- * enlargement is exact.
- *
- * ### The divergence this creates, stated rather than hidden
- *
- * Type does NOT scale by that ratio. `DESIGN_TYPE_SIZE_REFERENCE_V2` pins
- * `sizePm` to the canvas MIN EDGE, and V2's type scale is carried into the
- * adaptation unchanged (rescaling it would be inventing a type scale nobody
- * authored), so type scales by `min(Wt,Ht)/min(Ws,Hs)` instead. On an aspect
- * change the two ratios differ: taking an 800x1000 poster to a 1920x1080
- * landscape scales boxes by 1.08 and type by 1.35, so the copy grows a quarter
- * faster than the box holding it.
- *
- * That is a real consequence of a grammar this lane may not change, and the
- * honest response is to MEASURE it, not to paper over it. `geometryScaleBp` and
- * `typeScaleBp` are both reported here, and DT7's `type-scale-divergence` class
- * check turns their ratio into a finding on the deliverable. Silently rescaling
- * the type scale to match would hide a design decision inside a resize.
- *
- * ## Rounding the EDGES, not the offset and the extent
- *
- * V2 permille is quantized to 10. Rounding `x` and `width` independently can add
- * up to 10 permille to `x + width` and push a frame that genuinely fitted outside
- * the canvas — and the containment check would then refuse a layout that was
- * legal, or (worse, in a version that clamped) silently move it. Rounding the two
- * EDGES instead and taking the width as their difference makes containment
- * survive rounding by construction: if `x + width <= 10000` before rounding, the
- * rounded right edge is still `<= 10000`.
- *
- * ## What is deliberately carried over untouched
- *
- * `focalPm` (permille of the image and of its frame), `radiusPm` (permille of
- * half the frame's short edge), stroke `widthPm` and every `typeScale.sizePm`
- * (permille of the canvas MIN EDGE) are all relative to something that reflow
- * already handles. Rescaling them would scale them twice.
- *
- * Refusal, never repair. A frame that will not fit its new canvas is refused with
- * the element id; nothing is clamped into the page and no element is silently
- * dropped to make room — only a DECLARED `dropAt` removes an element.
+ * `focalPm`, `radiusPm`, stroke `widthPm` and every `typeScale.sizePm` are
+ * carried untouched: each is already relative to something reflow handles, so
+ * rescaling would scale it twice. A frame that will not fit its new canvas is
+ * refused with the element id — nothing is clamped into the page and no element
+ * is dropped to make room; only a DECLARED `dropAt` removes one.
  */
 import {
   DESIGN_LAYOUT_QUANTUM_V2,
