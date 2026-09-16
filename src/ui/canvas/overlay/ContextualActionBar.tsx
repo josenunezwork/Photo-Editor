@@ -111,7 +111,7 @@ export function ContextualActionBar({
                 <span className="truncate text-[11px] font-medium">{action.label}</span>
                 {action.emphasis === 'primary' ? (
                   <span
-                    className="mt-0.5 block max-w-full truncate text-[9px] leading-3 text-muted"
+                    className="mt-0.5 block max-w-full truncate text-[9px] leading-3 text-secondary"
                     data-contextual-action-rationale="true"
                   >
                     {action.rationale}
