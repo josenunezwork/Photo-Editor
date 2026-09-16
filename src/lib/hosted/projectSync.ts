@@ -18,6 +18,7 @@
 
 import { isRecord } from '@/lib/guards';
 import { HostedApiError } from '@/lib/hosted/types';
+import { PROJECT_COLOR_TAGS as MODEL_PROJECT_COLOR_TAGS } from '@/model/projectColorTags';
 
 // ---------------------------------------------------------------------------
 // Shared shapes
@@ -26,16 +27,14 @@ import { HostedApiError } from '@/lib/hosted/types';
 /** The eight project color swatches (mirrors the migration's CHECK constraint). */
 export type ProjectColorTag = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink' | 'gray';
 
-export const PROJECT_COLOR_TAGS: readonly ProjectColorTag[] = [
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'blue',
-  'purple',
-  'pink',
-  'gray',
-];
+/**
+ * The eight swatches as values. The union above stays this module's own mirror of
+ * the migration's CHECK constraint; this assignment is what proves the mirror still
+ * covers {@link import('@/model/projectColorTags').PROJECT_COLOR_TAGS} — a tag the
+ * app gained and the constraint did not fails to compile here, and the companion
+ * test covers the opposite direction.
+ */
+export const PROJECT_COLOR_TAGS: readonly ProjectColorTag[] = MODEL_PROJECT_COLOR_TAGS;
 
 /**
  * How a backed-up document maps on the server. `'snapshot'` documents also have

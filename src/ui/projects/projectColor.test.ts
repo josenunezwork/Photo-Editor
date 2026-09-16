@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
+import { PROJECT_COLOR_TAGS } from '@/model/projectColorTags';
+
 import { PROJECT_COLOR_HEX, usedProjectColorTags } from './projectColor';
 
-/** Every member of the {@link ProjectColorTag} union, in swatch-row order. */
-const ALL_TAGS: ProjectColorTag[] = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'gray'];
+/**
+ * The canonical list. Comparing the hex map's keys against it is what keeps the
+ * UI-owned map and the model-owned list equal, since `src/lib` consumers of the
+ * list may not import this bucket (the layering block in `eslint.config.js`).
+ */
+const ALL_TAGS: readonly ProjectColorTag[] = PROJECT_COLOR_TAGS;
 
 /** Minimal `LibraryProject` factory — only the fields these helpers read. */
 function project(id: string, colorTag?: ProjectColorTag): LibraryProject {

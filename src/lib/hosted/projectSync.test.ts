@@ -13,6 +13,8 @@ import {
   type SyncClient,
   type SyncResult,
   type SyncableProject,
+  PROJECT_COLOR_TAGS,
+  type ProjectColorTag,
 } from '@/lib/hosted/projectSync';
 
 // ---------------------------------------------------------------------------
@@ -815,5 +817,33 @@ describe('createProjectSyncApi', () => {
     expect(api).not.toHaveProperty('upsertRemote');
     expect(api).not.toHaveProperty('deleteRemote');
     expect(api).not.toHaveProperty('uploadDocumentArchive');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The color-tag mirror
+// ---------------------------------------------------------------------------
+
+/**
+ * A total record over this module's own `ProjectColorTag` union — the mirror of
+ * the migration's CHECK constraint. It closes the direction the assignment in
+ * `projectSync.ts` cannot: a tag added to the constraint (and so to the union
+ * here) but never to the canonical list is a type error in this file, because the
+ * key set must stay exactly the list.
+ */
+const CONSTRAINT_TAGS: Record<ProjectColorTag, true> = {
+  blue: true,
+  gray: true,
+  green: true,
+  orange: true,
+  pink: true,
+  purple: true,
+  red: true,
+  yellow: true,
+};
+
+describe('the project color-tag mirror', () => {
+  it('covers exactly the canonical list', () => {
+    expect(Object.keys(CONSTRAINT_TAGS).sort()).toEqual([...PROJECT_COLOR_TAGS].sort());
   });
 });

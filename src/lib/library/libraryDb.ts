@@ -25,6 +25,7 @@
 import { isRecord } from '@/lib/guards';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 import type { RecentFileKind } from '@/lib/recent/recent';
+import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 
 import type {
   LibraryCaptureMetadata,
@@ -35,7 +36,6 @@ import type {
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
   LibraryProjectSyncMeta,
-  ProjectColorTag,
   RecentAsset,
   SnapshotFidelity,
 } from './types';
@@ -131,18 +131,6 @@ export const MAX_DOCUMENT_VERSIONS = 5;
  * tweak can never retroactively invalidate records already on disk.
  */
 const MAX_CAPTURE_STRING_CHARS = 128;
-
-/** The eight valid project color-tag values (see {@link ProjectColorTag}). */
-const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag>([
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'blue',
-  'purple',
-  'pink',
-  'gray',
-]);
 
 let libraryMutationQueue: Promise<void> = Promise.resolve();
 
@@ -306,7 +294,7 @@ function assertProjectStorable(project: LibraryProject): void {
     throw new Error(`Library project notes exceed the ${MAX_LIBRARY_PROJECT_NOTES_CHARS}-character cap.`);
   }
 
-  if (project.colorTag !== undefined && !PROJECT_COLOR_TAGS.has(project.colorTag)) {
+  if (project.colorTag !== undefined && !PROJECT_COLOR_TAG_SET.has(project.colorTag)) {
     throw new Error(`Library project color tag "${String(project.colorTag)}" is not one of the eight allowed swatches.`);
   }
 
@@ -2086,7 +2074,7 @@ export function isLibraryProject(value: unknown): value is LibraryProject {
     && (project.notes === undefined || typeof project.notes === 'string')
     && projectBriefStorageError(project.brief) === null
     && projectDecisionsStorageError(project.decisions) === null
-    && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAGS.has(project.colorTag)))
+    && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAG_SET.has(project.colorTag)))
     && isOptionalFiniteNumber(project.lastOpenedAt)
     && isOptionalFiniteNumber(project.openCount)
     && isLibraryProjectSyncMeta(project.sync);

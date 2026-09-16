@@ -42,7 +42,6 @@ import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
   LibraryProject,
-  ProjectColorTag,
 } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
@@ -61,7 +60,7 @@ import {
   type DocumentCullFilter,
   type DocumentSortOrder,
 } from './browserModel';
-import { PROJECT_COLOR_HEX } from './projectColor';
+import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { CLOUD_BACKUP_CHECKING } from './syncCopy';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
@@ -159,10 +158,7 @@ const DisabledProjectAction = forwardRef<HTMLSpanElement, {
   );
 });
 
-/** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
-
-const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
 
 /** Debounce window for the notes autosave, per the brief (~600 ms). */
 const NOTES_SAVE_DELAY_MS = 600;

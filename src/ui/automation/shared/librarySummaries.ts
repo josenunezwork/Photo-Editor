@@ -17,26 +17,17 @@ import type {
   LibraryProjectSyncMeta,
   ProjectColorTag,
 } from '@/lib/library/types';
+import { PROJECT_COLOR_TAGS, PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 
 /**
- * The eight valid project color-tag values, reimplemented locally to avoid a
- * cross-bucket import from `libraryDb` this wave. Mirrors the `PROJECT_COLOR_TAGS`
- * set there; TODO consolidate onto a single exported source once the buckets merge.
+ * The eight valid project color-tag values under the name the automation project
+ * commands import. One list, owned by {@link import('@/model/projectColorTags')}.
  */
-export const AUTOMATION_PROJECT_COLOR_TAGS: readonly ProjectColorTag[] = [
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'blue',
-  'purple',
-  'pink',
-  'gray',
-];
+export const AUTOMATION_PROJECT_COLOR_TAGS: readonly ProjectColorTag[] = PROJECT_COLOR_TAGS;
 
 /** Narrows an arbitrary value to a valid {@link ProjectColorTag}. */
 export function isProjectColorTag(value: unknown): value is ProjectColorTag {
-  return typeof value === 'string' && (AUTOMATION_PROJECT_COLOR_TAGS as readonly string[]).includes(value);
+  return typeof value === 'string' && PROJECT_COLOR_TAG_SET.has(value as ProjectColorTag);
 }
 
 /** A coarse, UI-facing sync-state label for a project's Cloud backup. */

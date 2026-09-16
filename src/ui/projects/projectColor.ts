@@ -1,4 +1,5 @@
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { PROJECT_COLOR_TAGS } from '@/model/projectColorTags';
 
 /**
  * The canonical eight-swatch project color-tag map (tailwind-500 family) → hex.
@@ -21,13 +22,14 @@ export const PROJECT_COLOR_HEX: Record<ProjectColorTag, string> = {
 };
 
 /**
- * The eight color tags in canonical swatch-row order (the {@link PROJECT_COLOR_HEX}
- * key order). The single ordered source consumed by the IMP9 hub color-tag filter
- * chips and any surface that needs to iterate the tags — matching the local
- * `Object.keys(PROJECT_COLOR_HEX)` derivation the `ProjectDetail` swatch picker
- * already uses, but typed and shared so filter/picker stay byte-identical in order.
+ * The eight color tags in canonical swatch-row order, re-exported for the project
+ * surfaces that already import this module. The list itself is
+ * {@link import('@/model/projectColorTags').PROJECT_COLOR_TAGS} — it has consumers
+ * in `src/lib`, which may not import `src/ui`. `projectColor.test.ts` asserts the
+ * {@link PROJECT_COLOR_HEX} key order equals it, so the picker's swatch row and the
+ * hub filter chips cannot drift apart.
  */
-export const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
+export { PROJECT_COLOR_TAGS };
 
 /**
  * The subset of {@link PROJECT_COLOR_TAGS} actually assigned to at least one of

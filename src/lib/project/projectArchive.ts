@@ -30,6 +30,7 @@ import { strFromU8, strToU8, zipSync } from 'fflate';
 
 import { isRecord } from '@/lib/guards';
 import { createId } from '@/model/Layer';
+import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import {
   ArchiveLimitError,
@@ -71,18 +72,6 @@ class ProjectArchiveDocumentLimitError extends Error {
     this.name = 'ProjectArchiveDocumentLimitError';
   }
 }
-
-/** The eight valid project color tags (local copy so the codec stays decoupled from libraryDb). */
-const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag>([
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'blue',
-  'purple',
-  'pink',
-  'gray',
-]);
 
 /** How a document's bytes are stored inside the archive. */
 export type ProjectArchiveSourceKind = 'snapshot' | 'handle';
@@ -647,5 +636,5 @@ function isRating(value: unknown): value is number {
 }
 
 function isColorTag(value: unknown): value is ProjectColorTag {
-  return typeof value === 'string' && PROJECT_COLOR_TAGS.has(value as ProjectColorTag);
+  return typeof value === 'string' && PROJECT_COLOR_TAG_SET.has(value as ProjectColorTag);
 }
