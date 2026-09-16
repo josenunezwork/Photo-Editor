@@ -444,3 +444,17 @@ describe('PhotoActionDialog coarse-pointer targets', () => {
     }
   });
 });
+
+// TextLayerDialog renders the same alignment group in a free-height dialog, so the
+// same floor applies and the same pin keeps a later group from skipping it.
+describe('TextLayerDialog coarse-pointer targets', () => {
+  it('opts every one of its toggle groups into the 44px floor', () => {
+    const source = readFileSync('src/ui/dialogs/TextLayerDialog.tsx', 'utf8');
+    const groups = source.split('<ToggleGroup').slice(1);
+
+    expect(groups.length).toBe(1);
+    for (const group of groups) {
+      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
+    }
+  });
+});
