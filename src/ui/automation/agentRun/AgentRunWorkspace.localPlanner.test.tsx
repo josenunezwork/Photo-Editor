@@ -1685,6 +1685,32 @@ describe('Agent Run local planner wiring', () => {
     expect(runStatusCode()).toBe('result-kept');
     expect(keptCanaryWitnessAtSeam()).toContain('result-kept');
   }, 20000);
+
+  // The other direction of the same guard: with no Keep verdict to protect,
+  // the probe still reports the route it found. A guard that held the status
+  // code against the probe in general would leave this surface saying
+  // "Checking…" forever.
+  it('still reports an unavailable route when no result has been kept', async () => {
+    installDocument();
+    let answerRouteProbe = () => {};
+    companion.getStatus.mockReturnValue(
+      new Promise((resolve) => {
+        answerRouteProbe = () => resolve({ ready: false });
+      }),
+    );
+    renderWorkspace();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
+    expect(runStatusCode()).not.toBe('companion-unavailable');
+
+    await act(async () => {
+      answerRouteProbe();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(runStatusCode()).toBe('companion-unavailable'));
+    expect(keptCanaryWitnessAtSeam()).toBe('');
+  });
 });
 
 /*
