@@ -188,9 +188,12 @@ describe('rule 5 — token colours never take an opacity modifier', () => {
 });
 
 describe('the shipping tree', () => {
+  // This case walks every shipping source. It measures 13.6 s locally under
+  // `vitest run --coverage`; a two-core CI runner is four to six times slower,
+  // which puts it past vitest's 30 s default, so the ceiling is sized for that.
   it('has no contract violations', () => {
     expect(collectUiContractViolations(buildRules(CONFIG_SOURCE), readShippingSources())).toEqual([]);
-  });
+  }, 180_000);
 });
 
 describe('semantic action fills (rule 7)', () => {
