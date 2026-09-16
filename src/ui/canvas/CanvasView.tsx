@@ -19,7 +19,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Blend, Check, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
@@ -85,14 +85,6 @@ import {
 } from '@/lib/platform/sessionRecovery';
 import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
 import {
-  canvasHudToggleLabel,
-  canvasHudToggleTooltip,
-  canvasHudZoomActionLabel,
-  canvasHudZoomActionTooltip,
-  canvasHudZoomInputMeta,
-} from '@/lib/shell/canvasHud';
-import {
-  effectComparisonControlMeta,
   effectComparisonSliderValueText,
   effectComparisonSplitFromKey,
   effectComparisonSplitFromPointer,
@@ -167,7 +159,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
-import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
@@ -188,7 +180,6 @@ import {
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 /*
@@ -358,6 +349,8 @@ import {
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
+import { CanvasViewBar } from './overlay/CanvasViewBar';
+import { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -428,6 +421,10 @@ import {
 //   6. Mutation and agent-transform fences      — Cancellation, live-runtime, and snapshot checks fail closed before raster work begins.
 //   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX.
 // Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlayIdleGate.contract.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
+// 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
+// the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
+// CANVAS_PEEK_INSET_VARIABLE (re-exported here). A chmod-000 probe of this file failed 52 suites —
+// 45 read it as text, 7 import it — so grep the real reader before moving anything else out.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. First-use surface boundaries ──────────────────────────────────────────
@@ -1249,9 +1246,15 @@ export function rectMeasurementPlacement(
  * these are byte-for-byte the same positions the bottom canvas controls have
  * always had; in peek they lift by exactly the strip's real height rather than
  * by a hard-coded guess.
+ *
+ * The name itself, and the bottom-right corner's four seats, moved to
+ * `overlay/canvasCornerSeats.ts` on 2026-09-15 so the corner is arithmetic in
+ * one module instead of prose in four files. It is re-exported here because
+ * this module's export is the one other files and a scanner have always named.
+ * The style below is this file's own: the selection HUD sits at the BOTTOM-LEFT
+ * and is not a seat in that stack.
  */
-export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';
-const CANVAS_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
+export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_STYLE = { bottom: `calc(3.5rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
@@ -1539,7 +1542,6 @@ export function CanvasView() {
   const [cullMode, setCullMode] = useState<OptionalCanvasSurface | null>(null);
   const [cullModeUnavailable, setCullModeUnavailable] = useState(false);
   const [cullModeAttempt, setCullModeAttempt] = useState(0);
-  const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
@@ -1678,13 +1680,10 @@ export function CanvasView() {
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
   const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
-  const toggleRulers = useEditorStore((state) => state.toggleRulers);
-  const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const setCompareEffectsEnabled = useEditorStore((state) => state.setCompareEffectsEnabled);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const setCompareEffectsSplit = useEditorStore((state) => state.setCompareEffectsSplit);
   const setEffectSoloTarget = useEditorStore((state) => state.setEffectSoloTarget);
-  const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
@@ -1698,7 +1697,6 @@ export function CanvasView() {
   // last-tab close returns to it.
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const setViewport = useEditorStore((state) => state.setViewport);
-  const zoomTo = useEditorStore((state) => state.zoomTo);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
@@ -1780,7 +1778,6 @@ export function CanvasView() {
     [commitCompletedResourceCommand],
   );
   const [dragActive, setDragActive] = useState(false);
-  const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<EngineErrorState | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
@@ -1946,8 +1943,6 @@ export function CanvasView() {
     || sourceDocumentDraftIsActive()
   ), [cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
   const recoveryCheckedRef = useRef(false);
-  const currentZoomPercent = formatZoomPercent(viewport.zoom);
-  const zoomInputValue = zoomDraft ?? currentZoomPercent;
 
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
@@ -4617,37 +4612,6 @@ export function CanvasView() {
 
     zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
   }, []);
-
-  const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
-    const nextZoom = nextZoomPercent(viewport.zoom, direction) / 100;
-    zoomTo(nextZoom);
-    showZoomReadout(nextZoom);
-  }, [showZoomReadout, viewport.zoom, zoomTo]);
-
-  const commitZoomDraft = useCallback(() => {
-    if (skipZoomCommitRef.current) {
-      skipZoomCommitRef.current = false;
-      setZoomDraft(null);
-      return;
-    }
-
-    if (!document) {
-      setZoomDraft(null);
-      return;
-    }
-
-    const nextPercent = parseZoomPercentInput(zoomDraft ?? currentZoomPercent);
-
-    setZoomDraft(null);
-
-    if (nextPercent === null) {
-      return;
-    }
-
-    const nextZoom = nextPercent / 100;
-    zoomTo(nextZoom);
-    showZoomReadout(nextZoom);
-  }, [currentZoomPercent, document, showZoomReadout, zoomDraft, zoomTo]);
 
   const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction) => {
     toastIdRef.current += 1;
@@ -9668,7 +9632,6 @@ export function CanvasView() {
   }, [selectedGuide]);
   const hasDocument = Boolean(document);
   const comparisonSummary = effectComparisonSummary(document);
-  const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
   const comparisonMode = compareEffectsPeek ? 'peek' : compareEffectsEnabled ? 'split' : 'off';
   const lookPresetPreviewVisible = lookPresetPreviewState !== null && !compareEffectsPeek;
@@ -9814,36 +9777,7 @@ export function CanvasView() {
         y: viewport.panY + inlineTextOrigin.y * viewport.zoom,
       }
     : null;
-  const zoomOutMeta = {
-    label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
-  };
-  const zoomInMeta = {
-    label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
-  };
-  const fitMeta = {
-    label: canvasHudZoomActionLabel('fit', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
-  };
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
-  const actualSizeMeta = {
-    // WCAG 2.5.3: this control's only visible text is `100%`, so the shared
-    // zoom label alone left "click one hundred percent" operating nothing. The
-    // name stays on the meta because rule 12's exemption compares the signals
-    // the name reads against the signals the tooltip reads.
-    label: viewportActualSizeButtonLabel(hasDocument),
-    tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
-  };
-  const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
-  const rulersMeta = {
-    label: canvasHudToggleLabel('rulers', showRulers, hasDocument),
-    tooltip: canvasHudToggleTooltip('rulers', showRulers, SHORTCUTS.showRulers, hasDocument),
-  };
-  const pixelGridMeta = {
-    label: canvasHudToggleLabel('pixel-grid', showPixelGrid, hasDocument),
-    tooltip: canvasHudToggleTooltip('pixel-grid', showPixelGrid, SHORTCUTS.showPixelGrid, hasDocument),
-  };
   const cropPreview = interaction?.type === 'crop' && document
     ? (() => {
         const rect = clampRectToDocument(interaction.rect, document);
@@ -10611,20 +10545,14 @@ export function CanvasView() {
       </span>
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
-        is a FOUR-seat stack, and every seat is the one below it plus a control
-        and its air — so a widget added without a seat lands on another one:
-        - 0.75rem: the zoom/view bar, here, one row at every width.
-        - 3.5rem fine / 4.5rem coarse: the notification bell (NotificationCenter).
-        - 6.5rem fine / 8.25rem coarse: the Jobs launcher, which renders OUTSIDE
-          `.app-chrome` (AutomationWorkspaceHost) and so takes its own inset from
-          AppShell's published gutters rather than from anything declared here.
-        - 96px fine / 11.5rem: the contextual suggestion strip (ContextualActionBar).
-        The comment this replaces asserted the first two "never collide at any
-        width". The round-7 tour falsified it at two of five viewports: the bar
-        wrapped to two rows past the bell's fixed offset, and the launcher landed
-        in the strip's phone band. The coarse tiers exist because the bar's and
-        the bell's controls take the 44px floor on a touch pointer.
-        - bottom-left: the contextual suggestion strip / selection HUD.
+        is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
+        the contextual suggestion strip — and every seat is the one below it plus
+        a control and its air, so a widget added without a seat lands on another
+        one. That arithmetic was prose in four files and was wrong once; it is
+        now `overlay/canvasCornerSeats.ts`, with a test that each seat clears the
+        control below it in both pointer tiers. Add a widget here only with a
+        seat from that module. The bottom-LEFT is a separate stack (the selection
+        HUD above).
       */}
       {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
         active={toasts}
@@ -10720,135 +10648,7 @@ export function CanvasView() {
           </Tooltip>
         </div>
       ) : null}
-      <div
-        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
-        // Every interactive control in here carries the product's 44 px coarse
-        // floor, byte for byte the strings the crop pair already uses: on a
-        // tablet this bar is the only zoom, fit, compare and rulers route
-        // there is, and every one of them was 28 px. The two text controls
-        // take the height only — their widths are their own readouts.
-        //
-        // The lowest, widest piece of the canvas's own bottom chrome, and the
-        // first seat of the bottom-right stack. It stays ONE row at every width
-        // and scrolls instead — the crop strip's own shipped answer a few
-        // hundred lines above. Wrapping grew the bar upward past the bell's
-        // fixed offset and swallowed Compare at phone width, and it is what
-        // makes the seats above it a fixed arithmetic rather than a guess.
-        //
-        // Right-aligned by the first control's `ml-auto`, NOT by `justify-end`:
-        // a flex container that overflows with `justify-content: flex-end`
-        // spills the overflow off its START edge, where no scroll can reach it
-        // — at 375 px that hid Zoom out and the zoom field to the left of the
-        // viewport. An auto margin gives the same right alignment when there is
-        // slack and collapses to zero when there is not, so the row scrolls
-        // from its first control.
-        data-canvas-bottom-controls="true"
-        onPointerDown={(event) => event.stopPropagation()}
-        style={CANVAS_BOTTOM_INSET_STYLE}
-      >
-        <TooltipIconButton className="ml-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
-          <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <Tooltip content={zoomInputMeta.tooltip} side="top">
-          <div
-            aria-disabled={!document || undefined}
-            aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
-            aria-valuetext={!document ? '--' : undefined}
-            className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input [@media(pointer:coarse)]:h-11"
-            role={!document ? 'spinbutton' : undefined}
-            tabIndex={!document ? 0 : undefined}
-          >
-            <input
-              aria-label={zoomInputMeta.ariaLabel}
-              className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-              disabled={!document}
-              inputMode="decimal"
-              onBlur={commitZoomDraft}
-              onChange={(event) => setZoomDraft(event.currentTarget.value)}
-              onFocus={(event) => {
-                setZoomDraft(currentZoomPercent);
-                event.currentTarget.select();
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                }
-
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  skipZoomCommitRef.current = true;
-                  setZoomDraft(null);
-                  event.currentTarget.blur();
-                }
-              }}
-              placeholder="--"
-              type="text"
-              value={document ? zoomInputValue : ''}
-            />
-            <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted">
-              %
-            </span>
-          </div>
-        </Tooltip>
-        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
-          <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
-          <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        {/*
-          Actual size wears the Navigator's treatment — the literal `100%` — and
-          not an icon. `Scan` already means "fit the selection in view" both in
-          the selection HUD a few pixels away and in the Navigator's own
-          Selection button, so an icon here made one glyph carry two opposite
-          meanings inside one viewport. The percentage is the only label in this
-          bar a user does not have to guess.
-        */}
-        <Tooltip content={actualSizeMeta.tooltip} side="top">
-          <button
-            aria-label={actualSizeMeta.label}
-            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
-            disabled={!document}
-            onClick={() => {
-              actualSize();
-              showZoomReadout(1);
-            }}
-            type="button"
-          >
-            100%
-          </button>
-        </Tooltip>
-        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-        <TooltipIconButton
-          active={comparisonActive}
-          aria-keyshortcuts={compareEffectsPeek ? undefined : SHORTCUTS.compareEffects}
-          className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-          disabled={comparisonMeta.disabled}
-          label={compareEffectsPeek ? 'Release Before-effects peek' : comparisonMeta.hudLabel}
-          onClick={() => {
-            if (compareEffectsPeek) {
-              setCompareEffectsPeek(false);
-            } else {
-              toggleCompareEffects();
-            }
-          }}
-          side="top"
-          size="sm"
-          tooltip={compareEffectsPeek
-            ? 'Showing Before effects. Release \\ to return to After.'
-            : comparisonMeta.hudTooltip}
-        >
-          <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton active={showRulers} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
-          <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton active={showPixelGrid} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
-          <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-      </div>
+      <CanvasViewBar onZoomReadout={showZoomReadout} />
       {circleItRegion ? (
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}

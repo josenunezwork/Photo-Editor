@@ -10,6 +10,13 @@ import { describe, expect, it } from 'vitest';
  * rather than as a second, conditional position.
  */
 const source = readFileSync(new URL('./NotificationCenter.tsx', import.meta.url), 'utf8');
+/**
+ * The seat itself moved to `canvasCornerSeats.ts` on 2026-09-15, where the four
+ * seats of this corner are one arithmetic with a test. This file keeps the half
+ * of the contract that is the bell's own: that it takes its position from that
+ * module by name, and declares no second copy of it.
+ */
+const seats = readFileSync(new URL('./canvasCornerSeats.ts', import.meta.url), 'utf8');
 
 describe('NotificationCenter top-of-canvas band', () => {
   it('keeps the live toast column out of the picture and off the controls below it', () => {
@@ -84,11 +91,14 @@ describe('NotificationCenter phone-peek inset', () => {
     // one 44px control taller, because that is what the view bar below it
     // becomes on a touch pointer. A media query cannot live in an inline
     // style, which is why this stopped being one.
-    expect(source).toContain(
-      "const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';",
+    expect(seats).toContain(
+      "export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';",
     );
+    expect(source).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
     expect(source).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
     expect(source).not.toContain('NOTIFICATION_TRIGGER_INSET_STYLE');
+    // One declaration, not two: the bell must not grow a private copy back.
+    expect(source).not.toContain('bottom-[calc(3.5rem');
   });
 
   it('keeps the panel anchored to its own trigger, not to the viewport', () => {
@@ -102,7 +112,7 @@ describe('NotificationCenter phone-peek inset', () => {
     // The two files are tied together by
     // `transientDocumentPreviewWiring.contract.test.ts`, which is the one
     // deliberate new exact reader of CanvasView this lane adds.
-    expect(source).toContain('--agent-canvas-reply-peek-inset');
+    expect(seats).toContain('--agent-canvas-reply-peek-inset');
     expect(source).not.toContain('72px');
   });
 

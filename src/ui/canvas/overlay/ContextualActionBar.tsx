@@ -12,6 +12,8 @@ import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { Tooltip } from '@/ui/primitives';
 
+import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';
+
 export const CONTEXTUAL_ACTION_BAR_PORTAL_ID = 'contextual-action-bar-portal';
 
 interface ContextualActionBarProps {
@@ -23,26 +25,13 @@ interface ContextualActionBarProps {
   suggestions: readonly ContextualCommandSuggestion[];
 }
 
-/**
- * Where the strip sits, in both disclosure states.
- *
- * It used to take its right inset from a private `panelWidth + 16` computed in
- * MenuBar, which knew about the panel dock and nothing else — so with Ask in
- * column presentation the strip ran underneath the Ask column. AppShell already
- * publishes `--editor-right-gutter`, which mirrors the stage's grid template
- * branch for branch, and `gutter + 0.75rem` reproduces the old arithmetic
- * exactly (the gutter is `panelWidth + 4`). The extra 2.5rem on top of that
- * reserves the notification bell's own column, which is the 1024 collision:
- * the bell was painted on the bar's "Hide".
- *
- * The phone tier is the fourth seat of the canvas's bottom-right stack: the
- * view bar at 0.75rem, the bell at 4.5rem, the Jobs launcher at 8.25rem, this
- * at 11.5rem — each the one below it plus a 44 px control and its air.
- *
- * Both states MUST carry the identical string; a test pins that, because the
- * strip visibly jumps when they drift.
- */
-const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+/*
+  Where the strip sits, in both disclosure states, is the FOURTH seat of the
+  canvas's bottom-right stack — so the string lives with the other three in
+  `canvasCornerSeats.ts`, which is also where the reasoning for each term of it
+  is written down. Both disclosure states carry the identical constant; a test
+  pins that, because the strip visibly jumps when they drift.
+*/
 
 export function ContextualActionBar({
   collapsed,

@@ -6,23 +6,18 @@ import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, type EditorNotification } from '@/lib/platform/notifications';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
+import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
 
-/**
- * CR1 — the notification bell owns its own bottom-right corner, separately
- * from CanvasView's zoom bar, so it has to honour the same measured phone-peek
- * inset. Outside peek the variable is `0px` and this is the position it has
- * always had.
- *
- * It is the SECOND seat of the canvas's bottom-right stack: 0.75rem for the
- * view bar's own inset, plus the bar (2rem fine, 2.75rem once its controls take
- * the 44px coarse floor), plus air — 3.5rem with a mouse, 4.5rem with a finger.
- * The tier is a class rather than an inline style because a media query cannot
- * live in one, and the Jobs launcher above reads the same two tiers to find its
- * own seat.
- */
-const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
+/*
+  CR1 — the notification bell owns its own bottom-right corner, separately from
+  CanvasView's zoom bar, so it honours the same measured phone-peek inset:
+  outside peek the variable is `0px` and this is the position it has always had.
+  It is the SECOND seat of that corner's four-seat stack, and the whole stack's
+  arithmetic — including why this tier is a class rather than an inline style —
+  lives in `canvasCornerSeats.ts`.
+*/
 
 // The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
 // and the Continue strip. The global reduced-motion cap in `index.css` flattens
