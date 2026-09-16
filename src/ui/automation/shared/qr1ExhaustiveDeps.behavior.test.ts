@@ -67,7 +67,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
   });
 
   it('remints the lazy segmentation payload once per explicit retry attempt', () => {
-    const workspace = source('../localRegion/LocalRegionCleanupWorkspace.tsx');
+    const workspace = source('../agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx');
     const memo = sourceRegion(
       workspace,
       'const LocalSegmentationMaskPanel = useMemo(',

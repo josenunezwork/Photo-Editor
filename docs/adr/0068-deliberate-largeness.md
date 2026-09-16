@@ -274,6 +274,34 @@ path only.
 > 51-line settings projection prices at 23, because it is a props object over the whole run. Nothing
 > was extracted as a hook, and the margin in this entry is unchanged: region-mount trimming only.
 >
+> *OAS M2 — the region pause seam (2026-09-16, ADR 0088).* The first seam in this file added
+> under §4.6 rather than measured after the fact. Component scope is `:771–13357`; the seam is the
+> pause's state and its two outcome callbacks (`:1197–1230`), its Library opener (`:9127–9180`) and
+> its mount (`:12774–12801`). The measurement below is the one taken after the auditor's findings
+> were closed; the resume-and-restore callbacks the fix added are the difference from the 8 first
+> recorded here.
+>
+> | Seam | Range (lines) | Identifiers read | refs | setters | Owned | **Residual ports** |
+> | --- | --- | --- | --- | --- | --- | --- |
+> | Region pause (ADR 0088 M2) | `:1197–1230`, `:9127–9180`, `:12774–12801` (116) | 11 | 1 | 3 | 4 | **11** (1 ref, 3 setters) |
+>
+> The ports are `actions`, `addTimeline`, `autopilotTaskRef`, `currentDocument`, `goal`,
+> `handoffBusy`, `handoffProjectId`, `libraryProjects`, `setAutopilotDispatchPending`,
+> `setHandoffBusy`, `setStage`; `openRegionPauseRef`, `regionPause`, `regionPauseProject` and
+> `setRegionPauseProject` are the seam's own and are not counted. Eight of the eleven are the
+> Library handoff's existing inputs. The other three are how a pause ends rather than how it
+> spends: `autopilotTaskRef` is read for `!== null` only, `setAutopilotDispatchPending` re-arms the
+> same flag Autopilot's own pause re-arms so the run continues on the turn it paused on, and
+> `setStage` puts a cancelled pause back where the spatial goal found it. None of the eleven is a
+> counter, a grant, a limit or provider state. That is the measurement behind ADR 0088's invariant
+> 2: the pause has no port through which it could spend a turn, a request, an observation or a
+> mutation attempt, and none through which it could settle the run. Measured per sub-seam the
+> numbers are 4 / 9 / 2; measured again over the two former `unsupported` terminals as well
+> (`:3601–3615` and `:4820–4836`, 5 and 7 ports of their own), the union is **18** — but those two
+> branches are the workspace's own run controllers, which the pause is called *from* and which
+> would not move with it; the 11 above is the price of the seam, and both other numbers are
+> recorded here so the next lane need not re-derive them.
+>
 > *What did move, under §4.4.* The eleven module-scope types are now
 > `agentRun/workspace/types.ts` (beside `PendingProposalReview`, which this file already imported
 > from there) and `agentRun/run/agentRunAutopilotTask.ts`; the two pure functions are

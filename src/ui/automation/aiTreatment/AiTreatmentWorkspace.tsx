@@ -61,11 +61,12 @@ import { AiTreatmentPlanChangesCard } from './AiTreatmentPlanChangesCard';
 import {
   LocalRegionCleanupWorkspace,
   type LocalRegionCleanupWorkspaceState,
-} from '@/ui/automation/localRegion/LocalRegionCleanupWorkspace';
+} from '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace';
+import { useRegionPause } from '@/ui/automation/agentRun/hooks/useRegionPause';
 import {
   reviewedGoalCarryoverQuery,
   validRegionSuggestionQuery,
-} from '@/ui/automation/localRegion/regionSuggestionUiModel';
+} from '@/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel';
 import {
   aiTreatmentComposeIssues,
   aiTreatmentGenerationBlockerCopy,
@@ -631,13 +632,46 @@ export function AiTreatmentWorkspace({
   const [capabilityGap, setCapabilityGap] = useState(false);
   const [capabilityGapProfile, setCapabilityGapProfile] =
     useState<AiTreatmentPlanningProfile | null>(null);
-  const [localRegionCleanupOpen, setLocalRegionCleanupOpen] = useState(
-    () =>
+  /*
+   * OAS M2 (ADR 0088) — AI Treatment's four "Mark Regions Locally" entries no
+   * longer open a takeover of their own: they open the same region pause the
+   * Agent Run opens, through the same hook. What each entry supplies is
+   * display-only advice; the marking, treatment, preview, approval, receipt
+   * and execution stay inside the satellite exactly as before.
+   */
+  const regionPause = useRegionPause({
+    initiallyOpen:
       initialAgentLocalRegionHandoff !== null &&
       projectAutomationEligibleDocumentRefIds(project).includes(
         initialAgentLocalRegionHandoff.documentRefId,
       ),
-  );
+    /*
+     * Every field base initialised from the handoff is RETAINED, not merely
+     * initial. Base held the reviewed goal, the suggestion query and the
+     * suggested region in its own state and cleared all three only in the
+     * surface's `onClose`, so a handoff whose document was not eligible for
+     * the staged open still carried them into a pause opened later from one
+     * of the four buttons. `advisoryTreatment` is absent because base never
+     * initialised it from the handoff: it starts null and each button sets it.
+     * A button's own `openPause` argument still overrides what it names —
+     * `suggestionQuery` — exactly as base's setter overwrote that state.
+     */
+    retainedAdvice: {
+      reviewedGoal: initialAgentLocalRegionHandoff?.reviewedGoal ?? null,
+      suggestedRegion: initialAgentLocalRegionHandoff?.suggestion ?? null,
+      suggestionQuery:
+        initialAgentLocalRegionHandoff &&
+        validRegionSuggestionQuery(initialAgentLocalRegionHandoff.reviewedGoal)
+          ? initialAgentLocalRegionHandoff.reviewedGoal
+          : null,
+    },
+    onCancelled: () => {
+      returnFocusToRegionPauseEntry();
+    },
+    onSettled: () => {
+      returnFocusToRegionPauseEntry();
+    },
+  });
   const [projectMissionOpen, setProjectMissionOpen] = useState(false);
   const [
     projectMissionReturnFocusRequest,
@@ -649,27 +683,6 @@ export function AiTreatmentWorkspace({
     useState<ProjectMissionHandoff | null>(null);
   const [projectMissionCriteriaPlanning, setProjectMissionCriteriaPlanning] =
     useState(false);
-  // This is intentionally only a fixed, local advisory. It never becomes a
-  // treatment selection, provider input, or durable project state.
-  const [localRegionCleanupAdvisory, setLocalRegionCleanupAdvisory] =
-    useState<LocalSpatialTreatment | null>(null);
-  // Preserve the full reviewed Agent Run goal locally even when it exceeds the
-  // intentionally narrower optional-provider query boundary.
-  const [localRegionCleanupReviewedGoal, setLocalRegionCleanupReviewedGoal] =
-    useState<string | null>(
-      () => initialAgentLocalRegionHandoff?.reviewedGoal ?? null,
-    );
-  const [
-    localRegionCleanupInitialSuggestionQuery,
-    setLocalRegionCleanupInitialSuggestionQuery,
-  ] = useState<string | null>(() =>
-    initialAgentLocalRegionHandoff &&
-    validRegionSuggestionQuery(initialAgentLocalRegionHandoff.reviewedGoal)
-      ? initialAgentLocalRegionHandoff.reviewedGoal
-      : null,
-  );
-  const [localRegionCleanupSuggestedRegion, setLocalRegionCleanupSuggestedRegion] =
-    useState(() => initialAgentLocalRegionHandoff?.suggestion ?? null);
   const [consentNotice, setConsentNotice] = useState<string | null>(null);
   const [approving, setApproving] = useState(false);
   const [preparedPreview, setPreparedPreview] = useState<{
@@ -751,6 +764,14 @@ export function AiTreatmentWorkspace({
   const consentRef = useRef<HTMLInputElement>(null);
   const capabilityGapRef = useRef<HTMLElement>(null);
   const localRegionCleanupButtonRef = useRef<HTMLButtonElement>(null);
+  // Both pause outcomes return to the same entry affordance. A settled pause
+  // and a discarded one differ in what the satellite already did, never in
+  // where this host puts focus afterwards.
+  const returnFocusToRegionPauseEntry = () => {
+    window.requestAnimationFrame(() =>
+      localRegionCleanupButtonRef.current?.focus(),
+    );
+  };
   const projectMissionButtonRef = useRef<HTMLButtonElement>(null);
   const projectMissionReviewButtonRef = useRef<HTMLButtonElement>(null);
   const projectMissionReturnTargetRef =
@@ -2672,18 +2693,17 @@ export function AiTreatmentWorkspace({
   const openLocalRegionCleanup = (
     advisoryTreatment: LocalSpatialTreatment | null,
   ) => {
-    setLocalRegionCleanupAdvisory(advisoryTreatment);
-    // Carry only an exact strict-treatment goal, never generic recovery or an
-    // advisory without a treatment. This is a copied in-memory draft, not a
-    // provider request, treatment selection, or persisted workflow artifact.
-    setLocalRegionCleanupInitialSuggestionQuery(
-      reviewedGoalCarryoverQuery(
+    regionPause.openPause({
+      advisoryTreatment,
+      // Carry only an exact strict-treatment goal, never generic recovery or
+      // an advisory without a treatment. This is a copied in-memory draft, not
+      // a provider request, treatment selection, or persisted artifact.
+      suggestionQuery: reviewedGoalCarryoverQuery(
         goal,
         advisoryTreatment !== null &&
           localSpatialTreatmentPreflight.recommendation === 'suggest-treatment',
       ),
-    );
-    setLocalRegionCleanupOpen(true);
+    });
   };
   const firstScreenImportRecovery = importRecoveryError ? (
     <section
@@ -2717,25 +2737,17 @@ export function AiTreatmentWorkspace({
 
   // ── 9. Local sub-workspaces and first-screen routes ──
 
-  if (localRegionCleanupOpen) {
+  if (regionPause.open) {
     return (
       <LocalRegionCleanupWorkspace
-        onClose={() => {
-          setLocalRegionCleanupOpen(false);
-          setLocalRegionCleanupAdvisory(null);
-          setLocalRegionCleanupReviewedGoal(null);
-          setLocalRegionCleanupInitialSuggestionQuery(null);
-          setLocalRegionCleanupSuggestedRegion(null);
-          window.requestAnimationFrame(() =>
-            localRegionCleanupButtonRef.current?.focus(),
-          );
-        }}
-        advisoryTreatment={localRegionCleanupAdvisory}
-        initialRegionSuggestionQuery={localRegionCleanupInitialSuggestionQuery}
-        initialSuggestedRegion={localRegionCleanupSuggestedRegion}
-        reviewedLocalGoal={localRegionCleanupReviewedGoal}
-        project={project}
+        advisoryTreatment={regionPause.advice.advisoryTreatment}
+        initialRegionSuggestionQuery={regionPause.advice.suggestionQuery}
+        initialSuggestedRegion={regionPause.advice.suggestedRegion}
+        onPauseCancelled={regionPause.cancelPause}
+        onPauseSettled={regionPause.settlePause}
         onStateChange={onLocalCleanupStateChange}
+        project={project}
+        reviewedLocalGoal={regionPause.advice.reviewedGoal}
         selectedDocumentRefIds={rolloutTargetIds}
       />
     );

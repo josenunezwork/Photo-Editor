@@ -489,11 +489,12 @@ src/ui/automation/agentRun/creative/partner/activity/ factual live assignment an
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
+src/ui/automation/agentRun/autopilot/           one-prompt panel, copy, and reviewed pauses
+src/ui/automation/agentRun/autopilot/regions/  the region pause: marking, suggestions, segmentation
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
 src/ui/automation/jobs/                        durable-job and current-run presentation
-src/ui/automation/localRegion/                 local cleanup, suggestions, segmentation review
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
 src/ui/automation/projectMission/              mission, intent, and full-request workspaces
 src/ui/automation/reviewedProcedure/           reviewed procedure setup and provenance

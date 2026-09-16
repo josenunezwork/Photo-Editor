@@ -122,6 +122,8 @@ src/
         reviewed/     # reviewed-procedure mounts, recovery notices, and procedure export
         provider/     # browser-provider controls and bounded transport selection
         ghost/        # first-use on-device Ghost storyboard surface
+        autopilot/    # the one-prompt posture's panel, copy, and reviewed pauses
+          regions/    # the region pause: local marking, suggestions, and segmentation review
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
@@ -138,7 +140,6 @@ src/
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
       jobs/           # durable automation-job and current-run surfaces
-      localRegion/    # local region cleanup, suggestions, and segmentation review
       projectFanOut/  # reviewed project fan-out controls and status
       projectMission/ # project mission, intent, and full-request workspaces
       reviewedProcedure/ # reviewed procedure setup, provenance, and execution

@@ -24,7 +24,7 @@ describe('approved-mask authority first-use boundary', () => {
   it('keeps the mask stores off the boot path by leaving Local Region Cleanup their only eager importer', async () => {
     const [authority, workspace] = await Promise.all([
       readFile(resolve(root, 'src/lib/automation/spatial/approvedMaskAuthority.ts'), 'utf8'),
-      readFile(resolve(root, 'src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx'), 'utf8'),
+      readFile(resolve(root, 'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx'), 'utf8'),
     ]);
     expect(authority).toContain("from './spatialMaskStore'");
     expect(authority).toContain("from './localSegmentationAcceptedStore'");

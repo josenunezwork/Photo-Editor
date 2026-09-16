@@ -372,10 +372,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentComposeIssues.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/aiTreatment/aiTreatmentWorkspaceModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/LocalRegionSuggestionPanel.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/localRegionCleanupModel.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/localRegion/regionSuggestionUiModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
@@ -572,7 +572,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   /*
    * CR7c Cut 2 — Circle It's ring review, measured into this existing root.

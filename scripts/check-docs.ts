@@ -1071,6 +1071,11 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/imp61f-proposal-identity-and-grammar.md': 8,
   '.codex/j1-response-plan.md': 8,
   '.codex/north-star-ux-agent-improvements.md': 30,
+  // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
+  // ff15e7f8's tree, where the region rung still lived at
+  // `src/ui/automation/localRegion/`. Historical audit evidence is not
+  // repointed, so it is recorded here rather than rewritten.
+  '.codex/rh1-consumer-audit/baseline-candidates.txt': 7,
   '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 1,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,

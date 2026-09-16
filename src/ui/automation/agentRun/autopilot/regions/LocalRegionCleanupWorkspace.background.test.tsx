@@ -157,7 +157,7 @@ describe('LocalRegionCleanupWorkspace Background orchestration', () => {
       }),
     } as unknown as CanvasActions;
     const project: LibraryProject = { id: 'project-1', name: 'Project', createdAt: 1, updatedAt: 10, documents: [target] };
-    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><LocalRegionCleanupWorkspace project={project} selectedDocumentRefIds={[target.id]} onClose={() => undefined} /></ActionsRegistrar></CanvasActionsProvider>);
+    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><LocalRegionCleanupWorkspace project={project} selectedDocumentRefIds={[target.id]} onPauseCancelled={() => undefined} onPauseSettled={() => undefined} /></ActionsRegistrar></CanvasActionsProvider>);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Load Source Locally' }));
     const image = await screen.findByAltText('Exact local source preview');
@@ -248,7 +248,7 @@ describe('LocalRegionCleanupWorkspace Background orchestration', () => {
       }),
     } as unknown as CanvasActions;
     const project: LibraryProject = { id: 'project-1', name: 'Project', createdAt: 1, updatedAt: 10, documents: [target] };
-    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><LocalRegionCleanupWorkspace project={project} selectedDocumentRefIds={[target.id]} onClose={() => undefined} /></ActionsRegistrar></CanvasActionsProvider>);
+    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><LocalRegionCleanupWorkspace project={project} selectedDocumentRefIds={[target.id]} onPauseCancelled={() => undefined} onPauseSettled={() => undefined} /></ActionsRegistrar></CanvasActionsProvider>);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Load Source Locally' }));
     const image = await screen.findByAltText('Exact local source preview');
