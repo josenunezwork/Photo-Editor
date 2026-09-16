@@ -35,15 +35,13 @@ import type { DeferredMilestoneResult } from './types';
  * which is exactly how a person ends up pressing Undo on a card that refuses.
  * Do not "fix" the ordering.
  *
- * IMP30 lane D presentation. The run is stopped waiting on a person, so the
- * section wears the foundation's waiting-on-the-operator treatment: a full
- * accent border (the pre-IMP30 `border-accent/40` emitted no CSS at all —
- * Tailwind cannot put an opacity modifier on a bare `var(--accent)` — so the
- * card had been rendering a default grey border). Within each card the two
- * answers no longer read as a matched pair: Keep Edit stays the accent primary
- * because keeping changes nothing, and Undo Edit — which discards an applied
- * edit — gains the destructive border, glyph, and focus ring while staying at
- * secondary weight, so it is unmistakable without becoming the eye's default.
+ * The run is stopped waiting on a person, so the section wears the
+ * foundation's waiting-on-the-operator treatment: a full accent border. Within
+ * each card the two answers do not read as a matched pair: Keep Edit is the
+ * accent primary because keeping changes nothing, and Undo Edit — which
+ * discards an applied edit — gains the destructive border, glyph, and focus
+ * ring while staying at secondary weight, so it is unmistakable without
+ * becoming the eye's default.
  * Its label stays `--text-primary` per this codebase's danger-card rule:
  * `--danger` is only 3.39:1 as text on the dark panel.
  */

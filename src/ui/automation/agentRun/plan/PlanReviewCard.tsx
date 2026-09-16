@@ -121,15 +121,10 @@ export function PlanReviewCard({
     : view.mutationStepCount;
   return (
     /*
-      IMP30 state mapping: this card is the canonical "waiting on the operator"
-      surface, which is the one state that owns the accent border. The heading
-      and the icon carry the same message, so the state is readable without
-      distinguishing accent from any other token.
-
-      The fill is `bg-panel-raised`, not the tinted `bg-accent` that used to be
-      here: Tailwind 3 emits no rule at all for an opacity modifier on a bare
-      `var(--token)` colour, so that class was silently doing nothing and the
-      card simply inherited whatever sat behind it.
+      This card is the canonical "waiting on the operator" surface, the one
+      state that owns the accent border. The heading and the icon carry the same
+      message, so the state is readable without distinguishing accent from any
+      other token. The fill is `bg-panel-raised`, never a tinted `bg-accent`.
     */
     <section
       aria-label="Agent Run plan review"

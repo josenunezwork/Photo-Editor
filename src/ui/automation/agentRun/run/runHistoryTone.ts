@@ -14,14 +14,10 @@ export const TONE_HEADINGS: Readonly<Record<TerminalStatusTone, string>> =
 export const TONE_ROW_CLASSES: Readonly<Record<TerminalStatusTone, string>> =
   Object.freeze({
     completed: 'border-border bg-panel text-secondary',
+    // The theme-aware `--warn` family, never a literal palette class: a fixed
+    // value is measured against one theme only, and the light panel took it to
+    // 1.03:1.
     stopped: 'border-warn-border bg-warn-surface text-primary',
-    // `border-danger/60 bg-danger/10` emitted NO CSS: Tailwind 3 cannot apply
-    // an opacity modifier to a bare var(--token) colour, so a failed run's row
-    // rendered as ordinary chrome with no attention signal at all. (The
-    // `stopped` row above did render — literal palette colours DO take
-    // modifiers — but at one fixed value for both themes, so its
-    // `text-yellow-100` measured 1.03:1 on the light panel. IMP31 moved it to
-    // the theme-aware `--warn` family.)
     // Danger rides the border, where WCAG's 3:1 non-text threshold applies and
     // --danger passes on every surface; the text stays on a 4.5:1-compliant
     // token rather than --danger, which fails as text at 4.00/3.59/3.28.

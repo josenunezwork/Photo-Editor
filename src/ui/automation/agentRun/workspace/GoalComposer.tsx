@@ -186,7 +186,7 @@ const MAX_RECENT_GOAL_CHARS = 80;
 /**
  * Badge tone per verdict. Closed over the admissibility union.
  *
- * IMP30: colour is never the only carrier. Every verdict pairs its tone with
+ * Colour is never the only carrier. Every verdict pairs its tone with
  * `preflight.label` (already rendered) and the icon below, so the same state is
  * legible without distinguishing accent from danger. Non-neutral verdicts also
  * take a left border, which survives a colour-blind or forced-colours render.
@@ -195,12 +195,10 @@ const MAX_RECENT_GOAL_CHARS = 80;
  * a person has to read. `accent` and `danger` clear the 3:1 a border or an
  * icon is judged at, but not the 4.5:1 body text is (on `panel` / `raised` /
  * `hover` they measure 4.09/3.67/3.35 and 4.00/3.59/3.28), so every verdict
- * here keeps its prose on a text token — including the two attention rows,
- * which used to be the exception. They were literal palette classes, so they
- * did render, but at one fixed value across both themes: `text-primary`
- * measures 1.03:1 on the light panel. IMP31 moved them onto the `--warn`
- * family, whose light and dark values are each measured against their own
- * surfaces (see the table in `src/theme/tokens.css`).
+ * here keeps its prose on a text token. The two attention rows take the
+ * theme-aware `--warn` family rather than a literal palette class, whose one
+ * fixed value across both themes measures 1.03:1 on the light panel (see the
+ * table in `src/theme/tokens.css`).
  */
 const VERDICT_CLASSES: Readonly<
   Record<AgentGoalPreflightV1['admissibility'], string>
@@ -211,15 +209,9 @@ const VERDICT_CLASSES: Readonly<
   'outside-agent-run':
     'border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary',
   'too-vague': 'border-border bg-panel text-muted',
-  // An opacity modifier on `border-danger` / `bg-danger` emitted no CSS at
-  // all: Tailwind 3 cannot apply one to a bare `var(--token)` colour, so this
-  // verdict has been rendering as an ordinary grey box.
-  //
-  // The refusal state is carried by the left border and the icon, and the
-  // prose stays on `text-secondary`. `danger` on `panel` is 4.00:1 — over the
-  // 3:1 a border or an icon must clear, under the 4.5:1 body text must, so
-  // colouring the sentence itself would have made the one verdict that matters
-  // most the hardest one to read.
+  // `danger` carries the refusal through the left border and the icon only.
+  // The sentence stays on `text-secondary`: `danger` on `panel` is 4.00:1 —
+  // clears the 3:1 non-text floor, misses the 4.5:1 body-text one.
   'unsafe-shape':
     'border-border border-l-4 border-l-danger bg-panel text-secondary',
 });
