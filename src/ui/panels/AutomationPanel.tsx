@@ -2207,7 +2207,7 @@ export function AutomationPanel() {
                 ? (selectedBatchProject
                   ? batchProjectDocumentCount.toString() + ' project document' + (batchProjectDocumentCount === 1 ? '' : 's')
                   : 'No project selected')
-                : (batchFiles.length === 0 ? 'No source files' : batchFiles.length.toString() + ' source files')}
+                : (batchFiles.length === 0 ? 'No source files' : countNoun(batchFiles.length, 'source file'))}
             </div>
           </div>
           <Files aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
@@ -2316,7 +2316,7 @@ export function AutomationPanel() {
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">Import Recipe</div>
             <div className="numeric mt-0.5 text-[11px] text-muted">
-              {customRecipes.length === 0 ? 'No custom recipes' : customRecipes.length.toString() + ' custom recipes'}
+              {customRecipes.length === 0 ? 'No custom recipes' : countNoun(customRecipes.length, 'custom recipe')}
             </div>
           </div>
           <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
@@ -2448,7 +2448,7 @@ export function AutomationPanel() {
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">Designer Loop Packs</div>
             <div className="numeric mt-0.5 text-[11px] text-muted">
-              {AUTOMATION_DESIGNER_LOOP_TASK_PACKS.length} ready agent commands
+              {countNoun(AUTOMATION_DESIGNER_LOOP_TASK_PACKS.length, 'ready agent command')}
             </div>
           </div>
           <WandSparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />

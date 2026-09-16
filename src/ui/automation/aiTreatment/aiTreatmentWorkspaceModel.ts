@@ -1,4 +1,5 @@
 import { getOpDefinition } from '@/engine/ops/registry';
+import { countNoun } from '@/lib/shell/copyFormat';
 import {
   aiTreatmentPlanLookPresetSnapshots,
   parseAiTreatmentPlanArtifact,
@@ -61,7 +62,7 @@ export function aiTreatmentConsentLabel(
   profile: AiTreatmentPlanningProfile,
 ): string {
   const route = aiTreatmentPlanningRouteDetails(profile);
-  return `Start one ${route.label} planning attempt with up to ${route.maxRounds} Google provider requests.`;
+  return `Start one ${route.label} planning attempt with up to ${countNoun(route.maxRounds, 'Google provider request')}.`;
 }
 
 /** This text is visible and is also announced through the consent control. */
@@ -69,7 +70,7 @@ export function aiTreatmentConsentPolicyCopy(
   profile: AiTreatmentPlanningProfile,
 ): string {
   const route = aiTreatmentPlanningRouteDetails(profile);
-  return `One ${route.label} planning attempt can make up to ${route.maxRounds} provider requests. The exact displayed preview bytes may be resent in each request or correction, with the displayed goal, bounded planning instructions/tool schema, and selected model route, through your local Gemini API key. Provider corrections stay within this attempt; they are not automatic retries. Provider charges may apply. Original project files and Library history remain on this device; the key is not exposed to browser code.`;
+  return `One ${route.label} planning attempt can make up to ${countNoun(route.maxRounds, 'provider request')}. The exact displayed preview bytes may be resent in each request or correction, with the displayed goal, bounded planning instructions/tool schema, and selected model route, through your local Gemini API key. Provider corrections stay within this attempt; they are not automatic retries. Provider charges may apply. Original project files and Library history remain on this device; the key is not exposed to browser code.`;
 }
 /** Provider-visible labels deliberately exclude local filenames and project titles. */
 export const AI_TREATMENT_COMPANION_IMAGE_LABELS = {

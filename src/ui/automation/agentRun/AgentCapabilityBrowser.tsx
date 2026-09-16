@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import { CheckCircle2, CircleAlert, Hand, Sparkles } from 'lucide-react';
 
@@ -803,7 +804,7 @@ export function AgentCapabilityBrowserContents({
         className="flex flex-wrap gap-x-3 gap-y-1 rounded border border-border bg-panel px-3 py-2 text-[11px] leading-4 text-secondary"
       >
         <span className="font-medium text-primary">
-          {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} capability families
+          {countNoun(AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total, 'capability family', 'capability families')}
         </span>
         <span>
           {AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run

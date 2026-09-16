@@ -1410,7 +1410,195 @@ export function elevatedProseViolations(
   return violations;
 }
 
-// ── 10. Collection and Entrypoint ────────────────────────────────────────────
+// ── 10. Rule 16's AST Arm: an Adjective Between the Count and the Noun ───────
+
+/**
+ * Rule 16's second arm — the counted noun that is not the first word.
+ *
+ * The line arm above sees only the BARE noun: `${n} layers` fires, `${n} nested
+ * layers` does not, and the rule's own comment said so. The English defect is
+ * identical — "1 nested layers" — so the miss is a hole, not a judgment.
+ *
+ * This arm reads the TEXT RUN that follows a computed count (a template span, a
+ * `… + ' …'` concatenation, a JSX `{expr}` child) and flags a COUNTED_NOUNS
+ * plural in the first three words when everything before it is an adjective or
+ * participle. A word from STOP_WORDS in front of the noun means the count is no
+ * longer counting it — `${n} of the layers` is a subset, not a quantity — so the
+ * run is dropped at the first one.
+ *
+ * It requires at least one word before the noun ON PURPOSE: the zero-word case
+ * IS the line arm, which is fast and is what `PLURAL_SPLIT_BACKLOG` counts. The
+ * two arms therefore never report the same site, and this one carries its own
+ * two-way backlog so rule 16 can still be run and reported on alone.
+ */
+export const BARE_PLURAL_AST_RULE =
+  'a count is followed by an adjective and a bare plural noun, which reads "1 nested layers" at '
+  + 'one. Use countNoun from @/lib/shell/copyFormat; pass the plural explicitly when the noun '
+  + 'does not take + s.';
+
+/**
+ * Words that end the run: after one of these the plural is no longer what the
+ * count counts (`${n} of the layers`, `${n} per 100 documents`).
+ */
+const BARE_PLURAL_STOP_WORDS: ReadonlySet<string> = new Set([
+  'a', 'all', 'an', 'and', 'any', 'at', 'both', 'by', 'each', 'for', 'from', 'in', 'into', 'more',
+  'of', 'on', 'or', 'other', 'out', 'per', 'than', 'that', 'the', 'these', 'this', 'those', 'to',
+  'up', 'with', 'within',
+]);
+
+/**
+ * The concatenation arm's left-hand shape. `a + b + ' Linked files stay…'` is a
+ * sentence, not a count, so this arm asks the left operand to LOOK like a
+ * number before it reads the literal beside it.
+ */
+const COUNT_EXPRESSION = /(?:\.toString\(\)|\.length|(?:count|total|size|remaining|index)s?)$/iu;
+
+/** How far past the count a noun may sit and still be the thing being counted. */
+const BARE_PLURAL_AST_REACH = 3;
+
+/**
+ * The counted plural in a text run, or null. The run must begin at a word
+ * boundary (`${w}px wide` is a unit, not a sentence), and the noun must not be
+ * the first word — that case belongs to the line arm.
+ */
+export function countedPluralAfterAdjectives(run: string): string | null {
+  if (!/^\s/u.test(run)) return null;
+
+  // Only the run's first CLAUSE counts. Any punctuation — a comma, a `·`, a
+  // digit, a `(` — ends the phrase the count governs, so `${n} views · listed
+  // steps only` must not hand `steps` to the count of views.
+  const clause = /^[\sA-Za-z'-]+/u.exec(run)?.[0] ?? '';
+  // Split on a hyphen-KEEPING boundary so a Tailwind class cannot donate a
+  // noun: `items-center` is one word here, and one word that is not `items`.
+  const words = clause.trim().split(/[^A-Za-z'-]+/u).filter(Boolean);
+  const reach = Math.min(words.length, BARE_PLURAL_AST_REACH);
+
+  for (let index = 0; index < reach; index += 1) {
+    const word = words[index]!.toLowerCase();
+    if (BARE_PLURAL_STOP_WORDS.has(word)) return null;
+    if (!(COUNTED_NOUNS as readonly string[]).includes(word)) continue;
+    return index === 0 ? null : word;
+  }
+
+  return null;
+}
+
+/**
+ * Rule 16's AST backlog. Same two-way ratchet as every other backlog here: a
+ * file that rises fails, a file that drops below its number fails, and a file
+ * absent from the map must be at zero.
+ */
+export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
+  // A search-alias list, exactly as `PLURAL_SPLIT_BACKLOG` records for the line
+  // arm: it pushes `N style` AND `N layer styles` on purpose so either query
+  // finds the layer, and nothing renders them.
+  'src/model/Document.ts': 1,
+  // `mean 2.4 proven edits` is a decimal measure, like the mean turns the line
+  // arm's backlog already records here. `countNoun` floors, so it would print
+  // the wrong number.
+  'src/ui/automation/agentRun/AgentRunInsightsPanel.tsx': 1,
+  // Lane F owns `LayersPanel.tsx` this round; both sites are the real defect
+  // (`1 selected layers`) and are listed for the integration owner.
+  'src/ui/panels/LayersPanel.tsx': 2,
+  // `N of M layer styles presets visible`: the counted noun is `presets`, which
+  // the file already inflects — `layer styles` is the modifier in front of it.
+  'src/ui/panels/PropertiesPanel.tsx': 1,
+};
+
+/**
+ * Whether this text sits in a branch a `=== 1` test already chose.
+ *
+ * `n === 1 ? '1 saved project' : n + ' saved projects'` is CORRECT English
+ * written the long way, and it is by far the commonest shape here — flagging it
+ * would make the arm mostly noise. A count comparison anywhere up the
+ * conditional or `if` chain enclosing the literal is taken as that author's
+ * singular handling, whichever branch the literal is in.
+ */
+const SINGULAR_BRANCH_TEST = /(?:[=!]==?\s*1\b|\b1\s*[=!]==?|[<>]=?\s*1\b|\blength\s*[<>]=?\s*1\b)/u;
+
+function guardedBySingularBranch(node: ts.Node): boolean {
+  for (let cursor: ts.Node | undefined = node; cursor; cursor = cursor.parent) {
+    const condition = ts.isConditionalExpression(cursor)
+      ? cursor.condition
+      : ts.isIfStatement(cursor) ? cursor.expression : null;
+    if (condition && SINGULAR_BRANCH_TEST.test(condition.getText())) return true;
+  }
+  return false;
+}
+
+export function barePluralAfterAdjectiveViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+): Violation[] {
+  const violations: Violation[] = [];
+  const counts = new Map<string, number>();
+
+  for (const { file, source } of files) {
+    if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
+    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const found: Violation[] = [];
+
+    const flag = (run: string, node: ts.Node): void => {
+      const noun = countedPluralAfterAdjectives(run);
+      if (noun === null) return;
+      if (guardedBySingularBranch(node)) return;
+      const position = node.getStart(sourceFile);
+      const start = sourceFile.getLineAndCharacterOfPosition(position);
+      found.push({
+        file,
+        line: start.line + 1,
+        rule: BARE_PLURAL_AST_RULE,
+        excerpt: `${noun} — ${(source.split('\n')[start.line] ?? run).trim().slice(0, 100)}`,
+      });
+    };
+
+    const visit = (node: ts.Node): void => {
+      // `${expr} nested layers` — the literal that FOLLOWS each span's expression.
+      if (ts.isTemplateExpression(node)) {
+        for (const span of node.templateSpans) flag(span.literal.text, span.literal);
+      }
+      // `count.toString() + ' nested layers'` — a literal added to an expression.
+      if (
+        ts.isBinaryExpression(node)
+        && node.operatorToken.kind === ts.SyntaxKind.PlusToken
+        && ts.isStringLiteral(node.right)
+        && !ts.isStringLiteral(node.left)
+        && COUNT_EXPRESSION.test(node.left.getText(sourceFile).trim())
+      ) flag(node.right.text, node.right);
+      // `{count} selected layers` — the JSX text after an expression child.
+      if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+        node.children.forEach((child, index) => {
+          if (!ts.isJsxText(child)) return;
+          const previous = node.children[index - 1];
+          if (!previous || !ts.isJsxExpression(previous) || !previous.expression) return;
+          flag(child.text, child);
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    visit(sourceFile);
+    counts.set(file, found.length);
+
+    const allowed = BARE_PLURAL_AST_BACKLOG[file] ?? 0;
+    if (found.length > allowed) violations.push(...found.slice(allowed));
+  }
+
+  for (const [file, allowed] of Object.entries(BARE_PLURAL_AST_BACKLOG)) {
+    const seen = counts.get(file);
+    if (seen === undefined || seen >= allowed) continue;
+    violations.push({
+      file,
+      line: 1,
+      rule: `BARE_PLURAL_AST_BACKLOG records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
+        + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
+      excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
+    });
+  }
+
+  return violations;
+}
+
+// ── 11. Collection and Entrypoint ────────────────────────────────────────────
 
 /**
  * The AST rules, as data so the summary line cannot misreport them.
@@ -1419,7 +1607,7 @@ export function elevatedProseViolations(
  * more rules were added beside it. That is this round's own defect class in this script's
  * own output, so the number is now derived from the list that actually executes.
  */
-const AST_RULE_COUNT = 5;
+const AST_RULE_COUNT = 6;
 
 export function collectUiContractViolations(
   rules: readonly Rule[],
@@ -1432,6 +1620,7 @@ export function collectUiContractViolations(
     prohibitedNamingHostViolations(files),
     tooltipOverDisabledViolations(files),
     elevatedProseViolations(files),
+    barePluralAfterAdjectiveViolations(files),
   ];
 
   if (astRules.length !== AST_RULE_COUNT) {

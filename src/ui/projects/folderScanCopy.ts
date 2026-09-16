@@ -45,5 +45,5 @@ export function addFolderTooltip(cap: number = DIRECTORY_SCAN_MAX_FILES): string
 
 /** The hub's "Import folder" tooltip, which states the same bound. */
 export function importFolderTooltip(cap: number = DIRECTORY_SCAN_MAX_FILES): string {
-  return `Open up to ${cap.toString()} supported images from a folder as tabs`;
+  return `Open up to ${countNoun(cap, 'supported image')} from a folder as tabs`;
 }

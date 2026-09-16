@@ -16,10 +16,12 @@
  *   (`CanvasViewBar`), one row at every width.
  * Seat 2 — `NOTIFICATION_TRIGGER_INSET_CLASS`, 3.5 rem fine / 4.5 rem coarse:
  *   the notification bell (`NotificationCenter`).
- * Seat 3 — `AUTOMATION_JOBS_LAUNCHER_SEAT`, 6.5 rem fine / 8.25 rem coarse: the
- *   Jobs launcher, which renders OUTSIDE `.app-chrome`
+ * Seat 3 — `AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS`, 6.5 rem fine / 8.25 rem
+ *   coarse: the Jobs launcher, which renders OUTSIDE `.app-chrome`
  *   (`automationRuntime/AutomationWorkspaceHost`) and so adds AppShell's
- *   published `--editor-bottom-gutter` to its own seat.
+ *   published `--editor-bottom-gutter` to its own seat. It imports the two
+ *   class strings from here rather than restating their `calc()` bodies, which
+ *   is why the classes — not the bodies — are the literals below.
  * Seat 4 — `CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS`, 11.5 rem on the phone tier:
  *   the contextual suggestion strip (`ContextualActionBar`). At `sm` and wider
  *   the strip moves out of the stack into its own row beside the bell, where it
@@ -71,19 +73,32 @@ export const VIEW_BAR_HEIGHT_REM = {
 export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 /**
- * Seat 3 — the Jobs launcher's `calc()` body in each tier, without the
- * `bottom-[…]` wrapper the host writes around it.
+ * Seat 3 — the Jobs launcher's whole `bottom-[…]` class in each tier.
  *
  * The launcher renders outside `.app-chrome`, in `automationRuntime`, so it
- * adds AppShell's published bottom gutter to the seat. It does not import this
- * module: a boot-resident constants module reached from the automation runtime
- * would move bytes between chunks for a string. The seats test pins the host's
- * two fragments against these instead, so the arithmetic still lives in one
- * place and drift on either side is red.
+ * adds AppShell's published bottom gutter to the seat. It imports these two
+ * class strings and concatenates them whole: Tailwind scans this file for the
+ * arbitrary-value utilities it must emit, and a class the host assembled from
+ * an interpolated `calc()` body would be invisible to that scan.
+ */
+export const AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS = {
+  coarse: '[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]',
+  fine: 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))]',
+} as const;
+
+/** The `calc()` body of a `bottom-[calc(…)]` class token, without its wrapper. */
+function calcBody(classToken: string): string {
+  return classToken.slice(classToken.indexOf('calc(') + 'calc('.length, classToken.lastIndexOf(')]'));
+}
+
+/**
+ * Seat 3's arithmetic, read back out of the classes above so the two can never
+ * drift: the seats test measures this stack in rem, and the host is pinned to
+ * the classes themselves.
  */
 export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
-  coarse: 'var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px)',
-  fine: 'var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px)',
+  coarse: calcBody(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse),
+  fine: calcBody(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine),
 } as const;
 
 /**

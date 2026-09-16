@@ -8,6 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
+import { AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
@@ -29,7 +30,10 @@ export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline
  * bar and the bell both take the product's touch floor, so the bell's top moves
  * from 56px to 72px and this button's own seat from 6.5rem to 8.25rem
  * (72 + 44 + 16 of air). Without that second tier the launcher is painted on
- * the bell it is supposed to stack above.
+ * the bell it is supposed to stack above. Both tiers are IMPORTED whole from
+ * `canvasCornerSeats` — the stack's one declaration — and concatenated as
+ * complete class strings, because Tailwind cannot see a class this file built
+ * by interpolating a `calc()` body.
  *
  * A live treatment surface owns that lower corner for progress and its canary
  * comparison, so until the run is dismissed the launcher takes the upper escape
@@ -44,7 +48,7 @@ export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean,
   }
   return aiTreatmentVisible
     ? 'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]'
-    : 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)] [@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
+    : `${AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine} right-[calc(var(--editor-right-gutter,0px)+0.75rem)] ${AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse}`;
 }
 
 export interface AutomationJobsLauncherSummary {
