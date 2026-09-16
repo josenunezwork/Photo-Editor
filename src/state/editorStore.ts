@@ -203,11 +203,17 @@ import type {
 //   2. Drafts and recipe-mint helpers       — Preview drafts bind exact before/after documents to trusted history evidence.
 //   3. Document-session snapshots           — Capture shape and identity equality define exact open-tab restoration.
 //   4. Mutation authority and failure data  — Opaque tokens, quarantine records, and warnings keep transitions fail-closed.
-//   5. Editor state contract                — One interface composes extracted slice state with every public store action.
+//   5. Editor state contract                — One interface composes extracted slice state with every public store action, layer placement and layer styles included.
 //   6. Publication identity registries      — WeakMaps bind exact documents to command witnesses and published lineage.
-//   7. Atomic store implementation          — One Zustand closure publishes document, history, resource, and slice state atomically.
+//   7. Atomic store implementation          — One Zustand closure publishes document, history, resource, and slice state atomically; placement and style actions commit from their slices through a port.
 //   8. Publication lineage queries          — Read-only helpers expose evidence only for the exact current document.
 // Search for "── N." to jump. Readers that parse this file as text: creativeStudioCanvasPublication.test.ts, selectionMemoryBilling.contract.test.ts.
+// 2026-09-16 (ADR 0068 §2 addendum): the nine layer-placement actions are slices/layerPlacementSlice.ts
+// and the seven layer-style actions are slices/layerStyleSlice.ts; both commit through a
+// commitDocumentChange port over runDocumentCommand. flipLayer, cropLayerToBounds and
+// duplicateLayerStyle stayed because they read other closure-private helpers. A chmod-000 probe of
+// this file failed 483 suites — 11 read it as text, 472 import it — and the two readers named above
+// are the only ones pinned to this exact path, so re-run the probe before moving anything else out.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Shared API and resource bridge ────────────────────────────────────────

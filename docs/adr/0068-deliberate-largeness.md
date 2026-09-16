@@ -61,6 +61,63 @@ a scanner pinning exactly-two history push points billed-before-push
 Already curated: 6,439 → 5,457 while features landed; 4 prelude modules + 16 slices external,
 none importing the store back.
 
+> **Addendum (2026-09-16, SHAPE2 lane D).** Two groups of actions left the closure under §4:
+> the nine **layer-placement** actions (`setLayerOffset`, `alignLayer`, `snapLayerToAnchor`,
+> `centerLayer`, `resetLayerTransform`, `fitLayerToBounds`, `fillLayerToBounds`,
+> `rotateLayerByDegrees`, `setLayerRotation`) are now `src/state/slices/layerPlacementSlice.ts`, and
+> the seven **layer-style** actions (`addLayerStyle`, `toggleLayerStyle`, `setLayerStylesEnabled`,
+> `reorderLayerStyle`, `setLayerStyleParam`, `resetLayerStyleParams`, `deleteLayerStyle`) are
+> `src/state/slices/layerStyleSlice.ts`. Both take the guide/annotation ports —
+> `{ get, commitDocumentChange }` — and each moved body differs from its base text by exactly one
+> line, the `runDocumentCommand(` → `commitDocumentChange(` indirection.
+>
+> **The ports numbers** (§4.1), for every seam measured, so the next round starts from a number:
+>
+> | Seam | Ports | Refs | Setters | Outcome |
+> | --- | --- | --- | --- | --- |
+> | layer placement (9 actions) | 2 — `get`, `commitDocumentChange` | 0 | 0 | extracted |
+> | layer styles (7 actions) | 2 — `get`, `commitDocumentChange` | 0 | 0 | extracted |
+> | `flipLayer` | +2 private — `bumpCurrentDocument`, `pushCompletedCommand` | 0 | 0 | priced, stays |
+> | `cropLayerToBounds` | +3 private — `disposeBackups`, `executeCommand`, `setDocumentFromCommand` | 0 | 0 | priced, stays |
+> | `duplicateLayerStyle` | +2 private — `executeCommand`, `setDocumentFromCommand` | 0 | 0 | priced, stays |
+>
+> Of the 136 actions in §7, **77** read no closure-private name other than `runDocumentCommand` (44
+> read only it; 33 read none at all) — so eligibility was never the binding constraint. Adjacency
+> was: these two are the only contiguous, interface-adjacent runs among the 77, and their three
+> immediate neighbours are exactly the three priced rows above. The placement port is two parameters
+> because all nine calls pass `(label, buildNext)`; the style port forwards seven because
+> `setLayerStyleParam` reaches the coalescing tail through four `undefined` positions. The eighth
+> `runDocumentCommand` parameter, `selectAfter`, is deliberately not forwarded.
+>
+> **The reader set was found empirically** (§4.2), and the probe has a blind spot worth recording.
+> `chmod 000` plus the whole unit corpus failed **493 files**: 11 read this file as text, 472 import
+> it, and 10 fail the same way on a readable worktree (the browser-parity suites, the CLI suites, and
+> `scripts/run-agent-ladder-mounted-evidence.test.ts`, already named above). Ten of the eleven text
+> readers are repo-wide walkers; the eleventh, `selectionMemoryBilling.contract.test.ts`, is the only
+> one `npm run docs:source-pins` names. **The probe did not see
+> `creativeStudio/creativeStudioCanvasPublication.test.ts` as a reader at all**: it both imports the
+> store and walks the `EditorState` interface by AST, and under mode `000` the module load fails
+> first, so its text assertion never runs. A chmod-000 probe therefore undercounts text readers on
+> any file its readers also import — cross-check it against the source-pin inventory. That test stays
+> class C and its six named members never move, because an inherited slice member would not be found
+> by its walker. No reader, probe-found or inventory-named, contains any of the seventeen candidate
+> action names, so no class-B/C rewrite was owed.
+>
+> **The acceptance bar was a public-surface fixture, committed before anything moved**:
+> `editorStore.publicSurface.test.ts` pins the sorted 294 keys of `useEditorStore.getState()`
+> against `editorStore.publicSurface.json`. Thirty-one Playwright specs drive this store by name, so
+> "the surface did not change" had to be checkable rather than read; the fixture matched unedited
+> after the move, and every pre-existing `editorStore.*.test.ts`, `slices/*.test.ts`,
+> `PropertiesPanel.layerStyleHistory.test.tsx` and `stackReorder.test.ts` passed unedited.
+>
+> **The win** (§4.5, never a line count): a layer-styles lane or a placement/alignment lane now owns
+> a slice and its test beside the panel that edits it, instead of owning a store that 54 distinct
+> rounds had to write to in sixty days — and six behaviours that the store's tests reached only
+> through history (the group-layer style refusal, the coalescing tail's four unused command
+> positions, the reset label fallback, the non-finite offset and rotation guards, the single inbound
+> round, and the silent fit without a document) now have direct unit tests driven through a fake
+> commit port.
+
 ### `src/ui/canvas/CanvasView.tsx` — better big
 Regions: ref substrate + two rAF loops (:847–1180, :2028–3098) — triad refs read per-frame by a
 zero-dep loop; fence-adjacent transaction wrappers + spatial/red-eye family (:4879–5683);
