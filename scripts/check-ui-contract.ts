@@ -1497,9 +1497,6 @@ export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
   // arm's backlog already records here. `countNoun` floors, so it would print
   // the wrong number.
   'src/ui/automation/agentRun/AgentRunInsightsPanel.tsx': 1,
-  // Lane F owns `LayersPanel.tsx` this round; both sites are the real defect
-  // (`1 selected layers`) and are listed for the integration owner.
-  'src/ui/panels/LayersPanel.tsx': 2,
   // `N of M layer styles presets visible`: the counted noun is `presets`, which
   // the file already inflects — `layer styles` is the modifier in front of it.
   'src/ui/panels/PropertiesPanel.tsx': 1,
