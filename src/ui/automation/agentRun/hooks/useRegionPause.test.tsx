@@ -222,6 +222,49 @@ describe('the region pause (ADR 0088)', () => {
     ).toEqual({ code: 'unavailable' });
   });
 
+  it('carries a retained handoff goal into a pause opened later from a button', () => {
+    // F4: the handoff document is not eligible, so nothing opens on the first
+    // render. The reviewed goal must still be there when a button opens the
+    // pause, exactly as the AI Treatment takeover retained it.
+    const { result } = renderHook(() =>
+      useRegionPause({
+        initiallyOpen: false,
+        retainedAdvice: { reviewedGoal: 'remove the sign from the wall' },
+      }),
+    );
+    expect(result.current.open).toBe(false);
+
+    act(() => {
+      result.current.openPause({
+        advisoryTreatment: 'opaque-cover',
+        suggestionQuery: 'the sign',
+      });
+    });
+    expect(result.current.advice.reviewedGoal).toBe(
+      'remove the sign from the wall',
+    );
+    expect(result.current.advice.advisoryTreatment).toBe('opaque-cover');
+
+    // Closing the surface clears the retention, as the takeover's close did.
+    act(() => {
+      result.current.cancelPause();
+    });
+    act(() => {
+      result.current.openPause();
+    });
+    expect(result.current.advice).toEqual(EMPTY_REGION_PAUSE_ADVICE);
+  });
+
+  it('keeps that retention in the AI Treatment host rather than in each button', () => {
+    const treatment = source(
+      'src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx',
+    );
+    expect(treatment).toContain(
+      'reviewedGoal: initialAgentLocalRegionHandoff?.reviewedGoal ?? null,',
+    );
+    expect(treatment).toMatch(/retainedAdvice: \{\n\s+reviewedGoal:/u);
+  });
+
   it('drops its advice on both outcomes so no pause inherits the last one', () => {
     const onCancelled = vi.fn();
     const onSettled = vi.fn();

@@ -156,33 +156,55 @@ export interface RegionPausePorts {
   /** Advice present on the first render, for that same staged handoff. */
   readonly initialAdvice?: Partial<RegionPauseAdvice>;
   readonly onCancelled?: () => void;
+  /**
+   * Advice every open of this pause inherits until the pause closes.
+   *
+   * AI Treatment's Agent Run handoff is the reason it exists: base retained
+   * the handoff's reviewed goal in its own state, so a handoff whose document
+   * was not eligible still carried that goal into a pause opened later from a
+   * button, and only closing the surface cleared it. Retaining it here keeps
+   * that behaviour a property of the pause rather than of each host.
+   */
+  readonly retainedAdvice?: Partial<RegionPauseAdvice>;
   readonly onOpened?: () => void;
   readonly onSettled?: (settlement: LocalRegionPauseSettlement) => void;
 }
 
 export function useRegionPause(ports: RegionPausePorts = {}): RegionPauseHost {
-  const { initialAdvice, initiallyOpen, onCancelled, onOpened, onSettled } =
-    ports;
+  const {
+    initialAdvice,
+    initiallyOpen,
+    onCancelled,
+    onOpened,
+    onSettled,
+    retainedAdvice,
+  } = ports;
   const [open, setOpen] = useState(() => initiallyOpen === true);
+  const [retained, setRetained] = useState<Partial<RegionPauseAdvice>>(
+    () => ({ ...retainedAdvice }),
+  );
   const [advice, setAdvice] = useState<RegionPauseAdvice>(() => ({
     ...EMPTY_REGION_PAUSE_ADVICE,
+    ...retainedAdvice,
     ...initialAdvice,
   }));
 
   const openPause = useCallback(
     (next?: Partial<RegionPauseAdvice>) => {
-      setAdvice({ ...EMPTY_REGION_PAUSE_ADVICE, ...next });
+      setAdvice({ ...EMPTY_REGION_PAUSE_ADVICE, ...retained, ...next });
       setOpen(true);
       onOpened?.();
     },
-    [onOpened],
+    [onOpened, retained],
   );
 
-  // Both outcomes drop the advice: a pause never leaves stale provider
-  // coordinates or a stale reviewed goal behind for the next one to inherit.
+  // Both outcomes drop the advice AND the retention: a pause never leaves
+  // stale provider coordinates or a stale reviewed goal behind for the next
+  // one to inherit, exactly as the takeover's close did.
   const settlePause = useCallback(
     (settlement: LocalRegionPauseSettlement) => {
       setAdvice(EMPTY_REGION_PAUSE_ADVICE);
+      setRetained({});
       setOpen(false);
       onSettled?.(settlement);
     },
@@ -191,6 +213,7 @@ export function useRegionPause(ports: RegionPausePorts = {}): RegionPauseHost {
 
   const cancelPause = useCallback(() => {
     setAdvice(EMPTY_REGION_PAUSE_ADVICE);
+    setRetained({});
     setOpen(false);
     onCancelled?.();
   }, [onCancelled]);

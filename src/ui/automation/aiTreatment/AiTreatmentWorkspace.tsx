@@ -645,8 +645,16 @@ export function AiTreatmentWorkspace({
       projectAutomationEligibleDocumentRefIds(project).includes(
         initialAgentLocalRegionHandoff.documentRefId,
       ),
-    initialAdvice: {
+    /*
+     * The handoff's reviewed goal is RETAINED, not merely initial: base kept
+     * it in its own state, so a handoff whose document was not eligible for
+     * the staged open still carried that goal into a pause opened later from
+     * one of the four buttons, and only closing the surface cleared it.
+     */
+    retainedAdvice: {
       reviewedGoal: initialAgentLocalRegionHandoff?.reviewedGoal ?? null,
+    },
+    initialAdvice: {
       suggestedRegion: initialAgentLocalRegionHandoff?.suggestion ?? null,
       suggestionQuery:
         initialAgentLocalRegionHandoff &&
