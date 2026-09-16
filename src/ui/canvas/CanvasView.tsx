@@ -151,7 +151,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -169,7 +169,6 @@ import {
   scaleGuides,
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
-import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
@@ -207,10 +206,9 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
-import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
-import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
+import { copyImageBlobToClipboard, encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { contentAwareScaleWorkSteps, drainCooperatively } from './pixelOps/contentAwareScaleCooperative';
@@ -227,6 +225,8 @@ import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolv
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
+import { useCompositeExport } from './hooks/useCompositeExport';
+import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
 import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
@@ -312,7 +312,7 @@ import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult 
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -381,7 +381,7 @@ import {
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
-import { scopedExportPixels, scopedExportPixels16, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { scopedExportPixels, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -420,12 +420,17 @@ import {
 //   4. File routing and project utilities       — Classification, remapping, clipboard reads, and cleanup route inputs without leaking ownership.
 //   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   6. Mutation and agent-transform fences      — Cancellation, live-runtime, and snapshot checks fail closed before raster work begins.
-//   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX.
+//   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
 // Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlayIdleGate.contract.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
 // the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
 // CANVAS_PEEK_INSET_VARIABLE (re-exported here). A chmod-000 probe of this file failed 52 suites —
 // 45 read it as text, 7 import it — so grep the real reader before moving anything else out.
+// 2026-09-16 (ADR 0068 §2 addendum): the composite export/clipboard family is
+// hooks/useCompositeExport.ts and the five layer-merge actions are
+// hooks/useLayerMergeActions.ts; both take ports and neither may import this file back. A
+// second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it — and only
+// CanvasView.guideAnnouncement.contract.test.ts pinned moved code.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. First-use surface boundaries ──────────────────────────────────────────
@@ -758,13 +763,6 @@ export function digestPlacedDocumentCompositePixels(pixels: Uint8Array): Promise
   return sha256Bytes(pixels, { domain: 'gimpshop-place-document-composite-v1' });
 }
 
-/** Keep final export review tied to the byte-identical encoded artifact. */
-function reviewedPreviewSnapshot(blob: Blob, sourceWidth: number, sourceHeight: number, width: number, height: number): CompositeSnapshot | null {
-  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
-  const base = createExactCompositeSnapshot(blob, '', height, sourceHeight, sourceWidth, width);
-  return Object.freeze(Object.assign(Object.create(null), base, { objectUrl: URL.createObjectURL(blob) })) as CompositeSnapshot;
-}
-
 /** Legacy pure constructor retained for snapshot contract tests; reviewed export
  * publication uses `createBoundedReviewedExportPreview` instead. */
 export function createExactReviewedExportPreview(blob: Blob, sourceWidth: number, sourceHeight: number, scale: number, dataUrl = ''): CompositeSnapshot {
@@ -772,65 +770,6 @@ export function createExactReviewedExportPreview(blob: Blob, sourceWidth: number
   const width = Math.max(1, Math.round(sourceWidth * safeScale));
   const height = Math.max(1, Math.round(sourceHeight * safeScale));
   return createExactCompositeSnapshot(blob, dataUrl, height, sourceHeight, sourceWidth, width);
-}
-
-function canvasPngBlob(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Blob | null> {
-  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) return canvas.convertToBlob({ type: 'image/png' }).catch(() => null);
-  return new Promise((resolve) => (canvas as HTMLCanvasElement).toBlob((blob) => resolve(blob), 'image/png'));
-}
-
-/**
- * Returns a small, revocable visual review asset. Raster formats are decoded
- * from the exact encoded Blob; TIFF deliberately uses the same local source
- * pixels because image elements generally cannot decode TIFF. The caller binds
- * either preview to the exact TIFF/blob digest in the prepared record.
- */
-async function createBoundedReviewedExportPreview(
-  artifact: Blob,
-  sourcePixels: ExportPixelBuffer,
-  format: ExportRequest['format'],
-  outputScale: number,
-  matte: readonly [number, number, number],
-  flattenAlpha: boolean,
-  maxBytes: number,
-  maxEdge: number,
-): Promise<CompositeSnapshot | null> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 16_384 || !Number.isSafeInteger(maxEdge) || maxEdge < 32 || maxEdge > 1280) return null;
-  const outputWidth = Math.max(1, Math.round(sourcePixels.width * outputScale));
-  const outputHeight = Math.max(1, Math.round(sourcePixels.height * outputScale));
-  const edgeScale = Math.min(1, maxEdge / Math.max(outputWidth, outputHeight));
-  const width = Math.max(1, Math.round(outputWidth * edgeScale));
-  const height = Math.max(1, Math.round(outputHeight * edgeScale));
-  let previewBlob: Blob | null = null;
-  if (format === 'tiff') {
-    // TIFF does not have a portable browser decoder. This PNG thumbnail is
-    // local-only and explicitly paired with the exact TIFF digest by the
-    // PreparedReviewedExport record; it is not passed off as TIFF bytes.
-    let scale = outputScale * edgeScale;
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const candidate = await encodePixelsToBlob(sourcePixels, { format: 'png', scale, matte, flattenAlpha });
-      if (candidate.size <= maxBytes) { previewBlob = candidate; break; }
-      scale *= 0.72;
-    }
-  } else if (typeof createImageBitmap === 'function') {
-    let bitmap: ImageBitmap | null = null;
-    try {
-      bitmap = await createImageBitmap(artifact, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
-      const canvas: HTMLCanvasElement | OffscreenCanvas = typeof OffscreenCanvas !== 'undefined'
-        ? new OffscreenCanvas(width, height)
-        : (() => { const element = document.createElement('canvas'); element.width = width; element.height = height; return element; })();
-      const context = canvas.getContext('2d');
-      if (!context || !('drawImage' in context)) return null;
-      context.drawImage(bitmap, 0, 0, width, height);
-      previewBlob = await canvasPngBlob(canvas);
-    } catch {
-      return null;
-    } finally {
-      bitmap?.close();
-    }
-  }
-  if (!previewBlob || previewBlob.size > maxBytes) return null;
-  return reviewedPreviewSnapshot(previewBlob, sourcePixels.width, sourcePixels.height, width, height);
 }
 
 // ── 4. File routing and project utilities ────────────────────────────────────
@@ -893,10 +832,6 @@ function isPhotoshopFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
 function normalizeProjectFileName(name: string): string {
   const withoutExtension = name.trim().replace(/(?:\.gimpshop)+$/i, '');
   return sanitizeFileName(withoutExtension) + '.gimpshop';
-}
-
-function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
-  return canonicalExportFileName(sanitizeFileName(name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '')), format);
 }
 
 function remapImportedProjectIds(document: EditorDocument): {
@@ -5376,217 +5311,24 @@ export function CanvasView() {
     });
   }, []);
 
-  const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth }: InteractiveExportRequest) => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-
-      if (!compositor || !currentDocument) {
-        const failure = new Error('The canvas export engine is still starting. Try again in a moment.');
-        showToast(failure.message, 'error');
-        throw failure;
-      }
-
-      try {
-        if (format === 'tiff' && bitDepth === 16) {
-          // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
-          // codec. Never touches canvas2d or an 8-bit intermediate, so there
-          // is no resampling — the dialog locks the size queue to 1x and this
-          // branch fails closed rather than silently degrade.
-          if (!compositor.deepColorReadbackSupported()) {
-            throw new Error("16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.");
-          }
-
-          if (scale !== undefined && Math.abs(scale - 1) > 0.0001) {
-            throw new Error('16-bit TIFF exports at the native document size only.');
-          }
-
-          const pixels16 = scopedExportPixels16(compositor, currentDocument, scope);
-          const flattenAlpha16 = background === 'white' || background === 'black';
-          const matte16: [number, number, number] = background === 'black' ? [0, 0, 0] : [65_535, 65_535, 65_535];
-          const deepBlob = await encodeDeepPixelsToBlob(pixels16, {
-            flattenAlpha: flattenAlpha16,
-            matte16,
-            ...(metadata ? { metadata } : {}),
-            resolution: currentDocument.dpi,
-          });
-          const deepFileName = requestedFileName
-            ? normalizeExportFileName(requestedFileName, format)
-            : normalizeExportFileName(currentDocument.name, format);
-          await beforeDownload?.();
-          downloadBlob(deepBlob, deepFileName);
-          rememberRecentFile(deepFileName, 'export');
-          showToast(`Exported ${deepFileName}`, 'success');
-          return;
-        }
-
-        const pixels = scopedExportPixels(compositor, currentDocument, scope);
-        checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
-        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
-        const flattenAlpha = background === 'white' || background === 'black';
-        // The document's authoring density reaches the flat writers here: PDF
-        // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodePixelsToBlob(pixels, { format, metadata, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
-        const fileName = requestedFileName
-          ? normalizeExportFileName(requestedFileName, format)
-          : normalizeExportFileName(currentDocument.name, format);
-        // Encoding can monopolize the main thread long enough for an
-        // automation lease to expire. Re-establish its durable fence before
-        // the irrevocable browser download/recent/toast side effects.
-        await beforeDownload?.();
-        downloadBlob(blob, fileName);
-        rememberRecentFile(fileName, 'export');
-        showToast(`Exported ${fileName}`, 'success');
-      } catch (error) {
-        const failure = error instanceof Error ? error : new Error('Export failed.');
-        showToast(failure.message, 'error');
-        throw failure;
-      }
-    },
-    [rememberRecentFile, showToast],
-  );
-
-  const exportComposite = useCallback(
-    (request: ExportRequest) => runCompositeExport({ ...request, metadata: undefined }),
-    [runCompositeExport],
-  );
-
-  const exportCompositeWithMetadata = useCallback(
-    (request: InteractiveExportRequest) => runCompositeExport(request),
-    [runCompositeExport],
-  );
-
-  /** Engine capability probe for the Export dialog's 16-bit option (ADR 0017). */
-  const deepColorExportAvailable = useCallback(
-    () => compositorRef.current?.deepColorReadbackSupported() ?? false,
-    [],
-  );
-
-  const prepareReviewedExport = useCallback(
-    async ({
-      expectedDocument,
-      expectedRevision,
-      maxBytes,
-      maxPixels,
-      previewMaxBytes = 256 * 1024,
-      previewMaxEdge = 256,
-      fileName: requestedFileName,
-      format,
-      quality,
-      scale,
-      background,
-      scope = 'document',
-    }: ReviewedExportPreparationRequest): Promise<PreparedReviewedExport | null> => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      if (!compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, expectedDocument.id, expectedRevision)) return null;
-      if (!Number.isSafeInteger(maxPixels) || maxPixels < 1 || !Number.isSafeInteger(maxBytes) || maxBytes < 1
-        || !Number.isSafeInteger(previewMaxBytes) || previewMaxBytes < 16_384 || previewMaxBytes > 1_500_000
-        || !Number.isSafeInteger(previewMaxEdge) || previewMaxEdge < 32 || previewMaxEdge > 1280) return null;
-
-      let unpublishedPreviewUrl: string | null = null;
-      try {
-        // Drop prior entries whose document identity was replaced. Retaining a
-        // Blob after an ABA/tab replacement serves no valid review and keeps a
-        // needless document reference alive until unmount.
-        for (const [handle, entry] of reviewedExportsRef.current) {
-          if (!compositeSnapshotIdentityMatches(currentDocument, entry.expectedDocument, entry.expectedDocument.id, entry.expectedRevision)) {
-            if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
-            reviewedExportsRef.current.delete(handle);
-          }
-        }
-        // Bound before any full-resolution CPU/GPU readback. Downscaling an
-        // encoded output does not make an unbounded source readback safe.
-        const sourcePixels = scope === 'selection' && currentDocument.selection?.bounds
-          ? Math.ceil(currentDocument.selection.bounds.w) * Math.ceil(currentDocument.selection.bounds.h)
-          : scope === 'active-layer'
-            ? (() => { const layer = findLayerById(currentDocument.layers, currentDocument.activeLayerId); return layer ? layer.size.w * layer.size.h : 0; })()
-            : currentDocument.width * currentDocument.height;
-        if (!Number.isSafeInteger(sourcePixels) || sourcePixels < 1 || sourcePixels > maxPixels) return null;
-
-        const pixels = scopedExportPixels(compositor, currentDocument, scope);
-        if (!reviewedExportSourceFitsBound(pixels.width, pixels.height, maxPixels)) return null;
-        checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Reviewed export image');
-        if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;
-        const outputScale = Number.isFinite(scale) && (scale ?? 0) > 0 ? scale! : 1;
-        const outputWidth = Math.max(1, Math.round(pixels.width * outputScale));
-        const outputHeight = Math.max(1, Math.round(pixels.height * outputScale));
-        if (!Number.isSafeInteger(outputWidth) || !Number.isSafeInteger(outputHeight) || outputWidth * outputHeight > maxPixels || outputWidth * outputHeight > 268_435_456) return null;
-        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
-        const flattenAlpha = background === 'white' || background === 'black';
-        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
-        if (blob.size > maxBytes || !await blobMatchesExportFormat(blob, format) || !compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;
-        const digest = await sha256Blob(blob, { domain: 'gimpshop-reviewed-export-v1' });
-        if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) return null;
-
-        // The final review must render the exact artifact that will cross the
-        // browser download boundary—not a separate PNG sample. The encoded
-        // Blob is already within the approved output budget; no second full
-        // resolution image allocation is permitted here.
-        const preview = await createBoundedReviewedExportPreview(blob, pixels, format, outputScale, matte, flattenAlpha, previewMaxBytes, previewMaxEdge);
-        if (!preview) return null;
-        unpublishedPreviewUrl = preview.objectUrl ?? null;
-        if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, expectedDocument, expectedDocument.id, expectedRevision)) {
-          if (unpublishedPreviewUrl) URL.revokeObjectURL(unpublishedPreviewUrl);
-          return null;
-        }
-
-        const handle = createId('reviewed-export');
-        const normalizedName = requestedFileName
-          ? normalizeExportFileName(requestedFileName, format)
-          : normalizeExportFileName(currentDocument.name, format);
-        reviewedExportsRef.current.set(handle, { blob, consumed: false, digest, expectedDocument, expectedRevision, fileName: normalizedName, previewUrl: preview.objectUrl ?? null });
-        unpublishedPreviewUrl = null;
-        return Object.freeze({
-          byteLength: blob.size,
-          digest,
-          fileName: normalizedName,
-          format,
-          handle,
-          height: outputHeight,
-          preview,
-          previewArtifactDigest: digest,
-          previewKind: format === 'tiff' ? 'tiff-source-thumbnail' : 'exact-artifact',
-          receiptStatus: 'prepared' as const,
-          width: outputWidth,
-        });
-      } catch {
-        if (unpublishedPreviewUrl) URL.revokeObjectURL(unpublishedPreviewUrl);
-        return null;
-      }
-    },
-    [],
-  );
-
-  const downloadPreparedExport = useCallback(async (handle: string, beforeDownload?: () => Promise<void>): Promise<ReviewedExportDownloadResult> => {
-    const prepared = reviewedExportsRef.current.get(handle);
-    if (!prepared) return Object.freeze({ status: consumedReviewedExportsRef.current.has(handle) ? 'consumed' as const : 'unavailable' as const });
-    // Consume before awaiting the final external-effect fence. A retry after a
-    // browser click is fundamentally ambiguous, so no handle can be replayed.
-    prepared.consumed = true;
-    reviewedExportsRef.current.delete(handle);
-    consumedReviewedExportsRef.current.add(handle);
-    if (prepared.previewUrl) URL.revokeObjectURL(prepared.previewUrl);
-    if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, prepared.expectedDocument, prepared.expectedDocument.id, prepared.expectedRevision)) return Object.freeze({ status: 'stale' as const });
-    try {
-      await beforeDownload?.();
-      if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, prepared.expectedDocument, prepared.expectedDocument.id, prepared.expectedRevision)) return Object.freeze({ status: 'stale' as const });
-      downloadBlob(prepared.blob, prepared.fileName);
-      return Object.freeze({ status: 'download-requested' as const, fileName: prepared.fileName, digest: prepared.digest });
-    } catch {
-      // It stays consumed: an exception from the browser layer cannot prove a
-      // save did not start, and callers must report this as an uncertain I/O.
-      return Object.freeze({ status: 'consumed' as const });
-    }
-  }, []);
-
-  const discardPreparedExport = useCallback((handle: string): void => {
-    // This is a release only. Unlike consumption it has no browser-I/O side
-    // effect, so failed batch preparation can reliably release every blob.
-    const prepared = reviewedExportsRef.current.get(handle);
-    if (prepared?.previewUrl) URL.revokeObjectURL(prepared.previewUrl);
-    reviewedExportsRef.current.delete(handle);
-  }, []);
+  const {
+    copyCompositeToClipboard,
+    deepColorExportAvailable,
+    discardPreparedExport,
+    downloadPreparedExport,
+    exportComposite,
+    exportCompositeWithMetadata,
+    prepareReviewedExport,
+    quickExportPng,
+  } = useCompositeExport({
+    compositeSnapshotIdentityMatches,
+    compositorRef,
+    consumedReviewedExportsRef,
+    rememberRecentFile,
+    reviewedExportSourceFitsBound,
+    reviewedExportsRef,
+    showToast,
+  });
 
   const placeDocumentCompositeCopy = useCallback(async (request: PlaceDocumentCompositeCopyRequest): Promise<PlaceDocumentCompositeCopyResult> => {
     return automationExecutionGate.runExclusive(async () => {
@@ -6578,42 +6320,6 @@ export function CanvasView() {
     })();
   }, [putRecentAsset, snapshotComposite]);
   captureRecentAssetRef.current = captureRecentAsset;
-
-  const quickExportPng = useCallback(async () => {
-    try {
-      await exportComposite({ format: 'png', quality: 1 });
-    } catch {
-      // exportComposite already reports the failure. Menu-triggered quick
-      // export has no dialog that needs a rejection to remain open.
-    }
-  }, [exportComposite]);
-
-  const copyCompositeToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    try {
-      const { scale } = checkedClipboardImageTargetDimensions(
-        currentDocument.width,
-        currentDocument.height,
-        requestedScale,
-      );
-      const pixels = readPixelOnlyDocumentOutput(
-        'clipboard-copy',
-        currentDocument,
-        (target) => compositor.readCompositePixelsSrgb(target),
-      );
-      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
-      await copyImageBlobToClipboard(blob);
-      showToast(clipboardImageSuccessMessage('copy-image', scale), 'success');
-    } catch (error) {
-      showToast(errorMessage(error, 'Copy to clipboard failed.'), 'error');
-    }
-  }, [showToast]);
 
   const copySelectionStatusFromHud = useCallback(async () => {
     const selection = document?.selection;
@@ -8809,296 +8515,19 @@ export function CanvasView() {
     dirtyRef.current = true;
   }, []);
 
-  const cropToSelection = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
-    const bounds = currentDocument?.selection?.bounds;
-
-    if (!currentDocument || !bounds) {
-      showToast('No active selection to crop.', 'error');
-      return;
-    }
-
-    commitCropRef.current?.({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
-  }, [commitCropRef, showToast]);
-
-  const flattenImage = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    compositor.invalidate();
-    const pixels = readPixelOnlyDocumentOutput('flatten', currentDocument, (target) => compositor.readCompositePixelsSrgb(target));
-    const layer = createRasterLayer({
-      name: 'Background',
-      width: currentDocument.width,
-      height: currentDocument.height,
-    });
-    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-    const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
-
-    commitCompletedDocumentResourceCommand(
-      'Flatten image',
-      currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-    );
-    showToast('Image flattened', 'success');
-  }, [commitCompletedDocumentResourceCommand, showToast]);
-
-  const stampVisible = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    const summary = stampVisibleSummary(currentDocument);
-
-    if (!summary) {
-      showToast('Show at least one layer before stamping visible.', 'error');
-      return;
-    }
-
-    compositor.invalidate();
-    const pixels = readPixelOnlyDocumentOutput(
-      'flatten',
-      currentDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    const layer = createRasterLayer({
-      name: summary.layerName,
-      width: currentDocument.width,
-      height: currentDocument.height,
-    });
-    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-
-    const afterLayers = [...currentDocument.layers];
-    afterLayers.splice(summary.insertIndex, 0, layer);
-    const after = replaceLayers(currentDocument, afterLayers, layer.id);
-
-    commitCompletedDocumentResourceCommand(
-      'Stamp visible',
-      currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-    );
-    showToast('Stamped visible composite', 'success');
-  }, [commitCompletedDocumentResourceCommand, showToast]);
-
-  const mergeDown = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentState = useEditorStore.getState();
-    const currentDocument = currentState.document;
-
-    if (!compositor || !currentDocument?.activeLayerId) {
-      return;
-    }
-
-    const activeIndex = currentDocument.layers.findIndex((layer) => layer.id === currentDocument.activeLayerId);
-    const active = currentDocument.layers[activeIndex] ?? null;
-    const lowerIndex = active
-      ? currentDocument.layers
-          .slice(0, activeIndex)
-          .map((layer, index) => ({ layer, index }))
-          .reverse()
-          .find((entry) => entry.layer.parentId === active.parentId)?.index ?? -1
-      : -1;
-    const lower = lowerIndex >= 0 ? currentDocument.layers[lowerIndex] ?? null : null;
-
-    if (!active || !lower || active.type === 'group' || lower.type === 'group') {
-      showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'error');
-      return;
-    }
-
-    compositor.invalidate();
-    const previewDocument = {
-      ...currentDocument,
-      layers: [lower, active],
-      activeLayerId: active.id,
-      selection: null,
-      revision: currentDocument.revision + 1000003,
-    };
-    const pixels = readPixelOnlyDocumentOutput(
-      'flatten',
-      previewDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    const mergedLayer = createRasterLayer({
-      name: lower.name + ' merged',
-      width: currentDocument.width,
-      height: currentDocument.height,
-      parentId: lower.parentId,
-    });
-    compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
-
-    const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
-    afterLayers.splice(lowerIndex, 0, mergedLayer);
-    const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
-    const selectedLayerIdsAfter = [
-      ...currentState.selectedLayerIds.filter((layerId) => layerId !== active.id && layerId !== lower.id),
-      mergedLayer.id,
-    ];
-
-    commitCompletedDocumentResourceCommand(
-      'Merge down',
-      currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-      { selectedLayerIdsAfter },
-    );
-    showToast('Merged layer down', 'success');
-  }, [commitCompletedDocumentResourceCommand, showToast]);
-
-  /**
-   * Exposure Fusion / Focus Stacking over the multi-select set (GIMP_ALGORITHMS.md §8).
-   *
-   * The two merges differ only in how they weight their inputs, so they share this whole
-   * callback: normalize the selection, read every input layer *rendered alone in document
-   * space* (so offsets, rotations, masks, and effect stacks are already baked in and every
-   * frame is document-sized), run the shared Laplacian-pyramid blend, and commit one new
-   * raster layer above the topmost input. Source layers are never mutated or reordered.
-   *
-   * The pyramid algorithms are dynamically imported here on purpose: `src/lib` is reachable
-   * from `CanvasView`, which is on the eager entry path, so a static import would pull
-   * hundreds of lines of float-pyramid code into the hub's cold boot for a command most
-   * sessions never run. `scripts/check-bundle-budget.ts` enforces that.
-   */
-  const runMultiLayerMerge = useCallback(async (kind: MultiLayerMergeKind): Promise<void> => {
-    const compositor = compositorRef.current;
-    const currentState = useEditorStore.getState();
-    const currentDocument = currentState.document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    const normalizedIds = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'property');
-    const summary = multiLayerMergeSummary(currentDocument, normalizedIds, kind);
-
-    if (!summary) {
-      showToast(
-        multiLayerMergeActionMeta(currentDocument, normalizedIds, kind).disabledReason
-          ?? 'Select 2 to 8 visible raster layers to merge.',
-        'error',
-      );
-      return;
-    }
-
-    // Two fences, because the input count alone does not bound memory: every input is a
-    // document-sized RGBA readback and they are all resident at once, on top of the float
-    // pyramids. Refuse politely rather than letting the allocation take the tab down —
-    // there is no mid-flight cancel to escape a merge that was started too big.
-    const inputBytes = summary.layerIds.length * currentDocument.width * currentDocument.height * 4;
-    const workingSetBytes = estimateMultiLayerMergeBytes(
-      summary.layerIds.length,
-      currentDocument.width,
-      currentDocument.height,
-    );
-
-    if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
-      showToast(
-        'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
-        + dimensionText(currentDocument.width, currentDocument.height)
-        + ' needs about ' + formatBytes(workingSetBytes)
-        + ' of memory. Select fewer layers or scale the image down.',
-        'error',
-      );
-      return;
-    }
-
-    const merge = kind === 'exposure-fusion'
-      ? (await import('@/lib/pixelOps/exposureFusion')).fuseExposures
-      : (await import('@/lib/pixelOps/focusStack')).focusStack;
-
-    try {
-      await deferHeavyWork(summary.busyLabel, () => {
-        const liveDocument = useEditorStore.getState().document;
-
-        // The dynamic import above yielded to the event loop; anything could have
-        // happened to the document while it resolved.
-        if (!liveDocument || liveDocument.id !== currentDocument.id || liveDocument.revision !== currentDocument.revision) {
-          showToast('The document changed before the merge could start.', 'error');
-          return;
-        }
-
-        compositor.invalidate();
-
-        const inputs = summary.layerIds.map((layerId, index) => {
-          const layer = findLayerById(currentDocument.layers, layerId);
-
-          if (!layer) {
-            throw new Error('A selected merge input disappeared.');
-          }
-
-          const isolated: EditorDocument = {
-            ...currentDocument,
-            // Clipping against a base that is not in the synthetic document is dangling
-            // metadata, and the selection must not crop what the merge reads.
-            layers: [{ ...layer, clipToBelow: false }],
-            activeLayerId: layer.id,
-            selection: null,
-            // Distinct per input: the compositor caches by document id + revision.
-            revision: currentDocument.revision + 1000003 + index,
-          };
-          const readback = readPixelOnlyDocumentOutput(
-            'flatten',
-            isolated,
-            (target) => compositor.readCompositePixelsSrgb(target),
-          );
-
-          return {
-            width: readback.width,
-            height: readback.height,
-            data: new Uint8ClampedArray(readback.data.buffer, readback.data.byteOffset, readback.data.length),
-          };
-        });
-
-        const output = merge(inputs);
-        const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
-        const mergedLayer = createRasterLayer({
-          name: summary.layerName,
-          width: output.width,
-          height: output.height,
-          parentId: summary.parentId,
-        });
-        compositor.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels);
-
-        const afterLayers = [...currentDocument.layers];
-        afterLayers.splice(summary.insertIndex, 0, mergedLayer);
-        const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
-
-        commitCompletedDocumentResourceCommand(
-          summary.historyLabel,
-          currentDocument,
-          after,
-          () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
-          () => compositorRef.current?.invalidate(),
-          undefined,
-          outputPixels.byteLength,
-          { selectedLayerIdsAfter: [mergedLayer.id] },
-        );
-        showToast(
-          summary.historyLabel + ' of ' + countNoun(summary.layerIds.length, 'layer'),
-          'success',
-        );
-      });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'The merge could not be completed.', 'error');
-    }
-  }, [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast]);
+  const {
+    cropToSelection,
+    flattenImage,
+    mergeDown,
+    runMultiLayerMerge,
+    stampVisible,
+  } = useLayerMergeActions({
+    commitCompletedDocumentResourceCommand,
+    commitCropRef,
+    compositorRef,
+    deferHeavyWork,
+    showToast,
+  });
 
   // Route a `.gimpshoproj` portable project into the Library as a fresh Local
   // project — NEVER a document tab and NEVER the compositor. Parsing +
