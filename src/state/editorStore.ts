@@ -23,6 +23,8 @@ import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorS
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
 import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
+import { createLayerStyleSlice, type LayerStyleSlice } from './slices/layerStyleSlice';
+import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
@@ -35,7 +37,6 @@ import {
   stringListsEqual,
 } from './editorStateHelpers';
 import {
-  DEG_TO_RAD,
   LAYER_BOUNDS_SELECTION_LABELS,
   cloneLayerForest,
   expandedLayerTreeIds,
@@ -44,7 +45,6 @@ import {
   insertionIndexAboveActive,
   isolateLayerVisibilityInDocument,
   layerFillColor,
-  layerRotateCommandLabel,
   moveLayerOneStep,
   moveLayerToSiblingBoundary,
   normalizeSelectedLayerIds,
@@ -79,13 +79,10 @@ import {
   findLayerEffect,
   removeEffect,
   reorderEffect,
-  reorderLayerStyle,
   resetEffectParamsValue,
-  resetLayerStyleParamsValue,
   setEffectOpacityValue,
   setEffectParamValue,
   setEffectStackEnabledValue,
-  setLayerStylesEnabledValue,
   updateEffect,
   withTransientRevision,
 } from './effectStateHelpers';
@@ -117,7 +114,7 @@ import {
   type Document,
 } from '@/model/Document';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
@@ -135,25 +132,10 @@ import {
 } from '@/model/VectorContent';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
-import { layerMovedToOffset } from '@/lib/layer/layerQuad';
 import {
-  alignedLayerOffset,
-  anchoredLayerOffset,
-  centeredLayerOffset,
   croppedLayerRect,
-  filledLayerRect,
-  fittedLayerRect,
   layerAlignTargetBounds,
-  layerAnchorLabel,
-  LAYER_ALIGN_LABELS,
-  LAYER_CENTER_LABELS,
   LAYER_CROP_LABELS,
-  LAYER_FILL_LABELS,
-  LAYER_FIT_LABELS,
-  SELECTION_LAYER_ALIGN_LABELS,
-  type LayerAlignKind,
-  type LayerAlignTarget,
-  type LayerAnchor,
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
@@ -788,7 +770,7 @@ function assertSynchronousDocumentResourceReplayCallbackResult(result: unknown):
 
 // ── 5. Editor state contract ─────────────────────────────────────────────────
 
-interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1025,17 +1007,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
   setLayerName: (layerId: string, name: string) => void;
   setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
-  setLayerOffset: (layerId: string, offset: Point) => void;
-  alignLayer: (layerId: string | undefined, kind: LayerAlignKind, target?: LayerAlignTarget) => void;
-  snapLayerToAnchor: (layerId: string | undefined, anchor: LayerAnchor, target?: LayerAlignTarget) => void;
-  centerLayer: (layerId?: string, target?: LayerAlignTarget) => void;
-  resetLayerTransform: (layerId?: string) => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
-  fitLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
-  fillLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
-  rotateLayerByDegrees: (layerId: string | undefined, degrees: number) => void;
-  setLayerRotation: (layerId: string, rotation: number) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
   beginLayerOpacityChange: (layerId: string) => void;
   previewLayerOpacity: (layerId: string, opacity: number) => void;
@@ -1075,24 +1048,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   applyAutoWhiteBalance: () => void;
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
   rotateDocument: (clockwise: boolean) => void;
-  addLayerStyle: (type: LayerStyleType) => void;
-  toggleLayerStyle: (styleId: string) => void;
   duplicateLayerStyle: (styleId: string) => void;
-  setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
-  reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
-  /**
-   * Model-only, like Blend If: a live slider drag coalesces through `coalesceKey` +
-   * `undoDocument` rather than needing its own draft state, so the gesture is one entry
-   * whose undo returns to the pre-drag look.
-   */
-  setLayerStyleParam: (
-    styleId: string,
-    param: string,
-    value: number | string | boolean,
-    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
-  ) => void;
-  resetLayerStyleParams: (layerId: string, styleId: string) => void;
-  deleteLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
@@ -4311,118 +4267,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         ));
       });
     },
-    setLayerOffset: (layerId, offset) => {
-      if (!Number.isFinite(offset.x) || !Number.isFinite(offset.y)) {
-        return;
-      }
-
-      const nextOffset = {
-        x: Math.round(offset.x),
-        y: Math.round(offset.y),
-      };
-
-      runDocumentCommand('Move layer', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => layerMovedToOffset(current, nextOffset));
-      });
-    },
-    alignLayer: (layerId, kind, target = 'canvas') => {
-      const label = target === 'selection' ? SELECTION_LAYER_ALIGN_LABELS[kind] : LAYER_ALIGN_LABELS[kind];
-
-      runDocumentCommand(label, (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-        const bounds = layerAlignTargetBounds(document, target);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
-          return document;
-        }
-
-        const nextOffset = alignedLayerOffset(layer, bounds, kind);
-        if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
-      });
-    },
-    snapLayerToAnchor: (layerId, anchor, target = 'canvas') => {
-      runDocumentCommand(layerAnchorLabel(anchor, target), (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-        const bounds = layerAlignTargetBounds(document, target);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
-          return document;
-        }
-
-        const nextOffset = anchoredLayerOffset(layer, bounds, anchor);
-        if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
-      });
-    },
-    centerLayer: (layerId, target = 'canvas') => {
-      runDocumentCommand(LAYER_CENTER_LABELS[target], (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-        const bounds = layerAlignTargetBounds(document, target);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
-          return document;
-        }
-
-        const nextOffset = centeredLayerOffset(layer, bounds);
-        if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
-      });
-    },
-    resetLayerTransform: (layerId) => {
-      runDocumentCommand('Reset layer transform', (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-
-        if (!layer || layer.type !== 'raster' || layer.locked) {
-          return document;
-        }
-
-        const sourceSize = layerSourceSize(layer);
-
-        if (
-          layer.quad === undefined &&
-          layer.offset.x === 0 &&
-          layer.offset.y === 0 &&
-          Math.abs(layer.rotation) < 1e-6 &&
-          layer.size.w === sourceSize.w &&
-          layer.size.h === sourceSize.h
-        ) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => {
-          // Reset clears the perspective quad too (ADR 0012): it is part of the
-          // layer's transform, and leaving it would make Reset a partial no-op.
-          const { quad: _quad, ...rest } = current;
-
-          return {
-            ...rest,
-            offset: { x: 0, y: 0 },
-            rotation: 0,
-            size: { ...layerSourceSize(current) },
-          };
-        });
-      });
-    },
     flipLayer: (layerId, axis) => {
       const document = get().document;
       const bridge = get().resourceBridge;
@@ -4450,66 +4294,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
           bumpCurrentDocument();
         },
       });
-    },
-    fitLayerToBounds: (layerId, target = 'canvas') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-      const bounds = document ? layerAlignTargetBounds(document, target) : null;
-
-      if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
-        return;
-      }
-
-      const fitted = fittedLayerRect(layer, bounds);
-
-      if (!fitted) {
-        return;
-      }
-
-      if (
-        layer.offset.x === fitted.offset.x &&
-        layer.offset.y === fitted.offset.y &&
-        layer.size.w === fitted.size.w &&
-        layer.size.h === fitted.size.h
-      ) {
-        return;
-      }
-
-      runDocumentCommand(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...layerMovedToOffset(candidate, fitted.offset),
-        size: fitted.size,
-      })));
-    },
-    fillLayerToBounds: (layerId, target = 'canvas') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-      const bounds = document ? layerAlignTargetBounds(document, target) : null;
-
-      if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
-        return;
-      }
-
-      const filled = filledLayerRect(layer, bounds);
-
-      if (!filled) {
-        return;
-      }
-
-      if (
-        layer.offset.x === filled.offset.x &&
-        layer.offset.y === filled.offset.y &&
-        layer.size.w === filled.size.w &&
-        layer.size.h === filled.size.h
-      ) {
-        return;
-      }
-
-      runDocumentCommand(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...layerMovedToOffset(candidate, filled.offset),
-        size: filled.size,
-      })));
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
@@ -4599,39 +4383,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
         dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
         memoryBytes: layer.sourceSize.w * layer.sourceSize.h * 8 * (maskBackup ? 2 : 1),
-      });
-    },
-    rotateLayerByDegrees: (layerId, degrees) => {
-      if (!Number.isFinite(degrees) || Math.abs(degrees) < 1e-6) {
-        return;
-      }
-
-      const delta = degrees * DEG_TO_RAD;
-      runDocumentCommand(layerRotateCommandLabel(degrees), (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-
-        if (!layer || layer.type !== 'raster' || layer.locked) {
-          return document;
-        }
-
-        const currentRotation = Number.isFinite(layer.rotation) ? layer.rotation : 0;
-        return updateLayer(document, layer.id, (current) => ({ ...current, rotation: currentRotation + delta }));
-      });
-    },
-    setLayerRotation: (layerId, rotation) => {
-      if (!Number.isFinite(rotation)) {
-        return;
-      }
-
-      runDocumentCommand('Rotate layer', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || Math.abs(layer.rotation - rotation) < 1e-6) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => ({ ...current, rotation }));
       });
     },
     setLayerOpacity: (layerId, opacity) => {
@@ -5037,32 +4788,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
       geometryHost?.({ kind: clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
-    addLayerStyle: (type) => {
-      const style = createLayerStyle(type);
-      runDocumentCommand('Add layer style', (document) => {
-        const layer = activeLayerOf(document);
-
-        if (!layer || layer.type === 'group') {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, style] }));
-      });
-    },
-    toggleLayerStyle: (styleId) => {
-      runDocumentCommand('Toggle layer style', (document) => {
-        const layer = activeLayerOf(document);
-
-        if (!layer) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => ({
-          ...current,
-          styles: current.styles.map((style) => (style.id === styleId ? { ...style, enabled: !style.enabled } : style)),
-        }));
-      });
-    },
     duplicateLayerStyle: (styleId) => {
       const before = get().document;
 
@@ -5080,62 +4805,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label: 'Duplicate ' + LAYER_STYLE_LABELS[duplicated.style.type],
         do: () => setDocumentFromCommand(duplicated.document),
         undo: () => setDocumentFromCommand(before),
-      });
-    },
-    setLayerStylesEnabled: (layerId, enabled) => {
-      runDocumentCommand(
-        enabled ? 'Enable layer effects' : 'Bypass layer effects',
-        (document) => setLayerStylesEnabledValue(document, layerId, enabled),
-      );
-    },
-    reorderLayerStyle: (layerId, styleId, targetStyleId, position) => {
-      runDocumentCommand('Reorder layer effect', (document) =>
-        reorderLayerStyle(document, layerId, styleId, targetStyleId, position),
-      );
-    },
-    setLayerStyleParam: (styleId, param, value, options) => {
-      runDocumentCommand(
-        'Change layer style',
-        (document) => {
-          const layer = activeLayerOf(document);
-
-          if (!layer) {
-            return document;
-          }
-
-          return updateLayer(document, layer.id, (current) => ({
-            ...current,
-            styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
-          }));
-        },
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        // Model-only, like Blend If: a whole slider drag collapses to one entry whose undo
-        // returns to the retained pre-drag document rather than to the penultimate step.
-        options?.coalesceKey
-          ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument }
-          : undefined,
-      );
-    },
-    resetLayerStyleParams: (layerId, styleId) => {
-      const document = get().document;
-      const style = document
-        ? findLayerById(document.layers, layerId)?.styles.find((candidate) => candidate.id === styleId) ?? null
-        : null;
-      const label = style ? 'Reset ' + LAYER_STYLE_LABELS[style.type] : 'Reset layer style';
-      runDocumentCommand(label, (doc) => resetLayerStyleParamsValue(doc, layerId, styleId));
-    },
-    deleteLayerStyle: (styleId) => {
-      runDocumentCommand('Delete layer style', (document) => {
-        const layer = activeLayerOf(document);
-
-        if (!layer) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => ({ ...current, styles: current.styles.filter((style) => style.id !== styleId) }));
       });
     },
     addTextLayer: (request, mutationOptions) => {
@@ -6237,6 +5906,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
         undefined,
         undefined,
         options?.coalesceKey ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument } : undefined,
+      ),
+    }), createLayerPlacementSlice({
+      get,
+      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
+    }), createLayerStyleSlice({
+      get,
+      commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes, options) => runDocumentCommand(
+        label,
+        buildNext,
+        resourceDo,
+        resourceUndo,
+        backupIds,
+        memoryBytes,
+        options,
       ),
     }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
