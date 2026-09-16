@@ -136,8 +136,8 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
       //
       // The lowest, widest piece of the canvas's own bottom chrome, and the
       // first seat of the bottom-right stack. It stays ONE row at every width
-      // and scrolls instead — the crop strip's own shipped answer a few
-      // hundred lines above. Wrapping grew the bar upward past the bell's
+      // and scrolls instead — the crop strip's own shipped answer, which is
+      // still in `CanvasView`. Wrapping grew the bar upward past the bell's
       // fixed offset and swallowed Compare at phone width, and it is what
       // makes the seats above it a fixed arithmetic rather than a guess.
       //
