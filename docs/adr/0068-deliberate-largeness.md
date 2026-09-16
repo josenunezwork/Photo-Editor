@@ -303,14 +303,14 @@ path only.
 > recorded here so the next lane need not re-derive them.
 >
 > *OAS M3 — the steps pause seam (2026-09-16, ADR 0088).* The second §4.6 seam added to this file,
-> measured before it was built. Component scope is `:839-13562`; the seam is the pause's state, its
-> two outcome callbacks and the declared proof rule (`:1256-1302`), its opener (`:9264-9295`) and
-> its intake/pause mount (`:13037-13066`).
+> measured before it was built. Component scope is `:839-13567`; the seam is the pause's state, its
+> two outcome callbacks and the declared proof rule (`:1256-1307`), its opener (`:9269-9300`) and
+> its intake/pause mount (`:13042-13070`).
 >
 > | Seam | Range (lines) | Identifiers read | refs | setters | Owned | **Residual ports** |
 > | --- | --- | --- | --- | --- | --- | --- |
-> | Steps pause (ADR 0088 M3) | `:1256-1302`, `:9264-9295`, `:13037-13066` (111) | 9 | 3 | 1 | 0 | **9** (3 refs, 1 setter) |
-> | Save at settlement (ADR 0088 M3) | `:13067-13090` (24) | 5 | 0 | 1 | 0 | **5** (0 refs, 1 setter) |
+> | Steps pause (ADR 0088 M3) | `:1256-1307`, `:9269-9300`, `:13042-13070` (112) | 9 | 3 | 1 | 0 | **9** (3 refs, 1 setter) |
+> | Save at settlement (ADR 0088 M3) | `:13071-13094` (24) | 5 | 0 | 1 | 0 | **5** (0 refs, 1 setter) |
 >
 > The steps ports are `acquireProcedureExecutionLease`, `addTimeline`, `autopilotTaskRef`,
 > `executionOwner`, `executionOwnerRef`, `openStepsPauseRef`, `procedureRunPresentation`,
@@ -319,7 +319,11 @@ path only.
 > are how a pause begins and ends rather than how it spends: `autopilotTaskRef` is read for
 > `!== null` and for its frozen `epoch`, `setStage` pauses and un-pauses, and `settleAutopilot` is
 > reached on exactly two paths - a steps surface that cannot mount (`unsupported`, never a stranded
-> `paused`) and the person's own finish control (`created`). None of the nine is a counter, a
+> `paused`) and the V3 runner's own one-way terminal-outcome proof, observed through the shell and
+> accepted only when it states a complete, proven, human-accepted outcome (`created`). No control
+> the pause renders can reach that second path: a person cannot report an outcome the runner did
+> not observe (ADR 0087 - seven terminal outcomes, none dressable as success), so the host's only
+> control closes the pause. None of the nine is a counter, a
 > limit, provider state or the grant itself: the grant token is opaque, which is why the fence
 > reads the rule the mint DECLARED (`autopilotProofRuleRef`, the seam's own) instead. That is the
 > measurement behind ADR 0088 invariant 2 for rung D. Measured as one seam with the settlement
