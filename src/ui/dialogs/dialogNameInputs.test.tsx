@@ -32,13 +32,6 @@ import { TextLayerDialog } from './TextLayerDialog';
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 
 // Radix's slider measures its own track; jsdom ships no ResizeObserver.
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(() => {
   cleanup();

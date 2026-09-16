@@ -43,13 +43,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 type TextLayerDialogProps = ComponentProps<typeof TextLayerDialog>;
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 function createProps(overrides: Partial<TextLayerDialogProps> = {}): TextLayerDialogProps {
   return {

@@ -22,19 +22,6 @@ import { createLayerStyle, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
-// Radix's `type="auto"` scrollbar measures overflow with a ResizeObserver on
-// mount (the default `hover` type deferred that until a pointer entered, which
-// never happens here). jsdom ships no ResizeObserver.
-class ResizeObserverMock {
-  disconnect() {}
-
-  observe() {}
-
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
-
 // IMP54: the dock used to subscribe to whole `document` / `history` / `viewport` /
 // `canvasSize` objects and derive every badge scalar during render. It now subscribes to
 // the scalars directly, so a dock render costs a store publish only when a rendered badge

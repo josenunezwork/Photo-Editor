@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
@@ -21,13 +21,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 /** The hosts ARIA forbids from carrying a name unless they are given a role. */
 const NAME_PROHIBITED = 'div[aria-label],span[aria-label],p[aria-label],pre[aria-label]';

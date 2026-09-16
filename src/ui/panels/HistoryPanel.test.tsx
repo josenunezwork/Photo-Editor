@@ -25,13 +25,6 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 function ActionsRegistrar({ actions, children }: { actions: CanvasActions; children: ReactNode }) {
   const { setActions } = useCanvasActionsRegistry();

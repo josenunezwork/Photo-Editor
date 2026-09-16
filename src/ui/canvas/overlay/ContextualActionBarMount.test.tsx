@@ -21,13 +21,6 @@ import { ContextualActionBarMount } from './ContextualActionBarMount';
 const COLLAPSED_STORAGE_KEY = 'gimpshop:contextualActionBarCollapsed';
 
 /** Collapsing moves focus, which opens the Radix tooltip, which measures. */
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(() => {
   cleanup();

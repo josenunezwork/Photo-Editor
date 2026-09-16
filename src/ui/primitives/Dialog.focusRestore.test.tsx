@@ -23,13 +23,6 @@ import { TooltipProvider } from './Tooltip';
 import { rememberDialogOpener } from './useDialogFocusRestore';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 // jsdom has no frame loop, so the restore's deferred frame would never run.
 // The queue is drained by `settle()` *after* React has flushed the commit, which

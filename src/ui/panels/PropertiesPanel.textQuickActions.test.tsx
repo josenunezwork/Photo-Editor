@@ -13,7 +13,7 @@
  * flattened back into the row when somebody tidies the markup.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
@@ -22,13 +22,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 /**
  * jsdom has no 2D canvas, and a text layer is rasterized through one. The stub only has to

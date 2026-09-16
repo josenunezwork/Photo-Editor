@@ -32,16 +32,7 @@ import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed } from 
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
-class ResizeObserverMock {
-  disconnect() {}
-
-  observe() {}
-
-  unobserve() {}
-}
-
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
   useEditorStore.setState({
     panelDockFocusGeneration: 0,
     panelDockFocusRequest: null,

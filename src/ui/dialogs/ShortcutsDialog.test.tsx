@@ -29,13 +29,6 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ShortcutsDialog } from './ShortcutsDialog';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(cleanup);
 

@@ -29,13 +29,6 @@ import { RecentFilesDialog } from './RecentFilesDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 
 // Radix measures its own tooltip/scroll chrome; jsdom ships no ResizeObserver.
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(cleanup);
 

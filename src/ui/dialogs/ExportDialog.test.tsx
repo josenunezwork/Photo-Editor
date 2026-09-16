@@ -73,13 +73,6 @@ import {
 import { TooltipProvider } from '@/ui/primitives';
 import { dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
 
