@@ -1,39 +1,20 @@
 /**
- * The blinded professional review: protocol, export and results schema (DT8).
+ * The blinded professional review: protocol, export and results schema.
  *
- * ## What this is for
- *
- * The Creative Studio north star ends with a sentence that has to stay true
- * until it is earned:
- *
- * > It does not claim senior-designer quality. The evidence ladder proves
- * > contracts, bounds, and refusals; it cannot prove taste, brand fidelity, or
- * > client readiness.
- *
- * No evaluator retires that sentence. `labScorecard.ts` measures conformance, and
- * conformance is not taste; a candidate can pass every metric in this repository
- * and still be work no designer would put their name to. The only thing that
- * could retire it is people who do this for a living looking at the work without
- * knowing what made it.
- *
- * **This module ships the apparatus. It does not ship a result, and nothing here
- * licenses the claim.** No review has been run. Until one has, the refusal
- * stands, and any summary of this program that says otherwise is wrong.
- *
- * ## Why blinding matters here specifically
+ * This module ships the apparatus, not a result. No review has been run, and
+ * nothing here licenses a claim about designer-level quality; the Creative
+ * Studio north star's refusal — the evidence ladder proves contracts, bounds
+ * and refusals, and cannot prove taste, brand fidelity or client readiness —
+ * stands until one has.
  *
  * The interesting comparison is model output against the preset fallback, and a
- * reviewer told which is which will find what they expect to find in both
- * directions. So the export carries no provenance, no brand identity, no case
- * id and no ordering that could be decoded — the order is a seeded shuffle over
- * the whole corpus, so adjacent sheets are rarely even from the same brief. The
- * seed is printed, so the shuffle is reproducible and auditable; it is not a
- * secret, it is a record.
- *
- * `assertBlindReviewSheetV1` checks the de-identification by searching the
- * serialized sheet for every identifier it is supposed to have removed. A
- * de-identification nobody tests is a de-identification that quietly stops
- * working the first time a field is added.
+ * reviewer told which is which finds what they expect in both directions. So
+ * the export carries no provenance, brand identity, case id or decodable
+ * ordering: the order is a seeded shuffle over the whole corpus and the seed is
+ * printed, so the shuffle is a record rather than a secret.
+ * `assertBlindReviewSheetV1` proves the de-identification by searching the
+ * serialized sheet for every identifier it removed, so a helpfully-added field
+ * cannot silently break it. See `.codex/dt8-quality-lab.md`.
  *
  * Pure: no capability, no I/O, no clock, no network, no randomness beyond the
  * stated seed.
@@ -60,14 +41,11 @@ export const DESIGN_LAB_BLIND_REVIEW_V1 = 'design-lab-blind-review-v1' as const;
  * craft from that, and a result gathered over such renders is NOT evidence about
  * this product's design quality however carefully it was blinded.
  *
- * The apparatus is renderer-independent on purpose — protocol, shuffle, key,
- * form and results schema all work unchanged over samples from the shipped
- * browser renderer — so the only thing standing between this pack and an
- * admissible review is a browser-side exporter feeding real samples in.
- *
- * Until then this field says `lab-coverage-model`, every page of the export says
- * so in the first paragraph, and `blindReviewTasteDraftsV1` refuses to turn such
- * a review into taste memory.
+ * The apparatus is renderer-independent: protocol, shuffle, key, form and
+ * results schema all work unchanged over samples from the shipped browser
+ * renderer. Until one feeds them in this field says `lab-coverage-model`, every
+ * page of the export says so in its first paragraph, and
+ * `blindReviewTasteDraftsV1` refuses to turn such a review into taste memory.
  */
 export type LabRenderModelV1 = 'lab-coverage-model' | 'shipped-renderer';
 
@@ -87,48 +65,33 @@ export const BLIND_REVIEW_ADMISSIBILITY_V1: Readonly<Record<LabRenderModelV1, st
 export const LAB_BLIND_REVIEW_SEED_V1 = 'dt8-blind-review-2026-08' as const;
 
 /**
- * The protocol. Written down because "we showed it to some designers" is not a
- * result, and because the decisions below are exactly the ones that get quietly
- * relaxed when the answer comes back unflattering.
+ * The protocol, written down because the decisions below are the ones that get
+ * quietly relaxed when the answer comes back unflattering.
  */
 export const BLIND_REVIEW_PROTOCOL_V1 = Object.freeze({
   /**
-   * Five reviewers. Three is the smallest number that can break a tie, and it
-   * leaves no room for one reviewer's off day; five gives a median that survives
-   * one outlier in each direction. Fewer than three is an anecdote.
+   * Three is the smallest number that can break a tie; five gives a median that
+   * survives one outlier in each direction. Fewer than three is an anecdote.
    */
   minimumReviewers: 3,
   targetReviewers: 5,
-  /**
-   * Practising designers with at least five years of commercial experience in
-   * the deliverable classes under review, none of whom has worked on this
-   * software or seen its output before.
-   */
+  /** The experience must be in the deliverable classes under review. */
   reviewerQualification: 'practising designer, 5+ years commercial, no prior exposure to this software',
   /**
-   * Reviewers score independently and do not confer. No shared document, no
-   * group session, no visible aggregate until every sheet is scored. A panel
-   * that discusses converges, and a converged panel of five is a panel of one.
+   * Reviewers do not confer: a panel that discusses converges, and five
+   * converged scores carry the information of one. No shared document, no group
+   * session, no visible aggregate until every sheet is scored.
    */
   independence: 'independent scoring, no conferring, no visible aggregate until all sheets are complete',
-  /**
-   * A sheet's score is the MEDIAN of its reviewers' totals, not the mean: one
-   * reviewer who hates a direction should not be able to move a result the other
-   * four agree on.
-   */
+  /** Median, not mean: one dissenter cannot move a result the other four agree on. */
   aggregation: 'median of per-reviewer totals',
   /**
-   * A tie is a tie. It produces no preference record at all — neither candidate
-   * is recorded as chosen. Breaking ties by any rule (order, id, a tiebreak
-   * dimension) manufactures a preference nobody expressed, and taste memory would
-   * then learn it.
+   * A tie records nothing — neither candidate is marked chosen. Any tiebreak
+   * rule (order, id, a tiebreak dimension) manufactures a preference nobody
+   * expressed, and taste memory would learn it.
    */
   ties: 'a tie records nothing; no tiebreak rule exists on purpose',
-  /**
-   * Reported as: n reviewers, per-dimension medians with the full spread, the
-   * count of sheets no reviewer would put in front of a client, and the seed.
-   * Never as a single headline number.
-   */
+  /** Never a single headline number. */
   reporting: 'per-dimension medians with spread, client-ready count, reviewer n, and the seed; never one headline number',
   /**
    * The claim this review could support, stated in advance so it cannot be

@@ -1,24 +1,17 @@
 /**
  * The council itself: N role-scoped provider calls, measured distinctness, and a
- * labelled preset fallback (DT2).
+ * labelled preset fallback.
  *
- * ## What replaced what
+ * One independent, role-scoped call per direction — different mandate, different
+ * slice of the brief, different reference facts — so the directions differ
+ * because the questions differed, not because a sampler was warm.
  *
- * `planCreativeCouncilDirectionsV1` loops three frozen preset ids and builds a
- * "rationale" by interpolating `hierarchy[0]` and `hierarchy[1]` into a template
- * literal. That is not a council with weak output; it is a council with no
- * output. This module runs one independent, role-scoped call per direction —
- * different mandate, different slice of the brief, different reference facts —
- * so the directions differ because the questions differed, not because a sampler
- * was warm.
- *
- * ## Three properties this module refuses to fake
+ * Three properties this module refuses to fake:
  *
  * 1. **Partial success is a result.** Two of three roles returning a valid
  *    specification produces two directions and says so. It is not an error, and
  *    it is emphatically not a reason to fall back to a preset and present it as
- *    authored — that substitution is the single most dishonest thing this
- *    program could ship. Only an *empty* council falls back.
+ *    authored. Only an *empty* council falls back.
  * 2. **Distinctness is measured before the person is told they have choices.**
  *    `assessDesignSetDistinctnessV2` runs over the returned set, and a collapsed
  *    board is shown short, with the maximal distinct subset surfaced and the
@@ -30,15 +23,13 @@
  *    so a preset cannot reach a caller through a field that says a model wrote
  *    it. There is no field to misread.
  *
- * ## Verification is per provenance arm
- *
- * The preset arm is regenerable, so it keeps V1's byte-identity check: rebuild
- * the set locally and compare canonical JSON. The authored arm is not
- * regenerable — a provider reply happens once — so it is checked structurally:
- * the closed reply grammar, the pinned specification parser, harness-owned
- * bindings, and a re-run of the distinctness measurement against what the board
- * claims. Loosening the preset arm to accommodate the authored one would have
- * deleted the only check the preset arm can actually make.
+ * Verification is per provenance arm. The preset arm is regenerable, so it keeps
+ * a byte-identity check: rebuild the set locally and compare canonical JSON. The
+ * authored arm is not — a provider reply happens once — so it is checked
+ * structurally: the closed reply grammar, the pinned specification parser,
+ * harness-owned bindings, and a re-run of the distinctness measurement against
+ * what the board claims. Loosening the preset arm to accommodate the authored
+ * one would delete the only check the preset arm can make.
  *
  * Node/loopback only: `councilDispatch` is a Node-side module and a browser path
  * must not import it. Authority: none (ADR 0041). Budgets are cost, never

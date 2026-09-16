@@ -9,8 +9,6 @@
  * side has exactly one. `distinctnessV2.test.ts` pins that reduction against
  * `measureCreativeLayoutDistanceV1` rather than asserting it in prose.
  *
- * ## What confers distinctness, and what deliberately does not
- *
  * The gate is V1's, unchanged: a pair is distinct iff at least **2 of the 3
  * structural geometry axes** fire, at V1's exact thresholds — which are
  * *imported* from `CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1` rather than
@@ -22,33 +20,19 @@
  *   a 3×3 thirds grid, L1-normalized, compared by total variation. Quantizing to
  *   thirds is the point: nudging a block inside its own zone scores ≈ 0.
  *
- * Three further axes are computed, thresholded and reported, and are
- * **structurally incapable of conferring distinctness**:
- *
- * - **A4 type scale** — per-step size/weight/leading distance over the six
- *   canonical steps.
- * - **A5 palette** — per-token source distance over the eight canonical tokens.
- * - **A6 element count** — `|nA − nB| / max(nA, nB)`.
- * - **A7 treatment** — 0 or 1 over the shipped look ids.
- *
- * They are excluded for exactly the reason V1 excludes its own colour and look
- * axes, now with more room to go wrong rather than less. Palette and type scale
- * are precisely the two dials that fake variety: a board of one composition in
- * three colourways with the headline stepped up a size is the "Subtle / Proposed
- * / Strong" board this module exists to refuse, and a metric that let either
- * confer distinctness would bless it. Element count is genuinely structural, but
- * it is dominated by A1–A3: adding twelve small marks without moving the image,
- * the panels or the type zone is decoration on one composition, not a second
- * direction. The advisory scalar carries all of them for the compare board and
- * for breaking clique ties, and is never the gate. There is deliberately no
- * "…unless one axis is very large" override — that is the knob that gets tuned
- * to green later.
+ * A4 type scale, A5 palette, A6 element count and A7 treatment are computed,
+ * thresholded and reported, and are **structurally incapable of conferring
+ * distinctness** — for the reason `distinctness.ts` states, and because element
+ * count is dominated by A1–A3: twelve small marks added without moving the
+ * image, the panels or the type zone are decoration on one composition, not a
+ * second direction. The advisory scalar carries all of them for the compare
+ * board and for breaking clique ties, and is never the gate.
  *
  * Colour *values* are deliberately not resolved here. Distinctness stays a pure
  * function of two specifications — no context, no kit, no I/O — and resolving
  * would spend a brand kit to compute a number that structurally cannot change
- * the verdict. Value-space colour comparison is DT3's `palette-delta-e`, where
- * it can actually be acted on.
+ * the verdict. Value-space colour comparison is `palette-delta-e` in
+ * `studio/evaluators/`, where it can be acted on.
  */
 import { CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '@/lib/automation/studio/candidates/distinctness';
 import {

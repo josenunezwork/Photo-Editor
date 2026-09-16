@@ -4,9 +4,6 @@
  * The minted-step grammar lives here rather than in its own module because
  * `validateStep` and `automationRecipeMintedStepIngestionErrors` share the same
  * validators; splitting them would only buy an import cycle.
- *
- * Split out of the 3,123-line `recipes.ts` at IMP55; `recipes.ts` re-exports
- * everything so no importer had to change in the same commit that moved it.
  */
 
 import type { ExportFormat } from '@/lib/export/encode';

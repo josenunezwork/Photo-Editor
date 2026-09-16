@@ -1,13 +1,9 @@
 /**
  * Focal-aware cover/contain fitting for Design Spec V2 image elements.
  *
- * V1 has exactly one image behaviour: a centre cover crop of the document
- * composite (`coverCrop.ts`). V2 admits several images, either fit, and a focal
- * point — and the whole thing still has to be one deterministic, allocation-
- * bounded, straight-sRGB resampler, because DT3's evaluators measure its output
- * and a resampler with two code paths measures two different things.
- *
- * ## One formula for both fits
+ * Several images, either fit, and a focal point, through one deterministic,
+ * allocation-bounded, straight-sRGB resampler: the evaluators measure its
+ * output, and a resampler with two code paths measures two different things.
  *
  * `focalPm` is the point of interest as permille of **both** the source image
  * and the destination frame, and the fit aligns the two. That is CSS
@@ -30,12 +26,11 @@
  * "the V2 path resamples slightly differently" is the kind of drift nobody finds
  * until a golden render moves.
  *
- * ## Sampling
- *
- * Bilinear at pixel centres, weighted in **linear light with premultiplied
- * alpha** and written back as straight sRGB8 — V1's sampler exactly. Averaging
- * sRGB bytes directly darkens gradients, and averaging straight colour across an
- * alpha edge drags the transparent side's colour into the opaque side.
+ * Sampling is bilinear at pixel centres, weighted in **linear light with
+ * premultiplied alpha** and written back as straight sRGB8 — V1's sampler
+ * exactly. Averaging sRGB bytes directly darkens gradients, and averaging
+ * straight colour across an alpha edge drags the transparent side's colour into
+ * the opaque side.
  */
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';

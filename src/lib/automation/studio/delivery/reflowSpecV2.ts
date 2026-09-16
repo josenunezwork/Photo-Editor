@@ -1,5 +1,5 @@
 /**
- * Declared reflow behaviour for a Design Spec V2 (DT7).
+ * Declared reflow behaviour for a Design Spec V2.
  *
  * A poster squashed into a story frame is not an adaptation. V2 geometry is
  * permille of the canvas, so re-rendering a spec at a new aspect without further
@@ -16,15 +16,11 @@
  * "nobody decided this" is visible instead of indistinguishable from "somebody
  * decided proportional".
  *
- * ## Why this is a sidecar and not a field on `DesignCandidateSpecV2`
- *
- * Reflow belongs in the grammar. It is not there because the grammar is DT0/DT1
- * territory with five parsers already reading it, and the program's exact-shape
- * rule requires every new optional field to be admitted in EVERY reader with a
- * parity test — a change DT7 cannot make without editing three other lanes'
- * files. The sidecar pins itself to one specification by digest, so it cannot be
- * silently applied to a spec it was not authored for. Folding it into V2 as a
- * `reflow` field on each element is the stated deferred alternative.
+ * It is a sidecar rather than a field on `DesignCandidateSpecV2` because the
+ * exact-shape rule requires every new optional field to be admitted in EVERY
+ * reader of the grammar with a parity test, and five parsers read it. The
+ * sidecar pins itself to one specification by digest, so it cannot be silently
+ * applied to a spec it was not authored for.
  *
  * Refusal, never repair: an unknown element id, a duplicate rule, an inverted
  * aspect window, or a spec-digest mismatch refuses the whole record.

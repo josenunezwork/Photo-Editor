@@ -1,8 +1,5 @@
 /**
  * The agent capability table.
- *
- * Split out of the 3,123-line `recipes.ts` at IMP55; `recipes.ts` re-exports
- * everything so no importer had to change in the same commit that moved it.
  */
 
 import { AUTOMATION_BROWSER_API_METHODS, AUTOMATION_EVENT_COMMANDS } from './bridge';

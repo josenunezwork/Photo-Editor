@@ -46,6 +46,10 @@ const GEMINI_REPLAY_TOKEN = 'gemini_replay_token';
 const GEMINI_REPLAY_MAX_ENTRIES = 32;
 const GEMINI_REPLAY_TTL_MS = 60_000;
 
+/**
+ * Keep thought-bearing text private only for the bounded active responder
+ * session. The opaque token reaches the harness, never the provider text.
+ */
 class GeminiReplayVault {
   private counter = 0;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -119,10 +123,6 @@ class GeminiReplayVault {
   }
 }
 
-/**
- * Keep thought-bearing text private only for the bounded active responder
- * session. The opaque token reaches the harness, never the provider text.
- */
 /**
  * Resolve the local credential once for every Gemini CLI entrypoint. Empty or
  * whitespace-only preferred values intentionally fall through to GOOGLE_API_KEY.

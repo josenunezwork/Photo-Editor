@@ -241,43 +241,29 @@ export function automationBridgeHealth(input: AutomationBridgeHealthInput): Auto
 /* -------------------------------------------------------------------------- */
 
 /**
- * R113 — a development-only hold on the automation bridge, so a Playwright case
- * can press Stop while a series runner still has uncommitted targets.
+ * A development-only hold on the automation bridge: a Playwright case takes it
+ * before the acceptance press so Stop can land while a series runner still has
+ * uncommitted targets — the only state in which "a stopped job parks as
+ * `interrupted` with every uncommitted source preserved" is observable.
  *
- * ## Why a hold exists at all
- * The two `canvas-reply-project-rollout` Stop cases assert that a stopped
- * series job parks as `interrupted` with every uncommitted source preserved.
- * That assertion is only reachable while work remains: a runner that has
- * already committed every accepted target truthfully reports `succeeded`, and
- * the case proves nothing. Lane test-hardening's warmed press narrowed the
- * window to a ~30× margin and the race still returned about one run in three
- * (root findings R93 and R113), because the contended resource is the page's
- * main thread — the same thread Playwright's actionability polling needs — not
- * CPU. No amount of press-warming closes a window whose width the machine
- * chooses; a hold removes the window instead.
+ * It is not a product pause and grants no authority: it suspends the runner
+ * between targets and nothing else. Work already dispatched settles on its own
+ * terms, Stop keeps its ordinary meaning, and releasing the hold lets the runner
+ * re-read the stop flag exactly as it would have without it.
  *
- * ## Why it is absent from production
- * A person must never be able to wedge a runner. The entry point is installed
- * only under `import.meta.env.DEV` and both functions refuse outside it, so
- * with the install and the runner's read both eliminated as dead branches the
- * whole section is unreferenced and Rollup drops it.
+ * The entry point installs only under `import.meta.env.DEV` and both functions
+ * refuse outside it, so the install and the runner's read are dead branches and
+ * Rollup drops the section. The standing proof is a grep of a real build for
+ * `__gimpshopSeriesRunnerHold`, and that string specifically: it is a property
+ * of `window`, so no minifier renames it, and it is the only way into the hold
+ * from a page. It is present in one chunk of a `NODE_ENV=development vite
+ * build` and absent from every file of a production build.
+ * {@link SERIES_RUNNER_HOLD_DEV_ONLY} is a source-level fail-closed refusal
+ * rather than a second grep target: its branch is dead in a development build
+ * and dropped from a production one, so it appears in neither.
  *
- * The standing proof is a grep of a real build for `__gimpshopSeriesRunnerHold`,
- * and that string specifically: it is a property of `window`, so no minifier
- * renames it, and it is the only way into the hold from a page. Measured on
- * 2026-09-07 — present in one chunk of a `NODE_ENV=development vite build`,
- * absent from every file of a production `vite build` (102 chunks; the only
- * residue anywhere is the identifier `awaitSeriesRunnerHold` in one hidden
- * `.js.map` name table, which ships no code and which no chunk references,
- * `sourcemap: 'hidden'`). {@link SERIES_RUNNER_HOLD_DEV_ONLY} is a source-level
- * fail-closed refusal rather than a second grep target: its branch is dead in a
- * development build and dropped from a production one, so it appears in neither.
- *
- * ## What it is NOT
- * It is not a product pause and grants no authority. It suspends the runner
- * between targets and nothing else: work already dispatched settles on its own
- * terms, Stop keeps its ordinary meaning, and releasing the hold lets the
- * runner re-read the stop flag exactly as it would have without it.
+ * See `docs/agents/e2e-discipline.md` § 1b for why waiting better cannot
+ * replace it.
  */
 const SERIES_RUNNER_HOLD_DEV_ONLY = 'gimpshop-series-runner-hold-v1 exists only in development builds.';
 

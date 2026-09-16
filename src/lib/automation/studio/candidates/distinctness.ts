@@ -1,5 +1,7 @@
 /**
- * Creative Studio V1 layout distinctness — a spec-space metric.
+ * Creative Studio V1 layout distinctness — a spec-space metric. A1's definition
+ * here supersedes the one-bit inventory axis in `.codex/cs4-real-council.md`;
+ * every other axis, threshold and rule below is that spec's.
  *
  * Identity is not distinctness. Three layouts can carry three different digests
  * and still be one composition with the type nudged and the filter swapped: the
@@ -39,9 +41,6 @@
  *   this distance. The Sørensen–Dice inventory distance is still computed and
  *   reported for the compare board, and is never thresholded — it can only ever
  *   be 0 or 1/9 ≈ 0.111, and a threshold over a two-valued quantity is theatre.
- *   Measuring the panel's geometry rather than its mere presence closes a real
- *   blind spot: a left-hand column and a bottom band are two compositions, and
- *   the inventory bit called them one.
  * - **A2 image framing** — `1 − IoU` over the `image` rect. Fires at ≥ 0.25:
  *   a full-bleed photograph versus one that surrenders a quarter of the canvas.
  * - **A3 type zoning** — the union of the `headline` and `body` rects, measured
@@ -79,9 +78,8 @@
  * ## What 2-of-3 means when an axis has no room to move
  *
  * Requiring two axes means that when a brief pins one of them, the remaining two
- * become a conjunction. This is a real property and worth stating plainly rather
- * than discovering: two layouts over a byte-identical image rect must differ in
- * *both* panel placement and type zone to be independent directions, and two
+ * become a conjunction: two layouts over a byte-identical image rect must differ
+ * in *both* panel placement and type zone to be independent directions, and two
  * layouts with identical panel geometry must differ in both image framing and
  * type zone.
  *
@@ -90,14 +88,12 @@
  * type, is a type study — it is the "Subtle / Proposed / Strong" board this
  * module exists to refuse, and a maximal A3 does not change what it is.
  *
- * What matters is that the way out is real. A locked full-bleed hero photograph
- * does *not* make a three-direction board impossible: panel geometry is a live
- * axis under a fixed image, so no panel / an inset card / a side column give
- * three mutually distinct skeletons over one untouched photograph. The corpus
- * pins exactly that set (`fixed-hero-panel-variation`), because "the gate is
- * satisfiable under this constraint" is a property, not a hope. Before A1
- * measured panel geometry it genuinely was impossible, since a one-bit
- * inventory axis cannot separate three layouts pairwise.
+ * The way out is real. A locked full-bleed hero photograph does *not* make a
+ * three-direction board impossible: panel geometry is a live axis under a fixed
+ * image, so no panel / an inset card / a side column give three mutually
+ * distinct skeletons over one untouched photograph. The corpus pins exactly that
+ * set (`fixed-hero-panel-variation`), because "the gate is satisfiable under
+ * this constraint" is a property, not a hope.
  */
 import { CREATIVE_STUDIO_LAYOUT_UNITS_V1, type CreativeLayoutV1, type CreativeStudioLayoutFrameV1 } from '@/lib/automation/studio/contracts';
 

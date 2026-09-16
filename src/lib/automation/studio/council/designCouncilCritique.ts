@@ -1,10 +1,6 @@
 /**
- * Critique rounds grounded in measurement, and the adapter that finally fills
- * `CreativeCouncilReadOnlyCritiquePortV1` (DT2).
- *
- * The port has been declared since CS4 with no implementation anywhere in the
- * tree. This module implements it — as read-only provider turns whose ordering
- * is the point.
+ * Critique rounds grounded in measurement: the read-only provider turns that
+ * implement `CreativeCouncilReadOnlyCritiquePortV1`.
  *
  * ## Why the ordering is the feature
  *
@@ -230,13 +226,10 @@ export async function runDesignCouncilCritiqueTurnV2(input: Readonly<{
       ok: true,
     });
   } catch (error) {
-    // Only a REFUSAL is the provider's fault. `requireStructuredOutputV1`
-    // re-raises transport errors unwrapped, and `parser.lastRefusal()` is sticky
-    // across the two attempts inside one turn — so an untyped catch would take
-    // attempt 1's `unknown-element-id` and pin it on attempt 2's dead socket,
-    // reporting "the model addressed a nonexistent element" about a model that
-    // never answered. `designCouncilBoard.ts` already draws this line and says
-    // why; the critique turn has to draw the same one.
+    // Only a REFUSAL is the provider's fault; `designCouncilBoard.ts` says why.
+    // `parser.lastRefusal()` is sticky across the two attempts inside one turn,
+    // so an untyped catch would pin attempt 1's `unknown-element-id` on attempt
+    // 2's dead socket — a model that never answered, reported as a bad reply.
     if (error instanceof StructuredOutputRefusedError) {
       return Object.freeze({ ok: false, refusal: parser.lastRefusal() ?? 'revision-grammar-refused' });
     }

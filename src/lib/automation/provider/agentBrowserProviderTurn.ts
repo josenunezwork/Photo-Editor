@@ -1,31 +1,16 @@
 /**
- * ADR 0046. The browser sibling of `hostedAgentTurnCore.ts`: one collapsed
- * Agent Run provider turn dispatched straight from the page, authenticated
- * with a key the operator supplied and holds. It ships in the `agentic`
- * artifact only — `__AGENTIC_PROVIDERS__` is false in `standalone` and
- * `hosted`, which is what keeps a provider endpoint string out of those
- * bundles rather than merely unreachable inside them.
+ * ADR 0046. One collapsed Agent Run provider turn dispatched from the page with
+ * an operator-supplied key. It ships in the `agentic` artifact only —
+ * `__AGENTIC_PROVIDERS__` is false in `standalone` and `hosted`, which keeps a
+ * provider endpoint string out of those bundles rather than merely unreachable
+ * inside them.
  *
- * There is deliberately almost no new wire code here. The harness speaks ONE
- * internal wire (`OpenAiResponsesRequest`), each vendor already owns a pure
- * request translator, a pure bounded response normalizer, and a `fetch`-seamed
- * responder, and `runAgentProviderTurnV1` is environment-neutral by
- * construction. A browser turn therefore swaps exactly two things — the
- * `fetch` seam and the credential source — and reuses the translators and
- * normalizers byte for byte. The companion test proves that as wire parity
- * against the Node responders instead of trusting the claim.
- *
- * NOT routed through `providerResponderFactory.ts`, on purpose: that module is
- * pinned Node-only because it reaches every vendor, so importing it would drag
- * the Anthropic transport and its environment-record credential surface into
- * the browser graph. The two-arm switch below is over a deliberately narrower
- * union whose third vendor is absent by construction, and a test walks this
+ * It swaps exactly two things against a Node turn — the `fetch` seam and the
+ * credential source — and reuses the vendor translators and normalizers byte
+ * for byte; the companion test proves that as wire parity. It is deliberately
+ * NOT routed through `providerResponderFactory.ts`, which is Node-pinned and
+ * would drag the Anthropic transport into the browser graph; a test walks this
  * module's import graph to prove the factory never appears in it.
- *
- * Authority: none — exactly a hosted or companion turn's. Validation, consent,
- * exact preview, review, checkpoint, witness, telemetry, and receipt are the
- * identical downstream code paths, because this module hands back the same
- * normalized envelope the Node responders hand back.
  *
  * Credential rule (AGENTS.md as amended by ADR 0046): the key arrives as a
  * caller-supplied value or closure, is read exactly once per turn into a local
@@ -33,11 +18,10 @@
  * vendor's own auth header. It appears in no return value, no thrown error,
  * and no log.
  *
- * Bound: one turn gets `AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS`, at parity with
- * the companion and hosted transports. On expiry the page signals cancellation
- * to the in-flight fetch and settles the whole turn — including local response
- * validation — onto the existing closed `timeout` code. No code is added to
- * the taxonomy and nothing downstream changes.
+ * Authority: none — exactly a hosted or companion turn's. Validation, consent,
+ * exact preview, review, checkpoint, witness, telemetry and receipt are the
+ * identical downstream paths, because this module hands back the same
+ * normalized envelope the Node responders hand back.
  */
 
 import { isPlainRecord } from '@/lib/automation/guards';
