@@ -1,0 +1,53 @@
+/**
+ * The four shared copy formatters (SHAPE1 lane S-C).
+ *
+ * One idea had three spellings in this tree: 31 ASCII `x` dimension strings against 38 `×`, 9
+ * ASCII `->` against 36 `→`, and 54 bare `+ ' layers'` plurals against six private plural helpers
+ * that were never shared. None of it was a rendering difference a user could ask about; all of it
+ * was reviewer attention spent re-deciding a settled question every round.
+ *
+ * So the decision lives here once, and `scripts/check-ui-contract.ts` rules 14-16 keep the old
+ * spellings from coming back. AGENTS.md §Copy conventions states the three rules in prose.
+ *
+ * Layering: `src/lib/shell` is importable from every `src/lib/**` and `src/ui/**` site. The two
+ * `src/engine/**` error strings spell the glyph inline — the engine does not import `@/lib/shell`.
+ */
+
+/**
+ * `'1920 × 1080 px'`, or `'1920 × 1080'` with `unit: ''`.
+ *
+ * ROUNDING IS THE CALLER'S. Every call site that needs it already rounds, and each one rounds
+ * differently on purpose: `dimensions.ts` clamps to at least 1 px because a zero-pixel canvas is
+ * not a canvas, `documentStats.ts` reports the stored integer, and the scale summaries round a
+ * ratio. A helper that rounded on their behalf would quietly overrule all three, so this one only
+ * ever spells the separator.
+ */
+export function dimensionText(width: number, height: number, unit: 'px' | '' = 'px'): string {
+  const size = width.toString() + ' × ' + height.toString();
+  return unit === '' ? size : size + ' ' + unit;
+}
+
+/**
+ * `'3×3'` — a sample grid, which is a different thing from a dimension and is spelled without
+ * spaces wherever the tree renders one. The 1-case (`'Point'`) stays with the callers: only they
+ * know whether a one-pixel sample is a point, a pixel, or just `1×1`.
+ */
+export function gridText(size: number): string {
+  return size.toString() + '×' + size.toString();
+}
+
+/** `'before → after'` — a transition, and the menu-path separator. Never `->`, never `>`. */
+export function arrowText(before: string, after: string): string {
+  return before + ' → ' + after;
+}
+
+/**
+ * `'1 layer'` / `'2 layers'`, with the non-finite and negative clamp `layerCountText` already had.
+ *
+ * A count whose value is provably never 1 still comes through here: it costs nothing, and the
+ * proof rots the first time someone changes the filter upstream.
+ */
+export function countNoun(count: number, singular: string, plural: string = singular + 's'): string {
+  const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  return safeCount.toString() + ' ' + (safeCount === 1 ? singular : plural);
+}
