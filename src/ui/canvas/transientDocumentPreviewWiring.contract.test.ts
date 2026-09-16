@@ -94,6 +94,7 @@ const RING_ASSIST_OWNER: AgentWorkspacePeekRegistration = Object.freeze({
 const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
 const actionsSource = readFileSync(new URL('./CanvasActionsContext.tsx', import.meta.url), 'utf8');
 const notificationCenterSource = readFileSync(new URL('./overlay/NotificationCenter.tsx', import.meta.url), 'utf8');
+const seatsSource = readFileSync(new URL('./overlay/canvasCornerSeats.ts', import.meta.url), 'utf8');
 const circleItHostSource = readFileSync(new URL('./segmentation-lazy/CircleItCandidateHost.tsx', import.meta.url), 'utf8');
 const marksOverlaySource = readFileSync(new URL('./overlay/TransientCanvasMarksOverlay.tsx', import.meta.url), 'utf8');
 
@@ -261,14 +262,26 @@ describe('CanvasView transient-document preview wiring', () => {
   });
 
   it('offsets the bottom canvas controls by the measured phone-peek inset', () => {
-    expect(source).toContain("export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';");
-    expect(source).toContain('style={CANVAS_BOTTOM_INSET_STYLE}');
+    /*
+      The corner's four seats moved to `overlay/canvasCornerSeats.ts` on
+      2026-09-15 (ADR 0068 §4), so this pin splits rather than following them
+      wholesale: the VARIABLE is declared in
+      the seats module and still exported under its old name from CanvasView,
+      which is what other modules and this contract have always named; the
+      stacked left-hand inset and the pin-clearance measurement below stay here,
+      in CanvasView, because that is where the surfaces that use them render.
+    */
+    expect(seatsSource).toContain("export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';");
+    expect(source).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
+    expect(source).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
+    expect(seatsSource).toContain('export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;');
     expect(source).toContain('CANVAS_BOTTOM_STACKED_INSET_STYLE');
     // The inset is a measured variable, never a hard-coded strip height.
     expect(source).not.toContain('72px');
     // The separately-owned notification trigger reads the same variable, so a
     // rename here cannot silently leave the bell under the strip.
-    expect(notificationCenterSource).toContain('--agent-canvas-reply-peek-inset');
+    expect(notificationCenterSource).toContain('NOTIFICATION_TRIGGER_INSET_CLASS');
+    expect(seatsSource).toContain('bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
     /*
       CR8-evidence — the marks overlay is the third consumer and the only one
       that needs the value as a NUMBER: a pin is placed by the fan, not by a

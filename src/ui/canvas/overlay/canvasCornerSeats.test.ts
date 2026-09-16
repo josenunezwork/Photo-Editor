@@ -1,0 +1,143 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  AUTOMATION_JOBS_LAUNCHER_SEAT,
+  CANVAS_PEEK_INSET_VARIABLE,
+  CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS,
+  NOTIFICATION_TRIGGER_INSET_CLASS,
+  VIEW_BAR_BOTTOM_INSET_STYLE,
+  VIEW_BAR_HEIGHT_REM,
+} from './canvasCornerSeats';
+
+/**
+ * The bottom-right corner is a four-seat stack whose values used to be prose in
+ * four files. Round 7 falsified that prose at two of five viewports, and the UI
+ * census recorded a fifth failure that outlived it: at 1024×768 with a coarse
+ * pointer the contextual strip's wide-viewport seat sat INSIDE the view bar on
+ * six surfaces.
+ *
+ * So this is not a "the constants exist" test. It reads the arithmetic back out
+ * of the constants, checks that each seat actually clears the one below it in
+ * BOTH pointer tiers, and then reads the four consuming surfaces to check that
+ * each one takes its position from here rather than from a second copy.
+ */
+const source = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+const CANVAS_VIEW_BAR = source('../CanvasView.tsx');
+const NOTIFICATION_CENTER = source('./NotificationCenter.tsx');
+const CONTEXTUAL_ACTION_BAR = source('./ContextualActionBar.tsx');
+const JOBS_LAUNCHER_HOST = source('../../../automationRuntime/AutomationWorkspaceHost.tsx');
+
+/** The first `<number>rem` in a class token or a `calc()` body. */
+function rem(text: string): number {
+  const match = /(\d+(?:\.\d+)?)rem/u.exec(text);
+
+  expect(match, 'no rem value in ' + text).not.toBeNull();
+
+  return Number(match![1]);
+}
+
+/** The one class token carrying `prefix`, or a failure naming what was searched. */
+function token(classes: string, prefix: string): string {
+  const matches = classes.split(' ').filter((candidate) => candidate.startsWith(prefix));
+
+  expect(matches, 'expected exactly one class starting with ' + prefix).toHaveLength(1);
+
+  return matches[0]!;
+}
+
+/** Tailwind's `bottom-<n>` spacing step is n/4 rem. */
+function spacingRem(classToken: string): number {
+  const step = Number(classToken.slice(classToken.lastIndexOf('-') + 1));
+
+  expect(Number.isFinite(step)).toBe(true);
+
+  return step / 4;
+}
+
+const VIEW_BAR_SEAT = rem(VIEW_BAR_BOTTOM_INSET_STYLE.bottom);
+const BELL_SEAT = {
+  coarse: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, '[@media(pointer:coarse)]:bottom-[')),
+  fine: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, 'bottom-[')),
+};
+const LAUNCHER_SEAT = {
+  coarse: rem(AUTOMATION_JOBS_LAUNCHER_SEAT.coarse),
+  fine: rem(AUTOMATION_JOBS_LAUNCHER_SEAT.fine),
+};
+const STRIP_SEAT = {
+  phone: rem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'bottom-[')),
+  wideCoarse: rem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
+  wideFine: spacingRem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:bottom-')),
+};
+
+describe('canvas bottom-right corner seats', () => {
+  it('stacks the four seats strictly upward on a fine pointer', () => {
+    const stack = [VIEW_BAR_SEAT, BELL_SEAT.fine, LAUNCHER_SEAT.fine, STRIP_SEAT.phone];
+
+    expect(stack).toEqual([0.75, 3.5, 6.5, 11.5]);
+    for (let index = 1; index < stack.length; index += 1) {
+      expect(stack[index]!, 'seat ' + (index + 1).toString() + ' must sit above seat ' + index.toString()).toBeGreaterThan(stack[index - 1]!);
+    }
+    // Strictly increasing is not enough on its own: each seat has to clear the
+    // whole control below it, not merely its inset.
+    expect(BELL_SEAT.fine).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine);
+  });
+
+  it('stacks the four seats strictly upward on a coarse pointer, where every control is taller', () => {
+    const stack = [VIEW_BAR_SEAT, BELL_SEAT.coarse, LAUNCHER_SEAT.coarse, STRIP_SEAT.phone];
+
+    expect(stack).toEqual([0.75, 4.5, 8.25, 11.5]);
+    for (let index = 1; index < stack.length; index += 1) {
+      expect(stack[index]!, 'coarse seat ' + (index + 1).toString() + ' must sit above coarse seat ' + index.toString()).toBeGreaterThan(stack[index - 1]!);
+    }
+    expect(BELL_SEAT.coarse).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse);
+    // The coarse tiers exist because the bar and the bell take the 44px floor.
+    expect(VIEW_BAR_HEIGHT_REM.coarse).toBeGreaterThan(VIEW_BAR_HEIGHT_REM.fine);
+  });
+
+  it('lifts the strip clear of the view bar at sm and wider on a coarse pointer', () => {
+    // The standing census debt this closes: `sm:bottom-12` is 3rem, and the view
+    // bar on a coarse pointer occupies 0.75rem to 4.125rem, so the strip sat
+    // inside it — `bar×viewBar` on six surfaces at 1024×768 touch. The coarse
+    // tier puts the strip on the bell's own row instead, which is the row the
+    // strip's right inset has always reserved a column in.
+    const viewBarCoarseTop = VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse;
+
+    expect(STRIP_SEAT.wideFine).toBeLessThan(viewBarCoarseTop);
+    expect(STRIP_SEAT.wideCoarse).toBeGreaterThan(viewBarCoarseTop);
+    expect(STRIP_SEAT.wideCoarse).toBe(BELL_SEAT.coarse);
+    // Both wide tiers stay below the phone tier they replace at sm.
+    expect(STRIP_SEAT.wideCoarse).toBeLessThan(STRIP_SEAT.phone);
+  });
+
+  it('is the only declaration of each seat: all four surfaces read it from here', () => {
+    expect(CANVAS_VIEW_BAR).toContain("import { CANVAS_PEEK_INSET_VARIABLE, VIEW_BAR_BOTTOM_INSET_STYLE } from './overlay/canvasCornerSeats';");
+    expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
+
+    expect(NOTIFICATION_CENTER).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
+    expect(NOTIFICATION_CENTER).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
+    expect(NOTIFICATION_CENTER).not.toContain('bottom-[calc(3.5rem');
+
+    expect(CONTEXTUAL_ACTION_BAR).toContain("import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';");
+    expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-12');
+
+    // The Jobs launcher renders in `automationRuntime`, outside `.app-chrome`,
+    // and deliberately does NOT import this module: a boot-resident constants
+    // module reached from the automation runtime would move bytes between
+    // chunks for two strings. Its seat is pinned by value instead, so drift on
+    // either side is red here.
+    expect(JOBS_LAUNCHER_HOST).toContain('bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.fine + ')]');
+    expect(JOBS_LAUNCHER_HOST).toContain('[@media(pointer:coarse)]:bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.coarse + ')]');
+  });
+
+  it('keeps every seat riding the measured phone-peek inset it has always ridden', () => {
+    expect(CANVAS_PEEK_INSET_VARIABLE).toBe('--agent-canvas-reply-peek-inset');
+    expect(VIEW_BAR_BOTTOM_INSET_STYLE.bottom).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ', 0px)');
+    expect(NOTIFICATION_TRIGGER_INSET_CLASS).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
+    expect(AUTOMATION_JOBS_LAUNCHER_SEAT.fine).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
+    // `CanvasView` still exports the name its own scanner pins, from here.
+    expect(CANVAS_VIEW_BAR).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
+  });
+});

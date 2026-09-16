@@ -358,6 +358,7 @@ import {
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
+import { CANVAS_PEEK_INSET_VARIABLE, VIEW_BAR_BOTTOM_INSET_STYLE } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -1249,9 +1250,15 @@ export function rectMeasurementPlacement(
  * these are byte-for-byte the same positions the bottom canvas controls have
  * always had; in peek they lift by exactly the strip's real height rather than
  * by a hard-coded guess.
+ *
+ * The name itself, and the bottom-right corner's four seats, moved to
+ * `overlay/canvasCornerSeats.ts` on 2026-09-15 so the corner is arithmetic in
+ * one module instead of prose in four files. It is re-exported here because
+ * this module's export is the one other files and a scanner have always named.
+ * The style below is this file's own: the selection HUD sits at the BOTTOM-LEFT
+ * and is not a seat in that stack.
  */
-export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';
-const CANVAS_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
+export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_STYLE = { bottom: `calc(3.5rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
@@ -10744,7 +10751,7 @@ export function CanvasView() {
         // from its first control.
         data-canvas-bottom-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
-        style={CANVAS_BOTTOM_INSET_STYLE}
+        style={VIEW_BAR_BOTTOM_INSET_STYLE}
       >
         <TooltipIconButton className="ml-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
           <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
