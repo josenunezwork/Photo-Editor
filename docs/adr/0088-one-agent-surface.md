@@ -51,7 +51,9 @@ no upgrade path, and all four spatial receipt formats stay writable and identica
 
 - `task`: `AUTOPILOT_TOOLS_V1` in `agentAutopilotCallDomain.ts`, unchanged; the per-call exact-call
   proof may replace only the literal goal-language or value requirement.
-- `each-mutation`: the `interactive-s` profile budget of ADR 0008, unchanged.
+- `each-mutation`: the `interactive-s` profile budget of ADR 0008, unchanged; the exact-call proof
+  is refused outright under this rule (amended 2026-09-16 for M4): the per-mutation preview consent
+  is the witness, so the reviewed run's goal-language policy applies verbatim.
 - `marked-region`: the three named treatments (Content-Aware Fill, Opaque Cover, Regional Blur),
   ≤ 8 rectangles, ≤ 50 % coverage, the Regional Blur source bound; the exact-call proof is refused
   outright under this rule and while any selection is active.

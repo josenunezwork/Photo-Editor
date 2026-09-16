@@ -84,6 +84,24 @@ closed version dispatch, the profile budgets verbatim. ADR 0088 lists them.
    surface is its own chunk). If M2's satellite measures over the fence, the lane writes the reprice
    argument in the constant's form and root takes it to the owner, exactly as the 356 kB reprice
    was taken today.
+7. **One prompt box = the reviewed goal field** (written for M4, 2026-09-16). The GoalComposer goal
+   field — its label, char cap, preflight badge and continuation seed — is the one prompt; the
+   Autopilot panel's own textarea goes, and the panel's disclosure, Make It, Stop and terminal block
+   survive as the intake's second half. Exactly one primary action at intake, labelled Make It.
+8. **Pace is an intake control, not a trust mode.** A session-only `pace: 'dont-stop' | 'review'`
+   beside the prompt; never written to the durable trust memory (ADR 0065 tighten-only), never a
+   fourth `AgentTrustModeV1`. `review` means the existing dial's mode governs, verbatim.
+9. **The derivation is one pure function and the dispatch follows it.** `checked-local` if a
+   procedure was opened, else `marked-region` if a region was marked at intake, else `each-mutation`
+   if the pace is `review`, else `task`. `task` → the editable copy with no clicks (ADR 0087);
+   `each-mutation` → the reviewed run on the open document (ADR 0004/0024 verbatim — the original is
+   the target because a person witnesses every mutation; ADR 0087's copy is a `task` invariant);
+   `checked-local` → M3's route; `marked-region` → the pre-run Mark through M2's pause. Every rung
+   mints through the one site with the derived rule; every autopilot-only branch keys on
+   `proofRule === 'task'`, never on the grant's presence.
+10. **The exact-call proof is refused under `each-mutation` too** (ADR 0088 § Closed grammar amended
+    the same day): the per-mutation preview consent is the witness, so rung 3's goal-language policy
+    applies unchanged.
 
 ## Milestones (one lane each unless stated; every one under ADR 0068 §4.6 and the moving-files playbook)
 
@@ -119,14 +137,21 @@ reviewed-procedure specs (20 tests) re-pathed with assertions intact; evidence-l
 (`procedure-m`) green; the three exclusive-owner walkers grepped for their needles. Risk: a format
 regression on files users hold — retired by the fixture-replay test.
 
-**M4 — One door; reversal on every run.** Owns `src/lib/shell/agentWorkspaceLayout.ts` (the posture
-goes), `workspace/AgentWorkspaceShell.tsx` (the toggle and the ledger-hiding predicate go),
-`autopilot/AutopilotPanel.tsx` and `autopilotCopy.ts` (the intake region; the five flat strings
-become the one blocker line), the Ask-side door in `CreativePartnerWorkspaceHost.tsx`, the
-"Continue in Local Region Review" affordance and its four copy strings, `panelDock.ts`'s posture
-reset, and the three reversal components mounted for every run. Proof: `expectNoReviewedControls`
-in `autopilot.agent-run.browser.spec.ts` inverted into an exhaustive per-rung presence list; all 37
-specs in `playwright.agent.config.ts` green; `agentAutopilotLimits.ts` unchanged; `ui:census` PASS.
+**M4 — One intake, one door, reversal on every run** (decisions 7–10). Owns
+`src/lib/shell/agentWorkspaceLayout.ts` (the posture goes), `panelDock.ts`'s reset,
+`workspace/AgentWorkspaceShell.tsx` (the two-button seat and the ledger-hiding predicate go),
+`autopilot/AutopilotPanel.tsx` and `autopilotCopy.ts` (the textarea goes; the five flat strings
+become one ordered blocker line), a new pure `autopilot/agentIntakeProofRule.ts` (the derivation and
+the pace), the pace control and Make It seat in `GoalComposer.tsx`, the dispatcher in
+`AgentRunWorkspace.tsx`, the `each-mutation` refusal in `trust/agentAutopilotCallDomain.ts`, the
+Ask-side door, the "Continue in Local Region Review" affordance and its four strings, M3's leftovers
+(the Procedure tab, profile radio, `selectWorkspaceTab`, `AgentWorkspaceMode`, the mount), the
+pre-run Mark, and the three reversal components mounted for every run. Proof:
+`expectNoReviewedControls` inverted into an exhaustive per-rung presence list; the real-run browser
+case for the region pause's counters (M2's carry-forward); a test per rung that the dispatcher mints
+through the one site with the right rule; the 18 Autopilot browser tests unedited except the
+inversion; the four re-pathed specs with every assertion intact; `agentAutopilotLimits.ts` and
+`agentTrustPolicy.ts` unchanged; `ui:census` PASS on a lowered baseline.
 
 **M5 — Fences, artifacts, docs, closeout.** Owns `scripts/chunk-policy.ts`, `check-bundle-budget.ts`
 (per-root report naming the satellites; a reprice only with the argument on the constant),
