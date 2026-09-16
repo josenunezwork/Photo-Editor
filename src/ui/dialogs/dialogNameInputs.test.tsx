@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -424,5 +426,21 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
       screen.getByRole('region', { name: 'Workspace experience' }),
       'Preferences',
     );
+  });
+});
+
+// UX9 G9. Every ToggleGroup in PhotoActionDialog was 28 px tall on a touch screen, half
+// the 44 px this dialog's own buttons honour. The primitive's default stays put
+// for the 40 px tool options bar, so each dialog call site opts in explicitly —
+// and a new group added later has to opt in too.
+describe('PhotoActionDialog coarse-pointer targets', () => {
+  it('opts every one of its toggle groups into the 44px floor', () => {
+    const source = readFileSync('src/ui/dialogs/PhotoActionDialog.tsx', 'utf8');
+    const groups = source.split('<ToggleGroup').slice(1);
+
+    expect(groups.length).toBe(2);
+    for (const group of groups) {
+      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
+    }
   });
 });

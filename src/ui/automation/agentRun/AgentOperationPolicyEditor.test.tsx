@@ -21,6 +21,7 @@ import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/o
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
 
 import { TooltipProvider } from '@/ui/primitives';
+import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import { agentOperationPolicyBadgeV1 } from './AgentCapabilityBrowser';
 import {
@@ -111,6 +112,20 @@ function renderHostedEditor(
 }
 
 describe('AgentOperationPolicyEditor', () => {
+  // UX9 G9. The policy rows are the densest control in this dialog and were 28 px
+  // tall on a touch screen; the primitive's coarse floor is opt-in because the
+  // 40 px tool options bar cannot take it.
+  it('gives each policy toggle the 44px coarse-pointer floor', () => {
+    renderEditor(readyResolution(createDefaultAgentOperationPolicyV1()));
+
+    const items = document.querySelectorAll('[role="radiogroup"] [role="radio"], [role="radiogroup"] button');
+
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of Array.from(items)) {
+      expect(item.className).toContain(TOGGLE_GROUP_COARSE_FLOOR_CLASS);
+    }
+  });
+
   it('renders one row for each of the 23 operation classes', () => {
     renderEditor(readyResolution(createDefaultAgentOperationPolicyV1()));
     const rows = document.querySelectorAll('[data-agent-operation-policy-class]');

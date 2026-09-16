@@ -254,6 +254,7 @@ export function SavedSelectionDialog() {
             <div className="grid grid-cols-[88px_1fr] items-center gap-2">
               <span className="text-[11px] text-muted">Combine</span>
               <ToggleGroup
+                coarse="floor"
                 items={COMBINE_ITEMS}
                 label="Stored selection combine mode"
                 onValueChange={(value) => setCombineMode(value as SelectionCombineMode)}

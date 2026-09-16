@@ -89,6 +89,7 @@ function ParamControl({
       <div className="grid grid-cols-[92px_1fr] items-center gap-2">
         <span className="truncate text-[11px] text-secondary">{spec.name}</span>
         <ToggleGroup
+          coarse="floor"
           items={[
             { value: 'on', label: 'On' },
             { value: 'off', label: 'Off' },
@@ -109,6 +110,7 @@ function ParamControl({
         <span className="truncate text-[11px] text-secondary">{spec.name}</span>
         {spec.options.length <= 3 ? (
           <ToggleGroup
+            coarse="floor"
             items={spec.options.map((option) => ({ value: option, label: option }))}
             label={spec.name}
             onValueChange={(next) => onChange(spec.name, next)}

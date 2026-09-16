@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+
 import { StrictMode } from 'react';
 
 import { act, cleanup, render } from '@testing-library/react';
@@ -184,5 +186,21 @@ describe('ColorRangeDialogHost', () => {
     expect(useColorRangeDialogStore.getState().open).toBe(before.open);
     expect(useColorRangeDialogStore.getState().session).toBe(before.session);
     expect(useColorRangeDialogStore.getState().settings).toBe(before.settings);
+  });
+});
+
+// UX9 G9. Every ToggleGroup in ColorRangeDialog was 28 px tall on a touch screen, half
+// the 44 px this dialog's own buttons honour. The primitive's default stays put
+// for the 40 px tool options bar, so each dialog call site opts in explicitly —
+// and a new group added later has to opt in too.
+describe('ColorRangeDialog coarse-pointer targets', () => {
+  it('opts every one of its toggle groups into the 44px floor', () => {
+    const source = readFileSync('src/ui/dialogs/ColorRangeDialog.tsx', 'utf8');
+    const groups = source.split('<ToggleGroup').slice(1);
+
+    expect(groups.length).toBe(2);
+    for (const group of groups) {
+      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
+    }
   });
 });
