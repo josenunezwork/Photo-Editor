@@ -213,8 +213,60 @@ with auditors shipped 59 (three deviations recorded, one deferred to DEPS-B). De
 proposal set: evidence directory `fix1/hunt-decisions.md`, `fix1/hunt-proposals.json`. Merged
 serially at `a51cd66f` with FLAKEFIX; 139 files, +1,283 / −999.
 
-**Wave 3** (LG gates, DEPS-B) runs on `a51cd66f`; its record follows.
+**Wave 3** on `a51cd66f`, both audited (accept with notes). **DEPS-B**: CanvasView 17 → 5 directives
+(six document-tab compatibility facades that were object literals rebuilt every render now live in one
+`useRef` for the mount — the one accepted hook-sequence addition), useDocumentIO 23 → 1 (all 23 shared
+one mechanism, the facade ports, so 22 dependency arrays now list them and the last keeps its
+directive with the reason), useCanvasInteraction 4 KEPT (one intentional identity key, reasons stated),
+AgentRunWorkspace 2 KEPT with the repo's last reason-less directive now carrying its sentence,
+editorStore 0; EH3 fixed in a different shape than the finder proposed (the returned-error branch's
+premise was false: publishing a null session made the admission effect race — the fix reaches the
+error screen through the gate's own state). **LG** is recorded in the TRIM1 spec. Merged at
+`29dbc68f`; `comments:check` clean on the merged tree.
+
+**Wave 3b (CI2)**: the capacity step's real cause was older than the key-name change — `supabase
+status -o env` prints `NAME="value"` (godotenv `Marshal`), never `export`, so the step's `eval` created
+shell variables the npm child never saw; it could not have passed on any CLI version. `set -a … set +a`
+around the eval, and the harness accepts the CLI's `PUBLISHABLE_KEY`/`SECRET_KEY` beside the deprecated
+`ANON_KEY`/`SERVICE_ROLE_KEY` (six-case test; `docs/HOSTED_DEPLOYMENT.md` lines repointed by root).
+**Wave 3c (CI3)**: CI run 35139293215 on `fix1/CI` — the first in weeks past type-check — ran the
+corpus for 66 minutes and failed five cases only, all Linux-runner conditions: a census test reading a
+platform baseline Linux has not produced yet, one whole-tree contract test at vitest's 30 s default
+under coverage, the AI-treatment runner's dev server not binding within 180 s, and the two 3-megapixel
+mask qualifications timing out at 180 s on two cores. Lane CI3 (audited, accept): four of the five were test-side — the census refusal now holds on a
+platform with no baseline (the run refuses and the file stays absent), the contract walk and the two
+3-megapixel qualifications carry ceilings sized from measurements (13.6 s under coverage → 180 s;
+14.4 s and 9.2 s → 900 s, the heaviest sibling's), the expected fail-closed throw in
+`agentRunCoreContext.test.tsx` is spied like its sibling — and **one was a defect the runner exposed**:
+with `CI` set, Vite colourizes its banner even on a pipe, the escape codes split the URL between host
+and port, and `scripts/ai-treatment-run.ts`'s readiness match never saw the port it had claimed, so
+the wait burned its whole budget. Fixed by stripping styling before the match, with a regression case
+on the fake child and an end-to-end receipt (600 s FAIL → 36 of 36 in 10 s under `CI=1`).
 
 ## Outcome
 
-_(root writes this at closeout)_
+**Landed on `main` 2026-09-16.** Gated source `29dbc68f` (every wave through DEPS-B and LG), Node
+24.20.0, worktrees retired: `npm run verify` exit 0 (ending in `comments:check`); serial Vitest
+**19,021 passed, 32 skipped, 1,503 files**; default Playwright **175 passed**; Agent Run Playwright
+**253 passed**, the rollout story included; UI census PASS; bundle entry 207.49 / 340, boot 542.98 /
+700, install-precached 1112.46 / 1126, Agent Run on-demand 630.22 / 642, non-Agent on-demand 346.36 /
+356 kB gzip — boot +1.68 kB against SHAPE2's landing (the dependency lane's ref facades and the mask
+repair's resource path; no fence moved except the owner's reprice). CI2 and CI3 merged after the gate
+with their own scoped checks (they touch CI, a Supabase harness and test files, not `src/`); the first
+green CI run on `main` is the proof this round was for, and its census report is what produces the
+Linux baseline.
+
+What the round changed for a user: an agent's selection mask has real pixels; a kept result keeps its
+rollout gate; custom brush tips load and Library thumbnails downsize in the built app; a damaged
+project manifest and a failed project write are named instead of swallowed; five controls have
+accessible names and two more meet the contrast floor; Photoshop font names cannot break the CSS the
+editor hands out. What it changed for the next contributor: CI reports type errors instead of dying;
+the reader inventory and the ports script measure what SHAPE2 had to measure by hand; ADR 0068 §4.6
+says where a new feature in the seven big files lands; the negative bans stop firing on comments;
+every kept `exhaustive-deps` disable says why.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, live providers, the
+hosted control plane against a real Supabase project. Carried forward: the Linux census baseline; the
+four low notes on the flake fix; the section-map reader-line check; `[::1]` in the capacity harness's
+local-host list; the 29 deferred hunt proposals; the two 3-megapixel qualifications CI3 sized at 900 s for the
+runner (a real perf tier for qualification-grade tests would be the honest home).

@@ -187,6 +187,46 @@ unit test fail once under a parallel `test:fast` and pass alone (`MenuBar.test.t
 `AgentRunWorkspace.localPlanner` clipping reading, `AgentRunWorkspace.test.tsx` elapsed meter) — none
 in a file the lane changed; the landing gate runs the corpus serially.
 
+**Wave 3 (LG)**, cut from the fully merged `a51cd66f` and audited (accept with notes):
+`scripts/check-comment-conventions.ts` + `npm run comments:check`, six rules over comment text only
+(a one-pass scanner keeping comment characters and dropping code and strings — the inverse of the
+UI-contract blanking), each with a per-file two-way backlog and a mutation receipt; residue measured on
+the merged tree: rule 1 (`file.ts:NNN` in a comment) 23 sites in 19 files, rule 2 (`/tmp` paths) 0,
+rule 3 (stacked `/**` blocks) 19 in 16, rule 4 (bare round tag) 2 in 1, rule 5 (present-perfect
+narration) 2 in 2, rule 6 (a Mechanical-vocabulary term without its row) 0. Two exemptions stated in
+the source: any line carrying `eslint-disable`/`enable` (a gate may never demand editing a reason),
+and the checker's own file. Rule 7 lives in `scripts/check-docs.ts`: 2,326 citations across 441
+documents resolve to paths; 250 dangling occurrences in 71 documents backlogged (123 distinct missing
+paths — the judge's 122 plus one `docs/plan/17` itself wrote). Wiring additive: the alias, ` && npm run
+comments:check` appended to `verify`'s chain, one CI step after `ui:contract:check`, two README rows.
+
+Two DEVIATIONs accepted. Rule 3 ships as strict adjacency (a closed `/**` whose very next line opens
+another), not the blank-line-tolerant form the judge proposed — that form fired on sixteen ordinary
+module headers followed by their first documented declaration and would teach authors to delete
+headers; the strict form finds the judge's own verified orphans. Rule 8 (the section-map reader-line
+truth check) is **not shipped**: the recomputation misses loop-bound readers (`source(eager)` in a
+`for…of`), three gated files carry a reader whose basename the eager-shell contract forbids naming,
+and the 35 existing clauses have no canonical spelling (two are prose) — canonicalising them would have
+edited files another lane owned. Recorded, not forced.
+
 ## Outcome
 
-_(root writes this at closeout)_
+**Landed on `main` 2026-09-16** under FIX1's gate (gated source `29dbc68f`, Node 24.20.0): `npm run
+verify` exit 0 with `comments:check` clean at its end; serial Vitest **19,021 passed, 32 skipped,
+1,503 files**; default Playwright **175**; Agent Run **253**; census PASS; bundle inside every fence.
+The round's own number, measured never targeted: **−1,383 comment lines and 0 code lines** across six
+lanes, 611 of them relocated rather than deleted; five wrong comments fixed and three more found;
+every reader and trap test passed unedited; no `eslint-disable`, banner or test anchor moved.
+
+What stops the classes regenerating, now in the tree: the seven rules in `AGENTS.md` § Comment
+conventions with the `codeOnly` clause; eleven `docs/GLOSSARY.md` § Mechanical vocabulary rows (the
+audit's largest comprehension tax, 2,102 lines, closed without editing one of them); six mechanical
+gates with backlogs that can only fall; the docs citation-path gate. What the round declined: a
+density ceiling (it would flag the best-commented files), the rule-8 truth check (unsound as
+measured), and the per-header rewrite target (applied by reading, not by formula).
+
+Carried forward: the three PLAN.md open-work items recorded from comments the lanes could not close;
+the 250 dangling doc→source citations (a docs lane's sweep, now gated so the number cannot rise);
+`agentBrowserProviderTurn.ts`'s spec-cited chronicle opener, which gate 5 will flag and whose citation
+owner should retire; the ~120 lane-id cross-references in `studio/**` (rule 3 of the standard, a
+mechanical pass once the glossary is the habit); `fuse` and `burndown` still lack glossary rows.

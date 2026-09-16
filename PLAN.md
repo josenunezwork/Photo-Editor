@@ -1032,3 +1032,67 @@ public surface is byte-identical.
 and agentic suites, live providers. Carried forward (in the spec's Outcome): inline text once its refs
 have one owner; `useDocumentIO`'s ~28 ports; the session-machine dedup; the instant window's twelve
 owned refs; a narrow `executeCommand` port for the two priced store actions (an ADR).
+
+## TRIM1 — comments that are wrong, duplicated or chronicled leave; a standard and six gates (2026-09-16) ✅
+
+Spec `.codex/trim1-20260916-comment-conventions.md`; audit record `docs/plan/17-comment-audit-2026-09-16.md`.
+Owner: "have some opus agents looking for code blocks with too many comments — I'd think our codebase is
+oversized by the amount of overly verbose or poorly worded comments" → "make best decision for me on
+comments and push the lanes work." Six read-only Opus readers and a judge found the tree is not
+oversized by comments (63,875 comment lines, 13.7 % of the tree; six lines in 1,546 files restate the
+code) and that the real defects were wrong comments, contracts restated at up to eight sites, round
+chronicle, eleven undefined house terms and 1,821 ungated `file:line` citations. Root decided: fix for
+correctness and regeneration, not size.
+
+**What landed.** Six Opus comment lanes in two waves removed 1,383 comment lines (611 of them relocated
+to `docs/plan/18-bundle-fence-history.md` and an e2e spec) and zero code lines, every reader and trap
+test unedited, five wrong comments fixed and three found; the seven-rule standard in `AGENTS.md`
+§ Comment conventions; eleven `docs/GLOSSARY.md` § Mechanical vocabulary rows; `npm run comments:check`
+(`scripts/check-comment-conventions.ts`, six rules over comment text only, per-file two-way backlogs:
+23 line citations, 19 stacked JSDoc, 2 bare tags, 2 narrations) appended to `verify` and CI; and a
+`docs:check` arm that resolves the 2,326 source citations in `.codex`, `docs/adr` and `docs/plan` to
+existing paths (250 dangling occurrences in 71 documents backlogged). The section-map reader-line
+check was measured unsound and not shipped (the spec records why).
+
+**Verification.** Landed with FIX1 under one gate — see that entry.
+
+## FIX1 — CI back to green, fence headroom, the source-text idiom, the dependency backlog and four standing defects (2026-09-16) ✅
+
+Spec `.codex/fix1-20260916-ci-fences-tooling.md`. Owner: "what else should we tackle that looks
+problematic" → "tackle all in lanes with opus workflows; use as many opus agents as needed", then a
+30-minute easy-fix hunt ("propose to you and then they fix if you agree"), then "up size budget".
+
+**What landed.** Eight Opus lanes through one Workflow, each audited by a second Opus agent, then a
+flake-fix lane, ten read-only finders whose 92 proposals root judged to 63 approved (59 shipped by four
+fixer lanes), and a last wave for the gates, the dependency backlog in the four largest files, and two
+CI follow-ups. CI's type-check step has its own 4 GB heap (it was dying at 2 GB on the runner); the
+pgTAP suite uses the storage schema's own delete bypass (179 tests pass on the runner again); the
+capacity step's `eval` never exported its variables (`set -a` now; the harness accepts the CLI's new
+key names). The agent's add-mask-from-selection allocates real mask pixels with exact undo and redo
+(TSP2's open repair). The series-intent intermittency was attributed to the product — a mount-time
+route probe overwriting a kept run status — and fixed with a regression test red on the base and 72 of
+72 browser repetitions under load. Ten whole-source negative bans read code only; the source-pin
+inventory resolves the reader forms tests use (CanvasView 33 → 48, editorStore 1 → 15);
+`scripts/measure-closure-ports.ts` and ADR 0068 §4.6 (the satellite rule); one colour-tag list for six
+copies; the vendored hosted bundle's provenance and digest; 74 `exhaustive-deps` disables → every
+retained one states its mechanism (CanvasView 17 → 5, useDocumentIO 23 → 1). Two shipped defects from
+the hunt: custom brush tips could not be re-selected and Library thumbnails were never downsized in any
+built artifact, both because the shipped CSP refuses `fetch(data:)`. The non-Agent on-demand fence is
+356 kB (owner decision; the argument is on the constant).
+
+**Verification.** Gated source `29dbc68f` on Node 24.20.0, worktrees retired: `npm run verify` exit 0
+(now ending in `comments:check`); serial Vitest 19,021 passed / 32 skipped / 1,503 files; default
+Playwright 175; Agent Run 253; census PASS; bundle entry 207.49 / boot 542.98 / install-precached
+1112.46 / Agent Run 630.22 / non-Agent 346.36 kB gzip, all inside budget (boot +1.68 kB against SHAPE2:
+the dependency lane's ref facades and the mask repair's resource path). CI on `fix1/CI` (run
+35139293215) proved the heap and pgTAP fixes on Linux and surfaced five Linux-only unit failures (a
+census test assuming a platform baseline, four heavy tests timing out under coverage on two cores)
+that lane CI3 addresses; the first green CI on `main` is the round's remaining proof.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, live providers. Carried
+forward: the Linux census baseline (produced from the first green CI report); the four low notes on the
+flake fix (no test reads the witness for a revoking code; the guard also holds the recapture warning
+after a Keep; a manual recheck after a Keep no longer shows `checking-companion`); the section-map
+reader-line check; `LOCAL_HOSTNAMES` never matched `[::1]` in the capacity harness; the 29 hunt
+proposals deferred as owned or design-level (`fix1/hunt-decisions.md` in the evidence directory).
+

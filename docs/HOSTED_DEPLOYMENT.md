@@ -187,7 +187,7 @@ touching production:
 npx supabase@2.109.1 start
 npx supabase@2.109.1 db reset
 npx supabase@2.109.1 test db
-eval "$(npx supabase@2.109.1 status -o env)"
+set -a; eval "$(npx supabase@2.109.1 status -o env)"; set +a   # the CLI prints NAME="value", not exports
 npm run hosted:test:capacity
 ```
 
@@ -345,7 +345,7 @@ Use the Docker-backed Supabase stack for release qualification:
 npx supabase@2.109.1 start
 npx supabase@2.109.1 db reset
 npx supabase@2.109.1 test db
-eval "$(npx supabase@2.109.1 status -o env)"
+set -a; eval "$(npx supabase@2.109.1 status -o env)"; set +a
 PROJECT_SYNC_TEST_DATABASE_URL="$DB_URL" bash scripts/test-project-sync-concurrency.sh
 ```
 
@@ -405,7 +405,7 @@ Start the local control plane and read its generated connection values:
 ```bash
 npx supabase@2.109.1 start
 npx supabase@2.109.1 status          # human-readable
-npx supabase@2.109.1 status -o env   # API URL + anon key as shell exports
+npx supabase@2.109.1 status -o env   # API URL and keys as NAME="value" lines (not exports: wrap in set -a … set +a)
 ```
 
 The **Vite mode caveat matters here.** `npm run dev` runs Vite in *development*
