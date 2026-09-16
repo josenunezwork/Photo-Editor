@@ -534,7 +534,7 @@ export function automationJobOutcomeSummary(
   ) {
     const { processed, exported, skipped } = report.metrics;
     return {
-      text: `${automationJobStatusLabel(job.status)}: ${processed} processed · ${exported} browser download requests initiated · ${skipped} skipped.`,
+      text: `${automationJobStatusLabel(job.status)}: ${processed} processed · ${countNoun(exported, 'browser download request')} initiated · ${skipped} skipped.`,
       hasMetrics: true,
     };
   }

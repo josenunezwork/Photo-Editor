@@ -9,6 +9,7 @@ import {
   AGENT_AUTOPILOT_MAX_TURNS_V1,
   AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
 } from '@/lib/automation/agent/run/agentAutopilotLimits';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export type AutopilotProviderRouteV1 =
   | 'companion'
@@ -62,7 +63,7 @@ export const AUTOPILOT_COPY = Object.freeze({
   outputUnavailable: 'The editable-output service is not ready yet.',
   providerUnavailable: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
   capabilityExamples: 'It can work with supported adjustments, looks, layers, selections, transforms, text, and canvas geometry.',
-  providerLimits: `Up to ${AGENT_AUTOPILOT_MAX_TURNS_V1} planning steps, ${AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_V1} provider requests, ${AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1} edit attempts, ${AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1} visual checks, and ${AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1 / 60_000} minutes, whichever comes first.`,
+  providerLimits: `Up to ${countNoun(AGENT_AUTOPILOT_MAX_TURNS_V1, 'planning step')}, ${countNoun(AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_V1, 'provider request')}, ${AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1} edit attempts, ${AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1} visual checks, and ${AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1 / 60_000} minutes, whichever comes first.`,
   outputFromDocument: (name: string) => `A new editable copy of “${name}” will be created. Your original stays protected.`,
   outputNewCanvas: 'A new editable canvas will be created for this task.',
   preparing: 'Preparing an editable output…',

@@ -73,6 +73,7 @@ import {
   type DesignCouncilRevisionRefusalV2,
   type DesignCouncilRevisionRequestV2,
 } from './designCouncilRevision';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /** The rationale ceiling `parseDesignCritiqueV1` enforces. Stated so the composer can respect it. */
 const MAX_CRITIQUE_RATIONALE_CHARS = 512;
@@ -482,11 +483,11 @@ export function composeDesignCritiqueRationaleV2(request: DesignCouncilRevisionR
   const long = describeDesignCouncilRevisionV2(request);
   if (long.length <= MAX_CRITIQUE_RATIONALE_CHARS) return long;
   const codes = [...new Set(request.items.map((item) => item.code))].sort();
-  const short = `${request.role} ${request.disposition}: ${request.items.length} revision requests`
+  const short = `${request.role} ${request.disposition}: ${countNoun(request.items.length, 'revision request')}`
     + ` (${codes.join(', ')})`;
   return short.length <= MAX_CRITIQUE_RATIONALE_CHARS
     ? short
-    : `${request.role} ${request.disposition}: ${request.items.length} revision requests`;
+    : `${request.role} ${request.disposition}: ${countNoun(request.items.length, 'revision request')}`;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface RejectRemovalFailure {
   message: string;
@@ -42,5 +43,5 @@ export function rejectRemovalSummary(result: RejectRemovalResult): string {
   if (result.failed.length === 0) {
     return `Removed ${result.removed} ${result.removed === 1 ? 'rejected document' : 'rejected documents'}.`;
   }
-  return `Removed ${result.removed} of ${result.attempted} rejected documents. ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
+  return `Removed ${result.removed} of ${countNoun(result.attempted, 'rejected document')}. ${result.failed.length} ${result.failed.length === 1 ? 'document needs attention' : 'documents need attention'}.`;
 }

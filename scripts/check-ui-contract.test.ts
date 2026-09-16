@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { CARRIES_PROSE, inadmissibleProseTokens } from '@/theme/proseAdmission';
 
 import {
+  BARE_PLURAL_AST_BACKLOG,
+  barePluralAfterAdjectiveViolations,
   type Rule,
   BASE_COLOR_KEYWORDS,
   COLOR_FAMILY_KEYWORDS,
@@ -1043,6 +1045,64 @@ describe('the bare plural after a count (rule 16)', () => {
     expect(collectViolations(buildRules(CONFIG_SOURCE), aliasFiles)).toEqual([]);
   });
 });
+
+describe("rule 16's AST arm: the noun after an adjective", () => {
+  const astFires = (source: string): boolean => (
+    barePluralAfterAdjectiveViolations([{ file: 'src/ui/fixture.tsx', source }]).length > 0
+  );
+
+  it('sees the shapes the line arm admits it misses', () => {
+    expect(astFires("const label = count.toString() + ' nested layers';")).toBe(true);
+    expect(astFires('const label = `${stats.groupCount} empty groups`;')).toBe(true);
+    expect(astFires('const view = <p>{count} selected layers</p>;')).toBe(true);
+  });
+
+  it('leaves the bare noun to the line arm, so no site is reported twice', () => {
+    expect(astFires('const label = `${stats.groupCount} groups`;')).toBe(false);
+    expect(astFires('const view = <p>{count} layers</p>;')).toBe(false);
+  });
+
+  it('stops at a preposition: a subset of the layers is not a count of them', () => {
+    expect(astFires('const label = `${shown} of the layers`;')).toBe(false);
+    expect(astFires('const label = `${shown} per 100 documents`;')).toBe(false);
+  });
+
+  it('is silent on a literal count in a fixed sentence and on a fixed cap', () => {
+    expect(astFires("const limits = 'Up to 6 supported layers.';")).toBe(false);
+  });
+
+  it('is silent when a `=== 1` branch already chose the wording', () => {
+    expect(astFires("const label = n === 1 ? '1 saved project' : n.toString() + ' saved projects';")).toBe(false);
+  });
+
+  it('stops at the end of the clause the count governs', () => {
+    expect(astFires('const label = `${views} views · listed steps only`;')).toBe(false);
+  });
+
+  it('is silent on a Tailwind class, where a hyphen makes another word', () => {
+    expect(astFires('const c = `inline-flex ${HEIGHT} shrink-0 items-center rounded`;')).toBe(false);
+  });
+
+  it('is silent once the site goes through countNoun', () => {
+    expect(astFires("const label = countNoun(groups, 'empty group');")).toBe(false);
+  });
+
+  it('holds the shipping tree at its recorded backlog, in both directions', () => {
+    // The rule subtracts its own backlog, so a clean tree IS the assertion in
+    // one direction; the ratchet's other direction is the rule's own job, and
+    // it reports a file that has dropped below its number as a violation. What
+    // is asserted here is that every recorded file still exists to be measured,
+    // so an entry cannot outlive the file it excuses.
+    const shipping = readShippingSources();
+    const paths = new Set(shipping.map(({ file }) => file));
+
+    for (const file of Object.keys(BARE_PLURAL_AST_BACKLOG)) {
+      expect(paths.has(file), file + ' is recorded in the backlog but is not in the tree').toBe(true);
+    }
+    expect(barePluralAfterAdjectiveViolations(shipping)).toEqual([]);
+  });
+});
+
 
 describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
   it('gives each rule its own map, so a rule stays clean when it runs alone', () => {

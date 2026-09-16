@@ -2516,9 +2516,9 @@ export function FullProjectRequestWorkspace({
                   {projectIntentReviewerDecisionSummary(reviewerSession)
                     ?.assessedCount ?? 0}{' '}
                   of{' '}
-                  {projectIntentReviewerDecisionSummary(reviewerSession)
-                    ?.totalCount ?? 0}{' '}
-                  review items assessed ·{' '}
+                  {countNoun(projectIntentReviewerDecisionSummary(reviewerSession)
+                    ?.totalCount ?? 0, 'review item')}{' '}
+                  assessed ·{' '}
                   {treatmentHandoffDraft
                     ? 'AI Treatment handoff prepared'
                     : 'No AI Treatment handoff prepared'}
@@ -3478,8 +3478,8 @@ export function FullProjectRequestWorkspace({
               )}
               <p className="mt-1 text-[11px] text-secondary">
                 Replayable batch: {comparisonDraft.replayable.presence} ·{' '}
-                {comparisonDraft.replayable.currentStepCount} current steps ·{' '}
-                {comparisonDraft.replayable.candidateStepCount} candidate steps
+                {countNoun(comparisonDraft.replayable.currentStepCount, 'current step')} ·{' '}
+                {countNoun(comparisonDraft.replayable.candidateStepCount, 'candidate step')}
                 ·{' '}
                 {comparisonDraft.metadata.changed
                   ? 'Metadata changed'

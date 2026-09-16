@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 import { AGENT_CAPABILITY_STARTERS_V1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
@@ -119,18 +120,18 @@ export function AgentRunWorkspaceHeader({
         <AgentRunHeaderDisclosure
           ariaLabel={
             !providerSourceOffered
-              ? `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
+              ? `Explore Local Planner: ${countNoun(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length, 'supported bounded edit')}, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
               : draftRunSource === 'local-planner'
-                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
+                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${countNoun(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length, 'supported bounded edit')}, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
                 : `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
           }
           buttonRef={capabilityBrowserButtonRef}
           controls={providerSourceOffered ? undefined : GOAL_HELP_DISCLOSURE_ID}
           detail={
             !providerSourceOffered
-              ? `${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
+              ? `${countNoun(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length, 'single edit')} · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
               : draftRunSource === 'local-planner'
-                ? `Local selected · ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
+                ? `Local selected · ${countNoun(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length, 'single edit')} · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
                 : `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
           }
           expanded={providerSourceOffered ? capabilityBrowserOpen : startersOpen}

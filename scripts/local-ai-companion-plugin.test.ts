@@ -4509,7 +4509,7 @@ describe('local Project Intent route', () => {
         systemInstructions: projectIntentSystemInstruction(),
         toolChoice: 'auto',
       });
-      expect(String(options.instruction)).toContain('1 selected targets');
+      expect(String(options.instruction)).toContain('1 selected target');
       expect(String(options.instruction)).not.toMatch(
         /private-project-id|private-target-id|private-file\.png|private-target\.png|updatedAt/,
       );

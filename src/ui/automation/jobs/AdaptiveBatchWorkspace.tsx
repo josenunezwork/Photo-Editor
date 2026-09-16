@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import { automationRecipeStats } from '@/lib/automation/recipe/recipeStats';
@@ -83,7 +84,7 @@ export function AdaptiveBatchWorkspace({ project, plan, runtime, onApprove, onBu
   return <section className="mt-6 rounded border border-accent-muted bg-accent-surface p-4" aria-labelledby="adaptive-batch-title">
     <h2 className="text-sm font-semibold" id="adaptive-batch-title">Adaptive Batch Treatment</h2>
     <p className="mt-1 text-[12px] leading-5 text-secondary">Local-only, provider-free active-layer opacity treatment. Originals are preserved; batch outputs are new browser downloads. No pixels, project files, Library records, or raw goals leave this device.</p>
-    <dl className="mt-3 grid gap-2 text-[11px] text-secondary sm:grid-cols-2"><div><dt className="text-muted">Targets</dt><dd>{targetIds.length} reviewed targets · maximum {targetLimit}</dd></div><div><dt className="text-muted">Limits</dt><dd>1 local mutation per target · 1 local sample</dd></div><div><dt className="text-muted">Operation</dt><dd>Active-layer opacity only (1–9,999 basis points)</dd></div><div><dt className="text-muted">Output</dt><dd>Transparent PNG, 1×, “-adaptive” suffix</dd></div>{result ? <div className="sm:col-span-2"><dt className="text-muted">Envelope fingerprint</dt><dd className="break-all font-mono">{result.fingerprint.slice(0, 12)}…</dd></div> : null}</dl>
+    <dl className="mt-3 grid gap-2 text-[11px] text-secondary sm:grid-cols-2"><div><dt className="text-muted">Targets</dt><dd>{countNoun(targetIds.length, 'reviewed target')} · maximum {targetLimit}</dd></div><div><dt className="text-muted">Limits</dt><dd>1 local mutation per target · 1 local sample</dd></div><div><dt className="text-muted">Operation</dt><dd>Active-layer opacity only (1–9,999 basis points)</dd></div><div><dt className="text-muted">Output</dt><dd>Transparent PNG, 1×, “-adaptive” suffix</dd></div>{result ? <div className="sm:col-span-2"><dt className="text-muted">Envelope fingerprint</dt><dd className="break-all font-mono">{result.fingerprint.slice(0, 12)}…</dd></div> : null}</dl>
     {/* Every control below is min-h-11 (44px), the house floor. These were h-10
         and the target rows were min-h-6; each one gates a batch that mutates
         every selected photo, and a 24px checkbox in a scroller is the target a

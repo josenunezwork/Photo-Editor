@@ -909,7 +909,7 @@ export function MenuBar() {
     const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
     return {
       ...summary,
-      body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
+      body: 'Delete ' + countNoun(selectedLayerIds.length, 'selected layer')
         + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
         + '? This can be undone from History.',
       confirmLabel: 'Delete Layers',

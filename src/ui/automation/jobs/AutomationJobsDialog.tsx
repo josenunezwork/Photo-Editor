@@ -102,6 +102,7 @@ import {
   automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 const ProjectSeriesReview = lazy(async () => {
   const module = await import('@/ui/automation/agentRun/project/ProjectSeriesReview');
@@ -1140,7 +1141,7 @@ function JobRow({
         {batchProgress ? (
           <p className="mt-2 text-[11px] leading-4 text-secondary">
             {batchProgress.processed.toLocaleString()} processed ·{' '}
-            {batchProgress.exported.toLocaleString()} browser download requests
+            {countNoun(batchProgress.exported, 'browser download request')}{' '}
             initiated · {batchProgress.skipped.toLocaleString()} skipped
             {job.batchSummary?.activeOrdinal !== null &&
             job.batchSummary?.activeOrdinal !== undefined
