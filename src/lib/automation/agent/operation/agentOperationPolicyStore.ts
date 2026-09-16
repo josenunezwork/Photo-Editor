@@ -9,6 +9,10 @@
  * instead require appending a name to the hand-maintained `PRIVATE_DATABASES`
  * list. The document is 23 enum values; it does not need a database.
  *
+ * This is the precedent every sibling store in the agent library points at; the
+ * argument is ADR 0014 § "Storage: `localStorage`, and why that choice is the
+ * erase-path argument".
+ *
  * Reading NEVER writes. A malformed stored value stays on disk so the operator
  * can inspect or export it; only an explicit human edit or Reset to Catalog
  * Defaults overwrites it.

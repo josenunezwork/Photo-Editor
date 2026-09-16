@@ -31,16 +31,14 @@
  * 4. **Fail closed.** Every uncertain state resolves to a coded refusal from
  *    the closed set below — never a guessed intent, never a repaired value.
  *
- * Argument derivation (documented per the lane spec): mutation ARGUMENTS are
- * read from the goal text, because the unchanged execution policy proves every
- * numeric parameter against the reviewed goal
- * (`agentExecutionPolicy.ts`) and a value the operator never typed can never
- * execute. Measured metrics derive the EXPECTATION ranges instead: a brighten
- * request predicts a `luminance-p50` increase bounded by the measured
- * headroom `[1, 10000 - measuredP50]`, a darken request predicts a decrease
- * bounded by `[1, measuredP50]`, and an intent whose measured baseline is
- * already at its bound refuses with `no-safe-action` rather than proposing a
- * provably impossible change.
+ * Argument derivation: mutation ARGUMENTS are read from the goal text and
+ * measured metrics derive the EXPECTATION ranges instead. The reason is stated
+ * once, in `agentLocalPlannerLexicon.ts`'s header. The ranges are: a brighten
+ * request predicts a `luminance-p50` increase bounded by the measured headroom
+ * `[1, 10000 - measuredP50]`, a darken request predicts a decrease bounded by
+ * `[1, measuredP50]`, and an intent whose measured baseline is already at its
+ * bound refuses with `no-safe-action` rather than proposing a provably
+ * impossible change.
  */
 
 import {

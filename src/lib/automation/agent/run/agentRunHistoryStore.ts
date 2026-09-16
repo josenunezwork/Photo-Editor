@@ -18,53 +18,26 @@
  * - **deletable** — `deleteEntry` and `clearAll` remove it permanently, and
  *   LRU eviction removes it automatically once the cap is reached.
  *
- * ## Optional checkpoint rewind ledger (IMP18 lane D)
- * A row may additionally carry a bounded `rewind` ledger so a finished run's
- * step-level rewind offer survives the Automation panel being collapsed and the
- * workspace unmounted. It is **optional** in the exact-record sense: rows
- * written before that lane carry seven own names and decode unchanged, and
- * `AGENT_RUN_HISTORY_DB_VERSION` stays at 1. The ledger holds no goal text,
- * pixels, paths, command labels, or provider output — see
- * `agentRunRewindLedger.ts`. A row whose `rewind` field cannot be proven reads
- * as corrupt rather than being repaired by dropping the field.
+ * ## Optional siblings of the receipt
+ * Beside the seven required names a row may carry `rewind`, `outcome`,
+ * `restorePoint`, `planBoard` or `autopilot`. One rule covers all five: each is
+ * optional in the exact-record sense, so `AGENT_RUN_HISTORY_DB_VERSION` stays at
+ * 1 and a row written before the field existed decodes unchanged; each holds
+ * only enum ids and bounded integers, never goal text, pixels, paths, command
+ * labels, or provider output; each owns its codec and its privacy argument in
+ * its own module (`agentRunRewindLedger.ts`, `agentOutcomeRecord.ts`,
+ * `agentRunRestorePoint.ts`, `agentPlanBoardRecord.ts`,
+ * `agentAutopilotSettlement.ts`); and a row whose optional field cannot be
+ * proven reads as corrupt rather than being repaired by dropping the field.
+ * Each field's own declaration below states when it is absent.
  *
- * ## Optional outcome record (IMP30 lane R0-P2)
- * A row may additionally carry the run's `outcome` — the durable form of the
- * local outcome evaluation (`agentOutcomeRecord.ts`): a verdict plus, per
- * assertion, the closed-vocabulary metric, comparator, expected range, the
- * before/after basis-point observations, the signed delta, and whether it held.
- * Until it was persisted here, history could report that a run FINISHED but
- * never whether it ACHIEVED what it said it would.
- *
- * It is a **sibling of the receipt, deliberately not part of it**. ADR 0026
- * keeps `AgentRunReceiptV1` at v1 because its counts are journal-derived — "a
- * count that is computed from the record cannot drift from the record". An
- * outcome verdict is an evaluation over inspection metrics and is not
- * journal-derivable, so putting it on the receipt would both force a version
- * bump and reintroduce exactly the drift ADR 0026 avoids. Because the field is
- * optional in the exact-record sense, `AGENT_RUN_HISTORY_DB_VERSION` stays at 1
- * and every already-stored row decodes unchanged. It carries no goal text,
- * pixels, paths, command labels, or provider output — only enum ids and
- * basis-point integers. A row whose `outcome` field cannot be proven reads as
- * corrupt rather than being repaired by dropping the field.
- *
- * ## Optional plan-board tally (AX26)
- * A row may additionally carry `planBoard` — the durable form of the run's
- * plan prediction scorecard (`agentPlanBoardRecord.ts`): three bounded
- * counts (held / missed / unmeasured) and one revocation flag, never a
- * per-step transcript. It is optional in the exact-record sense exactly like
- * `outcome` above, so `AGENT_RUN_HISTORY_DB_VERSION` stays at 1 and every
- * already-stored row decodes unchanged. A row whose `planBoard` field cannot
- * be proven reads as corrupt rather than being repaired by dropping it.
- *
- * ## Optional Autopilot settlement (ADR 0087)
- * An Autopilot row may carry the counts-only terminal settlement defined by
- * `agentAutopilotSettlement.ts`. It is an optional sibling, so the database
- * version stays at 1 and rows written before ADR 0087 retain their exact byte
- * shape. Autopilot rows carry no retained prompt, rewind, outcome, restore
- * point, or plan-board artifact. Their ordinary receipt slot is an exact,
- * journal-free display shell for existing history readers; it cannot hide a
- * provider response, grant, pixels, or other task material.
+ * `outcome` is a sibling rather than part of the receipt because ADR 0026 keeps
+ * `AgentRunReceiptV1`'s counts journal-derived, and an outcome verdict is an
+ * evaluation over inspection metrics that is not journal-derivable: carrying it
+ * on the receipt would force a version bump and reintroduce the drift ADR 0026
+ * avoids. An Autopilot row's ordinary receipt slot is an exact, journal-free
+ * display shell for existing history readers; it cannot hide a provider
+ * response, grant, pixels, or other task material (ADR 0087).
  *
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
@@ -159,51 +132,37 @@ export interface AgentRunHistoryEntryV1 {
   readonly goalText: string;
   readonly telemetry: AgentRunTelemetrySummaryV1;
   /**
-   * OPTIONAL (IMP18 lane D) — the run's persisted checkpoint rewind ledger.
-   * Absent on every row written before that lane, and absent whenever the run
-   * had no provable checkpoints; such rows decode unchanged and simply offer no
-   * rewind. It holds only bounded local identity (a page-session nonce, a
-   * document id, an integer generation, and per checkpoint an action id, a
-   * closed-vocabulary tool name, two revision integers, and a minted command
-   * id) — `agentRunRewindLedger.ts` owns the codec and its privacy argument.
+   * The run's persisted checkpoint rewind ledger. Absent whenever the run had
+   * no provable checkpoints; such rows simply offer no rewind. It holds only
+   * bounded local identity: a page-session nonce, a document id, an integer
+   * generation, and per checkpoint an action id, a closed-vocabulary tool name,
+   * two revision integers, and a minted command id.
    */
   readonly rewind?: AgentRunRewindLedgerV1;
   /**
-   * OPTIONAL (IMP30 lane R0-P2) — the run's durable outcome verdict, stored as
-   * a SIBLING of the receipt rather than inside it (see the module docs and
-   * ADR 0026). Absent on every row written before that lane and on every run
-   * that declared no outcome expectation; such rows decode unchanged and simply
-   * report no verdict. `agentOutcomeRecord.ts` owns the codec.
+   * The run's durable outcome verdict, stored as a SIBLING of the receipt
+   * rather than inside it (see the module header and ADR 0026). Absent on every
+   * run that declared no outcome expectation; such rows report no verdict.
    */
   readonly outcome?: AgentOutcomeRecordV1;
   /**
-   * OPTIONAL (AX21) — the durable Library restore point minted at the run's
-   * own start for a Library-tracked document. Absent on every row written
-   * before that lane and on every run whose mint refused (untracked document,
-   * full version slots, capacity, capture failure); such rows decode
-   * unchanged and simply offer no pre-run version. It holds three `createId`
-   * ids and two integers — never a title, path, or pixel
-   * (`agentRunRestorePoint.ts` owns the codec and its privacy argument). A
-   * row whose `restorePoint` field cannot be proven reads as corrupt rather
-   * than being repaired by dropping the field.
+   * The durable Library restore point minted at the run's own start for a
+   * Library-tracked document. Absent on every run whose mint refused (untracked
+   * document, full version slots, capacity, capture failure); such rows offer
+   * no pre-run version. It holds three `createId` ids and two integers — never
+   * a title, path, or pixel.
    */
   readonly restorePoint?: AgentRunRestorePointV1;
   /**
-   * OPTIONAL (AX26) — the run's durable plan-board tally: three bounded
-   * counts and one revocation flag, never a per-step transcript (see
-   * `agentPlanBoardRecord.ts`). Absent on every row written before that lane
-   * and on every run whose plan never scored a prediction (every
-   * hosted-provider run, and every local-planner run with no live plan);
-   * such rows decode unchanged and simply report no tally.
-   * `agentPlanBoardRecord.ts` owns the codec. A row whose `planBoard` field
-   * cannot be proven reads as corrupt rather than being repaired by dropping
-   * the field.
+   * The run's durable plan-board tally: three bounded counts and one revocation
+   * flag, never a per-step transcript. Absent on every run whose plan never
+   * scored a prediction — every hosted-provider run, and every local-planner
+   * run with no live plan; such rows report no tally.
    */
   readonly planBoard?: AgentPlanBoardRecordV1;
   /**
-   * OPTIONAL (ADR 0087) — counts-only terminal facts for an Autopilot task.
-   * It is never a grant, continuation seed, recovery record, or provider
-   * payload. See the module-level persistence contract.
+   * Counts-only terminal facts for an Autopilot task (ADR 0087). It is never a
+   * grant, continuation seed, recovery record, or provider payload.
    */
   readonly autopilot?: AgentAutopilotSettlementV1;
 }
@@ -293,25 +252,18 @@ function countField(record: Record<string, unknown>, key: string): boolean {
 }
 
 /**
- * Receipt guard. Deep validation — the journal grammar, the revision chain,
- * the inspection digests — is still owned by `agentRunReceipt.ts`, and this
- * store still stores the object as-is rather than rebuilding it.
- *
- * What this proves is narrower and different: the shape every *reader* of a
- * stored row dereferences without checking. It used to prove only that
- * `version` was a non-empty string, while `AgentRunHistoryPanel` reads
- * `receipt.counts.attemptsReverted` for every row in the list and
- * `receipt.budget.max*` plus `receipt.journal.length` for the selected one. A
- * row whose `counts` was missing therefore threw a TypeError during render and
- * took the whole history list down, rather than being counted as corrupt —
- * which is the outcome this module's fail-closed contract already promises for
- * every other field.
+ * Receipt guard. It proves only the shape every *reader* of a stored row
+ * dereferences without checking — `receipt.counts`, `receipt.budget.max*`,
+ * `receipt.journal.length` — so a row that would throw during render is counted
+ * as corrupt instead, which is what this module's fail-closed contract already
+ * promises for every other field. Deep validation (the journal grammar, the
+ * revision chain, the inspection digests) stays in `agentRunReceipt.ts`, and
+ * the object is still stored as-is rather than rebuilt.
  *
  * `attemptsReverted` and `mutationAuthorityRefunded` are checked only when
- * present, on purpose: ADR 0026 added them without a receipt version bump, so
- * rows written before it carry four counts and must keep decoding. Reading a
- * missing `attemptsReverted` yields `undefined`, which the panel's `> 0` test
- * already handles.
+ * present: ADR 0026 added them without a receipt version bump, so rows carrying
+ * four counts must keep decoding. Reading a missing `attemptsReverted` yields
+ * `undefined`, which the panel's `> 0` test already handles.
  */
 function looksLikeOpaqueReceipt(value: unknown): value is AgentRunReceiptV1 {
   const receipt = plainObject(value);

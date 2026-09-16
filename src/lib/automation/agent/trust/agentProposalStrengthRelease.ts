@@ -1,33 +1,23 @@
 /**
- * The one-use, in-memory grant a Canvas Reply strength release mints.
+ * The one-use, in-memory grant a Canvas Reply strength release mints (ADR 0069;
+ * the plan-bound halves are ADR 0034's second amendment).
  *
- * ## What this is, and what it is not
- * A release is the operator's hand on a displayed frame: they moved a slider
- * over the real speculative pixels and let go at one exact value. That is a
- * stronger source for THAT magnitude than model prose — and permission for
- * nothing else. This module turns the gesture into an opaque object that can
- * be validated once, consumed once, and used to authorize exactly one call
- * with exactly the args the operator saw.
+ * A release turns one operator gesture over displayed speculative pixels — a
+ * slider let go at one exact value — into an opaque object that is validated
+ * once, consumed once, and authorizes exactly one call with exactly the args
+ * they saw. It executes, mutates, previews, renders, persists and sends
+ * nothing, and it grants no range, no second use, no neighbouring value, no
+ * provider shortcut, and no new tool, operation, target, or family: the
+ * execution gate, mutation checkpoint, commit witness, History entry, budget,
+ * and result review all remain mandatory after a token is consumed.
  *
- * It does not execute, mutate, preview, render, persist, or send anything. It
- * grants no range, no second use, no neighbouring value, no provider shortcut,
- * and no new tool, operation, target, or family. The ordinary execution gate,
- * mutation checkpoint, commit witness, History entry, budget, and result
- * review all remain mandatory after a token is consumed.
- *
- * ## Two authorities, two readers, no merge
- * `approved-plan-step` and `proposed-plan-step` are the two plan-bound halves
- * of the ADR 0034 second amendment: a released magnitude inside ONE already
- * approved keyless preset step, or inside one step of the plan card still on
- * screen. `unplanned-keyless` is ADR 0069's separate authority (Accepted
- * 2026-09-03, keyless-only): the operator's hand on an ordinary keyless
- * proposal that no plan step backs at all.
- *
- * The token shape is shared; the authorities are not merged. The ADR 0034
- * readers accept only the two plan members, and ADR 0069's policy option
- * accepts only `unplanned-keyless` — each rejects the other's member. That is
- * why `consume` refuses an `unplanned-keyless` token that arrives with any plan
- * transition stated, and why the plan members can never reach the policy option.
+ * ## Three authority kinds, never merged
+ * Each kind is defined at its own interface below. They share a token shape and
+ * nothing else: the ADR 0034 readers accept only the two plan-bound members and
+ * ADR 0069's policy option accepts only `unplanned-keyless`, each rejecting the
+ * other's member — which is why `consume` refuses an `unplanned-keyless` token
+ * that arrives with any plan transition stated, and why the plan members can
+ * never reach the policy option.
  *
  * ## Why the token cannot be forged or replayed
  * The exported shape is readable data, but a value is a token only if THIS
@@ -105,12 +95,10 @@ export type AgentProposalStrengthReleaseFamilyV1 =
  *   record of which plan card it approved. Step OBJECTS cannot be compared
  *   across that gap: `freezeState` clones every step on approval and on every
  *   advance. See the CR3c deviations in `.codex/cr3-the-handle.md`.
- * - `unplanned-keyless` — CR3d / ADR 0069. There is no plan step, and that is
- *   the member's whole content: an ordinary keyless proposal review, an already
- *   admissible proposal, and one exact magnitude the operator released over the
- *   displayed frame. It seals no plan, states no cursor, and carries no field
- *   beyond its `kind`; every identity, fingerprint, magnitude-purity, frame and
- *   exact-args term of the other members applies to it byte for byte.
+ * - `unplanned-keyless` — CR3d / ADR 0069, stated in full at
+ *   `AgentProposalStrengthReleaseUnplannedAuthorityV1` below: no plan step at
+ *   all, so it seals no plan, states no cursor, and carries no field beyond its
+ *   `kind`.
  */
 export const AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1 = Object.freeze([
   'approved-plan-step',
@@ -190,9 +178,9 @@ export interface AgentProposalStrengthReleaseProposedPlanAuthorityV1 {
  * identity, magnitude purity, both fingerprints, the displayed frame, and the
  * exact concrete proposal — and must prove **nothing about a plan**, because
  * there is no plan to be right or wrong about. Any extra own property is
- * refused at mint rather than ignored: an authority object carrying a
- * plan-shaped field is a caller that believes this member is plan-bound, and
- * the safest reading of that belief is that one of us is wrong.
+ * refused at mint rather than ignored. A caller that sets a plan-shaped field
+ * on this member is working from a different model of it than this module
+ * holds, and continuing would run on whichever model is wrong.
  */
 export interface AgentProposalStrengthReleaseUnplannedAuthorityV1 {
   readonly kind: typeof AGENT_PROPOSAL_STRENGTH_UNPLANNED_AUTHORITY_KIND_V1;

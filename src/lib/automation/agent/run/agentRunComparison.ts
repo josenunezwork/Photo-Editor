@@ -9,15 +9,12 @@
  * no I/O, and no clock: identical inputs always produce an identical result.
  *
  * ## Privacy
- * The stored `goalText` is **never read here**. The entry shape is validated
- * exactly (so an entry missing the field fails closed), but the field's value
- * is never inspected, copied into the view-model, or returned. A caller that
- * wants to *display* the user's own goal alongside a comparison must pass that
- * text to the UI itself; this module works on receipt + telemetry only.
- *
- * Nothing produced here is persisted, and nothing here is added to
- * `AgentRunReceiptV1` — the receipt's redaction is untouched. The comparison
- * lives in memory for as long as the dialog that rendered it.
+ * It obeys the history-reader contract stated in `agentRunInsights.ts`: the
+ * entry shape is validated exactly (so an entry missing `goalText` fails
+ * closed) but the field's value is never inspected, copied into the view-model,
+ * or returned, and nothing produced here is persisted or added to
+ * `AgentRunReceiptV1`. A caller that wants to *display* the user's own goal
+ * alongside a comparison must pass that text to the UI itself.
  *
  * ## What a verdict does and does not mean
  * Direction is **not universal**, so it is encoded per axis and never inferred:

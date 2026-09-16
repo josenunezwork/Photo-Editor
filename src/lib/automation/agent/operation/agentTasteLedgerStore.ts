@@ -2,12 +2,10 @@
  * AX27 taste-ledger persistence — the only module in this lane that touches a
  * storage API.
  *
- * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, per the
- * ADR 0014 precedent (`agentOperationPolicyStore.ts:1-15`): `isGimpshopKey`
- * in `src/lib/hosted/localPrivacy.ts:29-31` matches every key starting
- * `gimpshop:`, so Erase Local Data covers this ledger with zero edits to a
- * file outside this lane, and the cleanup cannot be forgotten the way a
- * hand-maintained `PRIVATE_DATABASES` append can. The document is at most 23
+ * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, so Erase
+ * Local Data covers this ledger with no edit outside this lane —
+ * ADR 0014 § "Storage: `localStorage`, and why that choice is the erase-path
+ * argument", precedent `agentOperationPolicyStore.ts`. The document is at most 23
  * rows of five small integers; it does not need a database.
  *
  * ## What is stored, and what never is

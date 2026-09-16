@@ -2,13 +2,11 @@
  * AX7 delegation track record — a pure, deterministic per-operation-class
  * aggregation over the local run-history ledger.
  *
- * ## What this reads, and where it stays
- * The only input is the bounded, local-only IndexedDB history maintained by
- * `agentRunHistoryStore.ts`. Nothing computed here is persisted, exported, or
- * placed in any provider request — this data never leaves the browser. The
- * user-authored `goalText` retained on each entry is deliberately **never
- * read**, so no aggregate can carry goal wording (the `agentRunInsights.ts`
- * rule, inherited verbatim).
+ * It obeys the history-reader contract stated in `agentRunInsights.ts`:
+ * local-only input from `agentRunHistoryStore.ts`, `goalText` never read, every
+ * receipt field re-validated, an entry that fails any check counted and
+ * excluded ({@link AgentDelegationTrackRecordV1.excludedEntries}) rather than
+ * repaired, deterministic oldest→newest ordering, and integer basis points.
  *
  * ## What this module deliberately is NOT
  * It reports counts and integer basis-point shares. It returns no
@@ -43,20 +41,6 @@
  *   whose operation class is null, so the pair's **attempt** row is what
  *   names the class. A marker row that pairs with no standing attempt proves
  *   no repair of any class and is counted in `unpairedRepairReverts`.
- *
- * ## Fail-closed reading
- * The history store treats a stored receipt as opaque data, so every field
- * this module relies on is re-validated here against the receipt's own
- * closed grammars. An entry that fails any check is **counted and excluded**
- * ({@link AgentDelegationTrackRecordV1.excludedEntries}); it is never
- * repaired. Entries beyond the store's retention cap are counted separately.
- *
- * ## Determinism and bounds
- * Analyzed runs are ordered oldest→newest by `endedAt` with an `id`
- * tiebreak, so identical entries in any order produce a deeply equal frozen
- * result. All arithmetic is integer: shares are basis points
- * (the `agentRunInsights.ts` convention), and no float ever reaches the
- * output.
  */
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 import {
