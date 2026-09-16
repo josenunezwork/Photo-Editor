@@ -432,3 +432,28 @@ test('the Ask canvas strip states the truth and yields the canvas corner', async
   expect(await readCcDocument(page)).toEqual(original);
   errors.assertClean();
 });
+
+/**
+ * ## Ask header-band measurements (archived 2026-09-16)
+ *
+ * The raw tables that set `ASK_SHORT_CHROME_MAX_HEIGHT`, moved out of
+ * `AskWorkspaceFrame.tsx` where they sat beside the constant. This spec is the file
+ * that re-measures them, so a re-measure belongs here and the constant's own comment
+ * keeps only the rule.
+ *
+ * Chromium at 1440 px wide with one Keep card on screen, 2026-09-07 (header band
+ * client/scroll):
+ *
+ *     660 -> 133/248   700 -> 173/248   720 -> 193/248   740 -> 213/248
+ *     760 -> 233/248   780 -> 248/248   800 -> 248/248   820 -> 248/248
+ *
+ * The band grows 1:1 with the viewport, so the uncompacted 248 px header first fits at
+ * 775 = 109 editor chrome + 248 header + 221 composer + 96 body floor + 101 Keep card.
+ *
+ * Re-measured after the public Ask shell gained its 44 px Autopilot entry row: at
+ * 1440 × 801 the header band is 229/248 and scrolls, while 1440 × 820 restores the full
+ * 248/248 band. Extending compaction through 820 keeps the full header out of that 19 px
+ * overflow window without changing its controls, targets, or mount identity, and leaves
+ * the common 812 px phone sheet on compact chrome, where spending a secondary meaning
+ * line would otherwise reduce room for the composer.
+ */
