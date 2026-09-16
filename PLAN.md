@@ -785,6 +785,32 @@ export screenshot needs regenerating. Delivery is local on `main`; no push or de
 was requested or performed.
 
 
+## UX9 — close what the census left open (2026-09-16) ✅
+
+Spec `.codex/ux9-20260916-close-the-census.md` (root planned and measured; eight Opus lanes in
+worktrees implemented; root integrated, lowered the census baseline and ran the one gate). The nine
+items SHAPE1 recorded as still open, each with what the measurement actually said: the Ask
+`hOverflow` at 1024 was the status bar's hint field (a 380 px floor and an `sr-only` sentence escaping
+its clipper — lane A, both fixed, counter 1→0 on both Ask surfaces); the four `click-failed` phone
+panels were the census not opening the Inspector drawer, which is the phone layout (lane G; the tour
+now opens it, and the tablist loops are scoped to the dock, which also exposed that the "panel"
+called `layered-sample-project` was the document tab strip); the `unspaced` count was six real
+element classes plus two dock splitters (lane B closed all six — layer-row names to 24 px, group
+chevron, the Slider thumb's hit box, the rail's fold buttons, the swatch swap/reset, the hue strip —
+and the splitters stay counted on purpose); the Linux baseline needs one green CI run, which no run
+since 2026-08-24 had been — the audit step and the pgTAP suite were red on causes unrelated to any
+UI round, fixed directly (`c0334a86`, `4c262612`), and `ui-census.mjs --from-report` (lane G) turns
+the CI artifact into the baseline offline; the Jobs launcher now imports whole class strings from the
+seats module (lane H; boot −0.88 kB); rule 16 gained an AST arm that sees the noun after adjectives
+(lane H; 29 sites fixed, 4 backlogged with reasons); the fine-pointer strip/bar kiss is closed at
+`sm:bottom-14` (lane A, 2 px overlap → 6 px air); and round 7's remaining limits — Export's toggles
+(lane C: `ToggleGroup coarse="floor"`, ten dialog sites at 44 px on touch), the geometry pill (lane C:
+a middle-ellipsis on the name, the full sentence in the tooltip), Preferences' focus return (lane E:
+the opener is recorded at open intent, plus a StrictMode mount-open fix and a never-`<body>` guard),
+the Ask composer's name and the Agent Look `title` (lane D), the Pro selection HUD (lane A: one row,
+its own seat in both tiers), and the palette ranker (lane F: a scattered hit must be contiguous or on
+a word boundary; noise rows are gone, top results unchanged).
+
 ## SHAPE1 — two owned seams in the canvas chrome, and one copy sweep (2026-09-15) ✅
 
 Spec `.codex/shape1-20260915-owned-seams-and-copy-sweep.md` (planned by root under ADR 0068 §4; Opus

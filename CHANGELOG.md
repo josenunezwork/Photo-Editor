@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX9 — close what the census left open (2026-09-16)
+
+- The status bar can no longer push the page wider than the window: the Pro hint field takes its 380 px floor only from 1280 px, and every readout's screen-reader sentence now stays inside its own field.
+- Layer rows, the group chevron, the tool rail's fold buttons, the foreground/background swap and reset, the opacity thumb and the Color panel's hue strip are all at least 24 px tall to click; touch sizes are unchanged.
+- Export's scope, matte, backdrop and bit-depth toggles — and the same toggles in Color Range, Load Selection, Pixel Sort and the agent policy editor — are 44 px on a touch pointer.
+- The options bar's geometry pill keeps the geometry visible for long layer names (`Editable h…line text`) and its tooltip carries the whole sentence.
+- Escape from Preferences — and from every dialog opened from a menu — returns focus to the menu that opened it, on the first cold open too.
+- The Ask composer has its own accessible name in every viewport, and the Agent Look button explains itself in visible text instead of a `title`.
+- The Pro selection HUD stays on one row and sits clear of the zoom bar on touch pointers; the contextual strip no longer touches the zoom bar's top edge on desktops.
+- Command palette and hub search: a scattered match must be contiguous or start at a word boundary, so `hue` no longer lists Hide Rulers and `undo` no longer lists Layer Bounds to Selection.
+- The UI census opens the Inspector drawer at phone width and reports its four panels; `--from-report` turns a CI report into a platform baseline; a labelled `<textarea>` is no longer counted as unnamed.
+- CI: the dependency audit and the hosted pgTAP suite pass again (two high advisories lifted; `like()` → `alike()`), so the census step can run.
+- Rule 16 now sees a plural after adjectives (`1 selected layers`); 29 strings fixed.
+
 ### SHAPE1 — owned seams and one copy sweep (2026-09-15)
 
 - Moved the canvas's bottom-right view bar into its own component and the corner's four seat insets into one module with a test, so a change to either no longer goes through `CanvasView.tsx`.

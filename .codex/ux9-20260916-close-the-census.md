@@ -1,6 +1,6 @@
 # UX9 — close what the census left open
 
-**Status:** in progress 2026-09-16.
+**Status:** landed 2026-09-16 (integration record and outcome below).
 **Date:** 2026-09-16. **Base:** `4c262612` (SHAPE1 closed at `bd4abf59`; two direct CI fixes on top).
 **Why:** the SHAPE1 closeout listed nine things "still open, recorded in the baseline or the spec".
 The owner asked for all nine to be addressed. Each is either a census counter the darwin baseline
@@ -136,3 +136,83 @@ for the launcher import and states it in its report so root merges by hand.
 `npm run test:e2e:agent-run`; `npm run ui:census` (then `ui:census:update` in the integration
 commit for the counters that fell, staged with nothing else but this spec's record); bundle
 numbers from `verify`'s build against SHAPE1's 206.66 / 540.30 / 1109.54 / 629.71 / 346.27.
+
+## Integration record (root, 2026-09-16)
+
+All eight lanes reported and merged in the order F, D, A, G, C, C (extension), E, B, H, with H last
+as the spec required; `git merge-base --is-ancestor` held for every branch. The eight worktrees were
+retired before the gate. Root commits between the merges and the gate:
+
+- `d1524a4a` lowered rule 16's AST backlog for `LayersPanel.tsx` to zero (lane B had cleared both
+  sites on root's mid-round instruction; the ratchet fires in both directions).
+- `a0b901eb` added section 10 to `check-ui-contract.ts`'s SECTION MAP — gate pass 1 went red on the
+  section-map check because lane H added a banner without a map entry.
+- `e35caaeb` restored the verbs lane H's `countNoun` rewrite dropped in the MCP instructions
+  ("4 automation methods reachable" → "are reachable"; agreement at one and at many) and
+  regenerated the five automation artifacts that carry that copy — gate pass 2 went red on
+  `automation:artifacts:check`.
+- `aadecae8` repinned two `ai-treatment.home-library.spec.ts` regexes to the singular
+  "1 browser download request initiated" that the sweep made correct — gate pass 3's default
+  Playwright suite failed those two cases (both at their 60 s predicate timeout).
+
+Lane deviations root accepted (each recorded verbatim in the lane's report under
+`/private/tmp/photo-ux9-evidence-20260916/`):
+
+- **A:** G2 had one cause of two — the dominant `hOverflow` was every readout's `sr-only` sentence
+  escaping its `truncate` ancestor (1135 px on its own); G8's containing-block parenthetical was
+  false (the 2 px is exactly 3.125 − 3 rem); the HUD pin in
+  `transientDocumentPreviewWiring.contract.test.ts` was renamed to the class constant.
+- **B:** the opacity dot is the shared `Slider` thumb, not a LayersPanel element; a 24 px thumb box
+  needed `pointer-events-none` on the dot and a width-compensating translate, proved by the
+  levels-slider e2e file; classes 2 and 4 take 24 px on coarse (a 44 px chevron would cost a
+  quarter of every row's name width); neither `countNoun` site can render 1 today.
+- **C:** the brief's ownership contradicted its item; root extended lane C to the four dialog
+  sites (six groups) after the report; nine other call sites exist, not six;
+  `AgentOperationPolicyEditor` is pinned by a real-render test, not a browser measurement.
+- **D:** the census's `unnamed` probe exempted `label[for]` for `INPUT` only (fixed by lane G on
+  root's instruction); the Agent Look sentence became visible text because the Tooltip primitive is
+  portalled and transient.
+- **E:** open-intent recording was necessary, not sufficient — the StrictMode double mount was
+  clearing the restore ref (fixed), `openerFor` could answer `<body>` (fixed), and the slot's TTL
+  is 15 s because a cold `menuBarDialogs` import measured 4.2 s.
+- **F:** one connector-word exemption in `bestKeywordMatch` so `'scale layer to selection bounds'`
+  still finds Fit Layer to Selection.
+- **G:** scoping the panel loops to the dock dropped `panel.layered-sample-project` and
+  `proPanel.layered-sample-project` — they were the DOCUMENT TAB STRIP, never panels; the Pro dock
+  has no tablist and has never been censused; the comparator now warns on a baseline surface a run
+  did not produce.
+- **H:** three guards the arm needed (clause-end punctuation, hyphen-keeping split, `=== 1`
+  branches), without which 18 of 52 sites were correct ternaries; the seats module exports whole
+  class strings because Tailwind cannot see an interpolated arbitrary value.
+
+## Verification evidence (root, Node 24.20.0, frozen tree `aadecae8`; `src/` byte-identical from `e35caaeb`)
+
+- `npm run verify`: 0 (pass 3, at `e35caaeb`).
+- Serial Vitest: 18,892 passed / 32 skipped / 1,489 files (pass 3).
+- Default Playwright: 175 passed (pass 3b). Agent Run Playwright: 253 passed (pass 3b).
+- `npm run ui:census`: PASS with Improvements on every context; baseline lowered in the closeout
+  commit (`ui:census:update`).
+- Bundle: entry 206.48 / boot 539.88 / install 1108.66 / Agent 629.01 / non-Agent 346.13 kB gzip
+  (SHAPE1: 206.66 / 540.30 / 1109.54 / 629.71 / 346.27); shape guard, WASM allowlist and precache
+  clean.
+- Logs: `gate1-red.log`, `gate2-red.log`, `gate3-red-e2e.log`, `gate3b-green.log`,
+  `census-update.log` in the evidence directory.
+
+## Outcome
+
+| Item (owner's list) | Result |
+| --- | --- |
+| Ask scrolls horizontally at 1024 | Closed — status bar hint field; `hOverflow` 1→0 on both Ask surfaces (lane A). |
+| Four panel tabs unreachable at 375 | Decided: the Inspector drawer IS the phone layout; the census now opens it and probes all four (lane G). |
+| Sub-24 px targets without spacing | Six classes closed; `unspaced` fell to 0–2 per surface (the dock splitters remain, on purpose) (lane B). |
+| No Linux census baseline | CI's blocking steps fixed (`c0334a86`, `4c262612`); `--from-report` reduces the CI artifact offline (lane G). Needs one green CI run after a push. |
+| Jobs launcher seat pinned by value | Decided and done: imported as whole class strings; boot −0.42 kB vs SHAPE1 (lane H). |
+| Rule 16 sees only the bare noun | AST arm with its own backlog; 29 sites fixed, 4 backlogged with reasons (lane H). |
+| 2 px strip/bar touch on fine pointers | `sm:bottom-14`; 6 px air, seats test compares the tiers (lane A). |
+| Round 7's remaining limits | Export toggles 44 px on touch (+ four more dialogs); geometry pill keeps its tail; Preferences returns focus to Edit; Ask composer named and Agent Look explained visibly; Pro HUD one row with its own seat; palette ranker no longer lists scattered hits (lanes C, E, D, A, F). |
+
+**Recorded, not done:** the panel `ToggleGroup` sites (`ScopesPanel`, `ToneWidgets`,
+`PropertiesPanel`) and the options bar's own 28 px toggles on touch; the Pro dock has no panel
+census; `attempts`/`checks` are not in `COUNTED_NOUNS`; `clipped` toolbox buttons at 720 px height;
+the three `lowContrast` canvas readouts (`X`, `Y`, `°` at 4.27); the `sr-only`-escapes-its-clipper
+pattern outside `StatusBar.tsx`; the Linux baseline itself, which needs a push.
