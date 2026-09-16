@@ -529,8 +529,16 @@ insert into storage.objects (bucket_id, name, metadata)
 values ('project-files', current_setting('gimpshop_test.abandon_begin')::jsonb #>> '{uploads,0,path}', '{"size":4}'::jsonb);
 select set_config('gimpshop_test.abandoned', public.abandon_project_backup_write_v2('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1')::text, true);
 select set_config('gimpshop_test.cleanup_pending', public.complete_project_backup_cleanup_v2('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1')::text, true);
+-- `storage.protect_delete()` (storage migration `0055-prevent-direct-deletes.sql`) raises 42501 on any
+-- direct delete from `storage.objects` unless `storage.allow_delete_query` is the string 'true'; that
+-- setting is the bypass the migration itself defines. This assertion needs exact object absence, which
+-- the Storage API cannot produce from inside the suite's transaction, so the flag is opened with `set
+-- local` and closed again on the next statement: the fence still covers every later delete in the file,
+-- and the trigger itself is never disabled or dropped.
+set local storage.allow_delete_query = 'true';
 delete from storage.objects
 where bucket_id = 'project-files' and name = current_setting('gimpshop_test.abandon_begin')::jsonb #>> '{uploads,0,path}';
+set local storage.allow_delete_query = 'false';
 select set_config('gimpshop_test.cleanup_done', public.complete_project_backup_cleanup_v2('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1')::text, true);
 reset role;
 select is(current_setting('gimpshop_test.abandoned')::jsonb ->> 'outcome', 'abandoned', 'abandon records retryable cleanup');

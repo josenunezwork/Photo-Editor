@@ -136,9 +136,20 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # `tsc --noEmit` over `tsconfig.json` — `src` plus its colocated `*.test.*` files, about half
+      # the program — needs more old-space on a cold tree than Node 24's ubuntu-latest default
+      # (~2,035 MB) gives it, and without this ceiling the step dies with `Ineffective mark-compacts
+      # near heap limit` rather than reporting a type error. Lowering this ceiling below the program's
+      # cold peak turns every run of this step into that crash. The env belongs to THIS step and must
+      # not move to the job: the vitest and Playwright steps below fork workers that would each
+      # inherit the ceiling and multiply it past the runner's 7 GB.
       - name: Type-check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run typecheck
 
+      # `tsconfig.scripts.json` covers `scripts`, `tests` and `experiments` and peaks well under the
+      # default ceiling, so this step deliberately carries no NODE_OPTIONS of its own.
       - name: Type-check scripts and tests
         run: npm run typecheck:scripts
 
