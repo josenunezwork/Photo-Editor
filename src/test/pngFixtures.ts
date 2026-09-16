@@ -128,37 +128,3 @@ export function buildPng(fixture: PngFixture): Uint8Array {
     ...pngChunk('IEND', new Uint8Array()),
   ]);
 }
-
-/**
- * The straight RGBA a correct reader must produce for a fixture, computed from
- * the fixture's declaration rather than by decoding it.
- */
-export function expectedRgba(fixture: PngFixture): Uint8Array {
-  const { width, height, bitDepth, colorType } = fixture;
-  const scale = 255 / ((1 << bitDepth) - 1);
-  const data = new Uint8Array(width * height * 4);
-
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const target = (y * width + x) * 4;
-      if (colorType === 3) {
-        const index = fixture.sample(x, y, 0);
-        data[target] = fixture.palette![index * 3]!;
-        data[target + 1] = fixture.palette![index * 3 + 1]!;
-        data[target + 2] = fixture.palette![index * 3 + 2]!;
-        data[target + 3] = fixture.transparency?.[index] ?? 255;
-      } else if (colorType === 0 || colorType === 4) {
-        const grey = fixture.sample(x, y, 0) * scale;
-        data[target] = data[target + 1] = data[target + 2] = grey;
-        data[target + 3] = colorType === 4 ? fixture.sample(x, y, 1) : 255;
-      } else {
-        data[target] = fixture.sample(x, y, 0) * scale;
-        data[target + 1] = fixture.sample(x, y, 1) * scale;
-        data[target + 2] = fixture.sample(x, y, 2) * scale;
-        data[target + 3] = colorType === 6 ? fixture.sample(x, y, 3) : 255;
-      }
-    }
-  }
-
-  return data;
-}
