@@ -15,14 +15,33 @@ export interface ToggleGroupItem {
   value: string;
 }
 
+/**
+ * `'floor'` raises every item to the 44 px coarse-pointer target (UX9 G9).
+ *
+ * It is opt-in rather than the default because the largest group of call sites lives in the tool
+ * options bar, whose height is `--optionsbar-h` = 40 px and whose own coarse floor is therefore
+ * `h-10` (`ToolOptionsBar.tsx:2115`). A blanket 44 px tier would overflow that bar. Dialog and
+ * panel call sites have the room, so they opt in.
+ */
+export type ToggleGroupCoarseTier = 'default' | 'floor';
+
 interface ToggleGroupProps {
   value: string;
   items: ToggleGroupItem[];
   label: string;
+  /** Coarse-pointer sizing tier; omit to keep the 28 px density this primitive has always had. */
+  coarse?: ToggleGroupCoarseTier;
   onValueChange?: (value: string) => void;
 }
 
-export function ToggleGroup({ value, items, label, onValueChange }: ToggleGroupProps) {
+/**
+ * Written as a literal because Tailwind scans source text: a computed class string would not be
+ * generated. `ToggleGroup.test.ts` pins it.
+ */
+export const TOGGLE_GROUP_COARSE_FLOOR_CLASS =
+  '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11';
+
+export function ToggleGroup({ value, items, label, coarse = 'default', onValueChange }: ToggleGroupProps) {
   return (
     <ToggleGroupPrimitive.Root
       aria-label={label}
@@ -39,6 +58,7 @@ export function ToggleGroup({ value, items, label, onValueChange }: ToggleGroupP
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
           'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
+          coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
           item.disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary',
         );
         const content = (

@@ -57,6 +57,8 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
   };
 });
 
+import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
+
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportBatchSavedSummary, type ExportBatchControls } from './exportBatchCopy';
@@ -819,6 +821,25 @@ describe('ExportDialog', () => {
       const action = screen.getByRole('button', { name });
       expect(action.className).toContain('min-h-11');
       expect(action.className).toContain('md:min-h-8');
+    }
+  });
+
+  // UX9 G9. Every toggle in this dialog was 28 px tall on a touch screen, half
+  // the 44 px the dialog's own close button and footer already honour. The
+  // primitive's default stays put for the 40 px options bar; the four groups
+  // that live in this dialog opt into the floor.
+  it('gives its four toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
+    renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
+
+    for (const label of ['Preview backdrop', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
+      const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
+      expect(group, label).toBeTruthy();
+
+      for (const item of Array.from(group!.children)) {
+        const control = item.matches('button, [role="radio"]') ? item : item.querySelector('button, [role="radio"]');
+        expect(control, label).toBeTruthy();
+        expect(control!.className, label).toContain(TOGGLE_GROUP_COARSE_FLOOR_CLASS);
+      }
     }
   });
 

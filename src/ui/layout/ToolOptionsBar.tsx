@@ -33,6 +33,7 @@ import {
   directSelectToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
+  geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
   gradientDitherToggleItems,
   gradientReverseToggleItems,
@@ -1011,7 +1012,9 @@ export function ToolOptionsBar() {
 
       {geometryGuideText ? (
         <ToolGuidePill
-          content="Current numeric geometry target state."
+          // The pill clips; the tooltip is where the whole sentence — including a
+          // layer name too long for the pill — stays readable (UX9 G10).
+          content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText}
           text={geometryGuideText}
         />
       ) : null}
