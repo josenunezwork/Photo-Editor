@@ -29,17 +29,11 @@ import {
 } from '@/lib/shell/guides';
 import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
-import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import {
   documentToSourcePoint,
-  layerContainsDocumentPoint,
-  layerHasVisibleAncestry,
-  nearestLayerGroup,
-  sourceSelectionToDocument,
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
 } from '@/lib/layer/layerTransform';
-import { textToSelection } from '@/lib/text/textSelection';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
 import {
@@ -55,9 +49,9 @@ import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import type { AspectRatioPreset, CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
-import { getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
-import type { Guide, GuideOrientation } from '@/model/Guide';
+import type { CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
+import { updateLayer, type Document as EditorDocument } from '@/model/Document';
+import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
@@ -177,6 +171,20 @@ import {
   healPixelsFromStroke,
   spotHealLayerIsEligible,
 } from '@/ui/canvas/pixelOps/strokeSamples';
+import {
+  aspectRatioPresetValue,
+  guideCoordinate,
+  joinMagneticSegments,
+  layerSelectionToDocument,
+  layersAtDocumentPoint,
+  lockedTextLayerAtDocumentPoint,
+  magneticSegmentEndsClose,
+  moveTargetLayer,
+  moveTargetOffsets,
+  nearestGuideAtPoint,
+  textLayerAtDocumentPoint,
+  updateMovedLayerOffsets,
+} from './gestureGeometry';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -211,8 +219,6 @@ import type {
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 const RULER_TOP_HEIGHT = 24;
-/** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
-const MAGNETIC_CLOSE_RADIUS = 4;
 const RULER_LEFT_WIDTH = 28;
 /** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
 const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
@@ -1442,157 +1448,11 @@ interface MagneticPathResult {
   readonly path: PointShape[];
 }
 
-function magneticSegmentEndsClose(a: PointShape | undefined, b: PointShape | undefined): boolean {
-  return Boolean(a && b && Math.hypot(a.x - b.x, a.y - b.y) <= MAGNETIC_CLOSE_RADIUS);
-}
-
-/** Drops the duplicate joint vertices where consecutive traced segments meet. */
-function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
-  const joined: PointShape[] = [];
-
-  for (const segment of segments) {
-    for (const point of segment) {
-      const previous = joined[joined.length - 1];
-
-      if (previous && previous.x === point.x && previous.y === point.y) {
-        continue;
-      }
-
-      joined.push(point);
-    }
-  }
-
-  return joined;
-}
-
 interface BrushFlushState {
   readonly fingerprint: string;
   readonly document: EditorDocument | null;
   readonly bridge: LayerResourceBridge | null;
 }
-
-function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
-  if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
-  const localPoint = documentToSourcePoint(layer, point);
-  // Bounded text is an editable box, not merely its currently painted glyph
-  // alpha. A user must be able to enter an empty line or whitespace inside the
-  // declared box without hunting for an ink pixel. Legacy point text retains
-  // the narrower painted-bounds hit target below.
-  if (layer.text.boxWidth && layer.text.boxHeight
-    && localPoint.x >= layer.text.x
-    && localPoint.y >= layer.text.y
-    && localPoint.x <= layer.text.x + layer.text.boxWidth
-    && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
-  const sourceSize = layerSourceSize(layer);
-  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-  if (selectionValue(selection, localPoint.x, localPoint.y) > 0.02) return true;
-  const bounds = selection.bounds;
-  const padding = Math.max(4, layer.text.fontSize * 0.15);
-  return Boolean(
-    bounds
-    && localPoint.x >= bounds.x - padding
-    && localPoint.y >= bounds.y - padding
-    && localPoint.x <= bounds.x + bounds.w + padding
-    && localPoint.y <= bounds.y + bounds.h + padding,
-  );
-}
-
-function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
-  const matches: Layer[] = [];
-  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
-    const layer = document.layers[index];
-    if (
-      !layer
-      || layer.type !== 'raster'
-      || !layerHasVisibleAncestry(document, layer)
-      || !layerContainsDocumentPoint(layer, point)
-      || (layer.text && !textLayerContainsDocumentPoint(layer, point))
-    ) continue;
-    matches.push(layer);
-  }
-  return matches;
-}
-
-function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
-}
-
-/**
- * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
- * that no edit can open. It is consulted only when the editable lookup found
- * nothing, so a locked headline over an editable caption still opens the
- * caption exactly as before.
- */
-function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
-}
-
-function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
-  if (mode === 'off') return activeLayerOf(document);
-  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
-  return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
-}
-
-function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
-  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
-  const offsets: Record<string, LocalPoint> = {};
-  for (const layer of document.layers) {
-    if (ids.has(layer.id)) offsets[layer.id] = { ...layer.offset };
-  }
-  return offsets;
-}
-
-function updateMovedLayerOffsets(
-  document: EditorDocument,
-  offsets: Record<string, LocalPoint>,
-  dx: number,
-  dy: number,
-): EditorDocument {
-  if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
-  return replaceLayers(
-    document,
-    // `offsets` was captured from this same document, so `layer.quad` here is the
-    // drag-start quad and translating it by the same delta keeps a warped layer
-    // under the pointer (ADR 0012: translation commutes with the homography).
-    document.layers.map((layer) => {
-      const offset = offsets[layer.id];
-      if (!offset) return layer;
-      const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
-      return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
-    }),
-    document.activeLayerId,
-  );
-}
-
-function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
-  if (aspectRatio === '1:1') return 1;
-  if (aspectRatio === '4:3') return 4 / 3;
-  if (aspectRatio === '3:2') return 3 / 2;
-  if (aspectRatio === '16:9') return 16 / 9;
-  return null;
-}
-
-function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
-  return orientation === 'vertical' ? point.x : point.y;
-}
-
-function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint, zoom: number): Guide | null {
-  let nearest: Guide | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const guide of guides) {
-    const distance = Math.abs(guide.position - guideCoordinate(point, guide.orientation)) * zoom;
-    if (distance <= DEFAULT_GUIDE_SNAP_THRESHOLD_PX && distance < nearestDistance) {
-      nearest = guide;
-      nearestDistance = distance;
-    }
-  }
-  return nearest;
-}
-
-function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
-  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
-}
-
 // ── 6. Gesture transaction coordinator ───────────────────────────────────────
 
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {

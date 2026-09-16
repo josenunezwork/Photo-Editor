@@ -1,0 +1,164 @@
+/**
+ * Pure canvas gesture geometry — the magnetic-lasso joins, the hit tests behind
+ * a press, the Move tool's targets and offsets, the crop aspect presets and the
+ * guide lookups. Extracted from `useCanvasInteraction.ts` under ADR 0068 §4.4
+ * (module scope only; SHAPE2 lane B, 2026-09-16).
+ *
+ * Every function here is a total function of a document, a point and the tool
+ * options — no React, no store, no gesture closure — which is what lets a tool
+ * lane change a hit test or a snap radius and prove it with a direct test. This
+ * module must never import `useCanvasInteraction.ts`: a leaf that imports its
+ * coordinator is a boot-time cycle.
+ */
+import { translateLayerQuad } from '@/lib/layer/layerQuad';
+import {
+  documentToSourcePoint,
+  layerContainsDocumentPoint,
+  layerHasVisibleAncestry,
+  nearestLayerGroup,
+  sourceSelectionToDocument,
+} from '@/lib/layer/layerTransform';
+import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import { textToSelection } from '@/lib/text/textSelection';
+import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import type { AspectRatioPreset } from '@/model/EditorValueTypes';
+import type { Guide, GuideOrientation } from '@/model/Guide';
+import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
+import type { PointShape, Selection } from '@/model/Selection';
+import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
+
+/** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
+const MAGNETIC_CLOSE_RADIUS = 4;
+export function magneticSegmentEndsClose(a: PointShape | undefined, b: PointShape | undefined): boolean {
+  return Boolean(a && b && Math.hypot(a.x - b.x, a.y - b.y) <= MAGNETIC_CLOSE_RADIUS);
+}
+/** Drops the duplicate joint vertices where consecutive traced segments meet. */
+export function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
+  const joined: PointShape[] = [];
+
+  for (const segment of segments) {
+    for (const point of segment) {
+      const previous = joined[joined.length - 1];
+
+      if (previous && previous.x === point.x && previous.y === point.y) {
+        continue;
+      }
+
+      joined.push(point);
+    }
+  }
+
+  return joined;
+}
+function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
+  if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
+  const localPoint = documentToSourcePoint(layer, point);
+  // Bounded text is an editable box, not merely its currently painted glyph
+  // alpha. A user must be able to enter an empty line or whitespace inside the
+  // declared box without hunting for an ink pixel. Legacy point text retains
+  // the narrower painted-bounds hit target below.
+  if (layer.text.boxWidth && layer.text.boxHeight
+    && localPoint.x >= layer.text.x
+    && localPoint.y >= layer.text.y
+    && localPoint.x <= layer.text.x + layer.text.boxWidth
+    && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
+  const sourceSize = layerSourceSize(layer);
+  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+  if (selectionValue(selection, localPoint.x, localPoint.y) > 0.02) return true;
+  const bounds = selection.bounds;
+  const padding = Math.max(4, layer.text.fontSize * 0.15);
+  return Boolean(
+    bounds
+    && localPoint.x >= bounds.x - padding
+    && localPoint.y >= bounds.y - padding
+    && localPoint.x <= bounds.x + bounds.w + padding
+    && localPoint.y <= bounds.y + bounds.h + padding,
+  );
+}
+export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
+  const matches: Layer[] = [];
+  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
+    const layer = document.layers[index];
+    if (
+      !layer
+      || layer.type !== 'raster'
+      || !layerHasVisibleAncestry(document, layer)
+      || !layerContainsDocumentPoint(layer, point)
+      || (layer.text && !textLayerContainsDocumentPoint(layer, point))
+    ) continue;
+    matches.push(layer);
+  }
+  return matches;
+}
+export function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
+}
+/**
+ * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
+ * that no edit can open. It is consulted only when the editable lookup found
+ * nothing, so a locked headline over an editable caption still opens the
+ * caption exactly as before.
+ */
+export function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
+}
+export function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
+  if (mode === 'off') return activeLayerOf(document);
+  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
+  return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
+}
+export function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
+  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
+  const offsets: Record<string, LocalPoint> = {};
+  for (const layer of document.layers) {
+    if (ids.has(layer.id)) offsets[layer.id] = { ...layer.offset };
+  }
+  return offsets;
+}
+export function updateMovedLayerOffsets(
+  document: EditorDocument,
+  offsets: Record<string, LocalPoint>,
+  dx: number,
+  dy: number,
+): EditorDocument {
+  if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
+  return replaceLayers(
+    document,
+    // `offsets` was captured from this same document, so `layer.quad` here is the
+    // drag-start quad and translating it by the same delta keeps a warped layer
+    // under the pointer (ADR 0012: translation commutes with the homography).
+    document.layers.map((layer) => {
+      const offset = offsets[layer.id];
+      if (!offset) return layer;
+      const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
+      return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
+    }),
+    document.activeLayerId,
+  );
+}
+export function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
+  if (aspectRatio === '1:1') return 1;
+  if (aspectRatio === '4:3') return 4 / 3;
+  if (aspectRatio === '3:2') return 3 / 2;
+  if (aspectRatio === '16:9') return 16 / 9;
+  return null;
+}
+export function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
+  return orientation === 'vertical' ? point.x : point.y;
+}
+export function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint, zoom: number): Guide | null {
+  let nearest: Guide | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const guide of guides) {
+    const distance = Math.abs(guide.position - guideCoordinate(point, guide.orientation)) * zoom;
+    if (distance <= DEFAULT_GUIDE_SNAP_THRESHOLD_PX && distance < nearestDistance) {
+      nearest = guide;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+export function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
+  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
+}
