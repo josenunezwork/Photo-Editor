@@ -4,8 +4,9 @@
  * A word is not a region. This module reads the closed noun set out of a goal
  * and returns an INERT proposal or a refusal; it selects nothing, mutates
  * nothing, and reaches no canvas, no model and no provider. Everything it can
- * produce still needs an explicit human acceptance downstream (cr7 § 3.6, § 9
- * "Prompt-inferred geometry").
+ * produce still needs an explicit human acceptance downstream
+ * (`.codex/cr7-circle-it.md` § 3.6, § 9 "Prompt-inferred geometry"); every bare
+ * § below is a section of that spec.
  *
  * It deliberately lives outside the planner state machine: the planner decides
  * what a goal can DO, and this decides only which local candidate a person may

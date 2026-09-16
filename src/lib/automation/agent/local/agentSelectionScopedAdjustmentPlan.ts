@@ -4,7 +4,8 @@ import type { AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustmen
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 /**
- * CR7 Cut 1 — the inert plan a reviewed-region adjustment compiles to.
+ * CR7 Cut 1 (`.codex/cr7-circle-it.md` § 3.2) — the inert plan a reviewed-region
+ * adjustment compiles to.
  *
  * This module builds and recognises one typed shape and nothing else. It
  * imports no executor, mints no capability, and touches no store: a plan is a

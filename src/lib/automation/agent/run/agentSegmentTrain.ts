@@ -111,7 +111,8 @@ function freezeClause(
  * Builds the handoff from the terminal workspace's own state. Clause text is
  * clamped, never trusted; the clause list is truncated to its bound. A
  * present-but-invalid field makes the whole record null — it is never repaired
- * by dropping the field (AX5 §3.2 optional-field discipline).
+ * by dropping the field (`.codex/ax5-brief-object-and-queue.md` § 3.2, the
+ * optional-field discipline).
  */
 export function buildAgentSegmentHandoffV1(
   input: AgentSegmentHandoffInputV1,

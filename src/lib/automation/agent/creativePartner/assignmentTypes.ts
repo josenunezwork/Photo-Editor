@@ -147,7 +147,8 @@ export interface CreativeAssignmentInputContextV1 {
 /**
  * R110: `capacity` is a resource limit — a photo, draft or buffer this device cannot carry — and
  * `clause-budget` is the separate semantic limit on how much of a request one submission may
- * carry (CP0 §35). They are different facts with different answers, so they are different reasons:
+ * carry (`.codex/cp0-contracts-and-decisions.md` § 35). They are different facts with different answers,
+ * so they are different reasons:
  * splitting a request or withdrawing a part resolves the second and does nothing for the first.
  */
 export type CreativeAssignmentRefusalV1 =

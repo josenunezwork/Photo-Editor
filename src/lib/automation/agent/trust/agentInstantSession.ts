@@ -1,5 +1,6 @@
 /**
- * CR4 Half A § 3.1–§ 3.2 — the Instant posture's pure authority model.
+ * CR4 Half A (`.codex/cr4-undo-is-the-consent.md` § 3.1–§ 3.2) — the Instant
+ * posture's pure authority model. Every bare § below is a section of that spec.
  *
  * ADR 0070 (keyless Instant sessions with restore-backed review windows).
  *
@@ -229,7 +230,8 @@ export function admitsAgentInstantWindowV1(
   if (input.version !== AGENT_INSTANT_SESSION_VERSION) return refuse('source-not-local');
 
   // 1. Exact keyless source. Keyed on the LOCKED run source, never on a build
-  //    default: companion builds default to Gemini (north star § 1).
+  //    default: companion builds default to Gemini
+  //    (`.codex/north-star-canvas-reply.md` § 1).
   if (!(input.runSource === 'local-planner')) return refuse('source-not-local');
 
   // 2. …and the absence of every provider transport, stated separately so a
@@ -241,7 +243,8 @@ export function admitsAgentInstantWindowV1(
   const policyRefusal = refusePersistedPolicy(input.policyRead);
   if (policyRefusal) return refuse(policyRefusal);
 
-  // 4. The durable recovery precondition (north star § 4.4). A refused mint
+  // 4. The durable recovery precondition (`.codex/north-star-canvas-reply.md`
+  //    § 4 row 4). A refused mint
   //    carries its own coded reason straight through to the operator.
   if (!(input.restoreProof.status === 'minted')) {
     return refuse(input.restoreProof.reason);
@@ -360,7 +363,8 @@ export function agentInstantGrantAdmitsReadV1(
 }
 
 /**
- * CR4-window § 11.23 — the generation fence, re-armed at the mark.
+ * The generation fence, re-armed at the mark
+ * (`.codex/north-star-canvas-reply.md` § 11.23).
  *
  * `agentInstantGrantAdmitsMutationV1` fences on the exact document generation
  * the window was admitted over, and every applied edit publishes a NEW
@@ -397,7 +401,8 @@ export function advanceAgentInstantGrantGenerationV1(
 }
 
 /**
- * CR4-window § 11.23 — the plan fence, taken once, at the operator's approval.
+ * The plan fence, taken once, at the operator's approval
+ * (`.codex/north-star-canvas-reply.md` § 11.23).
  *
  * A window is admitted BEFORE any ADR 0013 plan can exist (§ 3.3 awaits the
  * durable restore first, and the plan is offered on the child run's first

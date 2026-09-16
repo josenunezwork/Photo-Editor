@@ -7,7 +7,8 @@ import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
 type Parsed = Readonly<{ operation: CreativeAssignmentOperationValueV1 | null; scope: CreativeAssignmentScopeV1; support: CreativeAssignmentSupportV1 }>;
 /**
- * CP0 §35 as amended (R101): the clauses ONE submission may carry. Spent here, on the words a
+ * `.codex/cp0-contracts-and-decisions.md` § 35 as amended (R101): the clauses ONE submission may carry.
+ * Spent here, on the words a
  * person just wrote, and separately on the clauses carried in beside them; the brief's own list
  * bound is twice this, so that carried clauses stay listed rather than being evicted.
  */
@@ -160,7 +161,8 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
     if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  // R101: clauses carried in from earlier submissions (CP1 §5) stay listed with their unmet
+  // R101: clauses carried in from earlier submissions (`.codex/cp1-ask-experience.md` § 5) stay
+  // listed with their unmet
   // state, so they may not spend this submission's budget — eight accumulated carries must not
   // refuse the next executable request outright, which is what counting the whole brief did.
   // They keep a budget of their own so the brief stays bounded, and nothing is evicted: over it

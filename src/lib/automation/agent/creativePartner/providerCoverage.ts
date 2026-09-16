@@ -48,7 +48,8 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
   const port: CreativeAssignmentCoveragePortV1 = {
     getSnapshot: () => ledger?.getSnapshot() ?? Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 6, modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 0, activeMillisecondsLimit: 120_000, expiresAt: null }),
     /**
-     * CP0 §7 holds two requests back for checking and revision, so a proposal needs more remaining
+     * `.codex/cp0-contracts-and-decisions.md` § 7 holds two requests back for checking and revision, so a
+     * proposal needs more remaining
      * allowance than a review does. Answering every stage on the review threshold let the runtime
      * raise a sharing review for a request `reserve` would then refuse — a review that cannot fund
      * what it authorizes. Ask the ledger about the purpose this stage will actually reserve. This
@@ -88,7 +89,8 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
       live = true; return true;
     },
     /**
-     * CP2 §5: added text, an added treatment or any other new selected material requires revised
+     * `.codex/cp2-runtime-and-capabilities.md` § 5: added text, an added treatment or any other new selected
+     * material requires revised
      * coverage. This reports that gap *before* a request is prepared, so the runtime can raise the
      * sharing decision again instead of preparing a request `reserve` would silently refuse. It
      * grants nothing: only `approve` installs a scope, and the ledger is untouched here.

@@ -1,5 +1,6 @@
 /*
- * CR8 § 3.1 / § 3.11 — the one place that decides how much of the critic bench
+ * CR8 (`.codex/cr8-the-critics-speak.md` § 3.1 / § 3.11) — the one place that
+ * decides how much of the critic bench
  * a person is allowed to see, and the two floors a Guard candidate must clear.
  *
  * WHY A BUILD-TIME CONSTANT AND NOT A SETTING. The eight critics' thresholds
@@ -7,7 +8,8 @@
  * slider moves, so the shipped numbers prove an implementation and not a
  * product calibration. Until a dated, blinded corpus says a code's
  * false-negative and false-positive rates meet the owner's targets (clipping
- * FNR ≤ 2% / FPR ≤ 5%, every other code ≤ 10% — north-star § 11.19 item 4),
+ * FNR ≤ 2% / FPR ≤ 5%, every other code ≤ 10% —
+ * `.codex/north-star-canvas-reply.md` § 11.19 item 4),
  * that code may be measured but not spoken. Exposure therefore moves by
  * editing this module in a one-line commit with a corpus id attached, never by
  * a runtime read: no storage, no config file, no environment variable, no

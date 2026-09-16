@@ -547,7 +547,8 @@ export function inspectAgentTasteLedgerV2(
 }
 
 // ---------------------------------------------------------------------------
-// CR4 § 3.11 — the serialized adapter for the ledger's FIRST production writer
+// The serialized adapter for the ledger's FIRST production writer
+// (`.codex/cr4-undo-is-the-consent.md` § 3.11)
 //
 // Every V1/V2 entry point above is a same-realm read-modify-write over one
 // `localStorage` key. That was safe while nothing wrote it: the ledger had no
@@ -629,7 +630,8 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
  * position, orders nothing, and stores no free text about a person.
  *
  * The caller owes the precondition this cannot check: exactly one call per
- * settled verdict on an exact marked command (§ 3.11's state machine). Never
+ * settled verdict on an exact marked command (`.codex/cr4-undo-is-the-consent.md`
+ * § 3.11's state machine). Never
  * throws; every non-recorded outcome is a code.
  */
 export async function recordAgentTasteVerdictSerializedV2(

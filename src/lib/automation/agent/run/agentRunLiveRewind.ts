@@ -1,5 +1,6 @@
 /**
- * CR4 § 3.10 — the live Instant rewind proof.
+ * CR4 (`.codex/cr4-undo-is-the-consent.md` § 3.10) — the live Instant rewind
+ * proof.
  *
  * Ordinary run rollback is deliberately terminal-only: `agentRunRollback.ts`
  * refuses every non-terminal stage with `run-not-terminal`, and this module

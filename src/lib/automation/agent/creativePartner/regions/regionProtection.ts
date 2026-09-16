@@ -73,7 +73,8 @@ export function creativePartnerDeclaredNativeStrategyV1(
 /**
  * The largest number of retained region bindings any host-enabled, qualified profile
  * allows. The reviewed-area controller refuses a further area against this bound and
- * offers options instead of deleting anything (CP0 §3), so the bound must come from
+ * offers options instead of deleting anything (`.codex/cp0-contracts-and-decisions.md` § 3), so the bound
+ * must come from
  * the registry rather than from a constant that would silently disagree with it.
  */
 export function creativePartnerRegionBindingLimitV1(): number {

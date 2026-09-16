@@ -6,7 +6,8 @@ import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
 
 /**
- * CP2 §10's S1 row, declared rather than inferred: "No 24 MP support claim without maximum dimension,
+ * `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row, declared rather than inferred: "No 24 MP support
+ * claim without maximum dimension,
  * current session/history, op family and backend." A source tier listed here is admitted above
  * `resourceQualifiedPixels`, and ONLY for the dimensions, operations and backends named here — the
  * streamed whole-photo proof is what makes it affordable, and it is the only path whose retention does
@@ -89,9 +90,10 @@ export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssig
     !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
 
 /**
- * S1 tier two. Receipts: `experiments/cp10/native-product-report.md` and
- * `/private/tmp/cp-claude-evidence/source-tiers/`, produced by the CP10 product harness running the
- * real adapter, Compositor and History at 4000x3000 and then 6000x4000 on both backends.
+ * S1 tier two. Receipts: `experiments/cp10/native-product-report.md` § "S1 tier two — 24 MP" and
+ * the checked-in run records under `experiments/cp10/receipts/`, produced by the CP10 product
+ * harness running the real adapter, Compositor and History at 4000x3000 and then 6000x4000 on both
+ * backends.
  *
  * `maximumDimension` is 6000 because that is the widest edge measured, not the widest edge the GPU
  * would accept: a 24 MP source shaped 12000x2000 has no receipt and is outside the envelope.
@@ -110,7 +112,8 @@ const CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1: CreativeAssignmentStreamedTierQua
    * splits its source-pixel bound per path so the pristine shape is recognised above 3 MP. The tier
    * was then re-proved on the unpatched tree at 4000x3000 and 6000x4000 on both backends — two Keeps,
    * two Undo, two Redo, both cancellations refused, twenty cycles, and the whole refusal matrix —
-   * before this flag moved. Receipts: `/private/tmp/cp-claude-evidence/tier-enablement/`.
+   * before this flag moved. Receipts: `experiments/cp10/native-product-report.md` § "Live on the
+   * unpatched tree".
    */
   hostAdmitted: true,
   blockedBy: Object.freeze([] as const),

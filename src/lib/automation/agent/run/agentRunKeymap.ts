@@ -55,7 +55,8 @@ export type AgentRunKeyActionV1 =
   | 'open-shortcuts'
   | 'dismiss'
   /**
-   * CR4 § 5.3 — hold Backslash to show this Instant window's saved comparison
+   * `.codex/cr4-undo-is-the-consent.md` § 5.3 — hold Backslash to show this
+   * Instant window's saved comparison
    * point. It is a HOLD, so it is the only action in this table with a release
    * half (`resolveAgentRunKeyReleaseV1`), and it is the only one that shows
    * pixels rather than naming a handler that changes state.

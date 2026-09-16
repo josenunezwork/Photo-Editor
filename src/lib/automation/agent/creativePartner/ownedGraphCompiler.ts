@@ -104,7 +104,8 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
 }
 
 /**
- * CP2 §10's S1 row, read off the release registry rather than restated as a literal. Above the
+ * `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row, read off the release registry rather than restated
+ * as a literal. Above the
  * unchanged `CREATIVE_MAX_SOURCE_PIXELS_V1` bound the only admitted shape is the pristine opaque
  * identity raster whose whole-photo proof streams over bounded tiles and never holds a
  * full-resolution carrier, so this asks the registry three separate questions and refuses `capacity`

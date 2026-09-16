@@ -11,7 +11,8 @@ import {
 } from './agentCriticCalibrationV1';
 
 /*
- * CR8 § 3.1 — the shared critic projection: evidence before personality.
+ * CR8 (`.codex/cr8-the-critics-speak.md` § 3.1) — the shared critic projection:
+ * evidence before personality. Every bare § below is a section of that spec.
  *
  * Every CR8 surface (the frame voices, the editor Guard line, the Jobs
  * digest) ranks and filters the same eight local findings, and none of them
