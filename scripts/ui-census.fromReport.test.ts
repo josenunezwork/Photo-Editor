@@ -75,9 +75,13 @@ describe('ui-census --from-report', () => {
   it('refuses to write the running platform’s own committed baseline from an untoured report', () => {
     const reportPath = resolve(dir, 'self.json');
     writeFileSync(reportPath, JSON.stringify(report({ platform: process.platform })));
+    const committed = resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`);
+    const before = readFileSync(committed, 'utf8');
     const result = run(['--from-report', reportPath, '--update'], dir);
     expect(result.code).toBe(1);
     expect(result.out).toContain('nothing was toured');
+    // The point of the refusal is the file on disk, not the message: assert it was not touched.
+    expect(readFileSync(committed, 'utf8')).toBe(before);
   });
 
   it('refuses a report with no platform, and refuses to compare instead of write', () => {

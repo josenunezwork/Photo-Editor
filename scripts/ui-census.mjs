@@ -334,8 +334,10 @@ function censusProbe() {
   const unnamed = targets.filter((t) => {
     const name = t.getAttribute('aria-label') || t.getAttribute('aria-labelledby') || t.getAttribute('title') || t.textContent.trim();
     if (name) return false;
-    if (t.tagName === 'INPUT') {
-      if (t.id && document.querySelector('label[for="' + t.id + '"]')) return false;
+    // A `<label>` names every LABELABLE element, not only INPUT: a correctly labelled TEXTAREA or
+    // SELECT was being counted as unnamed by an exemption that tested for INPUT alone.
+    if (/^(INPUT|TEXTAREA|SELECT|BUTTON|METER|OUTPUT|PROGRESS)$/.test(t.tagName)) {
+      if (t.id && document.querySelector('label[for="' + CSS.escape(t.id) + '"]')) return false;
       if (t.closest('label')) return false;
     }
     return true;
