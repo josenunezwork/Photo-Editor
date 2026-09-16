@@ -131,8 +131,8 @@ export interface AutomationJobPlan {
   envelopeFingerprint?: string;
   envelopeProvenance?: { kind: 'reviewed-adaptive-envelope-v1'; reviewedAt: number; approvedCanaryDocumentRefId: string };
   /**
-   * CR9 — the closed rollout scope. Present exactly when
-   * the uniform rollout or the closed creative-series adaptation kind.
+   * The closed rollout scope. Present exactly when `kind` is
+   * `project-look-rollout-v1` or `creative-series-adaptation-v1`.
    */
   projectLookRollout?: ProjectLookRolloutPlanV1;
   /** Bounded inert canonical evidence; re-parsed lazily and needs a live local grant. */

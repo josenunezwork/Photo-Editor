@@ -1,16 +1,12 @@
 /**
  * The closed vocabulary a critique replies in, and the consent rule that decides
- * whether a rendered preview may ride with the request (DT2).
+ * whether a rendered preview may ride with the request.
  *
- * ## Why a critique is a revision request and not an opinion
- *
- * `DesignCritiqueV1.rationale` is free text. Free text is the channel ADR 0041
- * closes: it is where "the hierarchy feels weak" arrives, unfalsifiable and
- * unactionable, and where a provider's prose gets quoted into a receipt as if it
- * were a finding. So a V2 critique turn returns a **revision request**: a
- * disposition, and a bounded list of `(elementId, code, evidenceMetric)` rows.
- *
- * Three refusals do the work:
+ * Free text is the channel ADR 0041 closes: it is where "the hierarchy feels
+ * weak" arrives, unfalsifiable and unactionable, and where a provider's prose
+ * gets quoted into a receipt as if it were a finding. So a V2 critique turn
+ * returns a **revision request** — a disposition and a bounded list of
+ * `(elementId, code, evidenceMetric)` rows — and three refusals do the work:
  *
  * - an `elementId` the candidate does not contain is refused, so a critique
  *   cannot address a composition it did not read;
@@ -24,9 +20,8 @@
  * evaluator measures should be able to say so — and the null is what makes the
  * difference between "measured" and "observed" visible instead of blurred.
  *
- * ## Why the preview has a disposition rather than a boolean
- *
- * Sending a rendered preview to a provider is image egress, and image egress is
+ * The preview carries a disposition rather than a boolean. Sending a rendered
+ * preview to a provider is image egress, and image egress is
  * ADR 0023 territory: it needs an itemised grant naming the image and the role.
  * DT2 does not implement image egress, so this module computes a *disposition*
  * and nothing else. A grant that names a different preview is a REFUSAL, not a

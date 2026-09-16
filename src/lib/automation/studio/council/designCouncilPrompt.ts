@@ -1,20 +1,14 @@
 /**
- * What a council role is actually shown, in the order it is shown (DT2).
+ * What a council role is actually shown, in the order it is shown.
  *
- * Prompt assembly lives in its own module because the ORDER is load-bearing and
- * therefore has to be a thing a test can look at. The Sighted Agent research
- * gives the rule for a critique turn in one line:
+ * Prompt assembly is its own module because the ORDER is load-bearing and has to
+ * be something a test can look at: measurements first, then the image, then the
+ * ask to reconcile them. A model shown a picture first writes its opinion and
+ * reads the numbers as commentary on an opinion it already holds. So this module
+ * returns an ordered list of identified sections rather than one concatenated
+ * string, and `findings before preview` is an assertion instead of a comment.
  *
- *   > measurements first, then the image, then ask the model to reconcile them.
- *
- * A model shown a picture first writes its opinion of the picture and then reads
- * the numbers as commentary on an opinion it already holds. Shown the numbers
- * first, it has to place the picture against them. Same content, different
- * turn — and the only way to keep the ordering honest as this code changes is to
- * return an ordered list of identified sections rather than one concatenated
- * string, so `findings before preview` is an assertion instead of a comment.
- *
- * Two further rules hold here:
+ * Two further rules:
  *
  * 1. **Every vocabulary is derived, never transcribed.** The token ids, step
  *    ids, font ids, system colour ids, looks, risks and revision codes are

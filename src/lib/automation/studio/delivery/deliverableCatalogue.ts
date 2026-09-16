@@ -1,15 +1,9 @@
 /**
- * The closed catalogue of deliverable classes (DT7).
- *
- * The Studio publishes exactly one canvas per session, sized to the source and
- * clamped to 2048 px, so "a poster and two social adaptations" has never been
- * expressible. A deliverable class is the missing noun: a NAMED size with a real
- * physical dimension, a stated density, a bleed, per-edge safe areas, and a
- * minimum body type size — the last one because DT3's `body-size-on-min-edge`
- * metric is a ratio, and a ratio has no meaning until something states what the
- * ratio is of.
- *
- * Three properties are load-bearing.
+ * The closed catalogue of deliverable classes: a NAMED size with a real physical
+ * dimension, a stated density, a bleed, per-edge safe areas, and a minimum body
+ * type size — the last because the `body-size-on-min-edge` metric is a ratio,
+ * and a ratio means nothing until something states what it is a ratio of. Three
+ * properties are load-bearing.
  *
  * 1. **Every pixel dimension is DERIVED, never typed.** A class declares either a
  *    physical trim in micrometres plus a density, or a pixel size plus the

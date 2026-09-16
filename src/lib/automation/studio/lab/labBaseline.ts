@@ -1,12 +1,7 @@
 /**
- * The design-eval regression gate (DT8).
- *
- * Modelled on `scripts/check-bundle-budget.ts`, which is the shape in this repo
- * that has actually held: a committed number, a comparison that exits non-zero,
- * and a written argument as the price of moving it. A gate whose number can be
- * raised silently is a gate that gets raised silently.
- *
- * ## The five rules
+ * The design-eval regression gate, in the shape `scripts/check-bundle-budget.ts`
+ * uses: a committed number, a comparison that exits non-zero, and a written
+ * argument as the price of moving it. Five rules:
  *
  * 1. **A regression is a move in the metric's own worse direction**, past its own
  *    stated tolerance. Direction is declared per metric in `labScorecard.ts`; a
