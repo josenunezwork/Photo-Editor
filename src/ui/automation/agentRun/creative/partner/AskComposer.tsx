@@ -1,7 +1,7 @@
 import { useId, useRef, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askComposerLabel } from './askCopy';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -26,9 +26,12 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
     onSubmit={(event) => { event.preventDefault(); if (canSubmit && !composing.current) onSubmit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
         short viewport just stops spending a visible line on it, and the placeholder
-        carries the same words. */}
-    <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel}</label>
-    <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true"
+        carries the same words. The textarea also carries the SAME sentence as its
+        own `aria-label` (one constant, two readers): a `<label for>` pointing at a
+        textarea is honoured by browsers but not by every name resolver that reads
+        this surface, and the field may never be the anonymous control. */}
+    <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{askComposerLabel(continuation)}</label>
+    <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`focus-ring min-h-20 w-full resize-y rounded border border-control bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ${ASK_SHORT_CHROME.inputFloor} ${ASK_SHORT_CHROME.inputPadding}`}
       aria-describedby={`${id}-hint${describedReason ? ` ${describedReason}` : ''}`}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
