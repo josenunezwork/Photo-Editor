@@ -25,7 +25,8 @@ import {
  */
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const CANVAS_VIEW_BAR = source('../CanvasView.tsx');
+const CANVAS_VIEW_BAR = source('./CanvasViewBar.tsx');
+const CANVAS_VIEW = source('../CanvasView.tsx');
 const NOTIFICATION_CENTER = source('./NotificationCenter.tsx');
 const CONTEXTUAL_ACTION_BAR = source('./ContextualActionBar.tsx');
 const JOBS_LAUNCHER_HOST = source('../../../automationRuntime/AutomationWorkspaceHost.tsx');
@@ -113,7 +114,7 @@ describe('canvas bottom-right corner seats', () => {
   });
 
   it('is the only declaration of each seat: all four surfaces read it from here', () => {
-    expect(CANVAS_VIEW_BAR).toContain("import { CANVAS_PEEK_INSET_VARIABLE, VIEW_BAR_BOTTOM_INSET_STYLE } from './overlay/canvasCornerSeats';");
+    expect(CANVAS_VIEW_BAR).toContain("import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';");
     expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
 
     expect(NOTIFICATION_CENTER).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
@@ -138,6 +139,6 @@ describe('canvas bottom-right corner seats', () => {
     expect(NOTIFICATION_TRIGGER_INSET_CLASS).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
     expect(AUTOMATION_JOBS_LAUNCHER_SEAT.fine).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
     // `CanvasView` still exports the name its own scanner pins, from here.
-    expect(CANVAS_VIEW_BAR).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
+    expect(CANVAS_VIEW).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
   });
 });

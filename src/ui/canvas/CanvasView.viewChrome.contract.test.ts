@@ -20,26 +20,31 @@ import { viewportActualSizeButtonLabel } from '@/lib/shell/viewportZoom';
  *    that focus went, and the guide it selects must be visibly thicker.
  */
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+/**
+ * The view bar moved to its own component on 2026-09-15 (ADR 0068 §4), so the
+ * describe below reads that file. The crop and guide describes keep reading
+ * CanvasView, where those surfaces still render.
+ */
+const CANVAS_VIEW_BAR = readFileSync(fileURLToPath(new URL('./overlay/CanvasViewBar.tsx', import.meta.url)), 'utf8');
 
 function bottomControlsBar(): string {
-  // The querySelector at the resize observer names the same attribute, so anchor
-  // on the JSX attribute's own indentation rather than the first occurrence.
-  const start = CANVAS_VIEW.indexOf('\n        data-canvas-bottom-controls="true"');
+  const start = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
   expect(start).toBeGreaterThan(-1);
-  const end = CANVAS_VIEW.indexOf('{circleItRegion ? (', start);
+  // The component's single returned element ends the file.
+  const end = CANVAS_VIEW_BAR.indexOf('\n  );', start);
   expect(end).toBeGreaterThan(start);
 
-  return CANVAS_VIEW.slice(start, end);
+  return CANVAS_VIEW_BAR.slice(start, end);
 }
 
 /** The bar's own opening tag, which `bottomControlsBar()` starts just after. */
 function bottomControlsBarOpeningTag(): string {
-  const attribute = CANVAS_VIEW.indexOf('\n        data-canvas-bottom-controls="true"');
+  const attribute = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
   expect(attribute).toBeGreaterThan(-1);
-  const start = CANVAS_VIEW.lastIndexOf('<div', attribute);
+  const start = CANVAS_VIEW_BAR.lastIndexOf('<div', attribute);
   expect(start).toBeGreaterThan(-1);
 
-  return CANVAS_VIEW.slice(start, attribute);
+  return CANVAS_VIEW_BAR.slice(start, attribute);
 }
 
 describe('canvas bottom-right view bar', () => {
@@ -54,12 +59,14 @@ describe('canvas bottom-right view bar', () => {
     // "click one hundred percent" operates nothing. The name rides the meta so
     // that rule 12's exemption still sees the tooltip's own signal on it.
     expect(control).toContain('aria-label={actualSizeMeta.label}');
-    expect(CANVAS_VIEW).toContain('label: viewportActualSizeButtonLabel(hasDocument),');
+    expect(CANVAS_VIEW_BAR).toContain('label: viewportActualSizeButtonLabel(hasDocument),');
     expect(control).toContain('100%');
     expect(control).toContain('disabled={!document}');
     // The click still does both halves of the shipped action.
     expect(control).toContain('actualSize();');
-    expect(control).toContain('showZoomReadout(1);');
+    // The readout itself stays CanvasView's, reached through the bar's one prop.
+    expect(control).toContain('onZoomReadout(1);');
+    expect(CANVAS_VIEW).toContain('<CanvasViewBar onZoomReadout={showZoomReadout} />');
     // The label itself is still the one the Navigator and the menu share.
     expect(canvasHudZoomActionLabel('actual-size', true)).toBe('Actual size');
     expect(viewportActualSizeButtonLabel(true)).toContain(canvasHudZoomActionLabel('actual-size', true));
@@ -93,10 +100,10 @@ describe('canvas bottom-right view bar', () => {
     expect(className).toContain('flex');
     expect(className).not.toContain('justify-end');
 
-    const attribute = CANVAS_VIEW.indexOf('\n        data-canvas-bottom-controls="true"');
-    const firstControl = CANVAS_VIEW.indexOf('<TooltipIconButton', attribute);
+    const attribute = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
+    const firstControl = CANVAS_VIEW_BAR.indexOf('<TooltipIconButton', attribute);
     expect(firstControl).toBeGreaterThan(attribute);
-    const firstControlTag = CANVAS_VIEW.slice(firstControl, CANVAS_VIEW.indexOf('>', firstControl));
+    const firstControlTag = CANVAS_VIEW_BAR.slice(firstControl, CANVAS_VIEW_BAR.indexOf('>', firstControl));
     expect(firstControlTag).toContain('className="ml-auto ');
   });
 
