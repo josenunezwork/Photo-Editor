@@ -491,6 +491,7 @@ src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and pr
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/agentRun/autopilot/           one-prompt panel, copy, and reviewed pauses
 src/ui/automation/agentRun/autopilot/regions/  the region pause: marking, suggestions, segmentation
+src/ui/automation/agentRun/autopilot/steps/    the steps pause: procedure intake route and host
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review

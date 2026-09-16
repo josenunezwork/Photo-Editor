@@ -89,6 +89,7 @@ import {
   type ProcedureSkillHandoffDraftV1,
 } from '@/automationRuntime/procedureSkillHandoff';
 import { captureAdaptiveAgentPreview } from '@/ui/automation/agentRun/agentPreviewCapture';
+import { agentProcedureTerminalProofSettlesRunV1 } from '@/ui/automation/agentRun/hooks/useStepsPause';
 import { ProcedureRoleBindingsV2 } from './ProcedureRoleBindingsV2';
 import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
 import { joinReviewedProcedureArray, mapReviewedProcedureArray } from './reviewedProcedureArrays';
@@ -112,8 +113,12 @@ export function procedureSkillOutcomeDraft(
   lineage: ProcedureSkillHandoffDraftV1,
   proof: AgentProcedureTerminalOutcomeProofV3,
 ): OutcomeExemplarDraftV1 | null {
-  if (proof.completion !== 'complete' || proof.settlement !== 'proven' ||
-    proof.humanReview !== 'accepted' || proof.assertionOutcomeCounts.failed !== 0)
+  // The head of this predicate — a complete, proven, human-accepted outcome —
+  // is the same one a steps pause settles a run on, and is imported rather than
+  // re-typed so the two readers of "the run really succeeded" cannot drift.
+  // What follows it are this record's own narrower memory conditions.
+  if (!agentProcedureTerminalProofSettlesRunV1(proof) ||
+    proof.assertionOutcomeCounts.failed !== 0)
     return null;
   const mutationCount = proof.operationClassCounts.mutation;
   const mutationBand = mutationCount === 1 ? '1' : mutationCount >= 2 && mutationCount <= 4 ? '2-4' : mutationCount >= 5 && mutationCount <= 8 ? '5-8' : mutationCount >= 9 && mutationCount <= 16 ? '9-16' : null;
@@ -154,6 +159,32 @@ export interface ReviewedProcedureWorkspaceProps {
   readonly executionAvailable: boolean;
   /** Synchronous cross-workspace exclusion; never defer this authority to React state. */
   readonly acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;
+  /**
+   * OAS M3 (ADR 0088) — observation only, for the host that renders this shell
+   * at an Autopilot intake: `true` once a procedure has been admitted by the
+   * unchanged version dispatcher below, `false` whenever no admitted procedure
+   * is held. It reports; it authorizes nothing, it is never read back by the
+   * shell, and no branch of the import fence, the envelope unwrap or the
+   * version dispatch consults it. The host uses it to declare the run's
+   * `proofRule` at the single grant-minting site — the declaration ADR 0088
+   * calls "what the person supplied beside the prompt".
+   */
+  readonly onAdmissionChange?: (admitted: boolean) => void;
+  /**
+   * OAS M3 (ADR 0088) — observation only, beside `onAdmissionChange`: the V3
+   * runner's own one-way terminal-outcome proof, forwarded unchanged to a host
+   * that renders this shell as a paused run's steps. It is the same value, in
+   * the same fixed shape, that this shell already consumes internally for
+   * local skill memory — the runner emits it at most once per run and withholds
+   * it for every non-terminal, reverted, recovered or uncertain outcome — so
+   * adding this port gives a host no signal the shell did not already have, and
+   * no authority at all. No branch of the import fence, the envelope unwrap,
+   * the version dispatch or the runner consults it; V1 and V2 admissions have
+   * no terminal-proof port and therefore never call it.
+   */
+  readonly onTerminalOutcomeProof?: (
+    proof: AgentProcedureTerminalOutcomeProofV3,
+  ) => void;
 }
 
 type ProcedureState =
@@ -222,6 +253,8 @@ function resultCopy(result: AgentProcedureResult | null): string {
 export function ReviewedProcedureWorkspace({
   executionAvailable,
   acquireExecutionLease,
+  onAdmissionChange,
+  onTerminalOutcomeProof,
 }: ReviewedProcedureWorkspaceProps) {
   const actions = useCanvasActions();
   const runtime = useAutomationRuntime();
@@ -242,6 +275,20 @@ export function ReviewedProcedureWorkspace({
   }> | null>(null);
   const procedureRef = useRef<AgentProcedureV1 | null>(null);
   const [state, setState] = useState<ProcedureState>('idle');
+  /*
+   * OAS M3 (ADR 0088) — the admission report, derived rather than wired into
+   * the dispatcher. Every admitted version sets exactly one of the three
+   * holders below and clears the other two, so their disjunction is the whole
+   * answer to "does this shell hold an admitted procedure?" without a single
+   * branch of the import fence, the envelope unwrap or the version dispatch
+   * changing. A V1 audit, a V2 admission and a V3 admission all count: the
+   * host declares `checked-local` for a step list, not for one version of one.
+   */
+  const procedureAdmitted =
+    audit !== null || v2Admission !== null || v3Admission !== null;
+  useEffect(() => {
+    onAdmissionChange?.(procedureAdmitted);
+  }, [onAdmissionChange, procedureAdmitted]);
   const [message, setMessage] = useState(
     'Paste a reviewed procedure JSON. No data is sent to Gemini or saved to Jobs.',
   );
@@ -1200,7 +1247,13 @@ export function ReviewedProcedureWorkspace({
         executionAvailable={executionAvailable}
         acquireExecutionLease={acquireExecutionLease}
         onClear={clearProcedure}
-        onTerminalOutcomeProof={(proof) => recordProcedureSkillOutcome(proof, admittedSkillLineage)}
+        onTerminalOutcomeProof={(proof) => {
+          // The shell's own skill-memory record runs FIRST and unconditionally:
+          // a host observer that throws must never cost this shell the outcome
+          // it already had. The observer sees exactly the same proof object.
+          recordProcedureSkillOutcome(proof, admittedSkillLineage);
+          onTerminalOutcomeProof?.(proof);
+        }}
         declaredProvenanceManifest={v3Admission.declaredProvenanceManifest}
       />
       <ProcedureSkillLibraryPanel procedure={v3Admission.procedure} onLoadForReview={loadProcedureSkillForReview} />

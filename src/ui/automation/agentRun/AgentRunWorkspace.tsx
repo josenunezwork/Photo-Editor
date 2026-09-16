@@ -38,6 +38,7 @@ import {
   agentAutopilotTaskGrantBudgetV1,
   revokeAgentAutopilotTaskGrantV1,
   type AgentAutopilotCallProofInputV1,
+  type AgentAutopilotProofRuleV1,
   type AgentAutopilotTaskGrantV1,
   type AgentAutopilotResolvedRouteV1,
   AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1,
@@ -55,6 +56,14 @@ import {
   openRegionPauseTargetV1,
   useRegionPause,
 } from '@/ui/automation/agentRun/hooks/useRegionPause';
+import {
+  AGENT_RUN_STEPS_PAUSE_OUTCOME_V1,
+  agentRunStepsDispatchSuppressionV1,
+  agentRunStepsPauseSettlementV1,
+  openStepsPauseTargetV1,
+  useStepsPause,
+  type AgentRunStepsIntakeOutcomeV1,
+} from '@/ui/automation/agentRun/hooks/useStepsPause';
 
 /**
  * OAS M2 (ADR 0088) — the region pause's satellite, reached only by a gesture
@@ -67,6 +76,28 @@ const LazyRegionPauseWorkspace = lazy(() =>
     '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace'
   ).then((module) => ({ default: module.LocalRegionCleanupWorkspace })),
 );
+
+/**
+ * OAS M3 (ADR 0088) — the steps pause's satellite, reached only by a gesture
+ * (opening Steps beside the prompt, or a run that paused on an admitted step
+ * list). It stays a first-use dynamic import so the eager Agent Run graph
+ * never carries the admission shell, the two runners or the skill library.
+ */
+const LazyStepsPauseWorkspace = lazy(() =>
+  import('@/ui/automation/agentRun/autopilot/steps/StepsPauseWorkspace').then(
+    (module) => ({ default: module.StepsPauseWorkspace }),
+  ),
+);
+
+/**
+ * OAS M3 (ADR 0088) — the settlement control, on the one-prompt run too. It is
+ * the same module `AgentRunDecisionRegion` lazily loads for the reviewed
+ * posture, so both postures share one chunk and one recorder.
+ */
+const LazyAutopilotSaveRunAsProcedure = lazy(async () => ({
+  default: (await import('@/ui/automation/agentRun/reviewed/SaveRunAsProcedure'))
+    .SaveRunAsProcedure,
+}));
 
 /** The Library identity a region pause was opened on; it carries no authority. */
 interface RegionPauseTarget {
@@ -1222,6 +1253,62 @@ export function AgentRunWorkspace({
   });
   const [regionPauseProject, setRegionPauseProject] =
     useState<RegionPauseTarget | null>(null);
+  /*
+   * OAS M3 (ADR 0088) — the steps pause. Rung D of the consent ladder: the
+   * person supplies a step list beside the prompt, the intake declares
+   * `checked-local` at the single grant-minting site, and the run pauses on
+   * the unchanged V3 runner instead of asking a model. The pause holds no
+   * counter, grant or limit of its own, so the run's identity, its
+   * 24 / 2 / 8 / 12 ceilings and its task grant are the same objects before
+   * and after it. The one-use activation the runner needs is minted and
+   * consumed inside it by the exact preview, beside the grant and never
+   * widening it (ADR 0088 invariant 1).
+   */
+  const stepsPause = useStepsPause({
+    onCancelled: () => {
+      // Never silent, and never a settlement: the run is put back exactly
+      // where the intake found it — paused, with its identity, counters and
+      // grant — and the person's own Stop control remains the only thing that
+      // can end it. Re-opening Steps continues the same run.
+      setStage('paused');
+      addTimeline('procedure-steps-review-cancelled', 'skipped');
+    },
+    // Reached only from the V3 runner's own terminal-outcome proof, and only
+    // for a proof that states a complete, proven, human-accepted outcome: the
+    // pause refuses every other proof and renders no control that could stand
+    // in for one (ADR 0087 — none of the seven terminals is dressable as
+    // success; ADR 0088 invariant 1 — authority stays with the runner).
+    onSettled: () => {
+      addTimeline('procedure-steps-review-settled', 'ok');
+      // A `checked-local` run has no model turn to resume into (ADR 0088
+      // invariant 1), so an observed terminal outcome ends the run rather than
+      // arming the dispatch flag. See `useStepsPause`'s resume documentation.
+      const task = autopilotTaskRef.current;
+      if (task !== null) settleAutopilot('created', task.epoch);
+    },
+  });
+  /**
+   * What the person supplied beside the prompt, as ADR 0088 § Decision puts
+   * it. The shell reports its own admission; nothing else may write this, and
+   * the only reader is the `proofRule` argument at the single minting site.
+   */
+  const stepsAdmittedRef = useRef(false);
+  const [stepsIntakeOpen, setStepsIntakeOpen] = useState(false);
+  /**
+   * The rung this task's grant DECLARED, frozen by the same expression that
+   * mints the grant. The opaque grant token has no readable field, so the
+   * intake fence reads this; nothing else writes it.
+   */
+  const autopilotProofRuleRef = useRef<AgentAutopilotProofRuleV1 | null>(null);
+  /*
+   * The opener is declared beside the other handoffs, far below the run
+   * controllers that call it. Reaching it through a ref keeps those
+   * controllers' dependency arrays unchanged, and a ref read cannot make the
+   * pause a render input.
+   */
+  const openStepsPauseRef = useRef<
+    ((goal: string) => AgentRunStepsIntakeOutcomeV1) | null
+  >(null);
   /*
    * The opener is declared beside the other Library handoffs, far below the
    * run controllers that call it. Reaching it through a ref keeps those
@@ -9180,6 +9267,38 @@ export function AgentRunWorkspace({
   };
   openRegionPauseRef.current = openRegionPauseForCurrentDocument;
 
+  /**
+   * OAS M3 (ADR 0088) — open the steps pause on the run this task published.
+   *
+   * It answers `'steps-pause'` only when every precondition the V3 runner
+   * needs has resolved: the task still holds its output document, execution
+   * is available to this workspace, and the run coordinator is idle so the
+   * shell's first `acquireExecutionLease` can succeed. Otherwise it answers
+   * `'steps-unavailable'` and the caller settles the task `unsupported`
+   * rather than stranding it at `paused` in front of a surface that will not
+   * mount. It never reads or writes a turn, request, observation or mutation
+   * counter, never revokes or re-mints the task grant, and never settles.
+   */
+  const openStepsPauseForCurrentRun = (
+    runGoal: string,
+  ): AgentRunStepsIntakeOutcomeV1 => {
+    const target = openStepsPauseTargetV1({
+      coordinatorPhase: () => procedureRunPresentation.phase,
+      executionAvailable: () =>
+        executionAvailable && executionOwnerRef.current === null,
+      outputDocument: () => autopilotTaskRef.current?.output ?? null,
+    });
+    if (target.code !== 'opened') {
+      addTimeline('procedure-steps-review-unavailable', 'failed');
+      return 'steps-unavailable';
+    }
+    setStage('paused');
+    addTimeline('procedure-steps-review-opened', 'ok');
+    stepsPause.openPause({ reviewedGoal: runGoal.trim() || null });
+    return AGENT_RUN_STEPS_PAUSE_OUTCOME_V1;
+  };
+  openStepsPauseRef.current = openStepsPauseForCurrentRun;
+
   const addCurrentToProjectAndOpen = async (projectId: string | null) => {
     if (!currentDocument || !actions || handoffBusy) return;
     // Bind the local handoff to the exact goal visible at this click. An old
@@ -12606,9 +12725,16 @@ export function AgentRunWorkspace({
       const grant = createAgentAutopilotTaskGrantV1({
         executionEpoch: taskEpoch, initialGoal: prompt, nowMs: startedAt, resolvedRoute: route,
         operationPolicySnapshot, outputDocument: fence(output.document), outputDocumentObject: output.document,
-        // ADR 0088: the intake declares the rung. Deriving it from what the person
-        // supplied beside the prompt is a later milestone; today one prompt is `task`.
-        proofRule: 'task',
+        // ADR 0088: the intake declares the rung, derived from what the person
+        // supplied beside the prompt. A step list admitted in Steps declares
+        // rung D, `checked-local`; a bare prompt is still rung A, `task`. This
+        // is the ONE production site that sets the field (M1's authority scan
+        // pins that), and the value is read, never widened: `checked-local`
+        // refuses `deriveAgentAutopilotCallProofV1` outright, so declaring it
+        // can only narrow what this run may do.
+        proofRule: (autopilotProofRuleRef.current = stepsAdmittedRef.current
+          ? 'checked-local'
+          : 'task'),
         providerRecipient, runId: taskRunId, runSource: source,
         sourceDocument: sourceDocument ? fence(sourceDocument) : null, sourceDocumentObject: sourceDocument,
       });
@@ -12667,6 +12793,27 @@ export function AgentRunWorkspace({
       if (taskController.signal.aborted || autopilotTaskRef.current !== task || autopilotOutputRef.current !== output) return;
       if (!prepared || prepared.document !== output) {
         settleAutopilot('failed', task.epoch);
+        return;
+      }
+      /*
+       * OAS M3 (ADR 0088) — the intake fence. This is the only place an
+       * Autopilot task becomes a provider turn, and a `checked-local` grant
+       * may never reach one (invariant 1). Instead the run pauses in place on
+       * its steps: no turn, no request, no observation and no mutation
+       * attempt is spent, the epoch is not latched, no receipt is written and
+       * the grant stays alive — `agentRunStepsPauseSettlementV1` answers null
+       * for this outcome under every run state. A steps surface that cannot
+       * mount is NOT left at `paused`: the same rule settles the task
+       * `unsupported`, because there is no model turn to fall back to.
+       */
+      if (agentRunStepsDispatchSuppressionV1(autopilotProofRuleRef.current)) {
+        const intake: AgentRunStepsIntakeOutcomeV1 =
+          openStepsPauseRef.current?.(task.goal) ?? 'steps-unavailable';
+        const settlement = agentRunStepsPauseSettlementV1(intake, {
+          autopilotActive: autopilotTaskRef.current !== null,
+          dispatchPending: false,
+        });
+        if (settlement !== null) settleAutopilot(settlement, task.epoch);
         return;
       }
       // Autopilot has its own task grant. Do not mutate ordinary preview/plan
@@ -12854,7 +13001,8 @@ export function AgentRunWorkspace({
         providerTransportKind={providerTransportKind}
         startersOpen={startersOpen}
       />}
-      {autopilotPosture ? <AutopilotPanel
+      {autopilotPosture ? <>
+      <AutopilotPanel
         availability={autopilotDisclosure ?? {
           sourceDocumentName: currentDocument?.name ?? null,
           providerLabel:
@@ -12890,7 +13038,61 @@ export function AgentRunWorkspace({
         onStartAnother={() => { stopOrClear(); setAutopilotDisclosure(null); setAutopilotRun({ kind: 'idle' }); }}
         onSubmit={startAutopilot}
         run={autopilotRun}
-      /> : <>
+      />
+      {/*
+        OAS M3 (ADR 0088) — steps as input and output, beside the one prompt.
+        Before a run this is the intake route: admitting a step list here is
+        the gesture that declares rung D at the single grant-minting site.
+        During a run it is the pause itself, rendered in place on the same
+        shell and the same unchanged V3 runner. The panel above is untouched.
+      */}
+      {stepsIntakeOpen || stepsPause.open ? (
+        <Suspense fallback={null}>
+          <LazyStepsPauseWorkspace
+            acquireExecutionLease={acquireProcedureExecutionLease}
+            executionAvailable={executionAvailable && executionOwner !== 'gemini'}
+            onAdmissionChange={(admitted) => {
+              stepsAdmittedRef.current = admitted;
+            }}
+            onPauseCancelled={stepsPause.cancelPause}
+            onTerminalOutcomeProof={stepsPause.settlePause}
+            phase={stepsPause.open ? 'paused' : 'intake'}
+          />
+        </Suspense>
+      ) : (
+        <button
+          className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+          onClick={() => setStepsIntakeOpen(true)}
+          type="button"
+        >
+          Open Steps
+        </button>
+      )}
+      {/*
+        OAS M3 (ADR 0088) — "Save This Run as a Procedure at settlement":
+        the same control the reviewed posture renders from
+        `AgentRunDecisionRegion`, on the one-prompt run's settlement too. Until
+        this milestone the whole reviewed chrome — this control with it — was
+        on the far side of the posture ternary, so a one-prompt run left
+        nothing the person could keep. The recorder's all-or-nothing output is
+        unchanged; only where it is offered moved.
+      */}
+      {autopilotRun.kind === 'terminal' ? (
+        <Suspense fallback={null}>
+          <LazyAutopilotSaveRunAsProcedure
+            allowLocalSkillSave={
+              autopilotRun.outcome === 'created' && !rendererRecoveryRequired
+            }
+            ledger={acceptedMutationLedger}
+            mutationsUsed={mutations}
+            onOpenProcedureWorkspace={() => {
+              setStepsIntakeOpen(true);
+            }}
+            visible
+          />
+        </Suspense>
+      ) : null}
+      </> : <>
       {/* Pre-run chrome: recovery notices, the authority profile, the
           Gemini/Procedure mode tabs, and the procedure mount. In the
           dedicated workspace the regions below supply their own 16 px

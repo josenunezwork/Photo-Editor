@@ -124,6 +124,7 @@ src/
         ghost/        # first-use on-device Ghost storyboard surface
         autopilot/    # the one-prompt posture's panel, copy, and reviewed pauses
           regions/    # the region pause: local marking, suggestions, and segmentation review
+          steps/      # the steps pause: the reviewed-procedure intake route and in-run host
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
