@@ -86,10 +86,12 @@ function contentPreview(content: string): string {
   }
 
   if (compact.length <= TEXT_PREVIEW_LIMIT) {
-    return '"' + compact + '"';
+    return '“' + compact + '”';
   }
 
-  return '"' + compact.slice(0, TEXT_PREVIEW_LIMIT - 3).trimEnd() + '..."';
+  // One reserved character, not three: the ellipsis is the single glyph
+  // U+2026 that AGENTS.md § Copy conventions binds every elision to.
+  return '“' + compact.slice(0, TEXT_PREVIEW_LIMIT - 1).trimEnd() + '…”';
 }
 
 export function textLayerSetupSummary({
