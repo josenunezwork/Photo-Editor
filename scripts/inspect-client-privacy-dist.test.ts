@@ -172,6 +172,17 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
     }
   });
 
+  // api.anthropic.com is node-only today (anthropicNodeTransport.ts), so this
+  // asserts the guard covers every provider host the repo defines an endpoint
+  // constant for, not only the two the agentic CSP names.
+  it('keeps the Anthropic endpoint a failure in both default artifacts', () => {
+    for (const mode of ['standalone', 'hosted'] as const) {
+      const dist = fixture(mode);
+      writeFileSync(resolve(dist, 'agent.js'), 'const u="https://api.anthropic.com/v1/messages"');
+      expect(inspectClientPrivacyDist({ dist, mode })).toContain(endpointError('agent.js'));
+    }
+  });
+
   it('fails a shipped credential in EVERY mode, agentic included', () => {
     // The user-supplied-key exception never extends to a key in the bundle:
     // anyone who can read the artifact can steal that one. This is the pin that

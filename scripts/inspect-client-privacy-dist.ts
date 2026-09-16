@@ -2,7 +2,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
-const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com)(?:\/[^\s"']*)?|\b(?:api\.openai\.com|generativelanguage\.googleapis\.com)\b/i;
+// Every provider host the repo defines an endpoint constant for — api.anthropic.com
+// (anthropicNodeTransport.ts) is node-only today, so naming it here cannot fail a
+// current build; it is listed so the guard is not blind if that responder ever
+// reaches a browser chunk.
+const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com)(?:\/[^\s"']*)?|\b(?:api\.openai\.com|generativelanguage\.googleapis\.com|api\.anthropic\.com)\b/i;
 // ADR 0046. A *user-supplied* key is permitted in the agentic artifact; a key
 // compiled into the bundle is forbidden in EVERY mode, because anyone who can
 // read the artifact can steal it. As the endpoint guard above becomes
