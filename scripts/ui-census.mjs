@@ -529,6 +529,70 @@ async function axDuplicates(page) {
   return { totalNamedFocusables: Object.values(names).reduce((a, b) => a + b, 0), unnamed, dups };
 }
 
+/**
+ * G3 — the dock's tab strip is not the only `role="tablist"` in the document. The document tab
+ * strip (`DocumentTabStrip.tsx:224`) is one, and Ask and the Agent Run header carry others; an
+ * unscoped `[role="tablist"] [role="tab"]` loop latches onto whichever happens to be first and
+ * silently reports a surface named after the open project. Every panel tour below is therefore
+ * scoped to the dock root (`#editor-panel-dock`), and at <= 699 px to the dock INSIDE the open
+ * narrow drawer, so the keys mean what they say.
+ */
+const DOCK_TAB_SELECTOR = '#editor-panel-dock [role="tablist"] [role="tab"]';
+const NARROW_SHEET_TRIGGER = '[data-narrow-panel-sheet-trigger="true"]';
+const NARROW_SHEET_OPEN = '[data-narrow-panel-sheet="open"]';
+
+/**
+ * At <= 699 px (`AppShell.tsx:1525-1733`) the dock lives in `NarrowPanelDockSheet`, which is
+ * `pointer-events-none invisible` until the "Open Inspector drawer" trigger
+ * (`AppShell.tsx:1752-1786`) opens it. Before UX9 the tour clicked its tabs anyway and recorded
+ * four `click-failed` panels at `phone375`: the phone's whole inspector was uncensused.
+ */
+async function openNarrowPanelSheet(page) {
+  const trigger = page.locator(NARROW_SHEET_TRIGGER).first();
+  if (!(await trigger.count())) return null;
+  await trigger.click({ timeout: 5_000 });
+  await page.waitForSelector(NARROW_SHEET_OPEN, { timeout: 10_000 });
+  await settle(page);
+  return page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) };
+  }, NARROW_SHEET_OPEN);
+}
+
+/** Closes the drawer and ASSERTS it is closed: the rest of the tour must not measure through it. */
+async function closeNarrowPanelSheet(page) {
+  const close = page.getByRole('button', { name: /^Close .+ drawer$/ }).first();
+  if (await close.count()) {
+    await close.click({ timeout: 5_000 }).catch(() => {});
+    await page.waitForTimeout(400);
+  }
+  if (await page.locator(NARROW_SHEET_OPEN).count()) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+  await settle(page);
+  return (await page.locator(NARROW_SHEET_OPEN).count()) === 0;
+}
+
+/** Tours the dock's panel tabs, scoped to `scope` (the open drawer, or the document). */
+async function tourDockPanels(page, probe, prefix, scope = '') {
+  const panels = {};
+  for (const tab of await page.locator(`${scope}${DOCK_TAB_SELECTOR}`).all()) {
+    const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
+    const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
+    try {
+      await tab.click({ timeout: 2_000 });
+      await settle(page);
+      panels[short] = await probe(`${prefix}-${short}`);
+    } catch {
+      panels[short] = 'click-failed';
+    }
+  }
+  return panels;
+}
+
 async function settle(page) {
   await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); }));
   await page.waitForTimeout(250);
@@ -627,17 +691,11 @@ async function runContext(browser, key, config, report) {
     return { w: Math.round(r.width), h: Math.round(r.height), scrollWidth: bar.scrollWidth, clientWidth: bar.clientWidth, overflows: bar.scrollWidth > bar.clientWidth + 1 };
   });
 
-  R.editor.panels = {};
-  for (const tab of await page.locator('[role="tablist"] [role="tab"]').all()) {
-    const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
-    const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
-    try {
-      await tab.click({ timeout: 2_000 });
-      await settle(page);
-      R.editor.panels[short] = await probe(`panel-${short}`);
-    } catch {
-      R.editor.panels[short] = 'click-failed';
-    }
+  const sheetGeometry = await openNarrowPanelSheet(page);
+  if (sheetGeometry) R.editor.narrowPanelSheet = { sheet: sheetGeometry };
+  R.editor.panels = await tourDockPanels(page, probe, 'panel', sheetGeometry ? `${NARROW_SHEET_OPEN} ` : '');
+  if (sheetGeometry) {
+    R.editor.narrowPanelSheet.closed = await closeNarrowPanelSheet(page);
   }
 
   if (spec.viewport.width >= 1024) {
@@ -704,18 +762,7 @@ async function runContext(browser, key, config, report) {
         const rr = rail.getBoundingClientRect();
         return { buttons: buttons.length, belowFold: buttons.filter((b) => b.getBoundingClientRect().bottom > rr.bottom + 1).length, scrollHeight: rail.scrollHeight, clientHeight: rail.clientHeight };
       });
-      R.editor.proPanels = {};
-      for (const tab of await page.locator('[role="tablist"] [role="tab"]').all()) {
-        const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
-        const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
-        try {
-          await tab.click({ timeout: 2_000 });
-          await settle(page);
-          R.editor.proPanels[short] = await probe(`pro-panel-${short}`);
-        } catch {
-          R.editor.proPanels[short] = 'click-failed';
-        }
-      }
+      R.editor.proPanels = await tourDockPanels(page, probe, 'pro-panel');
       R.editor.proMenus = await tourMenus(page, `${key}-pro`, snap);
       R.editor.proTools = {};
       for (const tool of ['Brush tool', 'Text tool', 'Crop tool', 'Gradient tool', 'Marquee tool', 'Free Transform tool']) {
@@ -1014,6 +1061,12 @@ function compare(baseline, current) {
       }
       if (worse.length) say(regressions, key, `${name}: ${worse.join(' | ')}`);
       if (better.length) say(improvements, key, `${name}: ${better.join(' | ')}`);
+    }
+    // A surface the baseline holds but this run never produced is not "no differences": a tour
+    // that stops reaching a surface loses its counters silently, which is how a scoping change
+    // can look clean while it deletes coverage.
+    for (const name of Object.keys(baseContext.surfaces)) {
+      if (!(name in currentContext.surfaces)) say(warnings, key, `${name}: in the baseline, not produced by this run`);
     }
     if (standing.length) {
       const pairs = [...new Set(standing)].sort().join(', ');
