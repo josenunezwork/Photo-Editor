@@ -76,7 +76,8 @@ import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 //   7. Rule 11: Prohibited Naming Hosts         — Accessible names on roleless intrinsics, where ARIA 1.2 makes the browser discard the name outright.
 //   8. Rule 12: Tooltips Over Disabled Children — Refusal sentences handed to a tooltip nothing can open, with the per-site signal-set exemption.
 //   9. Rule 13: Prose on an Elevated Surface    — Text tokens the contrast table marks inadmissible on bg-panel-raised, and rule 13's own backlog ratchet.
-//  10. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
+//  10. Rule 16's AST Arm: an Adjective Between the Count and the Noun — Counted plurals the line arm cannot see because a modifier sits between the count and the noun, with their own backlog ratchet.
+//  11. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
 // Search for "── N." to jump. Readers that parse this file as text: check-ui-contract.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
