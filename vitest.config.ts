@@ -1,5 +1,15 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { resolveCiReporters } from './tests/runner/ci-reporters';
 import { withIsolatedSerialProjects } from './tests/runner/isolated-projects';
+
+// Under CI only, swap vitest's default reporter for the dot reporter (plus the
+// GitHub annotations reporter vitest would otherwise have appended for us).
+// This keeps the main thread's per-update work to the cheapest path vitest
+// ships, so a worker's `onTaskUpdate` birpc call is less likely to exceed the
+// hard-coded 60 s ceiling that failed an otherwise all-green coverage run.
+// `tests/runner/ci-reporters.ts` carries the full reading of the vitest source,
+// with file:line. Outside CI this is `undefined` and nothing is set.
+const ciReporters = resolveCiReporters();
 
 // Unit tests target the pure-function core (color/tone math, registry/model integrity,
 // auto-enhance, encode, validation). These run in a Node environment — no DOM required.
@@ -25,6 +35,7 @@ export default defineConfig(withIsolatedSerialProjects({
   },
   test: {
     environment: 'node',
+    ...(ciReporters ? { reporters: [...ciReporters] } : {}),
     include: [
       'src/**/*.test.ts',
       'src/**/*.test.tsx',
