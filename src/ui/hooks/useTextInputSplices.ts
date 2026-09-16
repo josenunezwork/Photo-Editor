@@ -32,11 +32,6 @@ interface Options {
   readonly value: string;
 }
 
-interface TextRangeLike {
-  readonly endOffset: number;
-  readonly startOffset: number;
-}
-
 function selectionFor(node: HTMLTextAreaElement): TextInputSelection {
   return {
     start: node.selectionStart ?? 0,
@@ -47,7 +42,7 @@ function selectionFor(node: HTMLTextAreaElement): TextInputSelection {
 
 function targetRangeFor(event: InputEvent): Pick<TextInputSelection, 'start' | 'end'> | undefined {
   if (typeof event.getTargetRanges !== 'function') return undefined;
-  const ranges = event.getTargetRanges() as unknown as readonly TextRangeLike[];
+  const ranges = event.getTargetRanges();
   const range = ranges.length === 1 ? ranges[0] : undefined;
   if (!range || range.startOffset >= range.endOffset) return undefined;
   return { start: range.startOffset, end: range.endOffset };

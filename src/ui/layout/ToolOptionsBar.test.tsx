@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readFileSync } from 'node:fs';
+
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
@@ -1277,6 +1279,33 @@ describe('the clone and healing source have a control, not only a key', () => {
       // Curly quotes around the control's name, as every echoed name takes.
       expect(sentence).toContain('“');
       expect(sentence).not.toContain('"');
+    }
+  });
+});
+
+/*
+ * `sr-only` is `position: absolute`, and a static ancestor is not a containing
+ * block — so without `relative` on the host the full sentence is laid out at its
+ * static position, escapes the `truncate`/`overflow-hidden` ancestor entirely,
+ * and pushes the document's scroll width past the viewport. `StatusBar` carries
+ * the same `relative` for the same reason. jsdom applies no stylesheet, so the
+ * containing block is not observable here; the class literal is.
+ */
+describe('sr-only hosts are containing blocks', () => {
+  const HOSTS: readonly (readonly [string, string])[] = [
+    ['src/ui/layout/MenuBar.tsx', 'hidden h-full max-w-[220px] items-center truncate border-l'],
+    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded border'],
+    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded'],
+    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 max-w-[248px] items-center overflow-hidden rounded'],
+  ];
+
+  it('positions every clipping host that wraps an sr-only sentence', () => {
+    for (const [path, host] of HOSTS) {
+      const source = readFileSync(path, 'utf8');
+      const index = source.indexOf(host);
+
+      expect(index, path + ' still declares ' + host).toBeGreaterThan(-1);
+      expect(source.slice(Math.max(0, index - 40), index)).toContain('relative');
     }
   });
 });

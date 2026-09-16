@@ -101,7 +101,7 @@ export function parseEditorGuardSuppressionDocumentTextV1(
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return Object.freeze({ ok: false as const });
   }
-  const keys = Object.keys(parsed as Record<string, unknown>);
+  const keys = Object.keys(parsed);
   if (keys.length !== 2 || !keys.includes('version') || !keys.includes('rows')) {
     return Object.freeze({ ok: false as const });
   }
@@ -118,7 +118,7 @@ export function parseEditorGuardSuppressionDocumentTextV1(
     if (rawRow === null || typeof rawRow !== 'object' || Array.isArray(rawRow)) {
       return Object.freeze({ ok: false as const });
     }
-    const rowKeys = Object.keys(rawRow as Record<string, unknown>);
+    const rowKeys = Object.keys(rawRow);
     if (rowKeys.length !== 2 || !rowKeys.includes('code') || !rowKeys.includes('suppressedUntil')) {
       return Object.freeze({ ok: false as const });
     }

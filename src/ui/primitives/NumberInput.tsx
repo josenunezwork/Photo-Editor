@@ -50,7 +50,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   // hard 32px: "R" stops spending 39% of an 82px Color cell, and "Width %"
   // stops wrapping onto a second line in the Inspector. The floor keeps
   // single-character labels in a column across a mixed X / Y / Deg row.
-  const labelSpan = label ? <span className="min-w-[24px] shrink-0 whitespace-nowrap text-muted">{label}</span> : null;
+  const labelSpan = label ? <span className="min-w-[24px] shrink-0 whitespace-nowrap text-secondary">{label}</span> : null;
 
   if (disabled && disabledTooltipContent) {
     const displayValue = numberInputDisplayValue(props.value, props.placeholder);

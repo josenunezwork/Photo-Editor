@@ -1,15 +1,17 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { DocumentCommitWitness } from '@/state/editorStore';
+import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpTransaction';
 
 export interface BoundedRegionTileDiff { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[]; bytes: number; }
 
-/** Exact byte witness for a tightly packed, bounded drawable region. */
-export function boundedRegionReadbackMatches(expected: ReadbackPixels, actual: ReadbackPixels | null): boolean {
-  if (!actual || actual.width !== expected.width || actual.height !== expected.height || actual.data.length !== expected.data.length) return false;
-  for (let index = 0; index < expected.data.length; index += 1) if (actual.data[index] !== expected.data[index]) return false;
-  return true;
-}
+/**
+ * Exact byte witness for a tightly packed, bounded drawable region. The check is
+ * identical for every raster mutation in this directory, so it is declared once
+ * in `wholeLayerPixelOpTransaction` and re-exported under each caller's name — a
+ * hardening applied there reaches all of them.
+ */
+export const boundedRegionReadbackMatches = wholeLayerPixelOpReadbackMatches;
 
 /** A failure which leaves live pixels or history state uncertain. */
 export class BoundedRegionPixelOpIntegrityError extends Error {

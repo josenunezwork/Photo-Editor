@@ -46,13 +46,6 @@ import { NewGuideDialog } from './NewGuideDialog';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(cleanup);
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
 import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
@@ -9,13 +9,6 @@ import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStora
 import type { Command } from '@/state/history';
 import { TooltipProvider } from '@/ui/primitives';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(() => {
   cleanup();

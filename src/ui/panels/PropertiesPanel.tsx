@@ -205,7 +205,7 @@ function InspectorDisclosure({ children, id, onOpenChange, open, summary, title 
   return (
     <section className="overflow-hidden rounded border border-border bg-input" data-inspector-section={id}>
       <button
-        aria-controls={contentId}
+        aria-controls={open ? contentId : undefined}
         aria-expanded={open}
         className="focus-ring flex min-h-9 w-full min-w-0 items-center gap-2 bg-panel-raised px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
         onClick={() => onOpenChange(!open)}
@@ -1793,6 +1793,7 @@ function LayerPositionSection({
       </div>
       <div className="grid grid-cols-[auto_1fr] items-center gap-2">
         <ToggleGroup
+          coarse="floor"
           items={[
             { label: '1', value: '1', tooltip: 'Nudge by 1 px' },
             { label: '10', value: '10', tooltip: 'Nudge by 10 px' },
@@ -2531,6 +2532,7 @@ function TextEditorSection({
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Align</span>
         <ToggleGroup
+          coarse="floor"
           items={textAlignToggleItems().map((item) => ({
             ...item,
             icon: textAlignIcon(item.value as NonNullable<Layer['text']>['align']),

@@ -18,12 +18,6 @@ import type { LayerPickerState } from './hooks/interactionTypes';
  * model it never ran: a handler-call assertion would have passed throughout.
  */
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
 const originalHasPointerCapture = Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture');
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
 
@@ -105,7 +99,6 @@ async function menuItems(): Promise<HTMLElement[]> {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
   Object.defineProperty(Element.prototype, 'hasPointerCapture', { configurable: true, value: () => false });
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => undefined });
 });

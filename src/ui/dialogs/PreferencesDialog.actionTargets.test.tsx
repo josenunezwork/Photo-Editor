@@ -11,13 +11,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { PreferencesDialog } from './PreferencesDialog';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(cleanup);
 

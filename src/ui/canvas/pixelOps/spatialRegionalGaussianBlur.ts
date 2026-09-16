@@ -1,6 +1,7 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
+import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpTransaction';
 import type {
   SpatialContentAwareFillLease,
   SpatialContentAwareFillRequest,
@@ -212,13 +213,8 @@ export function regionalGaussianBlurOutsideMaskBytesMatch(
   return true;
 }
 
-export function regionalGaussianBlurReadbackMatches(expected: ReadbackPixels, actual: ReadbackPixels | null): boolean {
-  if (!actual || actual.width !== expected.width || actual.height !== expected.height || actual.data.length !== expected.data.length) return false;
-  for (let index = 0; index < expected.data.length; index += 1) {
-    if (expected.data[index] !== actual.data[index]) return false;
-  }
-  return true;
-}
+/** The directory's one readback witness, under this op's name — see `wholeLayerPixelOpTransaction`. */
+export const regionalGaussianBlurReadbackMatches = wholeLayerPixelOpReadbackMatches;
 
 export interface SpatialRegionalGaussianBlurResourceTransaction {
   backupId: string;

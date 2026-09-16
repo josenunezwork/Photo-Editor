@@ -8,13 +8,6 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 vi.stubGlobal('Path2D', class {
   moveTo() {}
   lineTo() {}

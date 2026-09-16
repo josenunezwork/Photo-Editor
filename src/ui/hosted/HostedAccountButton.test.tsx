@@ -10,13 +10,6 @@ import { TooltipProvider } from '@/ui/primitives';
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import { HostedAccountButton } from './HostedAccountButton';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 const config: HostedAccessConfig = {
   billingPriceLabel: '$9 / month',

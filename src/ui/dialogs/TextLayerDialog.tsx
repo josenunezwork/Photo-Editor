@@ -142,6 +142,7 @@ export function TextLayerDialog({
           <div className="basis-full md:basis-auto md:min-w-0">
             <div className="[&_[role=radio]]:px-1">
               <ToggleGroup
+                coarse="floor"
                 items={textAlignToggleItems().map((item) => ({
                   ...item,
                   icon: textAlignIcon(item.value as TextContent['align']),

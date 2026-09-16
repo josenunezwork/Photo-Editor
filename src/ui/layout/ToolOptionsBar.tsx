@@ -1983,7 +1983,7 @@ function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: s
 function PickerIntentPill({ meta }: { meta: ReturnType<typeof pickerIntentMeta> }) {
   return (
     <Tooltip content={meta.tooltip} side="bottom">
-      <div className="flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary">
+      <div className="relative flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary">
         <span aria-hidden="true" className="flex h-full items-center">
           <PickerIntentSegment item={meta.primary} />
           <span className="h-full w-px bg-border" />
@@ -2023,7 +2023,7 @@ function PickerLastPickPill({
   return (
     <div className="flex h-7 max-w-[372px] items-center gap-1">
       <Tooltip content={meta.tooltip} side="bottom">
-        <div className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary">
+        <div className="relative flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
           <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
           <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
@@ -2076,7 +2076,7 @@ function PickerLayerSampleWarningPill({
   }
 
   return (
-    <div className="flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]">
+    <div className="relative flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]">
       <Tooltip content={meta.tooltip} side="bottom">
         <span aria-hidden="true" className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
       </Tooltip>

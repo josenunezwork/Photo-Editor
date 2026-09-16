@@ -16,13 +16,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { createVectorFill, createVectorStroke, validateVectorContent } from '@/model/VectorContent';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 vi.stubGlobal('Path2D', class {
   moveTo() {}
   lineTo() {}

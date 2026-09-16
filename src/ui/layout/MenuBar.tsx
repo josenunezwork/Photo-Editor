@@ -3967,7 +3967,7 @@ export function MenuBar() {
                   generic element exposes no accessible name, and the sr-only
                   sibling below is what actually narrates the chip. */}
               <div
-                className="numeric hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
+                className="numeric relative hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
               >
                 <span aria-hidden="true" className="truncate">{topbarStatus.label}</span>
                 <span className="sr-only">{topbarStatus.ariaLabel}</span>

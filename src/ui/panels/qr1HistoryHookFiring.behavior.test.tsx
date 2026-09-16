@@ -27,13 +27,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { HistoryPanel } from './HistoryPanel';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 function ActionsRegistrar({
   actions,

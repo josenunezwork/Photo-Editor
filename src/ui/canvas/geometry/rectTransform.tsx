@@ -177,9 +177,14 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
   return { kind: 'body', index: 0 };
 }
 
+/** `map` loses the arity; building the four slots explicitly keeps the tuple type. */
+function mapCorners(corners: TransformCorners, fn: (corner: LocalPoint, position: number) => LocalPoint): TransformCorners {
+  return [fn(corners[0], 0), fn(corners[1], 1), fn(corners[2], 2), fn(corners[3], 3)];
+}
+
 /** Replaces one corner. Callers validate the result before committing it. */
 export function cornersWithMovedCorner(corners: TransformCorners, index: number, point: LocalPoint): TransformCorners {
-  return corners.map((corner, position) => (position === index ? { x: point.x, y: point.y } : { x: corner.x, y: corner.y })) as unknown as TransformCorners;
+  return mapCorners(corners, (corner, position) => (position === index ? { x: point.x, y: point.y } : { x: corner.x, y: corner.y }));
 }
 
 /**
@@ -206,20 +211,20 @@ export function cornersWithSkewedEdge(corners: TransformCorners, index: number, 
   const shiftY = unitY * projection;
   const moved = new Set([index, (index + 1) % 4]);
 
-  return corners.map((corner, position) => (
+  return mapCorners(corners, (corner, position) => (
     moved.has(position)
       ? { x: corner.x + shiftX, y: corner.y + shiftY }
       : { x: corner.x, y: corner.y }
-  )) as unknown as TransformCorners;
+  ));
 }
 
 export function cornersTranslated(corners: TransformCorners, dx: number, dy: number): TransformCorners {
-  return corners.map((corner) => ({ x: corner.x + dx, y: corner.y + dy })) as unknown as TransformCorners;
+  return mapCorners(corners, (corner) => ({ x: corner.x + dx, y: corner.y + dy }));
 }
 
 /** Rotates every corner about a point. Used when a quad layer's rotate arc is dragged. */
 export function cornersRotated(corners: TransformCorners, center: LocalPoint, angle: number): TransformCorners {
-  return corners.map((corner) => rotateAround(corner, center, angle)) as unknown as TransformCorners;
+  return mapCorners(corners, (corner) => rotateAround(corner, center, angle));
 }
 
 export function cursorClassForTransformHandle(handle: TransformHandle | null): string | null {

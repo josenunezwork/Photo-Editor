@@ -2,11 +2,17 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ContextualActionBar } from './ContextualActionBar';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 /**
  * The strip's right inset used to come from a private `panelWidth + 16`
@@ -90,5 +96,20 @@ describe('contextual action bar placement', () => {
     );
 
     expect((container.firstElementChild as HTMLElement).getAttribute('style')).toBeNull();
+  });
+
+  it('keeps the primary action rationale readable on the accent wash', () => {
+    // The primary chip is `bg-accent-surface`, which `check-ui-contract` rule 13
+    // treats as its own background — the class stack resets there and the wash
+    // ratios live only in `src/theme/tokens.css`. `text-muted` measures 4.24 on
+    // it, below the 4.5 AA floor for this 9px line; `text-secondary` is 5.55
+    // dark and 5.94 light.
+    const source = readFileSync(join(HERE, 'ContextualActionBar.tsx'), 'utf8');
+
+    expect(source).toContain('leading-3 text-secondary');
+    for (const className of source.matchAll(/className="([^"]*)"/g)) {
+      const classes = className[1] ?? '';
+      expect(classes.includes('bg-accent-surface') && classes.includes('text-muted')).toBe(false);
+    }
   });
 });

@@ -20,8 +20,12 @@ export function* contentAwareScaleWorkSteps(source: CarveImage, targetWidth: num
 }
 
 export async function drainCooperatively<T>(steps: Generator<void, T, void>, signal: AbortSignal, isCurrent: () => boolean): Promise<T | null> {
+  // Abandoning a generator only runs its `finally` blocks; the return value is
+  // discarded, so the `T` the signature demands is never observed.
+  const abandon = (): null => { steps.return(undefined as unknown as T); return null; };
+
   for (;;) {
-    if (signal.aborted || !isCurrent()) { steps.return(undefined as unknown as T); return null; }
+    if (signal.aborted || !isCurrent()) return abandon();
     const deadline = performance.now() + 8;
     let stepsThisPump = 0;
     do {
@@ -29,12 +33,11 @@ export async function drainCooperatively<T>(steps: Generator<void, T, void>, sig
       const next = steps.next();
       if (next.done) {
         if (isCurrent()) return next.value;
-        steps.return(undefined as unknown as T);
-        return null;
+        return abandon();
       }
-      if (signal.aborted) { steps.return(undefined as unknown as T); return null; }
+      if (signal.aborted) return abandon();
     } while (stepsThisPump < MAX_CONTENT_AWARE_SCALE_STEPS_PER_PUMP && performance.now() < deadline);
-    if (!isCurrent()) { steps.return(undefined as unknown as T); return null; }
+    if (!isCurrent()) return abandon();
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
   }
 }

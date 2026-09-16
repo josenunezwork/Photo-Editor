@@ -17,12 +17,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { LayersPanel } from './LayersPanel';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
 const originalHasPointerCaptureDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture');
 const originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
@@ -209,7 +203,6 @@ async function openContextSubmenu(name: string): Promise<void> {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     callback(0);
     return 1;
@@ -940,7 +933,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     renderPanel();
 
     fireEvent.keyDown(within(row('Hero Glow')).getByRole('button', { name: 'Hero Glow' }), { key: 'F2' });
-    const rename = within(row('Hero Glow')).getByRole('textbox');
+    const rename = within(row('Hero Glow')).getByRole('textbox', { name: 'Rename Hero Glow' });
     await user.clear(rename);
     await user.type(rename, '  Hero Final  {Enter}');
 

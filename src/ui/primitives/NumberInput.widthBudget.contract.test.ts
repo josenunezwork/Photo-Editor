@@ -65,7 +65,7 @@ function channelColumnCount(): number {
 
 /** `min-w-[24px]` on NumberInput's visible label span — the floor a one-character label sits on. */
 function labelFloorPx(): number {
-  const match = /<span className="min-w-\[(\d+)px\] shrink-0 whitespace-nowrap text-muted">/.exec(
+  const match = /<span className="min-w-\[(\d+)px\] shrink-0 whitespace-nowrap text-secondary">/.exec(
     NUMBER_INPUT,
   );
   expect(match, "NumberInput's visible label span is still findable").not.toBeNull();
@@ -145,5 +145,15 @@ describe("the Inspector's longer labels fit on one line", () => {
 
   it('keeps the label from shrinking or wrapping', () => {
     expect(NUMBER_INPUT).toContain('shrink-0 whitespace-nowrap');
+  });
+
+  it('keeps the unit label readable on the raised bar', () => {
+    // The caller supplies the surface, so `check-ui-contract` rule 13 — which
+    // walks the class stack within one file — cannot see that this span lands on
+    // `bg-panel-raised`, where `src/theme/proseAdmission.ts` records `text-muted`
+    // at 4.27, below the 4.5 AA floor. The wrapping <label> is already
+    // `text-secondary`; the unit now agrees with it.
+    expect(NUMBER_INPUT).toContain('whitespace-nowrap text-secondary');
+    expect(NUMBER_INPUT).not.toContain('whitespace-nowrap text-muted');
   });
 });

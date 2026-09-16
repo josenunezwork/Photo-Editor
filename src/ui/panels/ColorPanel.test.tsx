@@ -66,12 +66,6 @@ interface PointerHarness {
 const DEFAULT_TEST_FOREGROUND = '#336699';
 const DEFAULT_TEST_BACKGROUND = '#abcdef';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
 function ActionsRegistrar({ actions, children }: { actions: CanvasActions; children: ReactNode }) {
   const { setActions } = useCanvasActionsRegistry();
 
@@ -215,7 +209,6 @@ function recordPickedColor(readout: PickedColorReadout): void {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
   external.copyHex.mockReset().mockImplementation(async (color) => color.toUpperCase());
   external.copyPalette.mockReset().mockImplementation(async (colors) => colors.length);
   external.copyText.mockReset().mockResolvedValue(undefined);

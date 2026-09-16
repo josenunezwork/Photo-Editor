@@ -25,13 +25,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 /**
  * jsdom ships no `PointerEvent`, so Testing Library falls back to bare `Event` and silently

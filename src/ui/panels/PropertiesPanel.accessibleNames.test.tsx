@@ -6,8 +6,10 @@
  * against markup the browser drops. This suite asserts each host carries a role that PERMITS a
  * name, which is the part a browser honours.
  */
+import { readFileSync } from 'node:fs';
+
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
@@ -19,13 +21,6 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
 
-class ResizeObserverMock {
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 /** The hosts ARIA forbids from carrying a name unless they are given a role. */
 const NAME_PROHIBITED = 'div[aria-label],span[aria-label],p[aria-label],pre[aria-label]';
@@ -197,5 +192,21 @@ describe('Inspector leads with the layer it is acting on', () => {
     expect(category.compareDocumentPosition(identityLine())).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+  });
+});
+
+// UX9 recorded the panel ToggleGroup sites as not-done: they stayed at the
+// primitive's `h-7 min-w-7` (28 px) on a coarse pointer, against the 44 px floor
+// the dialog sites opted into. Each sits in a free-height row, so the opt-in
+// costs no fixed-height budget — and a group added here later has to opt in too.
+describe('PropertiesPanel coarse-pointer targets', () => {
+  it('opts every one of its toggle groups into the 44px floor', () => {
+    const source = readFileSync('src/ui/panels/PropertiesPanel.tsx', 'utf8');
+    const groups = source.split('<ToggleGroup').slice(1);
+
+    expect(groups.length).toBe(2);
+    for (const group of groups) {
+      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
+    }
   });
 });

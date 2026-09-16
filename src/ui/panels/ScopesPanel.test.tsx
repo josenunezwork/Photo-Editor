@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -207,5 +209,21 @@ describe('ScopesPanel', () => {
       'Could not copy scope sample summary.',
       'error',
     ));
+  });
+});
+
+// UX9 recorded the panel ToggleGroup sites as not-done: they stayed at the
+// primitive's `h-7 min-w-7` (28 px) on a coarse pointer, against the 44 px floor
+// the dialog sites opted into. Each sits in a free-height row, so the opt-in
+// costs no fixed-height budget — and a group added here later has to opt in too.
+describe('ScopesPanel coarse-pointer targets', () => {
+  it('opts every one of its toggle groups into the 44px floor', () => {
+    const source = readFileSync('src/ui/panels/ScopesPanel.tsx', 'utf8');
+    const groups = source.split('<ToggleGroup').slice(1);
+
+    expect(groups.length).toBe(1);
+    for (const group of groups) {
+      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
+    }
   });
 });

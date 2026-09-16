@@ -803,6 +803,7 @@ function EssentialsFocusDock({
 
   return (
     <aside
+      aria-label="Essentials workspace panel dock"
       className="min-h-0 border-l border-strong bg-panel"
       data-essential-focus-dock="true"
       data-essential-panel={activePanel}

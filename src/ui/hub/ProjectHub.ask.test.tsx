@@ -11,18 +11,6 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
-// Radix positions the Ask Tooltip's portalled content with a ResizeObserver;
-// jsdom ships none, and without it the tooltip cannot be opened in a test.
-class ResizeObserverMock {
-  disconnect() {}
-
-  observe() {}
-
-  unobserve() {}
-}
-
-vi.stubGlobal('ResizeObserver', ResizeObserverMock);
-
 function props(): ProjectHubProps {
   return { projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
     experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),

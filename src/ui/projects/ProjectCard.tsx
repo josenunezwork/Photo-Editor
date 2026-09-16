@@ -83,6 +83,8 @@ export function ProjectCard({
       if (duplicate) {
         actions?.showToast(`Duplicated “${project.name}” as “${duplicate.name}”.`, 'success');
       }
+    }).catch((error: unknown) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not duplicate the project.', 'error');
     });
   };
 

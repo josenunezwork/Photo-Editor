@@ -20,6 +20,27 @@ if (process.env.VITEST_WORKER_ID !== undefined) {
 if (typeof document !== 'undefined') {
   const { configure } = await import('@testing-library/dom');
   configure({ asyncUtilTimeout: 5_000 });
+
+  /*
+   * jsdom ships no ResizeObserver, and Radix constructs one on mount — without a
+   * stub a component test fails as an opaque Radix crash rather than a clear
+   * missing-global. This inert baseline never notifies, which is what almost
+   * every jsdom component test wants.
+   *
+   * `defineProperty`, not `vi.stubGlobal`: many files stub a notifying variant of
+   * their own and call `vi.unstubAllGlobals()` in `afterEach`, which would revert
+   * a setup-level `stubGlobal` and leave the rest of that file without the
+   * global. Defined here, an unstub restores to this baseline instead.
+   */
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    writable: true,
+    value: class {
+      disconnect() {}
+      observe() {}
+      unobserve() {}
+    },
+  });
 }
 
 function createMemoryStorage(): Storage {

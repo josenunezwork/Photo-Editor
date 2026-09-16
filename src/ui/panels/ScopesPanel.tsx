@@ -117,7 +117,7 @@ export function ScopesPanel() {
 
   return (
     <div className="flex flex-col gap-2 p-2">
-      <ToggleGroup items={MODE_ITEMS} label="Scope type" onValueChange={(value) => setMode(value as ScopeMode)} value={mode} />
+      <ToggleGroup coarse="floor" items={MODE_ITEMS} label="Scope type" onValueChange={(value) => setMode(value as ScopeMode)} value={mode} />
       <div className="overflow-hidden rounded border border-border bg-canvas">
         {hasDocument ? (
           <canvas aria-label={MODE_CAPTIONS[mode]} className="block h-auto w-full" ref={canvasRef} />

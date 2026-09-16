@@ -21,7 +21,7 @@
  * that every consumer can name a shape without pulling a dependency in behind
  * it.
  */
-import type { AgentEditCriticCodeV1, AgentEditCriticReportV1 } from '@/lib/automation/agent/agentEditCritic';
+import type { AgentEditCriticReportV1 } from '@/lib/automation/agent/agentEditCritic';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -41,10 +41,6 @@ export const EDITOR_GUARD_LINE_CODES_V1 = Object.freeze([
 ] as const);
 
 export type EditorGuardLineCodeV1 = typeof EDITOR_GUARD_LINE_CODES_V1[number];
-
-export function isEditorGuardLineCodeV1(code: AgentEditCriticCodeV1): code is EditorGuardLineCodeV1 {
-  return (EDITOR_GUARD_LINE_CODES_V1 as readonly string[]).includes(code);
-}
 
 /**
  * The Guard's own scope sentence.

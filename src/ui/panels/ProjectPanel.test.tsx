@@ -278,6 +278,40 @@ afterEach(() => {
 });
 
 describe('ProjectPanel', () => {
+  it('toasts when a project mutation is refused by storage', async () => {
+    // `createProject` and `renameProject` await IndexedDB writes that reject when
+    // storage is unavailable. Floating them closed the dialog as if the write
+    // had landed, so the refusal has to reach the same toast every peer
+    // mutation in this panel already uses.
+    const campaign = project();
+    useLibraryStore.setState({ projects: [campaign] });
+    createProject.mockRejectedValue(new Error('Storage is unavailable.'));
+    renameProject.mockRejectedValue(new Error('Storage is unavailable.'));
+    const actions = makeActions();
+    mocks.actions.current = actions;
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'New Project' }));
+    const createDialog = screen.getByRole('dialog', { name: 'New Project' });
+    await user.type(within(createDialog).getByPlaceholderText('Untitled project'), 'Launch');
+    await user.click(within(createDialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(actions.showToast).toHaveBeenCalledWith('Storage is unavailable.', 'error');
+    });
+
+    (actions.showToast as ReturnType<typeof vi.fn>).mockClear();
+    await user.click(screen.getByRole('button', { name: 'Rename project Campaign' }));
+    const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
+    const renameInput = within(renameDialog).getByLabelText('Name');
+    await user.clear(renameInput);
+    await user.type(renameInput, 'New name');
+    await user.click(within(renameDialog).getByRole('button', { name: 'Rename' }));
+    await waitFor(() => {
+      expect(actions.showToast).toHaveBeenCalledWith('Storage is unavailable.', 'error');
+    });
+  });
+
   it('hydrates from the loading empty state and replaces it with actionable empty copy', () => {
     useLibraryStore.setState({ hydrated: false, hydrationStatus: 'loading', projects: [] });
     render(<ProjectPanel />);
@@ -320,6 +354,9 @@ describe('ProjectPanel', () => {
     const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
     const renameInput = renameDialog.querySelector<HTMLInputElement>('input[data-project-rename-name="true"]');
     expect(renameInput?.value).toBe('Campaign');
+    // `autoFocus` puts the caret straight into this field, so it has to carry a
+    // name: a bare <span> beside it is not a label.
+    expect(within(renameDialog).getByLabelText('Name')).toBe(renameInput);
     const renameButton = within(renameDialog).getByRole('button', { name: 'Rename' });
     expect((renameButton as HTMLButtonElement).disabled).toBe(true);
     await user.clear(renameInput as HTMLInputElement);
