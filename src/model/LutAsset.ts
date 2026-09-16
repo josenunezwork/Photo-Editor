@@ -185,10 +185,6 @@ function immutableLutAsset(source: LutAsset): LutAsset {
   return Object.freeze(asset) as LutAsset;
 }
 
-export function lutAssetMatchesReference(asset: LutAsset | undefined, assetId: unknown, digest: unknown): asset is LutAsset {
-  return typeof assetId === 'string' && typeof digest === 'string' && asset?.id === assetId && asset.digest === digest;
-}
-
 /**
  * Digest the complete lookup semantics, not merely the samples. The fixed
  * little-endian frame prevents a LUT with the same cube values but a different
