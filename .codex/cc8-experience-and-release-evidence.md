@@ -10,7 +10,7 @@ Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, `docs/agents/e2e-d
 
 ## Why and goal
 
-The evidence gap is concrete: `docs/benchmarks/agent-task-success/README.md:8–19` excludes subjective quality and release claims. `src/lib/automation/studio/lab/labBlindReview.ts:53–83` distinguishes shipped-renderer images from inadmissible lab glyph-coverage renders. `docs/agents/e2e-discipline.md` records actual pointer-capture, focus, mask-orientation, and phone-overlay failures that synthetic events missed. `tests/runner/README.md:3–7` requires fresh worker/process isolation. These establish boundaries, not a measurement of the proposed experience.
+The evidence gap is concrete: `docs/benchmarks/agent-task-success/README.md:8–19` excludes subjective quality and release claims. `src/lib/automation/studio/lab/labBlindReview.ts:34–83` distinguishes shipped-renderer images from inadmissible lab glyph-coverage renders. `docs/agents/e2e-discipline.md` records actual pointer-capture, focus, mask-orientation, and phone-overlay failures that synthetic events missed. `tests/runner/README.md:3–7` requires fresh worker/process isolation. These establish boundaries, not a measurement of the proposed experience.
 
 Goal: prove the continuous first-result/first-correction path preserves the decisions it promises, then measure whether people prefer the resulting work and effort to current Canvas Reply. Report unsupported claims honestly; do not reshape fixtures to make a baseline pass.
 

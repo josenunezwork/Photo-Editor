@@ -130,7 +130,7 @@ Every line below was read. Nothing here is inferred from a report.
   Identical for companion, hosted, and browser. `rate-limited` ends the run on all three routes."
   It also records the shipped affordance: `runIdRef.current` and the grant survive `'stopped'`, so
   pressing the primary action again continues the run (`AgentRunWorkspace.tsx:2749`).
-- `src/lib/automation/provider/agentBrowserProviderTurn.ts:288` — `if (status === 429) return
+- `src/lib/automation/provider/agentBrowserProviderTurn.ts:272` — `if (status === 429) return
   'rate-limited';`. A 429 is a first-class closed code, not an unknown error.
 - **The refusal is shipped consent copy, and it is load-bearing.**
   `src/ui/automation/runWorkspace/AgentRunSettingsDisclosure.tsx:376-384` (note the path: the file is
@@ -176,7 +176,7 @@ Every line below was read. Nothing here is inferred from a report.
 
 ### Cliff 3 — the 45-second deadline is client-side only
 
-- `src/lib/automation/provider/agentBrowserProviderTurn.ts:113` —
+- `src/lib/automation/provider/agentBrowserProviderTurn.ts:97` —
   `const AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS = 45_000;`, with the doc at `:100-112` explaining the
   parity with `agentCompanion.ts:44` (`TURN_TIMEOUT_MS`) and `hostedAgentTransport.ts:45`
   (`HOSTED_TURN_TIMEOUT_MS`), both also `45_000` (both re-read and confirmed).
@@ -269,7 +269,7 @@ of these explicitly, and a "no" to any of them is a sufficient reason to keep th
 - **(d) A hard distinction between "the transport said try again" and "the model failed."** Only a
   429 with no dispatched response body qualifies. A 429 must never be inferred from a timeout, an
   abort, a malformed envelope, or any code that could mean the model answered. The ADR states this as
-  a closed predicate over the status table at `agentBrowserProviderTurn.ts:288` and its neighbours,
+  a closed predicate over the status table at `agentBrowserProviderTurn.ts:272` and its neighbours,
   not as an error-message match.
 - **(e) Route parity.** `.codex/fa1a-deadline.md:151` records that fixing 429 only on the browser path
   "would CREATE the divergence that argument (A) exists to remove." The ADR must either cover all
@@ -366,7 +366,7 @@ Everything else is out. In particular: `src/ui/automation/runWorkspace/browserPr
    the workspace, where the operator can see it.
 6. **A retry, backoff, or `Retry-After` parse anywhere in the transport.** Same reason as (1).
 7. **Any change to the 45-second constant** or to the three-way parity between
-   `agentBrowserProviderTurn.ts:113`, `agentCompanion.ts:44`, and `hostedAgentTransport.ts:45`.
+   `agentBrowserProviderTurn.ts:97`, `agentCompanion.ts:44`, and `hostedAgentTransport.ts:45`.
    Cliff 3 is a copy defect; the number is correct.
 8. **`PLAN.md`.** Rule 2.
 

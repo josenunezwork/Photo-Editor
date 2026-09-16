@@ -381,7 +381,7 @@ ff15e7f8:src/engine/ops/executor.ts:1031:    const stepPx = dist / (taps - 1);
 ff15e7f8:src/engine/shaders/ops/distort.ts:76:  float dist = length(d);
 ff15e7f8:src/engine/shaders/ops/distort.ts:77:  vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
 ff15e7f8:src/engine/shaders/ops/distort.ts:78:  float disp = sin(dist / uWavelength * TAU + uPhase * TAU) * uAmplitude;
-ff15e7f8:src/lib/automation/benchmark/benchmarkBaselineRow.ts:47: * module, which the whole-dist forbidden-prefix scan enforces.
+ff15e7f8:src/lib/automation/benchmark/benchmarkBaselineRow.ts:41: * module, which the whole-dist forbidden-prefix scan enforces.
 ff15e7f8:src/lib/library/providerKeyStore.ts:17: *     `scripts/inspect-client-privacy-dist.ts` fails artifacts for, in every
 ff15e7f8:src/lib/patchMatch.ts:238:        const dist = patchDistance(px, py, ccx, ccy, bestDist);
 ff15e7f8:src/lib/patchMatch.ts:239:        if (dist < bestDist) {

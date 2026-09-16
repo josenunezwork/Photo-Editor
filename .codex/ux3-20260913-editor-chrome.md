@@ -718,7 +718,7 @@ verbatim so the spec stays the historical record the playbook requires.
 > / `stroke-width` / `stroke-dasharray` (SVG attribute names,
 > src/lib/automation/studio/delivery/svgHandoff.ts and src/lib/text/textCss.ts:255), `border-
 > radius` / `border-left` / `text-align` (CSS property names,
-> src/lib/automation/studio/lab/labBlindReview.ts:599-606), `accent-blob` (a fixture id), `from-
+> src/lib/automation/studio/lab/labBlindReview.ts:562-569), `accent-blob` (a fixture id), `from-
 > args`, `fill-layer-to-selection`, `text-to-selection-subtract` (command ids). A line-based
 > rule reports all of them, and no honest keyword table can contain them. BUILT INSTEAD: rule 10
 > reads `className` attributes in `.tsx` only, with same-file class constants expanded into them

@@ -90,6 +90,19 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
 - ⬜ **Series-intent browser intermittency** — HUNT1 recorded a timeout that also
   occurred on an earlier tree. HUNT2 passed the cases but did not identify the
   mechanism. See the HUNT1 and HUNT2 outcomes below.
+- ⬜ **Text wrap parity divergence (CS3b)** — `src/lib/text/text.ts` unifies the two
+  pre-CS3a wrappers into one implementation while each caller keeps its exact behaviour for
+  a token wider than its box (three recorded differences); `text.legacyParity.test.ts` pins
+  both modes. Converging them on data is CS3b's work and changes auto-fit font sizes on any
+  layer whose text carries a word wider than its box. Recorded here from the JSDoc by TRIM1.
+- ⬜ **Agent Run focus handoff `kept-typing`** — `agentRun/workspace/focusHandoff.ts` returns
+  `'kept-typing'` when the composer keeps focus, and no production caller reveals the
+  persistent "go to the decision" control against `[data-agent-run-region="decision"]` that
+  the contract describes. Recorded from a parked comment by TRIM1 lane L5.
+- ⬜ **Lab council seam cassettes** — `studio/lab/labCouncilSeam.ts` still needs a
+  cassette-backed `LabCandidateSourceV1`, passed to `runDesignLabV1`, and one re-baseline that
+  drops the scorecard's "council is not in this loop" line. Recorded from a work plan in
+  source by TRIM1 lane L2.
 - **Separate qualification limits** — RF2 did not qualify native OS IME. PERF3
   did not newly qualify dedicated Content-Aware Scale VoiceOver, actual 200% zoom,
   coarsened-clock latency, or the 512 MiB retained-byte ceiling. These remain

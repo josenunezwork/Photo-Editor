@@ -140,9 +140,52 @@ push.
 `npm run test:e2e`, `npm run test:e2e:agent-run`, `npm run ui:census`, the bundle gate (unchanged
 bytes), and `comment-metrics.py` before/after for the round's own number — reported, never targeted.
 
-## Integration record
+## Integration record (root, 2026-09-16)
 
-_(root writes this as waves land)_
+**Wave 1** (L1 scripts + core, L3 editor UI) cut from `89a773d4`, merged at `83df63a6` (typecheck and
+cached lint green after each); root's PLAN row for `docs/plan/18` and the FIX1 plan landed at
+`9fe658e5`, the base for everything after. **Wave 2** (L2, L4, L5, L6) cut from `9fe658e5`, merged
+serially at `669c3afa`, zero conflicts, every diff proven comment-only (L2 by compiling all 37 files
+with `esbuild --legal-comments=none` and comparing bytes to the base; the others by a diff filter
+root re-ran at merge time). Wave 3 (LG, the gates) follows once FIX1 and the easy-fix lanes are in,
+on the merged tree.
+
+What the six lanes removed, measured by the audit's own counter and never targeted:
+
+| Lane | Bucket | Comment lines | Of which relocated | Wrong comments fixed |
+| --- | --- | ---: | ---: | ---: |
+| L1 | scripts + core | −781 | 586 → `docs/plan/18-bundle-fence-history.md` | 6 (incl. two stale fence numbers, a paid debt note, the UI-contract header missing rules 6 and 7, a `blendParityHarness` header whose three numbers were superseded) |
+| L3 | editor UI | −26 | 0 | 5 (two drifted JSDoc, three stale citations, AppShell's section-map reader line) + 1 found (`useDialogFocusRestore`) |
+| L2 | automation library, rest | −279 | 0 | 6 (two orphaned JSDoc, one deleted, a stale premise, two duplicates) |
+| L4 | agent library | −101 | 0 | 3 dead `/private/tmp` cites, 35 bare `§N.N` references named |
+| L5 | automation UI | −92 | 25 → `tests/e2e/cp-ui.editor-canary.spec.ts` | the history-panel pointer to the wrong module, seven present-perfect defect reports |
+| L6 | the four SHAPE2 files | −104 | 0 | the drifted CR3 JSDoc, `CullModeLazy`, three concatenated paragraphs; the 8/7/7/6/6/3 duplicated invariants stated once |
+| **Total** | | **−1,383** | 611 | |
+
+Against the judge's ≈ 5,800 this is a quarter, and honestly so: the measurement rule kept every
+reading whose comment named no spec or e2e file (L3, L5, L6 all reported this), the glossary rows
+landing in wave 1 turned ~350 of the "jargon" lines into class G, and the header standard was applied
+by reading each block rather than to a per-header target (L2: 18 headers over 30 lines → 11, with
+every fail-closed rule kept). Zero non-comment lines changed across the round; every reader and trap
+test passed unedited; no `eslint-disable`, banner or test anchor moved.
+
+Root-owned follow-through landed with this record: six `.codex` citations repointed to the lines
+L2's trims moved (`imp61e-provider-cliffs`, `ax4-authority-round`, `north-star-agent-experience`,
+`cc8-experience-and-release-evidence`, `ux3-20260913-editor-chrome`, `rh1-consumer-audit/baseline-candidates`);
+three PLAN.md open-work items recorded from comments the lanes could not close (the text-wrap parity
+divergence, the `kept-typing` focus handoff, the lab council seam cassettes).
+
+Lane DEVIATIONs accepted as written in the lanes' reports (evidence directory). The ones that
+change the audit's ground truth: `comment-metrics.py`'s skip regex contained `/dist` and therefore
+hid `studio/candidates/distinctness.ts` and `v2/distinctnessV2.ts` (376 comment lines) from every
+census number in `docs/plan/17` (L2); reader b2's F4 overstated `agentRunComparison.ts` and its F6
+fourth "definition" is a consumer-side statement (L4); reader b1's two class-A hits are wrong-edit
+guards, and `PROJECT_COLOR_TAGS` has three copies, not two — FIX1 found six across the tree (L5);
+the `/* ── end CR7 Cut 2 ── */` terminator is the only thing that makes its banner's "one
+contiguous region" claim checkable and was restored (L6). Three lanes each saw one load-sensitive
+unit test fail once under a parallel `test:fast` and pass alone (`MenuBar.test.tsx:646`,
+`AgentRunWorkspace.localPlanner` clipping reading, `AgentRunWorkspace.test.tsx` elapsed meter) — none
+in a file the lane changed; the landing gate runs the corpus serially.
 
 ## Outcome
 

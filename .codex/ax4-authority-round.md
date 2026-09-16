@@ -179,7 +179,7 @@ export function anthropicTurnUsage(response: unknown): AnthropicTurnUsageV1 {
 It returns `cacheCreationInputTokens`, `cacheReadInputTokens`, `inputTokens`, `outputTokens`. Its
 consumer is the design-council path: `src/lib/automation/provider/councilDispatch.ts:94`
 (`reportUsage`, "accumulates this call's cost telemetry") and
-`src/lib/automation/studio/council/designCouncilBoard.ts:110-114`:
+`src/lib/automation/studio/council/designCouncilBoard.ts:101-105`:
 ```
  * Cost telemetry comes from `context.reportUsage`, which only the port can call
  * because only the port sees the provider response. A port that never calls it
@@ -588,7 +588,7 @@ Must decide, in this order:
    axis of `AgentRunBurndown`.
 2. **That ADR 0025's structural split survives verbatim,** with the operative rule taken from the
    already-shipped precedent rather than invented:
-   `designCouncilBoard.ts:110-114` — nothing may read a usage number back "to decide a status, an
+   `designCouncilBoard.ts:101-105` — nothing may read a usage number back "to decide a status, an
    order or a value". Restate it for Agent Run: the estimate may never gate, throttle, refuse,
    reorder, or size anything.
 3. **Which of the two guard tests actually inverts.** *Suggested, and this is a real design call:*
