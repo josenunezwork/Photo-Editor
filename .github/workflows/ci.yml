@@ -361,7 +361,13 @@ jobs:
       - name: Prove the ten-seat limit under 20 concurrent claims
         shell: bash
         run: |
+          # `supabase status -o env` prints plain NAME="value" lines (the CLI
+          # marshals the map with godotenv, which never emits `export`), so a
+          # bare `eval` leaves them as shell variables the `npm run` child can
+          # never see. `set -a` exports every assignment the eval makes.
+          set -a
           eval "$(supabase status -o env)"
+          set +a
           npm run hosted:test:capacity
 
       - name: Stop local Supabase
