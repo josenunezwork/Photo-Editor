@@ -277,7 +277,15 @@ describe('CanvasView transient-document preview wiring', () => {
     expect(source).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
     expect(viewBarSource).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
     expect(seatsSource).toContain('export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;');
-    expect(source).toContain('CANVAS_BOTTOM_STACKED_INSET_STYLE');
+    /*
+      UX9 lane A (2026-09-16): the stacked left-hand inset stopped being an
+      inline style object and became a class pair, because a media query is the
+      only way to give the selection HUD the taller coarse view bar's clearance
+      and an inline `style` cannot carry one. The name is otherwise unchanged,
+      and the value it now holds is declared with the bar height it is derived
+      from, so the pin follows the rename rather than the storage form.
+    */
+    expect(source).toContain('CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS');
     // The inset is a measured variable, never a hard-coded strip height.
     expect(source).not.toContain('72px');
     expect(viewBarSource).not.toContain('72px');

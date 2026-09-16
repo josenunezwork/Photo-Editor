@@ -51,11 +51,21 @@ const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tr
  * The repo's shipped answer (MenuBar's document chip) is the pattern used
  * here: hide the abbreviation from assistive technology and put the sentence
  * beside it as content, which no role prohibits. The visible text is unchanged.
+ *
+ * `relative` on the host is load-bearing, not decoration. `sr-only` is
+ * `position: absolute`, and a static ancestor is not a containing block — so
+ * the full sentence was laid out at its static position, escaped the
+ * `truncate` ancestor's `overflow: hidden` entirely, and pushed the DOCUMENT's
+ * scroll width past the viewport: 1135 px against 1024 px with the transform
+ * tool's hint active (measured 2026-09-16), which is the `hOverflow` the
+ * census counted on both Ask surfaces at `tablet1024touch`. Positioning the
+ * host makes it the containing block, so its own clipping applies and the
+ * invisible sentence stops widening the page.
  */
 function StatusValue({ className, meta }: { className?: string; meta: StatusBarMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span className={className ?? 'truncate text-secondary'}>
+      <span className={'relative ' + (className ?? 'truncate text-secondary')}>
         <span aria-hidden="true">{meta.label}</span>
         <span className="sr-only">{meta.ariaLabel}</span>
       </span>
@@ -66,7 +76,7 @@ function StatusValue({ className, meta }: { className?: string; meta: StatusBarM
 function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span className="flex min-w-0 items-center gap-1">
+      <span className="relative flex min-w-0 items-center gap-1">
         {meta.swatchHex ? (
           <span
             aria-hidden="true"
@@ -258,8 +268,18 @@ export function StatusBar() {
           shares of the free space and a 380 px minimum — enough for a typical
           tool hint whole — that the truncatable key/value fields yield to. Its
           breakpoint (1024 px) arrives before every field that used to crowd
-          it; the 640 px cap hands the surplus back once the sentence fits. */}
-      <span className={statusBarFieldClass('hint') + ' min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center gap-1'}>
+          it; the 640 px cap hands the surplus back once the sentence fits.
+
+          The floor is itself gated at 1280 px, because a floor a row cannot
+          honour is not a floor but an overflow: at 1024 px with the transform
+          tool's hint active the row's min-content came to 1041 px and the
+          DOCUMENT scrolled 17 px sideways (measured 2026-09-16; the census
+          counted it as `hOverflow` on both Ask surfaces at `tablet1024touch`).
+          Between 1024 and 1279 the sentence therefore truncates like every
+          other field — it is still the widest of them, since it keeps the
+          three grow shares — and from 1280 up, where the whole row fits with
+          room to spare, the 380 px floor returns unchanged. */}
+      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center gap-1'}>
         <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
         <StatusValue meta={hintMeta} />
       </span>

@@ -351,7 +351,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
-import { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
+import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -1252,11 +1252,16 @@ export function rectMeasurementPlacement(
  * `overlay/canvasCornerSeats.ts` on 2026-09-15 so the corner is arithmetic in
  * one module instead of prose in four files. It is re-exported here because
  * this module's export is the one other files and a scanner have always named.
- * The style below is this file's own: the selection HUD sits at the BOTTOM-LEFT
- * and is not a seat in that stack.
+ *
+ * The selection HUD's own inset followed on 2026-09-16. It was an inline
+ * `style` here — one tier, 3.5 rem — and an inline style cannot carry a media
+ * query, so on a coarse pointer the HUD's bottom sat 10 px inside the taller
+ * view bar. `SELECTION_HUD_BOTTOM_INSET_CLASS` is the same arithmetic in both
+ * tiers, declared beside the bar height it is derived from; the name below is
+ * kept because this file's contract pin has always named it.
  */
 export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
-const CANVAS_BOTTOM_STACKED_INSET_STYLE = { bottom: `calc(3.5rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
+const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
 const LAYER_PICKER_CONTENT_CLASS ='z-50 w-56 overflow-hidden rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
@@ -10614,12 +10619,12 @@ export function CanvasView() {
       {document && selectionBounds ? (
         <div
           className={experienceMode === 'essentials'
-            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
-            : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'}
-          style={experienceMode === 'essentials' ? undefined : CANVAS_BOTTOM_STACKED_INSET_STYLE}
+            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
+            : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
+              + CANVAS_BOTTOM_STACKED_INSET_CLASS}
         >
-          <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
-            <span className="text-muted">Selection</span>
+          <div className="flex h-7 min-w-0 shrink items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
+            <span className="shrink-0 text-muted">Selection</span>
             <span className="numeric truncate text-secondary">
               {selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, {
                 height: document.height,

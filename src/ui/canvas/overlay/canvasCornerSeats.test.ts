@@ -7,6 +7,7 @@ import {
   CANVAS_PEEK_INSET_VARIABLE,
   CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS,
   NOTIFICATION_TRIGGER_INSET_CLASS,
+  SELECTION_HUD_BOTTOM_INSET_CLASS,
   VIEW_BAR_BOTTOM_INSET_STYLE,
   VIEW_BAR_HEIGHT_REM,
 } from './canvasCornerSeats';
@@ -67,6 +68,10 @@ const LAUNCHER_SEAT = {
   coarse: rem(AUTOMATION_JOBS_LAUNCHER_SEAT.coarse),
   fine: rem(AUTOMATION_JOBS_LAUNCHER_SEAT.fine),
 };
+const HUD_INSET = {
+  coarse: rem(token(SELECTION_HUD_BOTTOM_INSET_CLASS, '[@media(pointer:coarse)]:bottom-[')),
+  fine: rem(token(SELECTION_HUD_BOTTOM_INSET_CLASS, 'bottom-[')),
+};
 const STRIP_SEAT = {
   phone: rem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'bottom-[')),
   wideCoarse: rem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
@@ -98,6 +103,23 @@ describe('canvas bottom-right corner seats', () => {
     expect(VIEW_BAR_HEIGHT_REM.coarse).toBeGreaterThan(VIEW_BAR_HEIGHT_REM.fine);
   });
 
+  it('clears the view bar on BOTH pointer tiers at sm and wider', () => {
+    /*
+      The fine tier was `sm:bottom-12`, 3 rem, against a fine bar whose top is
+      0.75 + 2.375 = 3.125 rem — a 2 px overlap, measured at 1440x900 on
+      2026-09-16 (strip bottom 825, bar top 823). The module used to guess that
+      the 2 px came from a different containing block; it does not. The portal
+      and the bar bottom out on the same edge (both 873 in that measurement),
+      so the two insets are directly comparable and the arithmetic below is the
+      whole story. `bottom-14` is the smallest quarter-rem step that clears the
+      fine bar, and it clears it by the same 0.375 rem of air the bell takes.
+    */
+    const viewBarFineTop = VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine;
+
+    expect(STRIP_SEAT.wideFine).toBeGreaterThanOrEqual(viewBarFineTop + 0.25);
+    expect(STRIP_SEAT.wideFine - viewBarFineTop).toBeCloseTo(0.375, 5);
+  });
+
   it('lifts the strip clear of the view bar at sm and wider on a coarse pointer', () => {
     // The standing census debt this closes: `sm:bottom-12` is 3rem, and the view
     // bar on a coarse pointer occupies 0.75rem to 4.125rem, so the strip sat
@@ -113,6 +135,29 @@ describe('canvas bottom-right corner seats', () => {
     expect(STRIP_SEAT.wideCoarse).toBeLessThan(STRIP_SEAT.phone);
   });
 
+  it('seats the bottom-LEFT selection HUD above the same bar in both tiers', () => {
+    /*
+      The HUD is not a seat in the right-hand stack — nothing sits on top of it
+      — but it renders in the SAME containing block as the view bar and so has
+      to clear the same two heights. It carried one tier as an inline style,
+      3.5 rem, which is right on a fine pointer and 10 px INSIDE the bar on a
+      coarse one (measured 2026-09-16 at 1024x768 touch: HUD bottom 685, bar
+      top 675). An inline style cannot carry a media query, hence the class.
+    */
+    expect(HUD_INSET.fine).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine);
+    expect(HUD_INSET.coarse).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse);
+    // Strictly increasing between the tiers, because every control is taller.
+    expect(HUD_INSET.coarse).toBeGreaterThan(HUD_INSET.fine);
+    // Same air above the bar in both tiers, and the same air the bell takes.
+    expect(HUD_INSET.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.375, 5);
+    expect(HUD_INSET.coarse - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse)).toBeCloseTo(0.375, 5);
+    // CanvasView takes the inset from here, and stays one row while it does.
+    expect(CANVAS_VIEW).toContain("import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';");
+    expect(CANVAS_VIEW).toContain('const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;');
+    expect(CANVAS_VIEW).not.toContain('calc(3.5rem + var(');
+    expect(HUD_INSET.fine).toBe(3.5);
+  });
+
   it('is the only declaration of each seat: all four surfaces read it from here', () => {
     expect(CANVAS_VIEW_BAR).toContain("import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';");
     expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
@@ -123,6 +168,7 @@ describe('canvas bottom-right corner seats', () => {
 
     expect(CONTEXTUAL_ACTION_BAR).toContain("import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';");
     expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-12');
+    expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-14');
 
     // The Jobs launcher renders in `automationRuntime`, outside `.app-chrome`,
     // and deliberately does NOT import this module: a boot-resident constants
@@ -137,6 +183,7 @@ describe('canvas bottom-right corner seats', () => {
     expect(CANVAS_PEEK_INSET_VARIABLE).toBe('--agent-canvas-reply-peek-inset');
     expect(VIEW_BAR_BOTTOM_INSET_STYLE.bottom).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ', 0px)');
     expect(NOTIFICATION_TRIGGER_INSET_CLASS).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
+    expect(SELECTION_HUD_BOTTOM_INSET_CLASS).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
     expect(AUTOMATION_JOBS_LAUNCHER_SEAT.fine).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
     // `CanvasView` still exports the name its own scanner pins, from here.
     expect(CANVAS_VIEW).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");

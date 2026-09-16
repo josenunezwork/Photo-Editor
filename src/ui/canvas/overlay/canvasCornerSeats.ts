@@ -23,12 +23,16 @@
  * Seat 4 — `CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS`, 11.5 rem on the phone tier:
  *   the contextual suggestion strip (`ContextualActionBar`). At `sm` and wider
  *   the strip moves out of the stack into its own row beside the bell, where it
- *   takes `bottom-12` on a fine pointer and the bell's own coarse tier on a
- *   coarse one — the view bar is 3.375 rem tall there, so 3 rem sat INSIDE it
- *   and the census counted the overlap on six surfaces at 1024×768 coarse.
+ *   takes `bottom-14` on a fine pointer and the bell's own coarse tier on a
+ *   coarse one. Both tiers were once a single `bottom-12`: 3 rem sat INSIDE the
+ *   3.375 rem coarse bar (the census counted the overlap on six surfaces at
+ *   1024×768 coarse) and 2 px inside the 2.375 rem fine one.
  *
- * The bottom-LEFT corner is a separate stack (selection HUD, canvas hints) and
- * is not described here.
+ * The bottom-LEFT corner is a separate stack, and since 2026-09-16 its one
+ * positioned member is described here too — `SELECTION_HUD_BOTTOM_INSET_CLASS`,
+ * below seat 4. It is not a seat in the right-hand stack (nothing sits on top
+ * of it), but it clears the SAME view bar, which is why its arithmetic belongs
+ * beside the bar's height rather than beside the HUD's markup.
  *
  * Every class string below is written as a literal on purpose: Tailwind scans
  * this file (`content: ['./src/**\/*.{ts,tsx}']`) for the arbitrary-value
@@ -105,12 +109,33 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * counted as a `bar×viewBar` overlap on six surfaces at 1024×768; the coarse
  * tier lifts the strip to the bell's own 4.5 rem, clear of the bar's top.
  *
- * On a FINE pointer the bar is 3.125 rem tall over the same inset and the
- * 3 rem tier still kisses its top edge by 2 px (measured at 1440×900). That is
- * left as it shipped on purpose: raising the fine tier moves the strip on every
- * desktop viewport, which is a design change and not this seam's business.
+ * On a FINE pointer the bar's top is 0.75 + 2.375 = 3.125 rem over the same
+ * edge, so the old 3 rem tier put the strip's bottom 2 px INSIDE it (measured
+ * 1440×900, strip bottom 825, bar top 823, both boxes bottoming out at the same
+ * 873). An earlier note here guessed the 2 px came from the strip sitting in a
+ * different containing block; it does not — the portal `#contextual-action-bar-
+ * portal` is `absolute inset-0` over the same stage the bar measures from, and
+ * the two containers' bottom edges coincide. The 2 px is simply the difference
+ * between a 3 rem tier and a 3.125 rem bar top. The fine tier is now `bottom-14`
+ * (3.5 rem): the smallest quarter-rem step that clears the fine bar by 6 px,
+ * which is the same 0.375 rem of air the bell takes above the bar in both tiers.
  *
  * Both disclosure states MUST carry the identical string; a test pins that,
  * because the strip visibly jumps when they drift.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+
+/**
+ * The bottom-LEFT corner's one positioned member: the Pro selection HUD
+ * (`CanvasView`), which renders in the SAME containing block as the view bar
+ * (`#canvas-workspace`) and so clears the same two bar heights.
+ *
+ * Same arithmetic as seat 2, and for the same reason: 0.75 rem of inset, the
+ * bar's height in this pointer tier, and 0.375 rem of air. Fine is
+ * 0.75 + 2.375 + 0.375 = 3.5 rem, which is what the HUD already had as an
+ * inline `style`; coarse is 0.75 + 3.375 + 0.375 = 4.5 rem, which it did NOT
+ * have — with one tier only, the HUD's bottom sat 10 px inside the coarse bar
+ * at 1024×768 (measured 2026-09-16: HUD bottom 685, bar top 675). An inline
+ * style cannot carry a media query, so the seat is a class pair like seat 2's.
+ */
+export const SELECTION_HUD_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
