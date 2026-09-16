@@ -85,7 +85,6 @@ import {
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
-  type StrokeDirtyRect,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
@@ -96,7 +95,6 @@ import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
-import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import {
   computeWandSelection,
   createWandPreviewScheduler,
@@ -169,6 +167,16 @@ import {
   type RegionTileHistoryPlan,
   type TileCaptureRect,
 } from '@/ui/canvas/pixelOps/regionTileHistory';
+import {
+  SPOT_HEAL_MAX_REGION_PIXELS,
+  brushTipStampOptions,
+  cloneFramePixels,
+  clonePixelsFromStroke,
+  coverageEffectForTool,
+  coverageFlushFingerprint,
+  healPixelsFromStroke,
+  spotHealLayerIsEligible,
+} from '@/ui/canvas/pixelOps/strokeSamples';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -1457,299 +1465,11 @@ function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
   return joined;
 }
 
-function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorState['toolOptions']): PaintCoverageEffect | undefined {
-  if (tool === 'dodgeBurn') {
-    const signedExposure = options.dodgeBurnExposure / 100 * (options.dodgeBurnMode === 'burn' ? -1 : 1);
-    return { type: 'dodge-burn', exposure: signedExposure, range: options.dodgeBurnRange };
-  }
-  if (tool === 'sponge') {
-    return { type: 'sponge', mode: options.spongeMode, rate: options.spongeRate / 100 };
-  }
-  return undefined;
-}
-
-function coverageFlushFingerprint(
-  target: DrawableTarget,
-  erase: boolean,
-  blendMode: BlendMode,
-  foreground: string,
-  opacity: number,
-  effect: PaintCoverageEffect | undefined,
-  channelTarget: EditorState['channelTarget'],
-): string {
-  // A regional upload is correct only while it is replaying the same paint
-  // operation against the pristine backup. Mid-gesture option changes retain
-  // the live behaviour of restyling the complete accumulated coverage.
-  return JSON.stringify({
-    target: { id: target.layer.id, kind: target.kind, width: target.width, height: target.height },
-    erase,
-    blendMode,
-    foreground,
-    opacity,
-    effect: effect ?? null,
-    channelTarget,
-  });
-}
-
 interface BrushFlushState {
   readonly fingerprint: string;
   readonly document: EditorDocument | null;
   readonly bridge: LayerResourceBridge | null;
 }
-
-function brushTipStampOptions(tool: EditorState['activeTool'], options: EditorState['toolOptions']): Pick<BrushOptions, 'tip' | 'tipAngle' | 'tipFollowDirection'> {
-  if (tool !== 'brush' && tool !== 'eraser') return { tip: null, tipAngle: 0, tipFollowDirection: false };
-  const id = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
-  const decoded = id ? useEditorStore.getState().decodedBrushTips[id] : undefined;
-  const tip = id ? getStarterBrushTips().find((entry) => entry.id === id) ?? decoded ?? null : null;
-  return {
-    tip,
-    tipAngle: tool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle,
-    tipFollowDirection: tool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection,
-  };
-}
-
-/**
- * Map a stroke-buffer pixel to its integer source-buffer sample coordinate using
- * the clone/heal sample offset. Returns null when the sample lands outside the
- * source buffer.
- */
-function strokeToSourceSample(
-  x: number,
-  y: number,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-  sourceWidth: number,
-  sourceHeight: number,
-): { sx: number; sy: number } | null {
-  const sourcePoint = sampleSpace === 'document' && layerGeometry
-    ? (() => {
-        const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
-        return {
-          x: destinationPoint.x + sampleOffset.x,
-          y: destinationPoint.y + sampleOffset.y,
-        };
-      })()
-    : { x: x + sampleOffset.x, y: y + sampleOffset.y };
-  const sx = Math.floor(sourcePoint.x);
-  const sy = Math.floor(sourcePoint.y);
-
-  if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
-    return null;
-  }
-
-  return { sx, sy };
-}
-
-/**
- * Coverage-scaled source sample for a stroke.
- *
- * With no `rect` this visits and allocates the whole drawable — `stroke.width *
- * stroke.height * 4` bytes, 64 MiB on a 4096² layer — which is what
- * {@link healPixelsFromStroke} needs, because its membrane solve indexes the
- * result with the full `stroke.width` stride.
- *
- * With a `rect` it visits only that rectangle and returns a tightly packed
- * `rect.w * rect.h * 4` buffer, ready to hand to `applyImageRegion` without a
- * second packing copy. `out`, when given, must be exactly that length; it is
- * zeroed first, because pixels the stroke does not cover must read as
- * transparent and a reused buffer still holds the previous frame's rect.
- */
-function clonePixelsFromStroke(
-  stroke: BrushStroke,
-  source: ExportPixelBuffer,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer' = 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
-  rect: StrokeDirtyRect | null = null,
-  out: Uint8Array | null = null,
-): Uint8Array {
-  const originX = rect?.x ?? 0;
-  const originY = rect?.y ?? 0;
-  const width = rect?.w ?? stroke.width;
-  const height = rect?.h ?? stroke.height;
-  const data = out ?? new Uint8Array(width * height * 4);
-  // A fresh allocation is already zero; a reused one still holds the previous
-  // frame's rect, at a different origin and stride.
-  out?.fill(0);
-
-  for (let row = 0; row < height; row += 1) {
-    const y = originY + row;
-
-    for (let column = 0; column < width; column += 1) {
-      const x = originX + column;
-      const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
-
-      if (coverage <= 0) {
-        continue;
-      }
-
-      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-
-      if (!sample) {
-        continue;
-      }
-
-      const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-      const targetOffset = (row * width + column) * 4;
-      data[targetOffset] = source.data[sourceOffset] ?? 0;
-      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
-      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
-      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
-    }
-  }
-
-  return data;
-}
-
-/**
- * One frame's rect-packed clone sample, reusing the session's buffer.
- *
- * The stroke's dirty rect only ever grows, so the buffer is grown and never
- * shrunk; the returned view is exactly `rect.w * rect.h * 4` bytes, which
- * `applyImageRegionToDrawable` requires exactly and silently refuses otherwise.
- */
-function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): Uint8Array {
-  const bytes = rect.w * rect.h * 4;
-  const buffer = session.frameBuffer && session.frameBuffer.length >= bytes
-    ? session.frameBuffer
-    : new Uint8Array(bytes);
-  session.frameBuffer = buffer;
-  return clonePixelsFromStroke(
-    session.stroke,
-    session.sourcePixels,
-    session.sampleOffset,
-    session.sampleSpace,
-    session.layerGeometry,
-    rect,
-    buffer.length === bytes ? buffer : buffer.subarray(0, bytes),
-  );
-}
-
-/** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
-const HEAL_SOLVE_CAP = 320;
-/** Maximum bounded readback/search working set for one Spot Heal dab. */
-const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
-/** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
-const HEAL_BOUNDARY_MARGIN = 6;
-
-/**
- * Gradient-domain healing brush: like {@link clonePixelsFromStroke} but the RGB
- * of the covered pixels is reconstructed so that source *texture* is kept while
- * the *tone* blends into the destination (the pre-stroke layer content) at the
- * stroke boundary — a seamless repair. Alpha stays coverage-scaled source alpha,
- * so compositing matches the clone path exactly. The Poisson solve runs on the
- * covered bounding rect plus a small boundary margin, capped in resolution.
- */
-function healPixelsFromStroke(
-  stroke: BrushStroke,
-  source: ExportPixelBuffer,
-  destination: ExportPixelBuffer,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-): Uint8Array {
-  // Baseline: covered pixels carry raw source RGB + coverage-scaled source alpha.
-  const output = clonePixelsFromStroke(stroke, source, sampleOffset, sampleSpace, layerGeometry);
-
-  const covered = strokeDirtyRect(stroke);
-  // Destination must line up with the stroke buffer (both are active-layer source space).
-  if (!covered || destination.width !== stroke.width || destination.height !== stroke.height) {
-    return output;
-  }
-
-  // Expand the covered rect by a boundary ring so the membrane has fixed
-  // destination-tone pixels to blend toward.
-  const px0 = Math.max(0, covered.x - HEAL_BOUNDARY_MARGIN);
-  const py0 = Math.max(0, covered.y - HEAL_BOUNDARY_MARGIN);
-  const px1 = Math.min(stroke.width, covered.x + covered.w + HEAL_BOUNDARY_MARGIN);
-  const py1 = Math.min(stroke.height, covered.y + covered.h + HEAL_BOUNDARY_MARGIN);
-  const patchW = px1 - px0;
-  const patchH = py1 - py0;
-  if (patchW < 3 || patchH < 3) {
-    return output;
-  }
-
-  const srcPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const dstPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const holeMask = new Uint8Array(patchW * patchH);
-
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const dstOffset = (ly * destination.width + lx) * 4;
-      const dr = destination.data[dstOffset] ?? 0;
-      const dg = destination.data[dstOffset + 1] ?? 0;
-      const db = destination.data[dstOffset + 2] ?? 0;
-      const da = destination.data[dstOffset + 3] ?? 0;
-      dstPatch[di] = dr;
-      dstPatch[di + 1] = dg;
-      dstPatch[di + 2] = db;
-      dstPatch[di + 3] = da;
-
-      // Source sampled at every patch pixel (ignoring coverage) so the boundary
-      // ring has real source values. Where the source is out of bounds, fall
-      // back to the destination so the correction there is neutral (diff 0).
-      const sample = strokeToSourceSample(lx, ly, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-      if (sample) {
-        const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-        srcPatch[di] = source.data[sourceOffset] ?? 0;
-        srcPatch[di + 1] = source.data[sourceOffset + 1] ?? 0;
-        srcPatch[di + 2] = source.data[sourceOffset + 2] ?? 0;
-        srcPatch[di + 3] = source.data[sourceOffset + 3] ?? 0;
-      } else {
-        srcPatch[di] = dr;
-        srcPatch[di + 1] = dg;
-        srcPatch[di + 2] = db;
-        srcPatch[di + 3] = da;
-      }
-
-      if ((stroke.coverage[ly * stroke.width + lx] ?? 0) > 0) {
-        holeMask[y * patchW + x] = 1;
-      }
-    }
-  }
-
-  const healed = healRegion(srcPatch, dstPatch, holeMask, patchW, patchH, { cap: HEAL_SOLVE_CAP });
-
-  // Write the healed RGB back into the covered output pixels; keep the
-  // coverage-scaled alpha computed by the clone baseline.
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      if (!holeMask[y * patchW + x]) {
-        continue;
-      }
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const oi = (ly * stroke.width + lx) * 4;
-      // Only override where the clone baseline actually placed a source sample.
-      if ((output[oi + 3] ?? 0) === 0) {
-        continue;
-      }
-      output[oi] = healed[di] ?? output[oi];
-      output[oi + 1] = healed[di + 1] ?? output[oi + 1];
-      output[oi + 2] = healed[di + 2] ?? output[oi + 2];
-    }
-  }
-
-  return output;
-}
-
-/** Spot Heal admits only translation-only rasters. A scaled, rotated, or
- * perspective layer needs a document-to-source resampling contract first. */
-function spotHealLayerIsEligible(layer: Layer): boolean {
-  return layer.type === 'raster'
-    && !layer.locked
-    && !layer.quad
-    && layer.rotation === 0
-    && layer.size.w === layer.sourceSize.w
-    && layer.size.h === layer.sourceSize.h;
-}
-
 
 function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
   if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
