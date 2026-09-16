@@ -2,8 +2,11 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { automationJobsLauncherPositionClass } from '@/automationRuntime/AutomationWorkspaceHost';
+
 import {
   AUTOMATION_JOBS_LAUNCHER_SEAT,
+  AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS,
   CANVAS_PEEK_INSET_VARIABLE,
   CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS,
   NOTIFICATION_TRIGGER_INSET_CLASS,
@@ -125,12 +128,28 @@ describe('canvas bottom-right corner seats', () => {
     expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-12');
 
     // The Jobs launcher renders in `automationRuntime`, outside `.app-chrome`,
-    // and deliberately does NOT import this module: a boot-resident constants
-    // module reached from the automation runtime would move bytes between
-    // chunks for two strings. Its seat is pinned by value instead, so drift on
-    // either side is red here.
-    expect(JOBS_LAUNCHER_HOST).toContain('bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.fine + ')]');
-    expect(JOBS_LAUNCHER_HOST).toContain('[@media(pointer:coarse)]:bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.coarse + ')]');
+    // and now reads its seat from here like the other three: this module is
+    // boot-resident through `CanvasView`, so the import adds an edge and no
+    // bytes. It concatenates the two class strings whole — Tailwind cannot see
+    // a class built by interpolating a `calc()` body — so no copy of the
+    // arithmetic survives in the host.
+    expect(JOBS_LAUNCHER_HOST).toContain("import { AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
+    expect(JOBS_LAUNCHER_HOST).not.toContain('bottom-[calc(var(--editor-bottom-gutter');
+  });
+
+  // LANE H (UX9 item H1) — added block; merge by hand with lane A's edits.
+  it('hands the launcher whole class strings, which is the only form Tailwind can emit', () => {
+    // The host builds its position class by concatenation, so what it renders
+    // has to BE these strings — an interpolated `bottom-[${body}]` would type
+    // check, pass a value pin, and emit no CSS at all.
+    const position = automationJobsLauncherPositionClass(false);
+
+    expect(position.split(' ')).toContain(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine);
+    expect(position.split(' ')).toContain(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse);
+    // And the arithmetic the stack test measures is read back out of exactly
+    // those classes, so the two views of seat 3 cannot drift apart.
+    expect(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine).toBe('bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.fine + ')]');
+    expect(AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse).toBe('[@media(pointer:coarse)]:bottom-[calc(' + AUTOMATION_JOBS_LAUNCHER_SEAT.coarse + ')]');
   });
 
   it('keeps every seat riding the measured phone-peek inset it has always ridden', () => {
