@@ -485,9 +485,11 @@ export function mcpInstructionsTextV1(): string {
       + 'while the AI & Automation panel is open, so a command submitted to an unattended tab expires unseen. Treat '
       + '“expired” as “nobody was looking”, not as a failure to retry blindly.',
     '',
-    'Omitted commands. ' + countNoun(windowApiOnly.length, 'automation method') + ' reachable only from the '
+    'Omitted commands. ' + countNoun(windowApiOnly.length, 'automation method')
+      + (windowApiOnly.length === 1 ? ' is' : ' are') + ' reachable only from the '
       + 'in-page browser API and cannot ride this transport (' + windowApiOnly.join(', ') + '); '
-      + countNoun(removedProvider.length, 'retired provider command') + ' remain parseable only so callers get a stable '
+      + countNoun(removedProvider.length, 'retired provider command')
+      + (removedProvider.length === 1 ? ' remains' : ' remain') + ' parseable only so callers get a stable '
       + 'removal error (' + removedProvider.join(', ') + '). Omission is transport truth, not policy.',
     '',
     'Tool annotations describe whether a command reads or changes state. They are not permissions. Which editor '

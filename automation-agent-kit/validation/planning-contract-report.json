@@ -121,7 +121,7 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "fast",
-      "promptFingerprint": "e6ad9a7c3d7da6eb",
+      "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 1,
       "route": "project-intent",
       "schemaFingerprint": "75b924beabb75585",
@@ -133,7 +133,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        21756
+        21755
       ]
     },
     "project-describe-valid": {
@@ -145,7 +145,7 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "reasoning",
-      "promptFingerprint": "e6ad9a7c3d7da6eb",
+      "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 2,
       "route": "project-intent",
       "schemaFingerprint": "58dd78e9f9534589",
@@ -160,8 +160,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        8754,
-        7813
+        8753,
+        7812
       ]
     },
     "project-invalid-valid": {
@@ -173,7 +173,7 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "reasoning",
-      "promptFingerprint": "e6ad9a7c3d7da6eb",
+      "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 2,
       "route": "project-intent",
       "schemaFingerprint": "58dd78e9f9534589",
@@ -188,8 +188,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        8590,
-        7649
+        8589,
+        7648
       ]
     },
     "project-describe-invalid-valid": {
@@ -201,7 +201,7 @@
       "liveProviderCalls": 0,
       "outcome": "accepted",
       "profile": "reasoning",
-      "promptFingerprint": "e6ad9a7c3d7da6eb",
+      "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 3,
       "route": "project-intent",
       "schemaFingerprint": "2e89b314787598e0",
@@ -219,9 +219,9 @@
         ]
       ],
       "utf8RequestBytes": [
-        9403,
-        8462,
-        8462
+        9402,
+        8461,
+        8461
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
@@ -233,7 +233,7 @@
       "liveProviderCalls": 0,
       "outcome": "rejected",
       "profile": "reasoning",
-      "promptFingerprint": "e6ad9a7c3d7da6eb",
+      "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 2,
       "route": "project-intent",
       "schemaFingerprint": "58dd78e9f9534589",
@@ -248,8 +248,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        21538,
-        6984
+        21537,
+        6983
       ]
     },
     "reject-prose-call": {
@@ -333,7 +333,7 @@
       "liveProviderCalls": 0,
       "outcome": "rejected",
       "profile": "fast",
-      "promptFingerprint": "e6ad9a7c3d7da6eb",
+      "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 1,
       "route": "project-intent",
       "schemaFingerprint": "75b924beabb75585",
@@ -345,7 +345,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        21543
+        21542
       ]
     },
     "reject-oversize": {
