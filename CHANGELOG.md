@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### One Agent Surface — M1 and M2 (2026-09-16)
+
+- A spatial goal typed into an Autopilot run now pauses the run in place so you can mark the regions yourself and continue; the run no longer ends as unsupported, keeps its turns and grant across the pause, continues when the review settles, and is left where it was when the review is discarded.
+- Mark Regions Locally opens the same region review whether it is reached from an Agent Run hand-off or from AI Treatment, and a hand-off's reviewed goal, suggested region and query survive to a review opened later from a button.
+- Every Autopilot task grant now declares its consent rung (task, each-mutation, marked-region or checked-local) at its single minting site, and the model's exact-call proof is refused outright under the region and steps rungs, so a region or a step list can only be authorized by a person's gesture on an exact preview.
+
 ### FIX1 — CI, the tight fences, the source-text idiom and four standing defects (2026-09-16)
 
 - An agent's add-mask-from-selection now produces a mask with real selection-derived pixels: the layer mask is allocated, uploaded and composited like one added from the Layers panel, instead of being recorded as metadata the canvas ignored; undo and redo restore the exact resources. The agent's layer-mask operations refuse with a clear code when no canvas backing store is available, rather than reporting success for a mask that could never render.

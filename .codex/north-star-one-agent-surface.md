@@ -155,4 +155,39 @@ Fences at the last gate: Agent on-demand 630.22 / 642, non-Agent on-demand 346.3
 
 ## Integration record
 
-_(root writes this per milestone)_
+**M1 — landed 2026-09-16 at `08df37a7`** (audited: accept with notes; no authority widened). The
+grant carries a required `proofRule` validated at its single minting site (`AgentRunWorkspace.tsx`
+passes `'task'` today; the authority scan still finds exactly one production caller). The per-rung
+ceilings are one frozen table (`run/agentAutopilotProofRuleCeilings.ts`) that imports every bound
+from the constant that enforces it, guarded by a `codeOnly` source scan because `toBe` on a number
+cannot tell an import from a re-typed literal — the lane found that with a mutation that stayed
+green. `deriveAgentAutopilotCallProofV1` refuses outright under `marked-region` and `checked-local`
+(`proof-rule-forbids-model-proof`), with a mutation receipt; `agentExecutionPolicy.ts` is untouched
+because it receives a proof, never the grant. Deviations accepted: the ≤ 8-rectangle bound has no
+lib-side home yet (it is UI, `LOCAL_REGION_CLEANUP_MAX_REGIONS`, moved by M2) — M5 hoists it; two
+grant-minting test files outside the Owns list received the one required argument. Artifacts
+byte-identical; parity 0 changes; all 18 Autopilot browser tests green.
+
+**M2 — landed 2026-09-16 at `e6b29ee8`** after three passes (audits: accept-with-notes → accept-with-notes →
+accept). Twelve files moved with `git mv` to `agentRun/autopilot/regions/`; the region workspace's
+body is byte-identical except its host contract (`onClose` → `onPauseSettled` / `onPauseCancelled` +
+`settleLabel`); chunk pins repointed; the segmentation lazy boundary green; `useRegionPause` measured
+at **8 ports** (budget 12). Both Autopilot `unsupported` terminals now pause in place: `executeProposal`
+returns a distinct `'region-pause'` outcome and one exported rule (`agentRunPauseSettlementV1`)
+answers null for it under every run state — no settlement, no epoch latch, no receipt, the grant
+alive. AI Treatment's four entries and the staged handoff go through the same hook (five ad-hoc
+states collapsed to one). What the audits caught and the passes closed: the second pause site was
+still settling the run as `partial` (pass 2); the counter proof compared a literal to itself (pass 2
+— replaced with a run whose settle really latches, revokes and appends, byte-identical across
+open → settle → open → cancel); a failed opener stranded the run at `paused` (pass 2 — the opener
+now answers `opened` only after the project, document and live Library state resolve, else the base
+settlement); the handoff's reviewed goal, then its suggested region and query, were dropped on a
+later button-opened pause (passes 2 and 3 — `retainedAdvice`, dropped where base's close dropped
+it, synced after mount); the resume path was untested (pass 3 — `agentRunDispatchReentryV1`
+extracted byte-identically, documented, tested for both outcomes; no stuck-run state exists because
+the one non-transient hold is settled `uncertain` by the sibling effect). Root's rulings: the
+"Continue in Local Region Review" affordance and its copy stay until M4; the AI Treatment mount is
+rewired onto the hook, not deleted, until M4; the counter proof's drive level (a hand-built run,
+because no jsdom harness can mint an Autopilot task) is accepted, and the real-run drive is M4's
+browser case. Bundle: Agent Run on-demand 630.57 kB (+0.35). The 16-test region e2e re-pathed with
+every assertion intact.
