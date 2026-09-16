@@ -1,3 +1,4 @@
+import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import type { GeneratedReferenceMime } from './types';
 
 const PNG_2X2 =
@@ -79,9 +80,8 @@ export function pngFixture(): Blob {
 
 /** Structurally valid PNG used for policy-boundary tests rejected before decode. */
 export function pngPolicyFixture(width: number, height: number): Blob {
-  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   return new Blob([
-    blobPart(new Uint8Array(signature)),
+    blobPart(new Uint8Array(PNG_SIGNATURE)),
     blobPart(pngChunk('IHDR', [
       ...uint32BigEndian(width),
       ...uint32BigEndian(height),

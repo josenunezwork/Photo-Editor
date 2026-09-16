@@ -1,3 +1,4 @@
+import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 /**
  * AX13's deliberately narrow, Agent-owned image inspection path.
  *
@@ -121,7 +122,6 @@ export type AgentBriefAttachmentInspectionV1 =
       reason: string;
     }>;
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
 function probeFailure(
   code: AgentBriefAttachmentProbeFailureCodeV1,
