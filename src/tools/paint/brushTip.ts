@@ -156,8 +156,3 @@ export function getStarterBrushTips(): readonly BrushTip[] {
   }
   return starterTips;
 }
-
-export function brushTipById(id: string | null | undefined, customTips: readonly BrushTip[] = []): BrushTip | null {
-  if (!id) return null;
-  return getStarterBrushTips().find((tip) => tip.id === id) ?? customTips.find((tip) => tip.id === id) ?? null;
-}
