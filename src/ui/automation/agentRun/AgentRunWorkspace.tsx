@@ -50,6 +50,7 @@ import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/ru
 import { AUTOPILOT_COPY, autopilotProviderLabel } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   AGENT_RUN_REGION_PAUSE_OUTCOME_V1,
+  agentRunDispatchReentryV1,
   agentRunPauseSettlementV1,
   openRegionPauseTargetV1,
   useRegionPause,
@@ -12675,7 +12676,10 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     const output = autopilotOutputRef.current;
-    if (!autopilotDispatchPending || !output || preview?.document !== output || executionOwner !== null || controllerRef.current !== null) return;
+    // OAS M2 (ADR 0088): this is the effect that resumes a run after a settled
+    // region pause. Its condition is `agentRunDispatchReentryV1`, exported and
+    // documented beside the pause hook so the resume can be read and tested.
+    if (!agentRunDispatchReentryV1({ controllerActive: controllerRef.current !== null, dispatchPending: autopilotDispatchPending, executionOwner, output, previewDocument: preview?.document ?? null })) return;
     setAutopilotDispatchPending(false);
     void run();
   }, [autopilotDispatchPending, executionOwner, preview, run]);

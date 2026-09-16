@@ -92,6 +92,43 @@ export function agentRunPauseSettlementV1(
   return run.autopilotActive && !run.dispatchPending ? 'partial' : null;
 }
 
+/**
+ * OAS M2 (ADR 0088) — the re-entry condition of the Autopilot dispatch effect
+ * in `AgentRunWorkspace.tsx`, as a value.
+ *
+ * WHICH EFFECT RESUMES A RUN AFTER A REGION PAUSE: a settled pause does not
+ * itself call the run driver. `onSettled` writes the
+ * `local-region-review-settled` timeline entry and, when an Autopilot task is
+ * still live, arms `autopilotDispatchPending`. The effect whose dependency
+ * array is `[autopilotDispatchPending, executionOwner, preview, run]` is the
+ * one that re-enters `run()`, and it does so on the first render at which
+ * every clause below is true: the flag is armed, the task still has an output
+ * document, the live preview is still of that document, no execution owns the
+ * canvas and no run controller is already in flight. It disarms the flag in
+ * the same tick, so a resume happens once.
+ *
+ * A cancelled pause arms nothing: `onCancelled` puts the run back to `paused`
+ * and writes `local-region-review-cancelled`, so this answers `false` and the
+ * person's own controls remain the only way out of the pause.
+ *
+ * The three clauses that can hold a resume back are all transient states the
+ * host already re-renders on (a preview being prepared, an execution owning
+ * the canvas, a controller in flight); the one that is not — the pause having
+ * replaced the task's output document — is caught by the sibling effect above
+ * it, which settles the task `uncertain` rather than leaving it armed forever.
+ */
+export function agentRunDispatchReentryV1(state: {
+  readonly controllerActive: boolean;
+  readonly dispatchPending: boolean;
+  readonly executionOwner: unknown;
+  readonly output: unknown;
+  readonly previewDocument: unknown;
+}): boolean {
+  if (!state.dispatchPending || !state.output) return false;
+  if (state.previewDocument !== state.output) return false;
+  return state.executionOwner === null && !state.controllerActive;
+}
+
 /** The Library identity a pause was opened on. It carries no authority. */
 export type RegionPauseTargetResultV1 =
   | {

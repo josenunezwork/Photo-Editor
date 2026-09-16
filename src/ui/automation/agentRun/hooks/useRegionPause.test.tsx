@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AGENT_RUN_REGION_PAUSE_OUTCOME_V1,
   agentRunPauseSettlementV1,
+  agentRunDispatchReentryV1,
   EMPTY_REGION_PAUSE_ADVICE,
   openRegionPauseTargetV1,
   useRegionPause,
@@ -398,6 +399,92 @@ describe('the region pause (ADR 0088)', () => {
       result.current.openPause();
     });
     expect(result.current.advice).toEqual(EMPTY_REGION_PAUSE_ADVICE);
+  });
+
+  it('arms the run\u2019s resume on a settled pause and nothing on a cancelled one', () => {
+    // R3: `onSettled` does not call the run driver. It arms the dispatch flag,
+    // and the effect whose condition is `agentRunDispatchReentryV1` re-enters
+    // `run()`. Prove both halves with the shipped hook and the shipped
+    // condition, on a run that is paused and holds a live task.
+    const task = { output: { id: 'doc-1' } };
+    const state = {
+      dispatchPending: false,
+      stage: 'paused' as 'paused' | 'working',
+      timeline: [] as string[],
+    };
+    const { result } = renderHook(() =>
+      useRegionPause({
+        onCancelled: () => {
+          state.stage = 'paused';
+          state.timeline.push('local-region-review-cancelled');
+        },
+        onSettled: () => {
+          state.timeline.push('local-region-review-settled');
+          if (task !== null) state.dispatchPending = true;
+        },
+      }),
+    );
+
+    act(() => {
+      result.current.openPause();
+    });
+    act(() => {
+      result.current.settlePause({ completedCount: 1, skippedCount: 0 });
+    });
+    expect(state.timeline).toEqual(['local-region-review-settled']);
+    expect(state.dispatchPending).toBe(true);
+    expect(state.stage).toBe('paused');
+    expect(
+      agentRunDispatchReentryV1({
+        controllerActive: false,
+        dispatchPending: state.dispatchPending,
+        executionOwner: null,
+        output: task.output,
+        previewDocument: task.output,
+      }),
+    ).toBe(true);
+    // Each of the three transient holds keeps the resume from firing.
+    for (const held of [
+      { controllerActive: true, executionOwner: null, previewDocument: task.output },
+      { controllerActive: false, executionOwner: 'agent', previewDocument: task.output },
+      { controllerActive: false, executionOwner: null, previewDocument: { id: 'doc-2' } },
+    ])
+      expect(
+        agentRunDispatchReentryV1({
+          dispatchPending: true,
+          output: task.output,
+          ...held,
+        }),
+      ).toBe(false);
+
+    // A cancelled pause arms nothing and leaves the run paused.
+    state.dispatchPending = false;
+    state.timeline.length = 0;
+    act(() => {
+      result.current.openPause();
+    });
+    act(() => {
+      result.current.cancelPause();
+    });
+    expect(state.timeline).toEqual(['local-region-review-cancelled']);
+    expect(state.dispatchPending).toBe(false);
+    expect(state.stage).toBe('paused');
+    expect(
+      agentRunDispatchReentryV1({
+        controllerActive: false,
+        dispatchPending: state.dispatchPending,
+        executionOwner: null,
+        output: task.output,
+        previewDocument: task.output,
+      }),
+    ).toBe(false);
+  });
+
+  it('routes the shipped dispatch effect through that same condition', () => {
+    expect(workspace).toContain('agentRunDispatchReentryV1({ controllerActive:');
+    expect(workspace).toMatch(
+      /\}, \[autopilotDispatchPending, executionOwner, preview, run\]\);/u,
+    );
   });
 
   it('reaches execution only through the reviewed-mask doors the takeover used', () => {
