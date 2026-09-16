@@ -201,9 +201,9 @@ From the **Layer** menu, with more options:
 
 - **Layer ▸ New Layer…** (**Shift+Cmd/Ctrl+N**) opens a dialog with a **Name** field and a **Fill**
   choice of Transparent, White, Foreground, or Background. A summary line previews the result, for
-  example `Automatic name · Raster layer · 1600 x 1000 px · Transparent pixels`.
+  example `Automatic name · Raster layer · 1600 × 1000 px · Transparent pixels`.
 - **Layer ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
-  reads `… · Group layer · Empty stack container · Pass-through default · 1600 x 1000 px`.
+  reads `… · Group layer · Empty stack container · Pass-through default · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
 - **Layer ▸ New Adjustment Layer ▸ New Curves Adjustment Layer** or **New Levels Adjustment Layer**.
   Those two are the adjustment-layer kinds the menu creates.

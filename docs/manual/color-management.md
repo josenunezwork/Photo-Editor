@@ -105,15 +105,15 @@ Press `I` or choose the pipette in the toolbar. Click the canvas to sample.
   always fills the *other* swatch.
 - **Source** — `Merged` samples the visible merged composite; `Layer` samples
   only the active raster layer.
-- **Sample size** — `Point` (one pixel), `3x3`, or `5x5` (averaged area).
+- **Sample size** — `Point` (one pixel), `3×3`, or `5×5` (averaged area).
 - A **Color picker recipe** pill summarises the current setup, and an intent pill
   shows the two destination swatches with their live colours.
 
 Command-palette equivalents exist for every one of those settings, in the
 **Tool Options** group: **Color Picker: Sample Foreground**, **Color Picker:
 Sample Background**, **Color Picker: Source Merged**, **Color Picker: Source
-Layer**, **Color Picker: Point Sample**, **Color Picker: 3x3 Average**, **Color
-Picker: 5x5 Average**. Each one also selects the Color Picker tool. Search
+Layer**, **Color Picker: Point Sample**, **Color Picker: 3×3 Average**, **Color
+Picker: 5×5 Average**. Each one also selects the Color Picker tool. Search
 `eyedropper`, `picker merged`, `sample background`, `active layer sample`, or
 `5x5 average`. These settings are not on
 any menu — the options bar and the palette are the only ways to reach them.
@@ -129,7 +129,7 @@ swatch`.
 
 In the Pro workspace on a very wide window, the status bar previews the *next*
 pick before you have made one — labelled `Pick:`, for example `FG · Merged ·
-3x3` — and after a pick switches to `Last pick:` with the sampled value, target,
+3×3` — and after a pick switches to `Last pick:` with the sampled value, target,
 source, sample size, and coordinates.
 
 **Layer sampling warnings.** With **Layer** selected, if there is no active
@@ -395,15 +395,15 @@ and parade, 200 × 200 for the vectorscope) and CSS-scaled to the panel width.
 Scopes recompute once per animation frame when the document revision changes, so
 a slider drag produces one readback per frame rather than one per value.
 
-Below the scope is a sample chip reading, for example, `Sample 256 x 160` on the
-left and `Scope 256 x 168` on the right. The copy button beside it puts a short
+Below the scope is a sample chip reading, for example, `Sample 256 × 160` on the
+left and `Scope 256 × 168` on the right. The copy button beside it puts a short
 summary on the clipboard:
 
 ```
 Scope sample summary
 Mode: Luma waveform
-Composite sample: 256 x 160
-Scope output: 256 x 168
+Composite sample: 256 × 160
+Scope output: 256 × 168
 ```
 
 With no document open the panel reads *"Open a document to read its waveform,

@@ -38,7 +38,7 @@ warning (see "Opening flat images").
 - **DPI**, accepting 1–1200;
 - a **Fill** select: **Transparent**, **White**, **Foreground**, **Background**;
 - a **New canvas** summary line in the app's own wording, for example
-  `1920 x 1080 px · 72 DPI · Transparent background`;
+  `1920 × 1080 px · 72 DPI · Transparent background`;
 - a **Create** button.
 
 Foreground and Background fills use the current colour swatches at the moment you press Create.
@@ -49,14 +49,14 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 
 | Preset | Size |
 | --- | --- |
-| HD | 1920 x 1080 |
-| Print | 2550 x 3300 |
-| Square | 2048 x 2048 |
+| HD | 1920 × 1080 |
+| Print | 2550 × 3300 |
+| Square | 2048 × 2048 |
 
 The same three presets appear in the Project Hub's Start section, in a **Canvas presets** block
 ("Transparent, 72 DPI"). In Pro that block is always visible; in Essentials it sits behind the
 **More starting options** disclosure. Each tile's tooltip spells out the full setup, for example
-`Create HD canvas - 1920 x 1080 px · 72 DPI · Transparent background`.
+`Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
 
 ### Quick Canvas and the new-tab button
 
@@ -515,7 +515,7 @@ limited to the four name-recognized extensions plus the project formats.
 On open the app:
 
 - fits the image within your GPU's maximum texture size, downscaling if needed and telling you:
-  `<name> was resized from 6000 x 4000px to 4096 x 2731px to fit the GPU texture limit.`;
+  `<name> was resized from 6000 × 4000 px to 4096 × 2731 px to fit the GPU texture limit.`;
 - extracts and retains any embedded ICC profile, warning when the browser converted it:
   `<profile name> was browser-converted into the editor's linear-sRGB working pipeline.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were

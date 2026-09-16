@@ -190,7 +190,7 @@ The panel contains, top to bottom:
 3. Zoom out / zoom percentage / zoom in / **Fit on screen** / **100%** / **Copy Navigator view
    summary**.
 4. **Selection** and **Layer** fit buttons.
-5. A read-only view readout: **Document** (`1600 x 1000 px`), **Visible** (`View 812 x 540 px`),
+5. A read-only view readout: **Document** (`1600 × 1000 px`), **Visible** (`View 812 × 540 px`),
    **Coverage** (`27% visible`, or `<0.1% visible` at extreme zoom), and the visible range
    (`x 120-932, y 60-600`). It is plain text, not a live region: every line is rewritten on every
    pan and zoom frame, so announcing it would read a stream rather than a result. The same sentence

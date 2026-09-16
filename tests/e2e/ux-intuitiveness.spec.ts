@@ -33,7 +33,7 @@ test('primary New Canvas opens the canonical New Document setup', async ({ page 
 
   const dialog = page.getByRole('dialog', { name: 'New Document' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('1600 x 1000 px · 72 DPI · Transparent background')).toBeVisible();
+  await expect(dialog.getByText('1600 × 1000 px · 72 DPI · Transparent background')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
   expect((await getStatus(page)).document).toBeNull();
 

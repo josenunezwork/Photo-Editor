@@ -182,7 +182,7 @@ Two surfaces expose exact numbers.
 
 **Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
 Transform adds a rotation control. A guide pill next to them reports the current target, for example
-`Transform · Raster layer · Sky · x 120, y 64 · 1600 x 1000 px · Angle 12 deg`. It names the layer's
+`Transform · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px · Angle 12 deg`. It names the layer's
 kind from the same type ladder as the Layers panel and the status bar, so a text or Smart Object
 layer is never called a raster one. When the target cannot take numeric geometry, the pill says so
 instead: `Transform · No active layer`, `Transform · Locked Raster layer · Sky`, or
@@ -352,7 +352,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
 - A **Canvas change** summary line, for example
-  `1600 x 1000 px -> 1920 x 1080 px · +320 W, +80 H · Anchor Center`. When the values would change
+  `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. When the values would change
   neither dimension the middle part reads `No change`, rather than stating a delta of zero as a
   measurement.
 
@@ -377,7 +377,7 @@ raster layer's source texture and mask** to match.
 - **Constrain proportions** — on by default. With it on, editing one field updates the other from the
   ratio captured when the dialog opened.
 - A **Scale output** summary line, for example
-  `1600 x 1000 px -> 800 x 500 px · 50% x 50% · Locked ratio`.
+  `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`.
 
 On apply (history label **Scale image**) a toast reads `Image scaled to <W> x <H>px`. Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.

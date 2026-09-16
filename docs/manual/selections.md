@@ -225,7 +225,7 @@ Selection**, or **Border Selection**. Each has one **Radius** field (0–1024) a
 guide** that predicts the new bounds before you commit, for example:
 
 ```
-240 x 180 px at x 100, y 60 -> 256 x 196 px at x 92, y 52 · Grow 8 px
+240 × 180 px at x 100, y 60 → 256 × 196 px at x 92, y 52 · Grow 8 px
 ```
 
 Defaults are 12 px for Feather, 8 px for Grow, 8 px for Shrink, and 6 px for Border. Press **Apply**
@@ -484,11 +484,11 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 
 ## Reading the current selection
 
-The **status bar** shows `Selection:` followed by, for example, `240 x 180 px · box 3.2% of canvas ·
+The **status bar** shows `Selection:` followed by, for example, `240 × 180 px · box 3.2% of canvas ·
 feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
 selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
 canvas HUD reports the weighted coverage. Its tooltip adds the origin: "Selection bounds x 100,
-y 60 - 240 x 180 px - bounding box covers 3.2% of the canvas - feather 4 px".
+y 60 - 240 × 180 px - bounding box covers 3.2% of the canvas - feather 4 px".
 
 The **on-canvas selection HUD** appears whenever the selection has bounds, and repeats that summary
 beside four buttons:
@@ -503,8 +503,8 @@ palette search `selection bounds handoff` — puts a plain-text block on the cli
 
 ```
 Selection: active
-Canvas: 4000 x 3000 px
-Bounds: x 100, y 60, 240 x 180 px
+Canvas: 4000 × 3000 px
+Bounds: x 100, y 60, 240 × 180 px
 Feather: 4 px
 Coverage: 38214 px weighted (0.3%)
 ```
