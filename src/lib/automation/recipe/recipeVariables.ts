@@ -1,8 +1,5 @@
 /**
  * Recipe parameters: defaults, the variables/variant-queue parsers, and binding.
- *
- * Split out of the 3,123-line `recipes.ts` at IMP55; `recipes.ts` re-exports
- * everything so no importer had to change in the same commit that moved it.
  */
 
 import type { AutomationRecipe, AutomationRecipeBinding, AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';

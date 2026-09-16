@@ -19,14 +19,10 @@ import {
 } from './benchmarkTasks';
 
 /*
- * AX30 — the deterministic lexicon planner's scoreboard row, derived.
- *
- * FA7 Stage A shipped the instrument and zero measurements. This module is
- * the derivation half of the first measurement: given the evaluated
- * predicate results of one execution of every V1 task, it derives the one
- * `AgentTaskSuccessRowV1` for the local planner, and validates the finished
- * board through the existing fail-closed scoreboard parser rather than
- * restating any of its rules.
+ * The deterministic lexicon planner's scoreboard row, derived: given the
+ * evaluated predicate results of one execution of every V1 task, it derives
+ * that planner's one `AgentTaskSuccessRowV1` and validates the finished board
+ * through the fail-closed scoreboard parser rather than restating its rules.
  *
  * THE VERDICT DERIVATION IS THE MEASUREMENT'S SEMANTICS:
  *
@@ -40,11 +36,10 @@ import {
  * - `not-run` is reserved for tasks that never executed. Under the executing
  *   harness every task runs, so this module never emits it.
  *
- * The row records what the deterministic planner did, under the claims block
- * committed beside it: a measurement, not a gate; failures are the
- * deliverable; no pass threshold exists. Nothing here asserts a pass rate,
- * a distribution, or a score — and nothing that ships may import this
- * module, which the whole-dist forbidden-prefix scan enforces.
+ * The row records what the planner did under `AGENT_TASK_SUCCESS_CLAIMS_BLOCK_V1`,
+ * imported above and committed beside it; nothing here asserts a pass rate, a
+ * distribution or a score. Nothing that ships may import this module, which the
+ * whole-dist forbidden-prefix scan enforces.
  */
 
 export const AGENT_BENCHMARK_BASELINE_MODEL_ID_V1 = 'agent-local-planner-v1';
