@@ -20,9 +20,6 @@ import {
   prohibitedNamingHostViolations,
   tooltipOverDisabledViolations,
   NON_CONFIG_ALPHA_UNSAFE_COLORS,
-  ASCII_ARROW_RULE,
-  BARE_PLURAL_RULE,
-  DIMENSION_SEPARATOR_RULE,
   bareVarColorTokens,
   blankBlockComments,
   blankLineComments,
@@ -1036,37 +1033,47 @@ describe('the bare plural after a count (rule 16)', () => {
   });
 });
 
-describe('the copy-split backlog ratchet (rules 14-16)', () => {
-  const copyRules = buildRules(CONFIG_SOURCE).filter((rule) => (
-    rule.rule === DIMENSION_SEPARATOR_RULE || rule.rule === ASCII_ARROW_RULE || rule.rule === BARE_PLURAL_RULE
-  ));
-
-  it('selects exactly the three copy rules', () => {
-    expect(copyRules).toHaveLength(3);
+describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
+  it('gives each rule its own map, so a rule stays clean when it runs alone', () => {
+    // A shared map made every copy rule report its siblings' files as
+    // under-counted whenever it ran without them, which turned "rule 15 is
+    // clean" into a statement that depended on who else was in the room.
+    expect(DIMENSION_RULE.backlog).toBeDefined();
+    expect(PLURAL_RULE.backlog).toBeDefined();
+    expect(ARROW_RULE.backlog).toBeUndefined();
+    expect(collectViolations([ARROW_RULE], readShippingSources())).toEqual([]);
   });
 
   it('holds a file absent from the map at zero', () => {
-    expect(collectViolations(copyRules, [
+    expect(collectViolations([DIMENSION_RULE], [
       { file: 'src/ui/NotInTheBacklog.tsx', source: "const s = w + ' x ' + h;" },
     ])).toHaveLength(1);
   });
 
   it('allows exactly the recorded count in a backlogged file, and no more', () => {
     const file = 'src/engine/gl/fboPool.ts'; // recorded at 1
-    expect(collectViolations(copyRules, [
+    expect(collectViolations([DIMENSION_RULE], [
       { file, source: 'return `${width}x${height}`;' },
     ])).toEqual([]);
-    expect(collectViolations(copyRules, [
+    expect(collectViolations([DIMENSION_RULE], [
       { file, source: 'return `${width}x${height}`;\nreturn `${a}x${b}`;' },
     ])).toHaveLength(1);
   });
 
   it('fails when a file drops BELOW its recorded count, so the map ratchets down', () => {
-    const violations = collectViolations(copyRules, [
+    const violations = collectViolations([DIMENSION_RULE], [
       { file: 'src/engine/gl/fboPool.ts', source: 'return `${width}-${height}`;' },
     ]);
     expect(violations).toHaveLength(1);
-    expect(violations[0]?.rule).toContain('Lower this entry to 0');
+    expect(violations[0]?.rule).toContain('Lower that entry to 0');
+  });
+
+  it("does not let one rule's backlog silence another rule in the same file", () => {
+    // `Document.ts` is recorded for the plural rule only; an ASCII dimension
+    // appearing there must still fail.
+    expect(collectViolations([DIMENSION_RULE], [
+      { file: 'src/model/Document.ts', source: "const s = w + ' x ' + h;" },
+    ])).toHaveLength(1);
   });
 });
 

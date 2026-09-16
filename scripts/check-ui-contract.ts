@@ -56,9 +56,9 @@
  *     from that same file's correct helper. `countNoun` is the helper; the noun
  *     list is the population the tree actually renders.
  *
- * Rules 14-16 share `COPY_SPLIT_BACKLOG`, the two-way ratchet below. What it
- * records are identifiers — cache keys, a GL program name, mask digests, search
- * aliases — not copy.
+ * Rules 14 and 16 carry a two-way ratchet of their own (rule 15 needs none: it
+ * landed at zero). What those record are identifiers — cache keys, a GL program
+ * name, mask digests, search aliases — not copy.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -106,10 +106,11 @@ export interface Rule {
    */
   skipComments?: boolean;
   /**
-   * Count this rule's hits per file against `COPY_SPLIT_BACKLOG` rather than
-   * failing on the first one. Only rules 14-16 set it; see that map.
+   * This rule's own per-file backlog: an EXACT expected count per file, checked
+   * both ways. Only rules 14-16 carry one. It is per rule and not shared, so
+   * "rule 15 is clean" stays a true statement when rule 15 runs alone.
    */
-  backlogged?: boolean;
+  backlog?: Readonly<Record<string, number>>;
 }
 
 const SEMANTIC_ACTION_RULE =
@@ -423,11 +424,15 @@ export const BARE_PLURAL_PATTERN = new RegExp(
 );
 
 /**
- * Rules 14-16's backlog, measured 2026-09-15 on the tree that cleared the sweep.
+ * The copy rules' backlogs, measured 2026-09-15 on the tree that cleared the sweep.
  *
  * Same two-way shape as `PROSE_ON_RAISED_BACKLOG`: a file that rises fails, a
  * file that drops below its number fails ("lower this to N"), and a file absent
- * from the map must be at zero. So it can only ratchet down.
+ * from the map must be at zero. So they can only ratchet down.
+ *
+ * One map PER RULE rather than one shared map, so a single rule can be run and
+ * reported on by itself; a shared map made every rule look dirty whenever it ran
+ * without its siblings. Rule 15 has no map at all: the arrow sweep reached zero.
  *
  * Every entry is a string that is NOT copy and cannot be converted:
  *
@@ -449,16 +454,19 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  *   become unfindable. This is the one place where the old spelling is the
  *   point.
  */
-const COPY_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
+export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/engine/gl/fboPool.ts': 1,
   'src/engine/ops/executor.ts': 2,
   'src/lib/automation/agent/creativePartner/assignmentFixtures.ts': 1,
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
   'src/lib/command/commandAliases.ts': 3,
+  'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts': 1,
+};
+
+export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/layer/layerStyleMeta.ts': 1,
   'src/model/Document.ts': 2,
-  'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts': 1,
 };
 
 export function buildRules(configSource: string): Rule[] {
@@ -485,21 +493,21 @@ export function buildRules(configSource: string): Rule[] {
       pattern: DIMENSION_SEPARATOR_PATTERN,
       extensions: TSX_ONLY,
       skipComments: true,
-      backlogged: true,
+      backlog: DIMENSION_SPLIT_BACKLOG,
     },
     {
+      // No backlog: the arrow sweep reached zero, so every hit is a defect.
       rule: ASCII_ARROW_RULE,
       pattern: ASCII_ARROW_PATTERN,
       extensions: TSX_ONLY,
       skipComments: true,
-      backlogged: true,
     },
     {
       rule: BARE_PLURAL_RULE,
       pattern: BARE_PLURAL_PATTERN,
       extensions: TSX_ONLY,
       skipComments: true,
-      backlogged: true,
+      backlog: PLURAL_SPLIT_BACKLOG,
     },
     // 3 — product-name misspellings inside string literals.
     {
@@ -1444,10 +1452,10 @@ export function collectViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
   const violations: Violation[] = [];
-  // Per-file tallies for the `backlogged` rules (14-16), which share one map.
-  const backloggedCounts = new Map<string, number>();
-  const backloggedFound = new Map<string, Violation[]>();
-  const anyBacklogged = rules.some((rule) => rule.backlogged === true);
+  // Hits of a backlogged rule, held back until every file has been read: a
+  // backlog is an exact count per file, so it cannot be decided line by line.
+  const backlogged = new Map<Rule, Map<string, Violation[]>>();
+  for (const rule of rules) if (rule.backlog) backlogged.set(rule, new Map());
 
   for (const { file, source } of files) {
     const extension = file.slice(file.lastIndexOf('.'));
@@ -1456,8 +1464,9 @@ export function collectViolations(
     // ORIGINAL text is still used for the excerpt so a real violation reports
     // what the author actually wrote.
     const scannable = blankComments(source).split('\n');
-    const inspectsFile = rules.some((rule) => rule.extensions.includes(extension));
-    if (inspectsFile && anyBacklogged) backloggedCounts.set(file, 0);
+    for (const [rule, found] of backlogged) {
+      if (rule.extensions.includes(extension)) found.set(file, []);
+    }
     source.split('\n').forEach((text, i) => {
       const scanned = scannable[i] ?? text;
       for (const rule of rules) {
@@ -1465,37 +1474,35 @@ export function collectViolations(
         if (rule.skipComments && COMMENT_LINE.test(text)) continue;
         if (rule.pattern.test(rule.skipComments ? scanned : text)) {
           const violation = { file, line: i + 1, rule: rule.rule, excerpt: text.trim().slice(0, 120) };
-          if (rule.backlogged === true) {
-            backloggedCounts.set(file, (backloggedCounts.get(file) ?? 0) + 1);
-            backloggedFound.set(file, [...(backloggedFound.get(file) ?? []), violation]);
-            continue;
-          }
-          violations.push(violation);
+          const found = backlogged.get(rule);
+          if (found) found.get(file)?.push(violation);
+          else violations.push(violation);
         }
       }
     });
   }
 
-  if (!anyBacklogged) return violations;
+  for (const [rule, found] of backlogged) {
+    const backlog = rule.backlog ?? {};
+    for (const [file, hits] of found) {
+      const allowed = backlog[file] ?? 0;
+      if (hits.length > allowed) violations.push(...hits.slice(allowed));
+    }
 
-  for (const [file, found] of backloggedFound) {
-    const allowed = COPY_SPLIT_BACKLOG[file] ?? 0;
-    if (found.length > allowed) violations.push(...found.slice(allowed));
-  }
-
-  // The ratchet's other direction, exactly as rule 13 does it: a file that has
-  // dropped below its recorded number must lower it in the same commit, so the
-  // map can never drift into a list of stale excuses.
-  for (const [file, allowed] of Object.entries(COPY_SPLIT_BACKLOG)) {
-    const seen = backloggedCounts.get(file);
-    if (seen === undefined || seen >= allowed) continue;
-    violations.push({
-      file,
-      line: 1,
-      rule: `COPY_SPLIT_BACKLOG records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
-        + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
-      excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
-    });
+    // The ratchet's other direction, exactly as rule 13 does it: a file that has
+    // dropped below its recorded number must lower it in the same commit, so the
+    // map can never drift into a list of stale excuses.
+    for (const [file, allowed] of Object.entries(backlog)) {
+      const seen = found.get(file)?.length;
+      if (seen === undefined || seen >= allowed) continue;
+      violations.push({
+        file,
+        line: 1,
+        rule: `this rule's backlog records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
+          + `Lower that entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
+        excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
+      });
+    }
   }
 
   return violations;
