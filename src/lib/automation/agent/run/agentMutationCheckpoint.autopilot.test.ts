@@ -120,6 +120,7 @@ function grantFor(fixtureValue: Fixture) {
     operationPolicySnapshot: POLICY_SNAPSHOT,
     outputDocument: fence(fixtureValue.before),
     outputDocumentObject: fixtureValue.before,
+    proofRule: 'task',
     providerRecipient: 'test-provider',
     runId: 'autopilot-settlement-run',
     runSource: 'test-provider',

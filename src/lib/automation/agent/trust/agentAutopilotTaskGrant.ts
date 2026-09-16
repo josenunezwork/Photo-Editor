@@ -18,6 +18,22 @@ import {
 } from '@/lib/automation/agent/run/agentAutopilotLimits';
 export { AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1, AGENT_AUTOPILOT_MAX_TURNS_V1, AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1 } from '@/lib/automation/agent/run/agentAutopilotLimits';
 
+/**
+ * ADR 0088's declared consent rung, fixed at the mint and never widened after it.
+ *
+ * `task` and `each-mutation` admit the per-call exact-call proof; `marked-region`
+ * and `checked-local` refuse it outright, because under those rungs a human
+ * gesture on an exact preview — not the model — mints the authority to mutate.
+ * Per-rung ceilings live in `run/agentAutopilotProofRuleCeilings.ts`.
+ */
+export type AgentAutopilotProofRuleV1 = 'task' | 'each-mutation' | 'marked-region' | 'checked-local';
+
+/** The reason `deriveAgentAutopilotCallProofV1` refuses a `marked-region` or `checked-local` grant. */
+export const AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1 = 'proof-rule-forbids-model-proof' as const;
+export type AgentAutopilotProofRuleRefusalV1 = typeof AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1;
+
+const AGENT_AUTOPILOT_PROOF_RULES_V1: ReadonlySet<string> = new Set<AgentAutopilotProofRuleV1>(['task', 'each-mutation', 'marked-region', 'checked-local']);
+
 export interface AgentAutopilotDocumentFenceV1 {
   readonly id: string;
   readonly generation: number;
@@ -34,6 +50,8 @@ export interface AgentAutopilotTaskGrantInputV1 {
   readonly outputDocumentObject: object;
   readonly runSource: string;
   readonly providerRecipient: string | null;
+  /** Required: the caller declares the rung; there is no default to fall into. */
+  readonly proofRule: AgentAutopilotProofRuleV1;
   readonly resolvedRoute?: AgentAutopilotResolvedRouteV1;
   /** An immutable local snapshot identity, never provider data. */
   readonly operationPolicySnapshot: object;
@@ -148,6 +166,7 @@ export function createAgentAutopilotTaskGrantV1(input: AgentAutopilotTaskGrantIn
     || !validFence(input.sourceDocument) || !validFence(input.outputDocument)
     || !Number.isSafeInteger(input.executionEpoch) || input.executionEpoch < 0
     || !Number.isSafeInteger(input.nowMs) || input.nowMs < 0
+    || !AGENT_AUTOPILOT_PROOF_RULES_V1.has(input.proofRule)
     || (input.providerRecipient !== null && !validText(input.providerRecipient)) || input.operationPolicySnapshot === null || !Object.isFrozen(input.operationPolicySnapshot)
     || input.outputDocumentObject === null || (input.sourceDocument === null) !== (input.sourceDocumentObject === null)) return null;
   if (input.sourceDocumentObject !== null && (input.sourceDocumentObject === input.outputDocumentObject || input.sourceDocument?.id === input.outputDocument.id)) return null;

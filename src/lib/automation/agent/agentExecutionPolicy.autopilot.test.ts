@@ -79,6 +79,7 @@ function classifyWithGenuineProof(
     operationPolicySnapshot: policySnapshot,
     outputDocument,
     outputDocumentObject,
+    proofRule: 'task',
     providerRecipient: 'configured-provider',
     runId: 'autopilot-run',
     runSource: 'gemini',
