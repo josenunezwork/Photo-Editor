@@ -216,3 +216,29 @@ rewired onto the hook, not deleted, until M4; the counter proof's drive level (a
 because no jsdom harness can mint an Autopilot task) is accepted, and the real-run drive is M4's
 browser case. Bundle: Agent Run on-demand 630.57 kB (+0.35). The 16-test region e2e re-pathed with
 every assertion intact.
+
+**M3 — landed 2026-09-16 at `ab294d89`** after two passes (audits: accept-with-notes → accept).
+No source moved: the thesis needed a new host, not a new path, so the satellite
+`autopilot/steps/StepsPauseWorkspace.tsx` renders the unchanged import/admission shell where it
+stands (six chunk-pin dependents, no boundary or sha pins; M4 removes the tab, M5 may re-path). The
+intake route sits beside the Autopilot prompt in the workspace's own autopilot arm
+(`AutopilotPanel.tsx` untouched); the shell gained one observation-only prop (`onAdmissionChange`,
+derived from its three admission holders — no branch of the fence, unwrap or dispatch changed) and
+the single minting site's `proofRule` argument became the declaration: `checked-local` when a step
+list is admitted, `task` otherwise. `agentRunStepsDispatchSuppressionV1` fences the one site where
+a task becomes a provider turn, so the intake never reaches a model turn; `useStepsPause` measured
+at **9 ports** (the settlement control 5; union 13, priced in ADR 0068 §2). The role candidate
+session and schedule approval render as a pause in place because both hosts mount one module
+(`StepsPauseWorkspace.identity.test.ts`; the activation mint still has its two existing callers,
+scanned code-only). The counter proof drives a run whose settle latches the epoch, revokes the grant
+and appends a receipt; byte-identical across open → cancel. Save This Run as a Procedure was gated
+by the posture ternary (the decision region, its only renderer, was the ELSE arm) and now renders
+on the one-prompt run's terminal from the same lazy module. The four-format replay pins verdict
+digests captured in a detached worktree at `e6b29ee8`; one-byte mutation red. Second pass (M3b,
+root-required): the pause settled `created` from a manual "Finish Steps" button regardless of the
+runner's state — dressing a stop as success; it now settles only on the V3 runner's observed
+terminal proof under the skill-memory predicate, forwarded by one more observation-only prop on the
+shell, and the host's only control is Close Steps. Carried to M4: the positional intake fence (a
+structural guard at the provider-turn reservation) and the structural route identity (a driven
+four-format replay through the one route). Bundle at the gate: Agent Run on-demand 632.61 / 642, non-Agent 346.71 / 356. The 17-test v3
+browser file green, unmodified.

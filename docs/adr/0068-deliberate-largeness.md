@@ -303,7 +303,7 @@ path only.
 > recorded here so the next lane need not re-derive them.
 >
 > *OAS M3 — the steps pause seam (2026-09-16, ADR 0088).* The second §4.6 seam added to this file,
-> measured before it was built. Component scope is `:839-13567`; the seam is the pause's state, its
+> measured before it was built. Component scope is `:839-13566`; the seam is the pause's state, its
 > two outcome callbacks and the declared proof rule (`:1256-1307`), its opener (`:9269-9300`) and
 > its intake/pause mount (`:13042-13070`).
 >

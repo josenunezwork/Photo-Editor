@@ -243,6 +243,21 @@ and port, and `scripts/ai-treatment-run.ts`'s readiness match never saw the port
 the wait burned its whole budget. Fixed by stripping styling before the match, with a regression case
 on the fake child and an end-to-end receipt (600 s FAIL → 36 of 36 in 10 s under `CI=1`).
 
+**Wave 3d (CI4) and the Linux verdicts**: the first green corpus on Linux (run 35139293215) ended
+with vitest's worker RPC timing out (`[vitest-worker]: Timeout calling "onTaskUpdate"`) after every
+test had passed — vitest 3.2.7 hard-codes that timeout at 60 s with no knob, and the `default`
+reporter's per-task rendering on a two-core runner races the main thread's RPC service. Lane CI4
+(audited, accept) pins the reporter selection in `tests/runner/ci-reporters.ts`: `['dot',
+'github-actions']` under `CI`, the untouched local default otherwise, with a test per direction.
+Root judged the class by re-dispatch: the pre-CI4 tree reproduced the timeout on both its Linux runs
+(35139293215, 35155061752; the second at 67 minutes under coverage), and the first tree carrying CI4
+(35158990221, at `382c2a87`) passed the unit step. The second re-dispatch also surfaced one Linux-only
+flake with 19,027 green: `AgentRunWorkspace.localPlanner.test.tsx` captured a critic-voice node by
+one query and its region by a later one, and the CR8 section re-mounts when its two readings settle;
+fixed on main at `b1f0a4f2` by reading the voice within the region on one DOM snapshot (the same
+assertions; passes alone before and after). Lesson for the class: never `contains()` a node captured
+earlier against a container queried later.
+
 ## Outcome
 
 **Landed on `main` 2026-09-16.** Gated source `29dbc68f` (every wave through DEPS-B and LG), Node
@@ -266,7 +281,7 @@ says where a new feature in the seven big files lands; the negative bans stop fi
 every kept `exhaustive-deps` disable says why.
 
 **Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, live providers, the
-hosted control plane against a real Supabase project. Carried forward: the Linux census baseline; the
+hosted control plane against a real Supabase project. CI on `main` is green end to end on Linux since run 35158990221 (the RPC timeout retired by CI4, one Linux-only flake fixed). Carried forward: the Linux census baseline; the
 four low notes on the flake fix; the section-map reader-line check; `[::1]` in the capacity harness's
 local-host list; the 29 deferred hunt proposals; the two 3-megapixel qualifications CI3 sized at 900 s for the
 runner (a real perf tier for qualification-grade tests would be the honest home).

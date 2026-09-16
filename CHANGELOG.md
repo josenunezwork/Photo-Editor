@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### One Agent Surface — M3 (2026-09-16)
+
+- A procedure can now be opened beside the Autopilot prompt: pasting or loading a step list runs the same local admission and review it always did, and the run pauses on its steps instead of asking a model.
+- A run pauses for role binding and milestone approval in place, inside the run that needs them, rather than in a separate Reviewed Procedure tab; the tab keeps working unchanged until it is removed.
+- Every run's settlement offers Save This Run as a Procedure, including the one-prompt run, which previously left nothing the person could keep.
+- A paused run's steps cannot be finished by hand: the run records a created outcome only when the reviewed-procedure runner itself reports a complete, accepted local result, and the pause otherwise leaves the run where it was.
+
 ### One Agent Surface — M1 and M2 (2026-09-16)
 
 - A spatial goal typed into an Autopilot run now pauses the run in place so you can mark the regions yourself and continue; the run no longer ends as unsupported, keeps its turns and grant across the pause, continues when the review settles, and is left where it was when the review is discarded.
