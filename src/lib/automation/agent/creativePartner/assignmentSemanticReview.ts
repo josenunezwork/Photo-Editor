@@ -100,7 +100,8 @@ function sameData(a: unknown, b: unknown): boolean {
  */
 export async function evaluateCreativeAssignmentModelV1(request: EvaluateRequest,
   semantic: CreativePartnerSemanticTransportResultV1, allowance: CreativeAssignmentAllowanceV1): Promise<EvaluateResult> {
-  // CP1 §5 / R109: the brief also lists clauses carried in from earlier submissions. This review is
+  // `.codex/cp1-ask-experience.md` § 5 / R109: the brief also lists clauses carried in from earlier
+  // submissions. This review is
   // about the work this submission asked for, so the subset the request was dispatched with is the
   // subset the review may settle and the subset that decides this evaluation. R112: that subset is
   // the one the interpretation stated — not the brief minus its carried-unmet ids, which kept every

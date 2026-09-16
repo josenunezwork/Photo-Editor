@@ -489,9 +489,9 @@ function unexplained(reasonCode: AgentStepUnexplainedReasonV1): AgentStepUnexpla
 /**
  * Derives the frozen "Why this step?" view-model for one pending proposal.
  *
- * Pure: no DOM, no I/O, no clock, no storage, no mutation of any input. Calling
- * it twice with the same inputs returns deeply equal output, and calling it at
- * all changes nothing anywhere.
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock. No input is mutated:
+ * calling it twice with the same inputs returns deeply equal output, and calling
+ * it at all changes nothing anywhere.
  */
 export function explainAgentStepV1(
   input: AgentStepExplanationInputV1,

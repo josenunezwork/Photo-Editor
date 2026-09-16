@@ -2,12 +2,11 @@
  * Agent Assignment persistence — the only module in this lane that touches a
  * storage API.
  *
- * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, per
- * ADR 0058 decision 4 and the ADR 0014 precedent (`agentOperationPolicyStore.ts`):
- * `isGimpshopKey` in `src/lib/hosted/localPrivacy.ts` matches every key
- * starting `gimpshop:`, so Erase Local Data covers every Assignment with zero
- * edits to a file outside this lane, and the cleanup cannot be forgotten the
- * way a hand-maintained `PRIVATE_DATABASES` append can.
+ * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, so Erase
+ * Local Data covers every Assignment with no edit outside this lane —
+ * ADR 0058 decision 4 over the ADR 0014 § "Storage: `localStorage`, and why
+ * that choice is the erase-path argument" precedent
+ * (`agentOperationPolicyStore.ts`).
  *
  * ## Brief retention (LOCAL-ONLY, operator-authored)
  * An Assignment's title, brief, constraints, and success checks are the

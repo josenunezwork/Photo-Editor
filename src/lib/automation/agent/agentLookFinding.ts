@@ -12,8 +12,9 @@
  *  1. Every finding carries `executionAuthority: 'none'` (ADR 0072 decision 3).
  *     Ranking a finding, drawing it, hovering it or focusing it is a reading
  *     act. Only a separate human activation may ask for the one staged command.
- *  2. The thresholds are versioned repository constants (north-star §4 row 3).
- *     No model, plan, provider or persisted record authors a number here.
+ *  2. The thresholds are versioned repository constants
+ *     (`.codex/north-star-canvas-reply.md` § 4 row 3). No model, plan, provider
+ *     or persisted record authors a number here.
  *
  * The shipped post-commit critic measures something else — whether an already
  * committed edit moved pixels — so its codes and delta thresholds are not

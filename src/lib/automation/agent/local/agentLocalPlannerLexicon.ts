@@ -1,5 +1,5 @@
 /**
- * Closed goal lexicon for the provider-free local planner (IMP15 lane E).
+ * Closed goal lexicon for the provider-free local planner.
  *
  * This module is DATA plus two pure functions: a whole-word goal matcher and a
  * bounded proposal builder. It performs no I/O, reads no DOM, and calls no
@@ -106,7 +106,7 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
     readonly operation: string;
     readonly args: Readonly<Record<string, unknown>>;
     /**
-     * The step's CLOSED expectation template (slate 2.2a): each entry is a
+     * The step's CLOSED expectation template: each entry is a
      * direction this step's fixed args imply for one closed outcome metric.
      * An empty list means the fixed args genuinely predict no closed metric's
      * direction, and the step carries expectation `null` — an unfalsifiable

@@ -2,13 +2,13 @@
  * The durable outcome verdict — the persisted form of one local outcome
  * evaluation.
  *
- * `agentOutcomeAssertion.ts` already measures, per assertion, the closed-
- * vocabulary metric id, the comparator, the expected basis-point range, the
- * before/after observations, the signed delta, and whether the assertion held
- * or could not be measured at all. Until this module existed every one of those
- * numbers lived only in React state: a finished run could report that it
- * ENDED, never whether it ACHIEVED what it said it would. This module is the
- * record; rendering it is somebody else's job.
+ * `agentOutcomeAssertion.ts` measures, per assertion, the closed-vocabulary
+ * metric id, the comparator, the expected basis-point range, the before/after
+ * observations, the signed delta, and whether the assertion held or could not be
+ * measured at all. Those numbers otherwise live only in React state, and a
+ * finished run can then report that it ENDED but never whether it ACHIEVED what
+ * it said it would. This module is the record; rendering it is somebody
+ * else's job.
  *
  * Invariants (enforced here, asserted by the tests):
  *

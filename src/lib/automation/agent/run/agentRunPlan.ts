@@ -33,8 +33,8 @@
  *    out on a bounded in-session lifetime, and is never persisted or placed in
  *    a receipt, a provider request, a companion POST, or any fetch.
  *
- * Pure and synchronous: no DOM, no React, no storage, no I/O, no wall clock —
- * every time value arrives through an injected `now` or an explicit `nowMs`.
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock. Every time value
+ * arrives through an injected `now` or an explicit `nowMs`.
  */
 import { isExactDataRecord } from '@/lib/automation/guards';
 import {

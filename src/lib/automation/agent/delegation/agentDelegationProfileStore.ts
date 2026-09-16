@@ -2,13 +2,11 @@
  * AX7 delegation-profile persistence — the only module in this lane that
  * touches a storage API.
  *
- * `localStorage`, not IndexedDB, and the reason is the local erase path:
- * `isGimpshopKey` in `src/lib/hosted/localPrivacy.ts` matches every key
- * starting `gimpshop:` or `gimpshop.`, so Erase Local Data covers this
- * library with zero edits to a file outside this lane. An IndexedDB store
- * would instead require appending a name to the hand-maintained
- * `PRIVATE_DATABASES` list. The document is at most eight bounded posture
- * bundles; it does not need a database.
+ * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, so Erase
+ * Local Data covers this library with no edit outside this lane —
+ * ADR 0014 § "Storage: `localStorage`, and why that choice is the erase-path
+ * argument", precedent `agentOperationPolicyStore.ts`. The document is at most
+ * eight bounded posture bundles; it does not need a database.
  *
  * What is stored is POSTURE ONLY. Session allowlist grants are
  * in-memory-session-only by ADR 0010/0021 and never reach this module: the

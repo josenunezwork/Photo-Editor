@@ -336,7 +336,7 @@ export function serializeAgentTasteLedgerV1(ledger: AgentTasteLedgerV1): string 
 
 // ---------------------------------------------------------------------------
 // V2 — the per-mille strength aggregate (CR3, under the consolidated
-// AX27 § 1D.3 amendment of 2026-09-03)
+// `.codex/ax27-taste-ledger.md` § 1D.3 amendment)
 // ---------------------------------------------------------------------------
 
 /**

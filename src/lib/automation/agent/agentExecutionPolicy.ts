@@ -1614,8 +1614,6 @@ function classifyInspectImageCall(_tool: AgentToolNameV1, call: AutomationToolCa
 
 function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCall, _options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
   if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-  // Inspection is never spatial authority: a selection is a bounded read
-  // scope only, and no goal language can turn it into a treatment.
   return parseAgentRectInspectionRequestV2(call.arguments)
     ? result('read-only-auto-executable', 'allowed_image_inspection', call)
     : result('rejected', 'malformed_call', call);

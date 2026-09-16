@@ -2,32 +2,32 @@
  * Agent Run insights — a pure, deterministic aggregation over the local run
  * history ledger.
  *
- * ## What this reads, and where it stays
- * The only input is the bounded, **local-only** IndexedDB history maintained by
- * `agentRunHistoryStore.ts`: each entry's redacted receipt plus its stored
- * telemetry summary. Nothing computed here is persisted, exported, or placed in
- * any provider request, companion POST, fetch, or other network call — this
- * data never leaves the browser. `AgentRunReceiptV1` is not extended, rewritten,
- * or enriched; it is read and discarded.
+ * ## The history-reader contract
+ * Stated here once, for every module that aggregates the ledger;
+ * `agentDelegationTrackRecord.ts` and `agentRunComparison.ts` point at it
+ * instead of restating it.
  *
- * The user-authored `goalText` retained on each entry is deliberately **never
- * read** by this module, so no aggregate can carry goal wording.
+ * 1. **Local-only input.** The only input is the bounded IndexedDB history
+ *    maintained by `agentRunHistoryStore.ts`: each entry's redacted receipt
+ *    plus its stored telemetry summary. Nothing computed is persisted,
+ *    exported, or placed in any provider request, companion POST, fetch, or
+ *    other network call, and `AgentRunReceiptV1` is read and discarded, never
+ *    extended, rewritten, or enriched.
+ * 2. **`goalText` is never read**, so no aggregate can carry goal wording.
+ * 3. **Fail-closed reading.** The store proves only that a row is bounded plain
+ *    JSON carrying a version string, so every field a reader relies on is
+ *    re-validated against the receipt's own closed grammars. An entry that
+ *    fails any check is **counted and excluded**
+ *    ({@link AgentRunInsightsV1.excludedEntries}); it is never repaired,
+ *    guessed at, or silently dropped. Entries beyond the store's retention cap
+ *    are counted separately ({@link AgentRunInsightsV1.ignoredBeyondCap}).
+ * 4. **Determinism.** Runs are ordered oldest→newest by `endedAt` with an `id`
+ *    tiebreak, so identical entries in any order produce an identical frozen
+ *    result, and all arithmetic is integer — means and medians fixed-point
+ *    (× {@link AGENT_RUN_INSIGHTS_FIXED_POINT_SCALE}), shares in basis points —
+ *    so no float ever reaches the output.
  *
- * ## Fail-closed reading
- * The history store treats a stored receipt as opaque data — it only proves the
- * row is bounded plain JSON carrying a version string. Every field this module
- * relies on is therefore re-validated here against the receipt's own closed
- * grammars. An entry that fails any check is **counted and excluded**
- * ({@link AgentRunInsightsV1.excludedEntries}); it is never repaired, guessed
- * at, or silently dropped. Entries beyond the store's retention cap are counted
- * separately ({@link AgentRunInsightsV1.ignoredBeyondCap}).
- *
- * ## Determinism and bounds
- * Analyzed runs are ordered oldest→newest by `endedAt` with an `id` tiebreak,
- * so identical entries in any order produce an identical frozen result. Every
- * ranked list has an explicit tie-break on its code. All arithmetic is integer:
- * means and medians are fixed-point (× {@link AGENT_RUN_INSIGHTS_FIXED_POINT_SCALE})
- * and shares are basis points, so no float ever reaches the output.
+ * Every ranked list in this module has an explicit tie-break on its code.
  *
  * ## Observations
  * {@link AgentRunInsightsV1.observations} is a closed, enum-driven set of

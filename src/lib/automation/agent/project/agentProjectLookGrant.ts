@@ -1,7 +1,8 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 
 /**
- * CR9 § 3B — the counted grant, and everything it deliberately is not.
+ * CR9 (`.codex/cr9-do-this-to-the-rest.md` § 3B) — the counted grant, and
+ * everything it deliberately is not.
  *
  * ADR 0075 Decision 2 says keeping the canary grants nothing beyond the canary,
  * and that a second explicit press grants exactly the displayed count. This

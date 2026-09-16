@@ -13,8 +13,8 @@
  * and asserts zero touches, so a single stray edge back into this module graph
  * would break it.
  *
- * Pure and synchronous: no DOM, no storage, no I/O, no wall clock. The
- * `localStorage` channel lives in `agentOperationPolicyStore.ts`.
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock. The `localStorage`
+ * channel lives in `agentOperationPolicyStore.ts`.
  */
 import { isPlainRecord } from '@/lib/automation/guards';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';

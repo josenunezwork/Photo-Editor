@@ -14,12 +14,11 @@
  * stands.
  *
  * ## `localStorage`, not IndexedDB — key `gimpshop:agentBriefInbox`
- * Per the ADR 0014 precedent (`agentOperationPolicyStore.ts`) and ADR 0058
- * decision 4 (`agentAssignmentStore.ts`): `isGimpshopKey` in
- * `src/lib/hosted/localPrivacy.ts` matches every key starting `gimpshop:`, so
  * Erase Local Data covers the inbox with **zero edits** to any file outside
- * this lane, and cleanup cannot be forgotten the way a hand-maintained
- * `PRIVATE_DATABASES` append can. Goal text is local-only and never uploaded:
+ * this lane — ADR 0014 § "Storage: `localStorage`, and why that choice is the
+ * erase-path argument" and ADR 0058 decision 4, precedents
+ * `agentOperationPolicyStore.ts` and `agentAssignmentStore.ts`. Goal text is
+ * local-only and never uploaded:
  * this key is client-only browser storage with no reachable upload path, and
  * a brief's text reaches a provider only after it lands in the goal composer
  * and travels the ordinary, unchanged goal path.

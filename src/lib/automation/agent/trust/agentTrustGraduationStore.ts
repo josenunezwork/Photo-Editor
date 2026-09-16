@@ -2,13 +2,11 @@
  * AX24 trust-graduation persistence — the only module in this lane that
  * touches a storage API.
  *
- * `localStorage`, not IndexedDB, and the reason is the local erase path:
- * `isGimpshopKey` in `src/lib/hosted/localPrivacy.ts` matches every key
- * starting `gimpshop:` or `gimpshop.`, so Erase Local Data covers this
- * memory with zero edits to a file outside this lane. An IndexedDB store
- * would instead require appending a name to the hand-maintained
- * `PRIVATE_DATABASES` list. The document is at most one bounded suppression
- * row per operation class; it does not need a database.
+ * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, so Erase
+ * Local Data covers this memory with no edit outside this lane —
+ * ADR 0014 § "Storage: `localStorage`, and why that choice is the erase-path
+ * argument", precedent `agentOperationPolicyStore.ts`. The document is at most one
+ * bounded suppression row per operation class; it does not need a database.
  *
  * What is stored is the DOWN-PATH ONLY (ADR 0065): durable, expiring
  * "do not offer this class" records. No session allowlist grant, no

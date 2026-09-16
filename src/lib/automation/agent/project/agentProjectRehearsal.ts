@@ -1,6 +1,6 @@
 /**
- * CR9 § 3C — the rehearsal derivation, and why it is an adapter rather than a
- * second implementation.
+ * CR9 (`.codex/cr9-do-this-to-the-rest.md` § 3C) — the rehearsal derivation, and
+ * why it is an adapter rather than a second implementation.
  *
  * A rehearsal tile has to answer one question honestly: what will this kept
  * look do to that photo? The only way to answer it without lying is to build

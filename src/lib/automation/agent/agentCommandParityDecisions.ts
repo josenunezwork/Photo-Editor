@@ -1,37 +1,27 @@
 /**
- * Recorded exposure decisions for every pinned editor command (IMP18 Lane A).
- *
- * ## What this file is
+ * Recorded exposure decisions for every pinned editor command.
  *
  * A decision record, not an authority grant. Writing `tier: 'agent-run'` here
  * makes nothing reachable: the parser, the execution policy, and the tool
- * surface never read this module. `scripts/check-agent-parity.ts` reads the
- * tree and compares it against these tables, so the gate reads the code and the
- * code never reads the gate. Nothing under an execution path may import this
- * file.
- *
- * It exists because IMP16 shipped eleven new pinned commands, ten of which the
- * Agent Run harness cannot reach and nobody decided that, while the eleventh
- * (`editor.filter.lens-correction`) became reachable *by accident* the moment it
- * was registered with eight scalar params and no seed. Exposure-by-omission and
- * reachability-by-accident are the same bug wearing two hats; a blank decision
- * is the omission this table exists to end.
+ * surface never read this module. `scripts/check-agent-parity.ts` reads the tree
+ * and compares it against these tables, so the gate reads the code and the code
+ * never reads the gate; nothing under an execution path may import this file.
+ * Every pinned command needs a row, because a command with no row is
+ * indistinguishable from one nobody considered, and a command registered with
+ * scalar params and no seed can become agent-reachable without anyone deciding
+ * it should be — `.codex/imp18-a-parity-gate.md` has the case that produced this
+ * table.
  *
  * ## What "reachable" means here (read this before adding a row)
- *
- * **Reachability means the Agent Run typed tool surface can cause this
- * command's effect.** That surface is `AGENT_TOOL_NAMES`
- * (`agentRunProtocol.ts`), which holds sixteen tools.
- *
- * It explicitly does **not** include the generic `run-editor-command` on the
+ * **Reachability means the Agent Run typed tool surface — `AGENT_TOOL_NAMES` in
+ * `agentRunProtocol.ts`, sixteen tools — can cause this command's effect.** It
+ * explicitly does **not** include the generic `run-editor-command` on the
  * Automation-panel bridge (`recipe/commands.ts`, dispatched in
- * `automationMutationExecutor.ts`). That bridge is a human-visible Automation
- * panel inbox, not a provider tool, and it is not in `AGENT_TOOL_NAMES`. If
- * reachability were defined to include it, every pinned id would be "reachable"
- * and this table would measure nothing.
+ * `automationMutationExecutor.ts`): that bridge is a human-visible panel inbox,
+ * not a provider tool. If reachability included it, every pinned id would be
+ * "reachable" and this table would measure nothing.
  *
  * ## Honesty about the two directions
- *
  * - **registry -> command is mechanical.** The gate proves every member of
  *   every agent registry is either claimed by a reachability row or excused in
  *   `AGENT_OPS_WITHOUT_MENU_COMMANDS_V1`. A new agent op cannot land without
@@ -46,7 +36,6 @@
  *   exact bug this file exists to catch.
  *
  * ## Changing a tier
- *
  * A promotion is a **one-line data change** here plus, when the command becomes
  * reachable, one line in `AGENT_COMMAND_REACHABILITY_V1`. Keep it that way: the
  * entries are one per line and ordered by id exactly as the pin is ordered, so a

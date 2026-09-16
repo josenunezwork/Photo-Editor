@@ -15,54 +15,32 @@ import {
  * Checkpoints are indices into the existing ledger, not new snapshots: for a
  * proven ledger `m[0…N-1]`, checkpoint `i ∈ [0…N-1]` is "the document after the
  * first `i` mutations" and costs `N - i` presses. `i = 0` is the whole-run
- * rollback this module shipped in IMP15 lane A, and it is literally the same
- * code path — `planAgentRunRollbackV1(input)` is `planAgentRunRewindV1(input, 0)`
- * and its output is unchanged. `i = N` is the current state and refuses rather
- * than plan a zero-step no-op.
+ * rollback, on literally the same code path — `planAgentRunRollbackV1(input)` is
+ * `planAgentRunRewindV1(input, 0)`. `i = N` is the current state and refuses
+ * rather than plan a zero-step no-op.
  *
- * This module is DOM-free, React-free, store-free, and I/O-free. It consumes
- * only plain data the workspace derives from the same bounded journal the run
- * receipt is built from, plus the document identity fence the workspace
- * witnesses at each proven commit (mirroring the epoch/generation identity
- * notions of `agentProcedureDocumentEpochV2.ts` and the exact-object fences of
- * `agentMutationCheckpoint.ts`). Every uncertain state resolves to a coded
- * refusal from the closed vocabulary below — never a guess, never a repair.
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock. It
+ * consumes only plain data the workspace derives from the same bounded journal
+ * the run receipt is built from, plus the document identity fence the workspace
+ * witnesses at each proven commit (the epoch/generation notions of
+ * `agentProcedureDocumentEpochV2.ts`, the exact-object fences of
+ * `agentMutationCheckpoint.ts`). The live proof stays in component memory: the
+ * document object, the epoch snapshot, and the native History stack are not
+ * serializable. `agentRunRewindLedger.ts` owns what a row may hold and what it
+ * may never hold; a rehydrated proof is deliberately WEAKER than a witnessed
+ * one, is typed as such, and is never silently upgraded.
  *
- * ## What is persisted, and what is not (IMP18 lane D)
- * The live rewind proof still lives in in-tab component memory: the exact
- * document object, the epoch snapshot, and the native History stack are never
- * serializable. What IS persisted, in the local-only IndexedDB run-history row
- * and nowhere else (`agentRunRewindLedger.ts` owns the codec), is exactly:
- * a per-page-session nonce; the run's bounded document id; the integer
- * publication generation returned by `agentRunDocumentGeneration`; per
- * checkpoint an action id, a closed-vocabulary tool name, two revision
- * integers, and a locally minted `agent-history-<n>` command id; the undo-stack
- * depth observed after the run's first proven mutation; and the index this run
- * has already been rewound to.
- *
- * Nothing else. **Not** persisted: goal text, pixels, layer or file paths,
- * command labels, provider output, `intent`, `expectation`, receipts, or any
- * document object. Nothing here is placed in a provider request, a companion
- * POST, any fetch, or `AgentRunReceiptV1` — receipt redaction is untouched, and
- * no plan or outcome carries goal text, identifiers beyond the journal's
- * existing bounded fields, paths, pixels, or model narration.
- *
- * A rehydrated proof is deliberately WEAKER than a witnessed one and is typed
- * as such: it cannot compare object identity, so it stands on page-session
- * equality, generation equality, revision equality, and minted-command-id
- * equality instead. It is never silently upgraded to a witnessed proof.
- *
- * Deliberately out of scope (refuse rather than approximate):
+ * Every uncertain state resolves to a coded refusal from the closed vocabulary
+ * below — never a guess, never a repair. Refused rather than approximated:
  * - **cross-document rewind** — a different document id refuses outright;
- * - **rewind across a page reload** — `Command` is a closure over GPU
- *   resources and is never serialized, so a reloaded page has an empty undo
- *   stack and an empty command-id map; the persisted ledger refuses with
- *   `checkpoint-ledger-foreign-session` (new page session) or
- *   `checkpoint-ledger-unproven` (no live command matches), never acts;
- * - **rewind of a run whose native commands have left History** —
- *   `history-shallower-than-run`, unchanged;
- * - **rewind that would eat a foreign command** — anything committed after the
- *   run's last proven mutation still refuses the whole offer with
+ * - **rewind across a page reload** — `Command` is a closure over GPU resources
+ *   and is never serialized, so a reloaded page has an empty undo stack and an
+ *   empty command-id map; the ledger refuses with
+ *   `checkpoint-ledger-foreign-session` or `checkpoint-ledger-unproven`;
+ * - **a run whose native commands have left History** —
+ *   `history-shallower-than-run`;
+ * - **a rewind that would eat a foreign command** — anything committed after
+ *   the run's last proven mutation refuses the whole offer with
  *   `foreign-commands-after-run`, at every index including partial ones;
  * - **any capture, snapshot, or copy of pixels** — rewind adds no new bytes to
  *   the document model; it only presses native Undo.
@@ -203,8 +181,7 @@ export interface AgentRunRollbackInputV1 {
  * `mutationCount` and `actionIds` describe exactly the proven mutations this
  * plan would remove — the ledger suffix above the target checkpoint — so the
  * confirmation copy can never overstate what a press does. At checkpoint `0`
- * that suffix is the whole run, so the whole-run rollback plan is byte-for-byte
- * what it was before IMP18 lane D. The plan carries no checkpoint index: the
+ * that suffix is the whole run. The plan carries no checkpoint index: the
  * caller holds the index it asked for and the executing port re-plans with that
  * same index, so a plan can never be executed at a different granularity than
  * the one it was reviewed at.

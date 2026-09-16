@@ -129,7 +129,7 @@ export function deriveAgentRunMutationAccountingV1(
         candidateRevisionAfter === entry.revisionBefore &&
         candidateTurn === entry.turn;
       if (paired) {
-        // §0: an exact system-proven repair revert is not itself authority.
+        // An exact system-proven repair revert is not itself authority.
         mutationAuthorityCurrent -= 1;
         provenRepairReverts += 1;
         // ADR 0026 separately caps returning the failed attempt's unit.

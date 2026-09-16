@@ -2,12 +2,10 @@
  * AX27 taste-ledger persistence — the only module in this lane that touches a
  * storage API.
  *
- * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, per the
- * ADR 0014 precedent (`agentOperationPolicyStore.ts:1-15`): `isGimpshopKey`
- * in `src/lib/hosted/localPrivacy.ts:29-31` matches every key starting
- * `gimpshop:`, so Erase Local Data covers this ledger with zero edits to a
- * file outside this lane, and the cleanup cannot be forgotten the way a
- * hand-maintained `PRIVATE_DATABASES` append can. The document is at most 23
+ * `localStorage` under one `gimpshop:`-prefixed key, not IndexedDB, so Erase
+ * Local Data covers this ledger with no edit outside this lane —
+ * ADR 0014 § "Storage: `localStorage`, and why that choice is the erase-path
+ * argument", precedent `agentOperationPolicyStore.ts`. The document is at most 23
  * rows of five small integers; it does not need a database.
  *
  * ## What is stored, and what never is
@@ -547,7 +545,8 @@ export function inspectAgentTasteLedgerV2(
 }
 
 // ---------------------------------------------------------------------------
-// CR4 § 3.11 — the serialized adapter for the ledger's FIRST production writer
+// The serialized adapter for the ledger's FIRST production writer
+// (`.codex/cr4-undo-is-the-consent.md` § 3.11)
 //
 // Every V1/V2 entry point above is a same-realm read-modify-write over one
 // `localStorage` key. That was safe while nothing wrote it: the ledger had no
@@ -629,7 +628,8 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
  * position, orders nothing, and stores no free text about a person.
  *
  * The caller owes the precondition this cannot check: exactly one call per
- * settled verdict on an exact marked command (§ 3.11's state machine). Never
+ * settled verdict on an exact marked command (`.codex/cr4-undo-is-the-consent.md`
+ * § 3.11's state machine). Never
  * throws; every non-recorded outcome is a code.
  */
 export async function recordAgentTasteVerdictSerializedV2(

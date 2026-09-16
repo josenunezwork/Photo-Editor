@@ -10,7 +10,8 @@ import type {
 
 export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 });
 /**
- * CP0 §35 as amended (R101/R102): eight clauses in one submission plus up to eight unmet clauses
+ * `.codex/cp0-contracts-and-decisions.md` § 35 as amended (R101/R102): eight clauses in one submission
+ * plus up to eight unmet clauses
  * carried from earlier submissions, retained until explicitly withdrawn. This is the bound of the
  * brief's canonical clause LIST; every projection that reads that list shares it, so none can stop
  * at the per-submission eight and erase dispositions a legitimate brief really has (R111).
@@ -136,7 +137,8 @@ function brief(value: unknown): boolean {
     || !id(value.assignmentId) || !text(value.originalText, 2000) || !integer(value.intentRevision) || !oneOf(value.involvement, 'guide|collaborate|finish-draft')
     // CP0 §35 / R101: the canonical eight-clause budget is a semantic limit on ONE submission,
     // spent in `intentCompiler`. Clauses carried in from earlier submissions stay listed with
-    // their unmet state (CP1 §5) and have their own eight-clause budget there, so the stored list
+    // their unmet state (`.codex/cp1-ask-experience.md` § 5) and have their own eight-clause budget
+    // there, so the stored list
     // holds both. The per-submission limit is unchanged; this is storage, not a wider request.
     || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1, item => {
       if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod', 'contextDependencies') || !id(item.clauseId) || !text(item.wording, 2000)
