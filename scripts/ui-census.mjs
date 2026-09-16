@@ -593,7 +593,10 @@ async function openNarrowPanelSheet(page) {
 async function closeNarrowPanelSheet(page) {
   const close = page.getByRole('button', { name: /^Close .+ drawer$/ }).first();
   if (await close.count()) {
-    await close.click({ timeout: 5_000 }).catch(() => {});
+    await close.click({ timeout: 5_000 }).catch(() => {
+      /* A click that misses is not a failure: the Escape fallback below is the real close, and
+         the assert after it is the proof. */
+    });
     await page.waitForTimeout(400);
   }
   if (await page.locator(NARROW_SHEET_OPEN).count()) {
