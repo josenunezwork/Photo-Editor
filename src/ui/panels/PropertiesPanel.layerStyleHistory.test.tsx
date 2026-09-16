@@ -117,7 +117,7 @@ function renderInspectorWithDropShadow(): void {
     </CanvasActionsProvider>,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 styles' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 style' }));
   act(() => {
     useEditorStore.getState().clearHistory();
   });

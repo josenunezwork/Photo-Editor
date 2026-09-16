@@ -1,4 +1,5 @@
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * AX12 — the away digest: a catch-up over the run's own bounded journal.
@@ -117,7 +118,7 @@ export function agentRunAwayDigestV1(
   // rendered claim cannot disagree.
   if (truncated)
     lines.push(
-      `This catch-up reads the run's bounded journal, which holds only the most recent ${input.journalCapacity} steps; older steps have left it.`,
+      `This catch-up reads the run's bounded journal, which holds only the most recent ${countNoun(input.journalCapacity, 'step')}; older steps have left it.`,
     );
 
   return Object.freeze({

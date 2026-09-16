@@ -46,7 +46,7 @@ import {
   type TextRunStyle,
 } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Format Contracts and Capability  — Limits, warnings, assets, contexts, and blend mappings define one PSD interchange surface.
@@ -1738,7 +1738,7 @@ function reportEffectImportLosses(
   }
 
   if (imported >= MAX_IMPORTED_STYLES_PER_LAYER) {
-    addWarning(warnings, 'effect-count-truncated', `"${layer.name}" carries more than ${MAX_IMPORTED_STYLES_PER_LAYER.toString()} effects; the rest were dropped.`, 'lossy', layer);
+    addWarning(warnings, 'effect-count-truncated', `"${layer.name}" carries more than ${countNoun(MAX_IMPORTED_STYLES_PER_LAYER, 'effect')}; the rest were dropped.`, 'lossy', layer);
   }
 }
 

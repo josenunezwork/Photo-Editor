@@ -15,6 +15,7 @@ import {
   type LocalFontFaceMetadata,
 } from '@/lib/shell/fontCatalog';
 import { SearchInput } from '@/ui/primitives';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 interface FontBrowserProps {
   disabled?: boolean;
@@ -162,7 +163,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
             className="h-8"
             clearLabel="Clear font search"
             countLabel={filteredCatalog.length.toString() + '/' + catalog.length.toString()}
-            countTooltip={filteredCatalog.length.toString() + ' of ' + catalog.length.toString() + ' font families visible'}
+            countTooltip={filteredCatalog.length.toString() + ' of ' + countNoun(catalog.length, 'font family', 'font families') + ' visible'}
             label="Search font families"
             onChange={setQuery}
             onClear={() => setQuery('')}

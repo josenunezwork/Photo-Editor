@@ -182,7 +182,7 @@ import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 /*
   CR6 — the transient marks layer. Both modules are agent-agnostic by
   construction: geometry, a painter and focusable pin buttons, with no import
@@ -9005,7 +9005,7 @@ export function CanvasView() {
 
     if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
       showToast(
-        'Merging ' + summary.layerIds.length.toString() + ' layers at '
+        'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
         + dimensionText(currentDocument.width, currentDocument.height)
         + ' needs about ' + formatBytes(workingSetBytes)
         + ' of memory. Select fewer layers or scale the image down.',
@@ -9086,7 +9086,7 @@ export function CanvasView() {
           { selectedLayerIdsAfter: [mergedLayer.id] },
         );
         showToast(
-          summary.historyLabel + ' of ' + summary.layerIds.length.toString() + ' layers',
+          summary.historyLabel + ' of ' + countNoun(summary.layerIds.length, 'layer'),
           'success',
         );
       });
@@ -9646,7 +9646,7 @@ export function CanvasView() {
     ? 'Soloing ' + effectSoloPreviewState.nodeLabel
       + (effectSoloPreviewState.targetWasEnabled ? '' : ' · temporarily enabled')
       + (compareEffectsEnabled ? ' · After side' : '')
-      + ' · 1 of ' + effectSoloPreviewState.totalNodeCount.toString() + ' effects'
+      + ' · 1 of ' + countNoun(effectSoloPreviewState.totalNodeCount, 'effect')
     : '';
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)

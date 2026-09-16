@@ -51,7 +51,7 @@ import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, Too
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
 
@@ -1356,7 +1356,7 @@ export function ExportDialog({
                   <div className="truncate text-[11px] text-secondary">
                     {downloadTargets.length === 1
                       ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
-                      : downloadTargets.length.toString() + ' files with responsive suffixes'}
+                      : countNoun(downloadTargets.length, 'file') + ' with responsive suffixes'}
                   </div>
                   {exportBatchProgress ? (
                     <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-input">
@@ -1421,7 +1421,7 @@ export function ExportDialog({
                   {exporting
                     ? exportEncodingLabel
                     : downloadTargets.length > 1
-                      ? 'Export ' + downloadTargets.length.toString() + ' files'
+                      ? 'Export ' + countNoun(downloadTargets.length, 'file')
                       : 'Export file'}
                 </button>
               </div>

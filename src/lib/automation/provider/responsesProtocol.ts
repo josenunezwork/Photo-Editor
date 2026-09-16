@@ -24,7 +24,7 @@ import {
 // re-exported from here — a re-export would let a precached consumer pull this
 // whole graph back into install precache while every byte fence stayed green.
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
-import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const OPENAI_AUTOMATION_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 export const OPENAI_AUTOMATION_MIN_MAX_OUTPUT_TOKENS = 256;
 export const OPENAI_AUTOMATION_MAX_MAX_OUTPUT_TOKENS = 4096;
@@ -967,7 +967,7 @@ function functionOutputItem(call: OpenAiAutomationFunctionCall, result: unknown)
 }
 
 function pluralize(count: number, singular: string, plural: string): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
+  return countNoun(count, singular, plural);
 }
 
 function planningToolResult(toolCall: AutomationToolCallAdapterResult): Record<string, unknown> {

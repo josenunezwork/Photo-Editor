@@ -19,6 +19,7 @@ import {
   agentRunTransferDetailsCopyV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { IntakeDisclosure } from '@/ui/automation/agentRun/workspace/intakeDisclosure';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * A budget row: the same numbers as before, plus a bar so "how much is left" is
@@ -185,8 +186,8 @@ export function AgentRunSettingsDisclosure({
                     'interactive-s',
                     'Interactive S',
                     planAllowanceActive
-                      ? `Current approved plan · ${budget.maxTurns} turns, ${budget.maxMutations} edits, ${budget.maxVisualObservations} views · listed steps only`
-                      : `Standard run · ${AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns, ${AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits, ${AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations} views · review after every edit`,
+                      ? `Current approved plan · ${countNoun(budget.maxTurns, 'turn')}, ${countNoun(budget.maxMutations, 'edit')}, ${countNoun(budget.maxVisualObservations, 'view')} · listed steps only`
+                      : `Standard run · ${countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns, 'turn')}, ${countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxMutations, 'edit')}, ${countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations, 'view')} · review after every edit`,
                   ],
                   [
                     'procedure-m',

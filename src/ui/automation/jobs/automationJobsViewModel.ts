@@ -9,6 +9,7 @@ import {
 import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBatchPlan';
 import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import type { LibraryProject } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface AutomationJobProgress {
   completed: number;
@@ -223,7 +224,7 @@ function missionScopeRuleSummary(
     `Order: ${missionScopeOrderLabel(scope.criteria.order)}.`,
     scope.criteria.take === null
       ? 'Maximum: all matching local candidates.'
-      : `Maximum: ${scope.criteria.take} matches.`,
+      : `Maximum: ${countNoun(scope.criteria.take, 'match', 'matches')}.`,
   ]);
 }
 

@@ -4,6 +4,7 @@ import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * Count cap on open document tabs.
@@ -194,7 +195,7 @@ export function canAddDocumentTab(tabs: readonly DocumentTabSession[]): boolean 
 }
 
 export function documentTabLimitMessage(): string {
-  return `Up to ${MAX_DOCUMENT_TABS.toString()} documents can stay open at once. Save and close a tab before opening another.`;
+  return `Up to ${countNoun(MAX_DOCUMENT_TABS, 'document')} can stay open at once. Save and close a tab before opening another.`;
 }
 
 export function nextDocumentTabIdAfterClose(tabs: readonly DocumentTabSession[], closingId: string): string | null {

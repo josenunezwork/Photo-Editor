@@ -126,6 +126,7 @@ import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type L
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { countNoun } from '@/lib/shell/copyFormat';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — Agent Run, export, and palette code stay lazy while preload failures remain recoverable.
@@ -909,7 +910,7 @@ export function MenuBar() {
     return {
       ...summary,
       body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
-        + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
+        + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
         + '? This can be undone from History.',
       confirmLabel: 'Delete Layers',
       title: 'Delete Selected Layers',

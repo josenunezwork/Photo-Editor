@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 type ProcedureRoleBindingLayerTypeV2 = 'raster' | 'text' | 'group' | 'adjustment';
 const CANDIDATE_TOKEN = /^candidate-(?:[1-9][0-9]{0,2})$/;
@@ -141,10 +142,10 @@ function bindingIssueMessage(issue: BindingIssue): string {
 }
 
 function bindingStatus(bound: number, total: number, stale: boolean, confirmed: boolean, issue: BindingIssue | null): string {
-  if (stale) return `${bound} of ${total} roles bound. Bindings are stale. Choose each layer again before confirming.`;
-  if (confirmed) return `${bound} of ${total} roles bound. Role bindings confirmed.`;
-  if (issue) return `${bound} of ${total} roles bound. ${bindingIssueMessage(issue)}`;
-  return `${bound} of ${total} roles bound. Confirm Role Bindings.`;
+  if (stale) return `${bound} of ${countNoun(total, 'role')} bound. Bindings are stale. Choose each layer again before confirming.`;
+  if (confirmed) return `${bound} of ${countNoun(total, 'role')} bound. Role bindings confirmed.`;
+  if (issue) return `${bound} of ${countNoun(total, 'role')} bound. ${bindingIssueMessage(issue)}`;
+  return `${bound} of ${countNoun(total, 'role')} bound. Confirm Role Bindings.`;
 }
 
 /**

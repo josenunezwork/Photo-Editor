@@ -93,6 +93,7 @@ import { TooltipIconButton } from '@/ui/primitives';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -833,7 +834,7 @@ export function AutomationPanel() {
         text: automationBatchReportMarkdown(result),
         title: selectedRecipe.name + ' Batch',
       });
-      actions.showToast('Ran ' + selectedRecipe.name + ' on ' + batchFiles.length.toString() + ' files', 'success');
+      actions.showToast('Ran ' + selectedRecipe.name + ' on ' + countNoun(batchFiles.length, 'file'), 'success');
     } catch (error) {
       actions.showToast(errorMessage(error, 'Batch automation failed.'), 'error');
     } finally {
@@ -2009,12 +2010,12 @@ export function AutomationPanel() {
     }
 
     const message = 'Self-test passed: '
-      + AUTOMATION_BROWSER_API_METHODS.length.toString()
-      + ' methods, '
-      + AUTOMATION_EVENT_COMMANDS.length.toString()
-      + ' commands, '
-      + recipes.length.toString()
-      + ' recipes.';
+      + countNoun(AUTOMATION_BROWSER_API_METHODS.length, 'method')
+      + ', '
+      + countNoun(AUTOMATION_EVENT_COMMANDS.length, 'command')
+      + ', '
+      + countNoun(recipes.length, 'recipe')
+      + '.';
 
     setBridgeSelfTestResult(message);
     actions?.showToast('Automation bridge self-test passed', 'success');

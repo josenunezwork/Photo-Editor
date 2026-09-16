@@ -73,7 +73,7 @@ describe('Content-Aware Scale notifications', () => {
     expect(within(polite).getByText(contentAwareScaleCancelledMessage)).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain(contentAwareScalePublicationFailedMessage);
 
-    const bell = screen.getByRole('button', { name: 'Recent notifications, 3 total, 1 errors' });
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 3 total, 1 error' });
     await user.click(bell);
     expect(screen.getByRole('region', { name: 'Recent notifications' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Dismiss notification: ' + contentAwareScaleSuccessMessage(1600, 1200) }));

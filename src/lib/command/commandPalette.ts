@@ -6,6 +6,7 @@ import {
   type MatchRange,
   type PaletteCommand,
 } from '@/lib/command/commandPaletteCore';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export {
   commandPaletteLauncherMeta,
@@ -103,7 +104,7 @@ const RECENCY_BONUS_MIN = 0.4;
 const RECENCY_BONUS_STEP = 0.2;
 
 function pluralize(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
+  return countNoun(count, singular, plural);
 }
 
 const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [

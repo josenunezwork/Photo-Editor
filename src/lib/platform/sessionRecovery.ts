@@ -25,6 +25,7 @@ import {
   type TileDocumentRecord,
   type TileDocumentResourceSave,
 } from './tileStore';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface SessionRecoveryMeta {
   name: string;
@@ -682,7 +683,7 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
 /** Human summary of a recoverable session, e.g. "Untitled · 1600 × 1000 · 7 layers". */
 export function recoverySummary(meta: SessionRecoveryMeta): string {
   const name = meta.name.trim() || 'Untitled';
-  const layers = meta.layerCount === 1 ? '1 layer' : meta.layerCount.toString() + ' layers';
+  const layers = countNoun(meta.layerCount, 'layer');
 
   return name + ' · ' + meta.width.toString() + ' × ' + meta.height.toString() + ' · ' + layers;
 }

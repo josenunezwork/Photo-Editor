@@ -43,6 +43,7 @@ import {
 } from '@/lib/shell/favoriteCommands';
 import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { Tooltip } from '@/ui/primitives';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -864,7 +865,7 @@ export function CommandPalette({
               ) : null}
               <span className="numeric text-right">
                 {showContextualHome
-                  ? 'Type to search ' + commands.length.toString() + ' commands · Esc'
+                  ? 'Type to search ' + countNoun(commands.length, 'command') + ' · Esc'
                   : footerMeta.resultSummary + ' · ' + footerKeyStrip}
               </span>
             </span>

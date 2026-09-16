@@ -617,7 +617,7 @@ describe('LayersPanel document and row presentation', () => {
     }));
     renderPanel();
 
-    const status = screen.getByLabelText('Layer stack status: 4/5 visible, 1 hidden, 1 groups, 1 text layers');
+    const status = screen.getByLabelText('Layer stack status: 4/5 visible, 1 hidden, 1 group, 1 text layer');
     expect(status.textContent).toContain('4/5');
     expect(status.textContent).toContain('1');
   });

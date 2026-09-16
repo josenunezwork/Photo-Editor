@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const ACTIVITY_COPY = {
   restoreMetadata: 'Saved Version Restore', restoreOnly: 'Only this restore record is available; the original series outcomes are unavailable.',
   title: 'Activity', empty: 'No assignments or saved jobs to review.',
@@ -13,7 +15,7 @@ export const ACTIVITY_COPY = {
   noPublication: 'No saved-version receipt', unchanged: 'Unchanged recommendation',
 } as const;
 export function activityProgressCopy(completed: number, total: number): string {
-  return `${completed} of ${total} targets settled`;
+  return `${completed} of ${countNoun(total, 'target')} settled`;
 }
 export function activityOutcomeCopy(saved: number, uncertain: number, notStarted: number, skipped: number): string {
   return `${saved} saved · ${uncertain} unconfirmed · ${notStarted} not started · ${skipped} skipped`;

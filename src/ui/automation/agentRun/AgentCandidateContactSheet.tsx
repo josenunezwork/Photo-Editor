@@ -9,6 +9,7 @@ import {
   type ProposalStrengthVariantEntryV1,
 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { ProposalPlanRelation } from '@/ui/automation/agentRun/workspace/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface AgentCandidateContactSheetProps {
   readonly session: ActiveLayerOpacityCandidateSession;
@@ -135,7 +136,7 @@ function optionSummary(variant: ProposalStrengthVariantEntryV1): string {
     .slice(0, 2)
     .map((value) => `${value.label} ${exactValue(value)}`);
   const remaining = variant.exactValues.length - visible.length;
-  return `${visible.join(' · ')}${remaining > 0 ? ` · +${remaining} settings` : ''}`;
+  return `${visible.join(' · ')}${remaining > 0 ? ` · +${countNoun(remaining, 'setting')}` : ''}`;
 }
 
 /**

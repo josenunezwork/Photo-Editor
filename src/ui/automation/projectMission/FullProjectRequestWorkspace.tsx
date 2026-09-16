@@ -152,6 +152,7 @@ import {
   fullProjectRequestTreatmentHandoffSourceLabel,
   fullProjectRequestVisualMode,
 } from './fullProjectRequestModel';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Target Eligibility              — Mission target and pending-review contracts stay beside the project filters they constrain.
@@ -3808,7 +3809,7 @@ export function FullProjectRequestWorkspace({
                   >
                     {reviewerUnreviewedCount === 0
                       ? 'All items are assessed. Annotations remain advisory.'
-                      : `${reviewerDecisionSummary?.assessedCount ?? 0} of ${reviewerSession.subjects.length} items assessed`}
+                      : `${reviewerDecisionSummary?.assessedCount ?? 0} of ${countNoun(reviewerSession.subjects.length, 'item')} assessed`}
                   </p>
                   <button
                     className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45"

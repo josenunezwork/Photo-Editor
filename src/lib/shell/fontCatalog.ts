@@ -1,3 +1,5 @@
+import { countNoun } from './copyFormat';
+
 export const FONT_CATALOG_GROUP_ORDER = [
   'current',
   'recommended',
@@ -588,9 +590,7 @@ export async function discoverLocalFonts(
     return {
       status: 'loaded',
       faces,
-      message: familyCount === 1
-        ? 'Loaded 1 local font family.'
-        : 'Loaded ' + familyCount.toString() + ' local font families.',
+      message: 'Loaded ' + countNoun(familyCount, 'local font family', 'local font families') + '.',
     };
   } catch (error) {
     const name = errorName(error);

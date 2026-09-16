@@ -1,6 +1,7 @@
 import type { EditorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { commandSearchLauncherCopy } from '@/lib/shell/askEntryCopy';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * The small, eager command-palette seam. MenuBar and Project Hub need these
@@ -98,7 +99,7 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 }
 
 function pluralize(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
+  return countNoun(count, singular, plural);
 }
 
 export function commandPaletteLauncherMeta(totalCommands: number, shortcut: string, _mode: ExperienceMode = 'pro'): PaletteLauncherMeta {

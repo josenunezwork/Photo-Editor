@@ -5,6 +5,8 @@
  * attachment pixels never enter an Agent Run request in this lane.
  */
 
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const MAX_AGENT_BRIEF_ATTACHMENTS_V1 = 4;
 export const MAX_AGENT_BRIEF_ATTACHMENT_SOURCE_BYTES_V1 = 8 * 1024 * 1024;
 export const MAX_AGENT_BRIEF_ATTACHMENT_DECODED_BYTES_V1 = 8 * 1024 * 1024;
@@ -148,7 +150,7 @@ export function agentBriefAttachmentBudgetLabelV1(
 ): string {
   const ledger = agentBriefAttachmentBudgetLedgerV1(attachments);
   return (
-    `${ledger.attachmentCount.toString()}/${MAX_AGENT_BRIEF_ATTACHMENTS_V1.toString()} attachments` +
+    `${ledger.attachmentCount.toString()}/${countNoun(MAX_AGENT_BRIEF_ATTACHMENTS_V1, 'attachment')}` +
     ` · ${mib(ledger.sourceByteLength)}/8.00 MiB source` +
     ` · ${mib(ledger.decodedByteLength)}/8.00 MiB decoded`
   );

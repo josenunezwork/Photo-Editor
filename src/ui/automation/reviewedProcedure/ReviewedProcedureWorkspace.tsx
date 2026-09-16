@@ -93,6 +93,7 @@ import { ProcedureRoleBindingsV2 } from './ProcedureRoleBindingsV2';
 import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
 import { joinReviewedProcedureArray, mapReviewedProcedureArray } from './reviewedProcedureArrays';
 import { ProcedureSkillLibraryPanel } from './ProcedureSkillLibraryPanel';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Outcome and Execution Contracts — Skill-outcome projection and execution records define the reviewed procedure boundary.
@@ -2541,7 +2542,7 @@ function ReviewedProcedureWorkspaceV2({
         <h4 className="font-medium text-[var(--text-primary)]">
           Reviewed Steps
         </h4>
-        <p>{`${countReviewedProcedureMutations(procedure.steps)} local mutation${countReviewedProcedureMutations(procedure.steps) === 1 ? '' : 's'} in ${procedure.steps.length} reviewed steps.`}</p>
+        <p>{`${countNoun(countReviewedProcedureMutations(procedure.steps), 'local mutation')} in ${countNoun(procedure.steps.length, 'reviewed step')}.`}</p>
         <ol className="mt-2 list-decimal space-y-2 pl-5">
           {mapReviewedProcedureArray(procedure.steps, (step) => (
             <li className="min-w-0 [overflow-wrap:anywhere]" key={step.id}>

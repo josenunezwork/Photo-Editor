@@ -13,6 +13,7 @@ import { pickCoverThumbnail } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCardProgressCopy } from './projectCardCopy';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
 // keep resolving the swatch map from here; the canonical copy lives in
@@ -75,9 +76,7 @@ export function ProjectCard({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const cover = pickCoverThumbnail(project);
-  const documentLabel = project.documents.length === 1
-    ? '1 document'
-    : project.documents.length.toString() + ' documents';
+  const documentLabel = countNoun(project.documents.length, 'document');
 
   const handleDuplicate = () => {
     void duplicateProject(project.id).then((duplicate) => {

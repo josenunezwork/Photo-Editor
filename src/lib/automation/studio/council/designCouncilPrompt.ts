@@ -66,7 +66,7 @@ import {
   type DesignCouncilPreviewDescriptorV2,
   type DesignCouncilPreviewDispositionV2,
 } from './designCouncilRevision';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export type DesignCouncilSectionIdV2 =
   | 'mandate' | 'brief' | 'kit' | 'references' | 'reply-schema'
@@ -257,7 +257,7 @@ export function buildDesignCouncilCritiqueRequestV2(input: Readonly<{
         ? 'evidenceMetric: must be null — nothing was measured on this candidate.'
         : `evidenceMetric: null, or one of ${metrics.join(', ')} measured on that same element or on the whole`
           + ' composition. A metric that was not measured there is refused.',
-      `At most ${DESIGN_COUNCIL_BUDGETS_V2.maxRevisionItems} items. No prose: this reply is addressed to element ids.`,
+      `At most ${countNoun(DESIGN_COUNCIL_BUDGETS_V2.maxRevisionItems, 'item')}. No prose: this reply is addressed to element ids.`,
     ]),
   ]);
 }

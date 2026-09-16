@@ -92,6 +92,7 @@ import {
   shouldShowNotesCounter,
   shouldShowSourceBadge,
 } from './detailModel';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
@@ -1278,9 +1279,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           data-doc-batch-bar="true"
         >
           <span className="numeric text-[11px] text-muted" data-doc-batch-count="true">
-            {visibleDocuments.length === 1
-              ? '1 document shown'
-              : `${visibleDocuments.length.toString()} documents shown`}
+            {`${countNoun(visibleDocuments.length, 'document')} shown`}
           </span>
           <div className="ml-auto flex items-center gap-1.5">
             <button
@@ -1432,7 +1431,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                   </span>
                   <span className="numeric text-[10px] text-muted">
                     {ref.width.toString()}×{ref.height.toString()} ·{' '}
-                    {ref.layerCount === 1 ? '1 layer' : `${ref.layerCount.toString()} layers`}
+                    {countNoun(ref.layerCount, 'layer')}
                   </span>
                   {captured ? (
                     <span className="numeric truncate text-[10px] text-muted" data-project-doc-captured={ref.id}>
@@ -1449,7 +1448,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                   ) : null}
                   {edits !== null && edits > 0 ? (
                     <span className="text-[10px] text-muted" data-project-doc-edits={ref.id}>
-                      {edits === 1 ? '1 edit since added' : `${edits.toString()} edits since added`}
+                      {`${countNoun(edits, 'edit')} since added`}
                     </span>
                   ) : null}
                   {/* Compact culling controls: five rating stars + a flag toggle.

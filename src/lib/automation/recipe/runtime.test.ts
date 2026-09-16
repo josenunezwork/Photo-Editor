@@ -798,7 +798,7 @@ describe('automation runtime', () => {
     expect(result.exportFiles).toEqual(['Client launch-proof.png', 'Client launch-proof.png']);
     expect(result.files.map((file) => file.name)).toEqual(['first.png', 'second.png']);
     expect(automationBatchReportMarkdown(result)).toContain('- Source files: 2');
-    expect(automationBatchReportMarkdown(result)).toContain('- first.png: 1 steps, 1 exports');
+    expect(automationBatchReportMarkdown(result)).toContain('- first.png: 1 step, 1 export');
     expect(calls.filter((call) => call.startsWith('open:'))).toEqual(['open:first.png', 'open:second.png']);
     expect(lifecycleOptions).toEqual([{ isolateDocument: true }, { isolateDocument: true }]);
   });

@@ -21,6 +21,8 @@
  * the constant or the template rather than quoting the string.
  */
 
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** Handed to `onSubmit` so the queue can report where it is and be stopped between files. */
 export interface ExportBatchControls {
   /** Called with the number of files already written, before each file and once at the end. */
@@ -69,7 +71,7 @@ export function exportBatchEncodingLabel(completed: number, total: number): stri
 
 /** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */
 export function exportBatchSavedSummary(saved: number, total: number): string {
-  return 'Saved ' + saved.toString() + ' of ' + total.toString() + ' files.';
+  return 'Saved ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
 }
 
 /**

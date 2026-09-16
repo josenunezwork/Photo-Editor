@@ -6,7 +6,7 @@ import {
 } from '@/engine/groupCompositing';
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
-import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -388,7 +388,7 @@ function stylesText(layer: Pick<LayerMeta, 'styles'>): string | null {
     return 'styles off';
   }
 
-  return enabledCount === 1 ? '1 style' : enabledCount.toString() + ' styles';
+  return countNoun(enabledCount, 'style');
 }
 
 function groupChildCountText(count: number): string {

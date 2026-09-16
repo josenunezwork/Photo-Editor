@@ -25,6 +25,7 @@ import type {
   ProjectLookRehearsalHostV1,
   ProjectLookRehearsalStateV1,
 } from './agentProjectRehearsalHost';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const REHEARSAL_SHEET_COPY_V1 = Object.freeze({
   heading: 'Rehearsal Sheet',
@@ -39,7 +40,7 @@ export const REHEARSAL_SHEET_COPY_V1 = Object.freeze({
 
 /** `Rehearsed <done> of <total> photos.` */
 export function rehearsalProgressSentenceV1(done: number, total: number): string {
-  return `Rehearsed ${done.toString()} of ${total.toString()} photos.`;
+  return `Rehearsed ${done.toString()} of ${countNoun(total, 'photo')}.`;
 }
 
 /** `Waiting to rehearse “<name>”…` */

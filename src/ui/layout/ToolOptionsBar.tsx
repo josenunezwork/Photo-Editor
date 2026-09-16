@@ -75,6 +75,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
@@ -1266,7 +1267,7 @@ function GradientRampEditor({
     <Popover.Root>
       <Popover.Trigger asChild>
         <button
-          aria-label={`Edit custom gradient with ${normalized.length.toString()} color stops`}
+          aria-label={`Edit custom gradient with ${countNoun(normalized.length, 'color stop')}`}
           className="focus-ring flex h-7 w-28 items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           type="button"
         >

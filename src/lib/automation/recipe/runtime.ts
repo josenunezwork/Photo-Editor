@@ -34,6 +34,7 @@ import {
   materializeLookPresetSnapshotV1,
   type LookPresetSnapshotV1,
 } from '@/lib/automation/project/lookPresetSnapshots';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface AutomationEditorAdapter {
   addTextLayer: (request: AutomationTextLayerStep, authority?: AutomationDocumentMutationAuthority) => void;
@@ -1249,7 +1250,7 @@ export function automationBatchReportMarkdown(result: AutomationBatchRunResult):
   ];
 
   result.files.forEach((file) => {
-    lines.push('- ' + file.name + ': ' + file.result.steps.length.toString() + ' steps, ' + file.result.exportFiles.length.toString() + ' exports');
+    lines.push('- ' + file.name + ': ' + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
   });
 
   if (parameters.length > 0) {
@@ -1284,7 +1285,7 @@ export function automationVariantReportMarkdown(result: AutomationVariantRunResu
   ];
 
   result.variants.forEach((variant) => {
-    lines.push('- ' + variant.name + ': ' + variant.result.steps.length.toString() + ' steps, ' + variant.result.exportFiles.length.toString() + ' exports');
+    lines.push('- ' + variant.name + ': ' + countNoun(variant.result.steps.length, 'step') + ', ' + countNoun(variant.result.exportFiles.length, 'export'));
   });
 
   lines.push('', '## Parameters', '');

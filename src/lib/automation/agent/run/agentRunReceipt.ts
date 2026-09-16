@@ -12,6 +12,7 @@ import {
   type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import { deriveAgentRunMutationAccountingV1 } from './agentRunLimits';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AGENT_RUN_RECEIPT_VERSION = 'agent-run-receipt-v1' as const;
 export const AGENT_RUN_RECEIPT_FILENAME =
@@ -814,7 +815,7 @@ export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
     `- Model: \`${receipt.model}\``,
     `- Profile: \`${receipt.profile}\``,
     `- Run state: \`${receipt.terminal.stage}\` / \`${receipt.terminal.status}\``,
-    `- Counts: ${receipt.counts.turns}/${receipt.budget.maxTurns} turns, ${receipt.counts.provenMutations} proven edits, ${receipt.counts.mutationAuthorityConsumed}/${receipt.budget.maxMutations} mutation-authority units consumed, ${receipt.counts.visualObservations}/${receipt.budget.maxVisualObservations} visual observations`,
+    `- Counts: ${receipt.counts.turns}/${countNoun(receipt.budget.maxTurns, 'turn')}, ${countNoun(receipt.counts.provenMutations, 'proven edit')}, ${receipt.counts.mutationAuthorityConsumed}/${countNoun(receipt.budget.maxMutations, 'mutation-authority unit')} consumed, ${receipt.counts.visualObservations}/${countNoun(receipt.budget.maxVisualObservations, 'visual observation')}`,
     // ADR 0026: reverted attempts are stated even though they cost no net
     // authority. A refund that left no trace in the summary would make a
     // three-attempt run read exactly like a first-try success.

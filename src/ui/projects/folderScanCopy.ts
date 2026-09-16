@@ -1,4 +1,5 @@
 import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * What a folder scan was asked to do, which decides what the notice says
@@ -31,15 +32,15 @@ export function folderScanLimitNotice(
   kind: FolderScanKind,
   cap: number = DIRECTORY_SCAN_MAX_FILES,
 ): string {
-  const count = cap.toString();
+  const count = countNoun(cap, 'image');
   return kind === 'ingest'
-    ? `Added the first ${count} images from that folder. Add the rest in another pass.`
-    : `Opened the first ${count} images from that folder.`;
+    ? `Added the first ${count} from that folder. Add the rest in another pass.`
+    : `Opened the first ${count} from that folder.`;
 }
 
 /** The "Add folder…" tooltip, which states the bound the walk enforces. */
 export function addFolderTooltip(cap: number = DIRECTORY_SCAN_MAX_FILES): string {
-  return `Add up to ${cap.toString()} images from a folder`;
+  return `Add up to ${countNoun(cap, 'image')} from a folder`;
 }
 
 /** The hub's "Import folder" tooltip, which states the same bound. */

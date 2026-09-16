@@ -27,6 +27,7 @@ import type { AgentPresetPlanDisplayValueV1 } from '@/ui/automation/agentRun/pla
 import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
 import type { TimelineEntry } from './types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Stream, policy, and status tables                             — Enum-keyed closed tables the run surfaces read; never model text.
@@ -805,20 +806,20 @@ export function agentRunDirectProviderTransferSentenceV1(
 export function agentRunLocalPlannerConsentSentenceV1(
   budget: AgentRunConsentBudgetCopyV1,
 ): string {
-  return `I approve running the deterministic local planner against this reviewed exact preview for a segment of up to ${budget.maxTurns.toString()} turns and ${budget.maxMutations.toString()} edits. Nothing leaves the browser, and review is required after every edit.`;
+  return `I approve running the deterministic local planner against this reviewed exact preview for a segment of up to ${countNoun(budget.maxTurns, 'turn')} and ${countNoun(budget.maxMutations, 'edit')}. Nothing leaves the browser, and review is required after every edit.`;
 }
 
 export function agentRunHostedConsentSentenceV1(
   budget: AgentRunConsentBudgetCopyV1,
 ): string {
-  return `I approve Interactive S sending this exact preview, the displayed goal text, provider-safe observations, and bounded run progress to Google Gemini through the hosted service for this segment of up to ${budget.maxTurns.toString()} turns and ${budget.maxMutations.toString()} edits. Review is required after every edit.`;
+  return `I approve Interactive S sending this exact preview, the displayed goal text, provider-safe observations, and bounded run progress to Google Gemini through the hosted service for this segment of up to ${countNoun(budget.maxTurns, 'turn')} and ${countNoun(budget.maxMutations, 'edit')}. Review is required after every edit.`;
 }
 
 export function agentRunDirectProviderConsentSentenceV1(
   recipientLabel: string,
   budget: AgentRunConsentBudgetCopyV1,
 ): string {
-  return `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to ${recipientLabel} for this segment of up to ${budget.maxTurns.toString()} turns and ${budget.maxMutations.toString()} edits. Review is required after every edit.`;
+  return `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to ${recipientLabel} for this segment of up to ${countNoun(budget.maxTurns, 'turn')} and ${countNoun(budget.maxMutations, 'edit')}. Review is required after every edit.`;
 }
 
 export const AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY =
@@ -915,14 +916,14 @@ export function agentPlanAllowanceSentenceV1(budget: {
   readonly turnsRemaining: number;
   readonly visualsRemaining: number;
 }): string {
-  return `This approval authorizes ${budget.mutationsRemaining.toString()} ${budget.mutationsRemaining === 1 ? 'listed edit' : 'listed edits'}. The segment has up to ${budget.turnsRemaining.toString()} turns and ${budget.visualsRemaining.toString()} visual checks remaining.`;
+  return `This approval authorizes ${countNoun(budget.mutationsRemaining, 'listed edit')}. The segment has up to ${countNoun(budget.turnsRemaining, 'turn')} and ${countNoun(budget.visualsRemaining, 'visual check')} remaining.`;
 }
 
 export function agentPlanBudgetSentenceV1(budget: {
   readonly mutationSteps: number;
   readonly requiredTurns: number;
 }): string {
-  return `Plan budget: ${budget.requiredTurns.toString()} turns for ${budget.mutationSteps.toString()} ${budget.mutationSteps === 1 ? 'editing step' : 'editing steps'}.`;
+  return `Plan budget: ${countNoun(budget.requiredTurns, 'turn')} for ${countNoun(budget.mutationSteps, 'editing step')}.`;
 }
 
 export const AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY =
@@ -1004,7 +1005,7 @@ export function agentBrowserProviderArmSentenceV1(
   recipientLabel: string,
   maxTurns: number,
 ): string {
-  return `Send this run to ${recipientLabel} using my stored key, for up to ${maxTurns.toString()} turns. Each turn sends the displayed goal and bounded observations; every edit still needs my review here.`;
+  return `Send this run to ${recipientLabel} using my stored key, for up to ${countNoun(maxTurns, 'turn')}. Each turn sends the displayed goal and bounded observations; every edit still needs my review here.`;
 }
 
 export function agentBrowserProviderSpendSentenceV1({
@@ -1018,7 +1019,7 @@ export function agentBrowserProviderSpendSentenceV1({
   readonly maxTurns: number;
   readonly recipientLabel: string;
 }): string {
-  return `This run can send at most ${maxProviderRequests.toString()} requests to ${recipientLabel} — up to ${maxTurns.toString()} turns, and up to ${maxProviderRequestsPerTurn.toString()} requests in a turn when a reply has to be corrected. Each request can carry the goal, a bounded observation, and the consented preview images. These are request counts, never a cost or a price: GIMPshop Web cannot see what your provider charges for them.`;
+  return `This run can send at most ${countNoun(maxProviderRequests, 'request')} to ${recipientLabel} — up to ${countNoun(maxTurns, 'turn')}, and up to ${countNoun(maxProviderRequestsPerTurn, 'request')} in a turn when a reply has to be corrected. Each request can carry the goal, a bounded observation, and the consented preview images. These are request counts, never a cost or a price: GIMPshop Web cannot see what your provider charges for them.`;
 }
 
 export const AGENT_AUTHORITY_PROFILE_LOCKED_COPY =
@@ -1483,7 +1484,7 @@ export function agentRunTransferDetailsCopyV1({
       ? AGENT_RUN_HOSTED_ROUTE_COPY
       : 'through your local Gemini API key.';
   return Object.freeze({
-    firstParagraph: `The displayed goal, the exact reviewed preview images you consent to, a provider-safe editor observation, and bounded run-progress receipts are sent to Google Gemini ${routeSentence} One consented visual observation can carry up to four labeled image parts — the current view, a before/after pair, an amplified difference heatmap, and any requested 1:1 close-up crop — each at most 1024 px on its long edge, plus a small manifest naming exactly which parts ride the request and the document dimensions they map to. The app requests stateless turns (store:false) and does not persist raw provider output locally. After approval, this bounded run segment may send the displayed goal, later provider-safe observations, and sanitized progress receipts for up to ${budget.maxTurns.toString()} turns, until a new exact preview, a goal edit, Stop, or run end. When a reply fails one of the closed call-shape checks, one taught corrective request may follow in the same turn — at most ${maxProviderRequestsPerTurn.toString()} Gemini requests per turn — and that corrective request may retransmit the same consented image parts. Stop can discard a late result and prevent new local actions, but it cannot retract content already sent to Google. Google project/account settings and paid or unpaid terms still apply; on unpaid quota, content may be used to improve Google products.`,
+    firstParagraph: `The displayed goal, the exact reviewed preview images you consent to, a provider-safe editor observation, and bounded run-progress receipts are sent to Google Gemini ${routeSentence} One consented visual observation can carry up to four labeled image parts — the current view, a before/after pair, an amplified difference heatmap, and any requested 1:1 close-up crop — each at most 1024 px on its long edge, plus a small manifest naming exactly which parts ride the request and the document dimensions they map to. The app requests stateless turns (store:false) and does not persist raw provider output locally. After approval, this bounded run segment may send the displayed goal, later provider-safe observations, and sanitized progress receipts for up to ${countNoun(budget.maxTurns, 'turn')}, until a new exact preview, a goal edit, Stop, or run end. When a reply fails one of the closed call-shape checks, one taught corrective request may follow in the same turn — at most ${countNoun(maxProviderRequestsPerTurn, 'Gemini request')} per turn — and that corrective request may retransmit the same consented image parts. Stop can discard a late result and prevent new local actions, but it cannot retract content already sent to Google. Google project/account settings and paid or unpaid terms still apply; on unpaid quota, content may be used to improve Google products.`,
     secondParagraph: `Each turn sends a name-, text-, path-, and local-ID-free observation: canvas dimensions; exact selection bounds; layer counts; and an opaque graph for every layer’s order, nesting, transforms, mask/clipping state, effect/style types, visibility, read-only lock state, opacity, and blend mode. A local inspection can add up to four bounded numeric-only read results (for example luminance, channel means, clipping, contrast, noise, edge sharpness, alpha coverage, zone statistics, white-balance ratios, saturation, selection coverage, and color-difference summaries); it never sends pixels, coordinates, local IDs, names, paths, or inspection source imagery. After a measured edit, the next request may also carry harness-computed feedback: the pre-edit numeric baseline reads, a measured-outcome verdict with bounded before/after numbers and signed shortfalls, and a fixed policy-hint code naming why a proposal was refused — closed codes and bounded numbers only, never free text. Up to 24 sanitized run-progress receipts may also be resent; they contain only tool type, outcome, side-effect class, document revision numbers, and fixed summary/error codes—not local IDs, names, pixels, provider prose, or raw errors. Recognized spatial goals are forced into local review before provider dispatch. Maximum: ${budget.maxTurns.toString()} agent turns, ${(budget.maxTurns * maxProviderRequestsPerTurn).toString()} Gemini requests, ${budget.maxMutations.toString()} local mutations, and ${budget.maxVisualObservations.toString()} visual observations. Corrective requests stay within a turn’s ${maxProviderRequestsPerTurn.toString()}-request cap; there is no automatic transport retry. Hidden reasoning and raw provider output are not shown or stored.`,
   });
 }
