@@ -18,7 +18,7 @@
  *
  * ## Boundaries
  *
- * Pure: no DOM, no React, no I/O, no clock. Every string is a local, closed,
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock. Every string is a local, closed,
  * enum-keyed constant — provider narration (`intent`) is never announced, and
  * this module has no way to receive it. It carries zero authority: narration
  * cannot approve, consent, stop, or move a budget.
@@ -209,14 +209,11 @@ export interface AgentRunNarrationV1 {
  * offer) → terminal reason → terminal stage → pending proposal → verdict →
  * budget escalation → current stage.
  *
- * The three waiting-on-you gates outrank even a terminal stage, and that
- * ordering is deliberate rather than incidental. "The run ended" is a fact; "a
- * surface is holding for your answer" is a fact *plus* an action that only the
- * operator can take, and two of the three (the repair offer, the milestone
- * review) arrive precisely when the run has stopped. Ranking the stage above
- * them is what made them silent. A terminal *reason* likewise outranks the bare
- * terminal stage: `stage-stopped` says the run stopped and never says what
- * stopped it.
+ * The three waiting-on-you gates outrank even a terminal stage, because two of
+ * them — the repair offer and the milestone review — arrive after the run has
+ * stopped, and a stage-first order would never announce them. A terminal
+ * *reason* likewise outranks the bare terminal stage: `stage-stopped` says the
+ * run stopped, never what stopped it.
  *
  * `nominal` budget pressure is not an escalation and never narrates.
  *

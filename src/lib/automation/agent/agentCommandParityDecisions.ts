@@ -10,12 +10,11 @@
  * code never reads the gate. Nothing under an execution path may import this
  * file.
  *
- * It exists because IMP16 shipped eleven new pinned commands, ten of which the
- * Agent Run harness cannot reach and nobody decided that, while the eleventh
- * (`editor.filter.lens-correction`) became reachable *by accident* the moment it
- * was registered with eight scalar params and no seed. Exposure-by-omission and
- * reachability-by-accident are the same bug wearing two hats; a blank decision
- * is the omission this table exists to end.
+ * Every pinned command needs a recorded decision. A command with no row is
+ * indistinguishable from one nobody considered, and a command registered with
+ * scalar params and no seed can become agent-reachable without anyone deciding
+ * it should be — `.codex/imp18-a-parity-gate.md` has the case that produced this
+ * table.
  *
  * ## What "reachable" means here (read this before adding a row)
  *

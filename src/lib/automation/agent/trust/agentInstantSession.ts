@@ -26,7 +26,7 @@
  * - **Revocable** — every caller holds `revokeAgentInstantGrantV1`, and the
  *   posture control's "Ask before each edit" exit stays visible throughout.
  *
- * Pure and synchronous: no DOM, no storage, no I/O, no wall clock, no React.
+ * Pure and synchronous: no DOM, no React, no storage, no I/O, no clock.
  */
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
@@ -110,9 +110,7 @@ export interface AgentInstantDocumentFenceV1 {
  * proof's status comparison against a minted point. The script greps both
  * literals under `set -eu` and aborts if either is absent — so neither may be
  * restated anywhere else in this file, comments included, or a non-global
- * substitution would mutate the prose and leave the guard untouched. (It
- * happened once during implementation; that is why this paragraph no longer
- * quotes them.)
+ * substitution would mutate the prose and leave the guard untouched.
  */
 export interface AgentInstantAdmissionInputV1 {
   readonly version: typeof AGENT_INSTANT_SESSION_VERSION;

@@ -15,10 +15,9 @@ import {
  * Checkpoints are indices into the existing ledger, not new snapshots: for a
  * proven ledger `m[0…N-1]`, checkpoint `i ∈ [0…N-1]` is "the document after the
  * first `i` mutations" and costs `N - i` presses. `i = 0` is the whole-run
- * rollback this module shipped in IMP15 lane A, and it is literally the same
- * code path — `planAgentRunRollbackV1(input)` is `planAgentRunRewindV1(input, 0)`
- * and its output is unchanged. `i = N` is the current state and refuses rather
- * than plan a zero-step no-op.
+ * rollback, on literally the same code path — `planAgentRunRollbackV1(input)` is
+ * `planAgentRunRewindV1(input, 0)`. `i = N` is the current state and refuses
+ * rather than plan a zero-step no-op.
  *
  * This module is DOM-free, React-free, store-free, and I/O-free. It consumes
  * only plain data the workspace derives from the same bounded journal the run
@@ -203,8 +202,7 @@ export interface AgentRunRollbackInputV1 {
  * `mutationCount` and `actionIds` describe exactly the proven mutations this
  * plan would remove — the ledger suffix above the target checkpoint — so the
  * confirmation copy can never overstate what a press does. At checkpoint `0`
- * that suffix is the whole run, so the whole-run rollback plan is byte-for-byte
- * what it was before IMP18 lane D. The plan carries no checkpoint index: the
+ * that suffix is the whole run. The plan carries no checkpoint index: the
  * caller holds the index it asked for and the executing port re-plans with that
  * same index, so a plan can never be executed at a different granularity than
  * the one it was reviewed at.
