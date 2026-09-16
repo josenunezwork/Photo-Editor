@@ -18,6 +18,76 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
  * content, or Radix's own dead-trigger restore races the frame this schedules.
  */
 /**
+ * How long a remembered opener stays valid, in milliseconds.
+ *
+ * The slot exists to carry a menu trigger across the gap between the menu item's
+ * handler and the dialog's first commit. For an eagerly mounted dialog that gap is
+ * one commit; for a lazy one it is a dynamic `import()` of the dialog chunk, which
+ * on a cold cache over a slow link is the only part that can take real time. Three
+ * seconds covers that and still expires long before the user could open an
+ * unrelated dialog by some other route and collect a stale trigger.
+ */
+const PENDING_DIALOG_OPENER_TTL_MS = 3000;
+
+let pendingDialogOpener: HTMLElement | null = null;
+let pendingDialogOpenerTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Record the control that is about to open a dialog, at OPEN INTENT.
+ *
+ * `openerFor` below can only ask who holds focus when the dialog MOUNTS, and a
+ * lazily loaded dialog mounts an `import()` later — by then the menu has closed,
+ * unmounted, and flipped its trigger back to `aria-expanded="false"`, so nothing in
+ * the document still names the button the user actually pressed. The menu item's
+ * own handler runs while the menu is open, which is the last moment the answer
+ * exists; this stores it there.
+ *
+ * The slot is consumed once and cleared on read, and expires on a timer, so a
+ * dialog opened later by some other route (the command palette, a shortcut, a
+ * panel button) cannot inherit a menu trigger it was never opened from. Passing a
+ * non-element — which is what a palette invocation of the same command produces,
+ * since no menu trigger is expanded — clears the slot rather than filling it.
+ */
+export function rememberDialogOpener(element: Element | null): void {
+  if (pendingDialogOpenerTimer !== undefined) {
+    clearTimeout(pendingDialogOpenerTimer);
+    pendingDialogOpenerTimer = undefined;
+  }
+
+  pendingDialogOpener = element instanceof HTMLElement ? element : null;
+  if (pendingDialogOpener === null) return;
+
+  pendingDialogOpenerTimer = setTimeout(() => {
+    pendingDialogOpener = null;
+    pendingDialogOpenerTimer = undefined;
+  }, PENDING_DIALOG_OPENER_TTL_MS);
+}
+
+/**
+ * Wrap a menu item's handler so activating it remembers the menu's trigger.
+ *
+ * Radix runs `onSelect` before it closes the menu, so the one
+ * `[aria-expanded="true"][aria-haspopup]` in the document at that instant is the
+ * menu bar button the user pressed. Applied once, centrally, to every item that
+ * declares `opensDialog`, so every lazy dialog opened from any menu restores to its
+ * trigger rather than only the handful that happen to mount eagerly.
+ */
+export function withRememberedDialogOpener<T extends () => unknown>(onSelect: T): () => unknown {
+  return () => {
+    rememberDialogOpener(globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]'));
+
+    return onSelect();
+  };
+}
+
+function consumePendingDialogOpener(): HTMLElement | null {
+  const remembered = pendingDialogOpener;
+  rememberDialogOpener(null);
+
+  return remembered !== null && remembered.isConnected ? remembered : null;
+}
+
+/**
  * The element a restore should return focus to, given whatever holds it right now.
  *
  * Most dialogs are opened from a button, and that button is the answer. A dialog opened
@@ -97,7 +167,9 @@ export function useDialogFocusRestore(open: boolean): void {
     openRef.current = open;
     if (open === wasOpen) return;
     if (open) {
-      restoreRef.current = openerFor(globalThis.document.activeElement);
+      // The remembered opener wins: it was captured while the menu was still open,
+      // which is strictly better evidence than whatever holds focus now.
+      restoreRef.current = consumePendingDialogOpener() ?? openerFor(globalThis.document.activeElement);
       return;
     }
     restoreFocus();
