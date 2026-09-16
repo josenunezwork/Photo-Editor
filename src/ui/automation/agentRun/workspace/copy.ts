@@ -260,6 +260,12 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     'Local Region Review could not be opened. Nothing changed; try again.',
   'local-region-review-opened':
     'Local Region Review is open for the selected document. You mark the regions and choose the treatment — Agent Run does not.',
+  // OAS M2 (ADR 0088) — the two ways a region pause ends. Neither ends the
+  // run, so both say what happened to the run as well as to the review.
+  'local-region-review-settled':
+    'The regions you marked were treated on this device, and this run continued from where it paused. Nothing was sent to a provider.',
+  'local-region-review-cancelled':
+    'You left the local region review without treating anything. This run is where it was before, and it was not ended.',
   'result-undone':
     'The change was undone. That run is closed; prepare a fresh exact preview to start another.',
   'operator-feedback-turn':
@@ -756,6 +762,8 @@ export function receiptHeading(entry: TimelineEntry): string {
     return 'Review Required';
   if (entry.code === 'local-read-complete') return 'Local Check Complete';
   if (entry.code === 'local-region-review-opened') return 'Local Review Opened';
+  if (entry.code === 'local-region-review-settled') return 'Run Continued';
+  if (entry.code === 'local-region-review-cancelled') return 'Review Left';
   return 'Run Update';
 }
 

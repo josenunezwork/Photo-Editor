@@ -57,6 +57,90 @@ export const EMPTY_REGION_PAUSE_ADVICE: RegionPauseAdvice = Object.freeze({
   suggestedRegion: null,
 });
 
+/**
+ * OAS M2 (ADR 0088) — the outcome `executeProposal` returns when a spatial goal
+ * opened the pause instead of ending the run. It is deliberately NOT `'pause'`:
+ * the run driver settles an ordinary Autopilot review pause `partial`, and a
+ * settlement latches the execution epoch, revokes the grant and writes a
+ * terminal receipt to run history. A region pause must survive all three.
+ */
+export const AGENT_RUN_REGION_PAUSE_OUTCOME_V1 = 'region-pause';
+
+/** What the run driver may do with a pause outcome, and nothing else. */
+export type AgentRunPauseOutcomeV1 = 'pause' | 'region-pause';
+
+/**
+ * ADR 0088 invariant 2: "A pause consumes no turn, request, observation or
+ * mutation attempt."
+ *
+ * An ordinary review pause is terminal in the one-prompt Autopilot posture
+ * unless the fresh-preview effect has already armed its own dispatch, so it
+ * settles `partial`. A REGION pause is not a terminal at all: this returns
+ * `null` for it under every combination of run state, which is what leaves the
+ * epoch unlatched, the receipt unwritten, the grant alive and the counters
+ * where the pause found them. The rule lives here rather than inline in the
+ * driver so that the two answers can be read, and tested, side by side.
+ */
+export function agentRunPauseSettlementV1(
+  outcome: AgentRunPauseOutcomeV1,
+  run: {
+    readonly autopilotActive: boolean;
+    readonly dispatchPending: boolean;
+  },
+): 'partial' | null {
+  if (outcome === AGENT_RUN_REGION_PAUSE_OUTCOME_V1) return null;
+  return run.autopilotActive && !run.dispatchPending ? 'partial' : null;
+}
+
+/** The Library identity a pause was opened on. It carries no authority. */
+export type RegionPauseTargetResultV1 =
+  | {
+      readonly code: 'opened';
+      readonly documentRefIds: readonly string[];
+      readonly projectId: string;
+    }
+  | { readonly code: 'unavailable' };
+
+export interface RegionPauseTargetPorts {
+  /** Adds the run's current document to that project; the Library's writer. */
+  readonly addDocumentToProject: (
+    projectId: string,
+  ) => Promise<{ readonly id: string }>;
+  /** The live project ids, read AFTER the write so the mount can resolve one. */
+  readonly listProjectIds: () => readonly string[];
+  /** The chosen existing project, or a fresh one created for this review. */
+  readonly resolveProject: () => Promise<{ readonly id: string } | null>;
+}
+
+/**
+ * OAS M2 (ADR 0088) — prepare the Library target a region pause mounts on.
+ *
+ * It answers one question — can the pause actually open? — and it answers it
+ * only after the work is done: the project exists, the document is in it, and
+ * the project is still in the live Library state the pause's mount reads. A
+ * host may set its run to `paused` on `opened` and on nothing else; every
+ * other path returns `unavailable`, so a run never waits for a surface that
+ * will not mount. Nothing here reads or writes a counter, a grant or a limit.
+ */
+export async function openRegionPauseTargetV1(
+  ports: RegionPauseTargetPorts,
+): Promise<RegionPauseTargetResultV1> {
+  try {
+    const project = await ports.resolveProject();
+    if (!project) return { code: 'unavailable' };
+    const documentRef = await ports.addDocumentToProject(project.id);
+    if (!ports.listProjectIds().includes(project.id))
+      return { code: 'unavailable' };
+    return {
+      code: 'opened',
+      documentRefIds: [documentRef.id],
+      projectId: project.id,
+    };
+  } catch {
+    return { code: 'unavailable' };
+  }
+}
+
 /** The only three things a host may ask of the pause, plus what it can read. */
 export interface RegionPauseHost {
   readonly advice: RegionPauseAdvice;

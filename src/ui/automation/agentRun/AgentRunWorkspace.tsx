@@ -48,7 +48,12 @@ import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaul
 import { AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1, projectAgentAutopilotSettlementV1 } from '@/lib/automation/agent/run/agentAutopilotSettlement';
 import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/run/agentAutopilotSettlementPublication';
 import { AUTOPILOT_COPY, autopilotProviderLabel } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
-import { useRegionPause } from '@/ui/automation/agentRun/hooks/useRegionPause';
+import {
+  AGENT_RUN_REGION_PAUSE_OUTCOME_V1,
+  agentRunPauseSettlementV1,
+  openRegionPauseTargetV1,
+  useRegionPause,
+} from '@/ui/automation/agentRun/hooks/useRegionPause';
 
 /**
  * OAS M2 (ADR 0088) — the region pause's satellite, reached only by a gesture
@@ -1200,10 +1205,18 @@ export function AgentRunWorkspace({
    */
   const regionPause = useRegionPause({
     onCancelled: () => {
-      addTimeline('local-region-review-required', 'ok');
+      // Never silent, and never a settlement: the run is put back exactly
+      // where the spatial goal found it — paused, with its identity, counters
+      // and grant — and the person's own Stop control remains the only thing
+      // that can end it.
+      setStage('paused');
+      addTimeline('local-region-review-cancelled', 'skipped');
     },
     onSettled: () => {
-      addTimeline('local-region-review-required', 'ok');
+      addTimeline('local-region-review-settled', 'ok');
+      // The pause consumed no turn, so the run resumes on the turn it paused
+      // on, through the same dispatch flag Autopilot's own pause re-arms.
+      if (autopilotTaskRef.current !== null) setAutopilotDispatchPending(true);
     },
   });
   const [regionPauseProject, setRegionPauseProject] =
@@ -1214,7 +1227,7 @@ export function AgentRunWorkspace({
    * controllers' dependency arrays — which `qr1ExhaustiveDeps.behavior.test.ts`
    * pins — unchanged, and a ref read cannot make the pause a render input.
    */
-  const openRegionPauseRef = useRef<(() => Promise<void>) | null>(null);
+  const openRegionPauseRef = useRef<(() => Promise<boolean>) | null>(null);
   const [rendererRecoveryRequired, setRendererRecoveryRequired] =
     useState(false);
   const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
@@ -3491,7 +3504,13 @@ export function AgentRunWorkspace({
         other policy check below runs unchanged.
       */
       operatorReleasedProposal: AgentProposalStrengthReleaseV1 | null,
-    ): Promise<'continue' | 'pause' | 'finish' | 'stop'> => {
+      /*
+        OAS M2 (ADR 0088) — `region-pause` is a fourth non-terminal outcome,
+        distinct from `pause` because the driver settles an ordinary Autopilot
+        pause and must never settle this one. `agentRunPauseSettlementV1` holds
+        the difference.
+      */
+    ): Promise<'continue' | 'pause' | 'region-pause' | 'finish' | 'stop'> => {
       const api = window.gimpshopAutomation;
       if (!api) return 'stop';
       const stoppedBeforeExecution = () =>
@@ -3583,10 +3602,17 @@ export function AgentRunWorkspace({
         if (autopilotTaskRef.current !== null) {
           // ADR 0088: the run pauses in place instead of settling. Nothing is
           // spent here — no turn, request, observation or mutation attempt —
-          // and the task grant is neither revoked nor widened.
-          void openRegionPauseRef.current?.();
+          // and the task grant is neither revoked nor widened. The stage moves
+          // only once the pause has actually opened; when it cannot, the base
+          // `unsupported` settlement stands rather than a run left waiting for
+          // a surface that will not mount.
+          const opened = (await openRegionPauseRef.current?.()) ?? false;
+          if (!opened) {
+            settleAutopilot('unsupported');
+            return 'finish';
+          }
           setStage('paused');
-          return 'pause';
+          return AGENT_RUN_REGION_PAUSE_OUTCOME_V1;
         }
         journalRef.current = appendJournal(
           journalRef.current,
@@ -4793,12 +4819,18 @@ export function AgentRunWorkspace({
     if (agentGoalRequiresLocalRegionReview(runGoal)) {
       if (autopilotActive) {
         // ADR 0088: pause in place before any provider dispatch. The run is
-        // not settled, so its counters and grant survive the pause.
-        void openRegionPauseRef.current?.();
+        // not settled, so its counters and grant survive the pause. The stage
+        // moves only after the pause has opened; an opener that cannot mount
+        // leaves the base `unsupported` settlement in place. The opener names
+        // the opening in the timeline, so this branch adds no second entry.
+        const opened = (await openRegionPauseRef.current?.()) ?? false;
+        if (!opened) {
+          settleThisAutopilot('unsupported');
+          return;
+        }
         previewPendingRef.current = false;
         setPreviewTransferState('local-only');
         setConsented(false);
-        addTimeline('local-region-review-required', 'ok');
         setStage('paused');
         return;
       }
@@ -7725,12 +7757,17 @@ export function AgentRunWorkspace({
             settleThisAutopilot(turn >= activeRunBudgetRef.current.maxTurns ? 'budget' : 'partial');
           return;
         }
-        if (next === 'pause') {
+        if (next === 'pause' || next === AGENT_RUN_REGION_PAUSE_OUTCOME_V1) {
           // The sole Autopilot pause is the fresh-preview effect above, which
           // has armed its dispatch flag. Every legacy review pause is terminal
-          // in the one-prompt posture.
-          if (autopilotTaskRef.current !== null && !autopilotDispatchPending)
-            settleThisAutopilot('partial');
+          // in the one-prompt posture — and a region pause (ADR 0088) is not a
+          // terminal at all, so the rule answers `null` for it and nothing is
+          // latched, revoked or written to run history here.
+          const pauseSettlement = agentRunPauseSettlementV1(next, {
+            autopilotActive: autopilotTaskRef.current !== null,
+            dispatchPending: autopilotDispatchPending,
+          });
+          if (pauseSettlement !== null) settleThisAutopilot(pauseSettlement);
           return;
         }
       }
@@ -9098,34 +9135,44 @@ export function AgentRunWorkspace({
    * never reads or writes a turn, request, observation or mutation counter,
    * never revokes or re-mints the task grant, and never settles the run.
    */
-  const openRegionPauseForCurrentDocument = async (): Promise<void> => {
-    if (!currentDocument || !actions || handoffBusy) return;
+  const openRegionPauseForCurrentDocument = async (): Promise<boolean> => {
+    if (!currentDocument || !actions || handoffBusy) return false;
     const reviewedGoal = goal.trim();
     setHandoffBusy(true);
     try {
-      const library = useLibraryStore.getState();
-      const project = handoffProjectId
-        ? (library.projects.find(
-            (candidate) => candidate.id === handoffProjectId,
-          ) ?? null)
-        : await library.createProject(
-            (currentDocument.name.trim() || 'Untitled') + ' Local Review',
-          );
-      if (!project) throw new Error('project-unavailable');
-      const documentRef = await addCurrentDocument({
-        actions,
-        addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
-        document: currentDocument,
-        projectId: project.id,
+      const target = await openRegionPauseTargetV1({
+        addDocumentToProject: (projectId) =>
+          addCurrentDocument({
+            actions,
+            addDocumentToProject:
+              useLibraryStore.getState().addDocumentToProject,
+            document: currentDocument,
+            projectId,
+          }),
+        listProjectIds: () =>
+          useLibraryStore.getState().projects.map((candidate) => candidate.id),
+        resolveProject: async () => {
+          const library = useLibraryStore.getState();
+          return handoffProjectId
+            ? (library.projects.find(
+                (candidate) => candidate.id === handoffProjectId,
+              ) ?? null)
+            : await library.createProject(
+                (currentDocument.name.trim() || 'Untitled') + ' Local Review',
+              );
+        },
       });
+      if (target.code !== 'opened') {
+        addTimeline('local-review-project-add-failed', 'failed');
+        return false;
+      }
       setRegionPauseProject({
-        documentRefIds: [documentRef.id],
-        projectId: project.id,
+        documentRefIds: target.documentRefIds,
+        projectId: target.projectId,
       });
       regionPause.openPause({ reviewedGoal: reviewedGoal || null });
       addTimeline('local-region-review-opened', 'ok');
-    } catch {
-      addTimeline('local-review-project-add-failed', 'failed');
+      return true;
     } finally {
       setHandoffBusy(false);
     }
