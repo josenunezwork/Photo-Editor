@@ -335,16 +335,11 @@ interface LibraryState {
     },
   ) => Promise<ProjectMutationResult>;
   /**
-   * CR4 § 3.3 — the capacity-safe sibling of `pushDocumentVersion`, for a
-   * caller saving a *recovery precondition* rather than an ordinary version.
-   *
-   * `pushDocumentVersion` above prunes beyond `MAX_DOCUMENT_VERSIONS`, oldest
-   * first. That is right for a save the operator asked for and wrong for a
-   * restore point, because paying for the newest way back by destroying the
-   * oldest one is not a safety net. This method refuses at the cap instead,
-   * atomically — the check and the write are one tile-reference transaction,
-   * so a precheck cannot pass and then evict when another writer fills the
-   * last slot in between.
+   * The capacity-safe sibling of `pushDocumentVersion`, for a caller saving a
+   * *recovery precondition* rather than an ordinary version: it refuses at
+   * `MAX_DOCUMENT_VERSIONS` instead of pruning oldest-first, and the check and the
+   * write are one transaction. Mechanism and modes:
+   * `pushProjectDocumentVersionIfCapacityV1` in `lib/library/libraryDb.ts`.
    *
    * It exposes only `CapacitySafeVersionResultV1`. `refused` names a full or
    * non-snapshot ref that still exists (a caller may retry after a slot is
@@ -366,15 +361,12 @@ interface LibraryState {
     },
   ) => Promise<CapacitySafeVersionResultV1>;
   /**
-   * CR9 § 3A — the same capacity-safe operation, in one of its two rollout
-   * modes, with the version id and expectation set supplied by the caller.
-   *
-   * The ordinary method above mints its own version id and takes no
-   * expectations, which is right for a one-shot interactive restore point. A
-   * cross-document rollout instead reserves the version *before* the edit and
-   * commits the head *after* it, so it must name the id it reserved and every
-   * value it expects to still be true at commit time. Anything that moved
-   * underneath refuses without writing.
+   * The same capacity-safe operation in one of its two rollout modes: the caller
+   * supplies the version id it reserved before the edit and the expectation set that
+   * must still hold at commit time, and anything that moved underneath refuses
+   * without writing. The method above mints its own id and takes no expectations —
+   * right for a one-shot interactive restore point, wrong for a rollout that needs
+   * the road back to exist before the edit that needs it.
    */
   pushDocumentVersionModeV1: (
     projectId: string,

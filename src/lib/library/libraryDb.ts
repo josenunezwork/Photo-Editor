@@ -1049,53 +1049,6 @@ export async function pushProjectDocumentVersion(
   );
 }
 
-/**
- * CR4 § 3.3 — the capacity-safe version push. It NEVER evicts.
- *
- * `pushProjectDocumentVersion` above archives the current head and then keeps
- * only the newest `MAX_DOCUMENT_VERSIONS`, silently dropping the oldest. That
- * is the right behaviour for an ordinary save: the operator asked to save, and
- * a rolling window is what they expect.
- *
- * It is the wrong behaviour for a *recovery precondition*. A restore point
- * exists so an unreviewed edit can be undone, and paying for the newest
- * recovery point by destroying the oldest one is not a safe trade — it removes
- * the recovery an operator may be relying on to get back further. So this
- * variant refuses at the cap instead, and the caller falls back to asking for
- * review rather than proceeding without a way back.
- *
- * The check and the mutation are one tile-reference transaction, which is the
- * whole point: a precheck followed by the ordinary push can pass the check and
- * then evict, because another writer filled the last slot in between.
- *
- * `unchanged` is reserved for a project or ref that is simply not there any
- * more; it is deliberately distinct from `refused`, which is a full ref that
- * still exists. A caller may retry after freeing a slot only in the second case.
- */
-/**
- * CR9 § 3A — the two extra modes this one operation learned, and why there is
- * no second primitive beside it.
- *
- * `archive-head` is CR4's landed behaviour and the default: the outgoing head
- * becomes one new version and `next` becomes the head, in one transaction,
- * refusing rather than evicting at the cap.
- *
- * A cross-document rollout needs the same transaction split into two halves,
- * because the durable road back has to exist *before* the edit that needs it:
- *
- * - `preserve-head` appends a version record pointing at the **existing** head
- *   tile and leaves the head exactly where it is. That is the pre-run restore
- *   point. It costs one slot and copies no tile.
- * - `install-head` installs `next` as the head **without archiving the old head
- *   a second time**, because the reservation already archived it. The version
- *   list does not grow.
- *
- * Both halves take an explicit expectation set, and a mismatch refuses without
- * touching anything. Without it the pair is a check-then-use race across two
- * awaits: another writer can move the head, spend the last slot, or restore an
- * older version between the reservation and the commit, and a commit that
- * ignored that would silently discard someone else's work.
- */
 type LibraryVersionActionsModule = typeof import('./libraryVersionActions');
 let libraryVersionActionsPromise: Promise<LibraryVersionActionsModule> | undefined;
 
@@ -1110,6 +1063,31 @@ function loadLibraryVersionActions(): Promise<LibraryVersionActionsModule> {
   return libraryVersionActionsPromise;
 }
 
+/**
+ * The capacity-safe version push: it refuses at `MAX_DOCUMENT_VERSIONS` instead of
+ * evicting. `pushProjectDocumentVersion` above keeps a rolling window, which is right
+ * for an ordinary save and wrong for a restore point — a way back paid for by
+ * destroying the oldest way back is not a recovery precondition, so this variant
+ * refuses and the caller asks for review rather than proceeding without one.
+ *
+ * The check and the write are one tile-reference transaction. A precheck followed by
+ * the ordinary push can pass the check and then evict, because another writer can take
+ * the last slot in between.
+ *
+ * `mode` splits that transaction for a cross-document rollout, which needs the road
+ * back to exist before the edit that needs it: `preserve-head` appends a version record
+ * pointing at the existing head and leaves the head where it is (one slot, no tile
+ * copied), `install-head` commits `next` as the head without archiving the old head a
+ * second time, and `archive-head` (the default) does both at once. Both halves of the
+ * split take an explicit expectation set and refuse without touching anything when a
+ * value moved, because the pair spans two awaits: another writer can move the head,
+ * spend the last slot, or restore an older version between reservation and commit.
+ *
+ * Modes and expectation sets are implemented in `libraryVersionActions.ts`; the refusal
+ * vocabulary callers read is `CapacitySafeVersionRefusalV1`. Specs:
+ * `.codex/cr4-undo-is-the-consent.md` § 3.3 (the refusal) and
+ * `.codex/cr9-do-this-to-the-rest.md` § 3A (the modes).
+ */
 export async function pushProjectDocumentVersionIfCapacityV1(
   projectId: string,
   refId: string,
