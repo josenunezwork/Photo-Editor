@@ -467,7 +467,7 @@ describe('ToolOptionsBar accessible names', () => {
   it('speaks the locked edge behind the Pencil hardness chip', () => {
     renderReadyBar('pencil');
 
-    expectPillSentence('Pencil always paints with a hard edge; hardness is locked at 100%.');
+    expectPillSentence('Pencil always paints with a hard edge; hardness is locked at 100%');
   });
 
   it('speaks the picker intent and the last pick beside their swatches', () => {

@@ -234,67 +234,67 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Bucket fill threshold',
     defaultValue: 15,
     label: 'Thr',
-    tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill.',
+    tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill',
   },
   'marquee-fixed-height': {
     ariaLabel: 'Fixed size marquee height',
     defaultValue: 200,
     label: 'H',
-    tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click.',
+    tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click',
   },
   'marquee-fixed-width': {
     ariaLabel: 'Fixed size marquee width',
     defaultValue: 200,
     label: 'W',
-    tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click.',
+    tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click',
   },
   'paint-spacing': {
     ariaLabel: 'Brush spacing',
     defaultValue: 10,
     label: 'Spc',
-    tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
+    tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size',
   },
   'magnetic-contrast': {
     ariaLabel: 'Magnetic lasso edge contrast',
     defaultValue: 50,
     label: 'Edge',
-    tooltip: 'Edge contrast scales how strongly faint edges attract the magnetic path.',
+    tooltip: 'Edge contrast scales how strongly faint edges attract the magnetic path',
   },
   'selection-feather': {
     ariaLabel: 'Selection feather radius',
     defaultValue: 0,
     label: 'Fea',
-    tooltip: 'Selection feather radius softens marquee and lasso edges in pixels.',
+    tooltip: 'Selection feather radius softens marquee and lasso edges in pixels',
   },
   'text-font-size': {
     ariaLabel: 'Text font size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Text font size sets the inserted text size in pixels.',
+    tooltip: 'Text font size sets the inserted text size in pixels',
   },
   'text-letter-spacing': {
     ariaLabel: 'Text tracking',
     defaultValue: 0,
     label: 'Track',
-    tooltip: 'Text tracking controls extra space between letters in pixels.',
+    tooltip: 'Text tracking controls extra space between letters in pixels',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
     label: 'Line',
-    tooltip: 'Text line height controls vertical spacing between text lines.',
+    tooltip: 'Text line height controls vertical spacing between text lines',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
     defaultValue: 0,
     label: 'Fea',
-    tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
+    tooltip: 'Magic wand feather radius softens the selected edge after matching pixels',
   },
   'wand-threshold': {
     ariaLabel: 'Magic wand threshold',
     defaultValue: 15,
     label: 'Thr',
-    tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color.',
+    tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color',
   },
 };
 const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
@@ -302,37 +302,37 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush flow',
     defaultValue: 35,
     label: 'Flow',
-    tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
+    tooltip: 'Brush flow controls how quickly paint builds up while dragging',
   },
   'brush-hardness': {
     ariaLabel: 'Brush hardness',
     defaultValue: 80,
     label: 'Hard',
-    tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge.',
+    tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',
     defaultValue: 100,
     label: 'Opac',
-    tooltip: 'Brush opacity controls the maximum transparency of each stroke.',
+    tooltip: 'Brush opacity controls the maximum transparency of each stroke',
   },
   'brush-size': {
     ariaLabel: 'Brush size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Brush size controls the paint diameter in pixels.',
+    tooltip: 'Brush size controls the paint diameter in pixels',
   },
   'brush-smoothing': {
     ariaLabel: 'Brush smoothing',
     defaultValue: 0,
     label: 'Smooth',
-    tooltip: 'Brush smoothing stabilizes shaky strokes by trailing the pointer; higher values lag more.',
+    tooltip: 'Brush smoothing stabilizes shaky strokes by trailing the pointer; higher values lag more',
   },
   'fill-opacity': {
     ariaLabel: 'Fill opacity',
     defaultValue: 100,
     label: 'Opac',
-    tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
+    tooltip: 'Fill opacity controls transparency for bucket fills and gradients',
   },
 };
 
@@ -351,13 +351,13 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample into foreground swatch',
       label: 'FG',
-      tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch.',
+      tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch',
       value: 'foreground',
     },
     {
       ariaLabel: 'Sample into background swatch',
       label: 'BG',
-      tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch.',
+      tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch',
       value: 'background',
     },
   ];
@@ -368,13 +368,13 @@ export function pickerSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample merged composite color',
       label: 'Merged',
-      tooltip: 'Sample the visible merged composite at the pointer.',
+      tooltip: 'Sample the visible merged composite at the pointer',
       value: 'merged',
     },
     {
       ariaLabel: 'Sample active layer color',
       label: 'Layer',
-      tooltip: 'Sample only the active raster layer at the pointer.',
+      tooltip: 'Sample only the active raster layer at the pointer',
       value: 'layer',
     },
   ];
@@ -385,19 +385,19 @@ export function pickerSampleSizeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Point color sample',
       label: 'Point',
-      tooltip: 'Sample one pixel under the pointer.',
+      tooltip: 'Sample one pixel under the pointer',
       value: '1',
     },
     {
       ariaLabel: '3 by 3 average color sample',
       label: gridText(3),
-      tooltip: 'Average a 3 by 3 pixel area around the pointer.',
+      tooltip: 'Average a 3 by 3 pixel area around the pointer',
       value: '3',
     },
     {
       ariaLabel: '5 by 5 average color sample',
       label: gridText(5),
-      tooltip: 'Average a 5 by 5 pixel area around the pointer.',
+      tooltip: 'Average a 5 by 5 pixel area around the pointer',
       value: '5',
     },
   ];
@@ -408,25 +408,25 @@ export function selectionModeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Replace the current selection',
       label: 'New',
-      tooltip: 'Start a new selection and replace the current selection mask.',
+      tooltip: 'Start a new selection and replace the current selection mask',
       value: 'replace',
     },
     {
       ariaLabel: 'Add to the current selection',
       label: 'Add',
-      tooltip: 'Add the new shape to the current selection mask.',
+      tooltip: 'Add the new shape to the current selection mask',
       value: 'add',
     },
     {
       ariaLabel: 'Subtract from the current selection',
       label: 'Sub',
-      tooltip: 'Remove the new shape from the current selection mask.',
+      tooltip: 'Remove the new shape from the current selection mask',
       value: 'subtract',
     },
     {
       ariaLabel: 'Intersect with the current selection',
       label: 'Int',
-      tooltip: 'Keep only the overlap between the new shape and current selection mask.',
+      tooltip: 'Keep only the overlap between the new shape and current selection mask',
       value: 'intersect',
     },
   ];
@@ -437,13 +437,13 @@ export function marqueeShapeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Rectangle marquee shape',
       label: 'Rect',
-      tooltip: 'Draw rectangular selections.',
+      tooltip: 'Draw rectangular selections',
       value: 'rectangle',
     },
     {
       ariaLabel: 'Ellipse marquee shape',
       label: 'Ellipse',
-      tooltip: 'Draw elliptical selections.',
+      tooltip: 'Draw elliptical selections',
       value: 'ellipse',
     },
   ];
@@ -454,13 +454,13 @@ export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Normal marquee style',
       label: 'Normal',
-      tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag.',
+      tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag',
       value: 'normal',
     },
     {
       ariaLabel: 'Fixed size marquee style',
       label: 'Fixed',
-      tooltip: 'Click to place a selection of the exact width and height set below.',
+      tooltip: 'Click to place a selection of the exact width and height set below',
       value: 'fixed-size',
     },
   ];
@@ -471,13 +471,13 @@ export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Freehand lasso mode',
       label: 'Free',
-      tooltip: 'Drag to draw a freehand selection outline.',
+      tooltip: 'Drag to draw a freehand selection outline',
       value: 'freehand',
     },
     {
       ariaLabel: 'Polygon lasso mode',
       label: 'Poly',
-      tooltip: 'Click points to build a straight-edge polygon selection.',
+      tooltip: 'Click points to build a straight-edge polygon selection',
       value: 'polygon',
     },
     /*
@@ -496,7 +496,7 @@ export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Circle Region lasso mode',
       label: 'Circle',
-      tooltip: 'Draw a ring around the area to match it locally; the ring is reviewed before it becomes a selection.',
+      tooltip: 'Draw a ring around the area to match it locally; the ring is reviewed before it becomes a selection',
       value: 'ring-assist',
     },
   ];
@@ -507,13 +507,13 @@ export function wandScopeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Select only contiguous matching pixels',
       label: 'Contig',
-      tooltip: 'Limit the wand to matching pixels connected to the click point.',
+      tooltip: 'Limit the wand to matching pixels connected to the click point',
       value: 'on',
     },
     {
       ariaLabel: 'Select all matching pixels',
       label: 'All',
-      tooltip: 'Select every matching pixel in the sampled source, even if separated.',
+      tooltip: 'Select every matching pixel in the sampled source, even if separated',
       value: 'off',
     },
   ];
@@ -524,13 +524,13 @@ export function wandConnectivityToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use 4-way connected neighbors',
       label: '4-way',
-      tooltip: 'Match only pixels connected horizontally or vertically.',
+      tooltip: 'Match only pixels connected horizontally or vertically',
       value: 'orthogonal',
     },
     {
       ariaLabel: 'Use 8-way diagonal connectivity',
       label: '8-way',
-      tooltip: 'Also treat diagonally touching pixels as connected.',
+      tooltip: 'Also treat diagonally touching pixels as connected',
       value: 'diagonal',
     },
   ];
@@ -541,13 +541,13 @@ export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample the merged visible image',
       label: 'Merged',
-      tooltip: 'Compare against the visible merged composite when finding matching pixels.',
+      tooltip: 'Compare against the visible merged composite when finding matching pixels',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer',
       label: 'Layer',
-      tooltip: 'Compare against pixels from the active layer only.',
+      tooltip: 'Compare against pixels from the active layer only',
       value: 'off',
     },
   ];
@@ -558,13 +558,13 @@ export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Find edges in the merged visible image',
       label: 'Merged',
-      tooltip: 'Find edges in the visible merged composite.',
+      tooltip: 'Find edges in the visible merged composite',
       value: 'on',
     },
     {
       ariaLabel: 'Find edges in the active layer only',
       label: 'Layer',
-      tooltip: 'Find edges in the active layer only, ignoring layers above and below.',
+      tooltip: 'Find edges in the active layer only, ignoring layers above and below',
       value: 'off',
     },
   ];
@@ -575,13 +575,13 @@ export function wandEdgeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Smooth magic wand selection edge',
       label: 'Smooth',
-      tooltip: 'Antialias the wand edge for smoother selection boundaries.',
+      tooltip: 'Antialias the wand edge for smoother selection boundaries',
       value: 'on',
     },
     {
       ariaLabel: 'Use hard magic wand selection edge',
       label: 'Hard',
-      tooltip: 'Keep the wand edge hard without antialias smoothing.',
+      tooltip: 'Keep the wand edge hard without antialias smoothing',
       value: 'off',
     },
   ];
@@ -592,13 +592,13 @@ export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Fill only contiguous matching pixels',
       label: 'Contig',
-      tooltip: 'Limit the fill to matching pixels connected to the click point.',
+      tooltip: 'Limit the fill to matching pixels connected to the click point',
       value: 'on',
     },
     {
       ariaLabel: 'Fill all similar pixels',
       label: 'Similar',
-      tooltip: 'Fill every matching pixel in the sampled source, even if separated.',
+      tooltip: 'Fill every matching pixel in the sampled source, even if separated',
       value: 'off',
     },
   ];
@@ -609,13 +609,13 @@ export function bucketConnectivityToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use 4-way connected fill neighbors',
       label: '4-way',
-      tooltip: 'Fill only pixels connected horizontally or vertically.',
+      tooltip: 'Fill only pixels connected horizontally or vertically',
       value: 'orthogonal',
     },
     {
       ariaLabel: 'Use 8-way diagonal fill connectivity',
       label: '8-way',
-      tooltip: 'Also fill diagonally touching matching pixels.',
+      tooltip: 'Also fill diagonally touching matching pixels',
       value: 'diagonal',
     },
   ];
@@ -626,13 +626,13 @@ export function bucketSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample the merged visible image for fill',
       label: 'Merged',
-      tooltip: 'Compare against the visible merged composite when finding pixels to fill.',
+      tooltip: 'Compare against the visible merged composite when finding pixels to fill',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer for fill',
       label: 'Layer',
-      tooltip: 'Compare against pixels from the active layer only when filling.',
+      tooltip: 'Compare against pixels from the active layer only when filling',
       value: 'off',
     },
   ];
@@ -643,13 +643,13 @@ export function bucketEdgeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Smooth bucket fill edge',
       label: 'Smooth',
-      tooltip: 'Antialias the fill edge for smoother boundaries.',
+      tooltip: 'Antialias the fill edge for smoother boundaries',
       value: 'on',
     },
     {
       ariaLabel: 'Use hard bucket fill edge',
       label: 'Hard',
-      tooltip: 'Keep the fill edge hard without antialias smoothing.',
+      tooltip: 'Keep the fill edge hard without antialias smoothing',
       value: 'off',
     },
   ];
@@ -660,13 +660,13 @@ export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Blend gradient colors in sRGB space',
       label: 'sRGB',
-      tooltip: 'Interpolate gradient colors in perceptual sRGB space.',
+      tooltip: 'Interpolate gradient colors in perceptual sRGB space',
       value: 'perceptual',
     },
     {
       ariaLabel: 'Blend gradient colors in linear light',
       label: 'Linear',
-      tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps.',
+      tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps',
       value: 'linear',
     },
   ];
@@ -677,13 +677,13 @@ export function gradientReverseToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use normal gradient direction',
       label: 'Normal',
-      tooltip: 'Use the gradient direction as dragged from start to end.',
+      tooltip: 'Use the gradient direction as dragged from start to end',
       value: 'off',
     },
     {
       ariaLabel: 'Reverse gradient direction',
       label: 'Reverse',
-      tooltip: 'Swap the gradient start and end colors for the next drag.',
+      tooltip: 'Swap the gradient start and end colors for the next drag',
       value: 'on',
     },
   ];
@@ -694,13 +694,13 @@ export function gradientDitherToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Dither gradient ramp',
       label: 'Dither',
-      tooltip: 'Add subtle noise to reduce visible banding in smooth gradients.',
+      tooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
       value: 'on',
     },
     {
       ariaLabel: 'Use clean gradient ramp',
       label: 'Clean',
-      tooltip: 'Disable dithering for an untextured gradient ramp.',
+      tooltip: 'Disable dithering for an untextured gradient ramp',
       value: 'off',
     },
   ];
@@ -711,13 +711,13 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use fixed clone source',
       label: 'Fixed',
-      tooltip: 'Each clone stroke starts from the original Alt-click source point.',
+      tooltip: 'Each clone stroke starts from the original Alt-click source point',
       value: 'fixed',
     },
     {
       ariaLabel: 'Use aligned clone source',
       label: 'Aligned',
-      tooltip: 'Keep the clone source offset aligned as you paint across strokes.',
+      tooltip: 'Keep the clone source offset aligned as you paint across strokes',
       value: 'aligned',
     },
   ];
@@ -728,13 +728,13 @@ export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Clone from the active layer',
       label: 'Layer',
-      tooltip: 'Sample clone pixels from the active raster layer only.',
+      tooltip: 'Sample clone pixels from the active raster layer only',
       value: 'layer',
     },
     {
       ariaLabel: 'Clone from the merged visible image',
       label: 'Merged',
-      tooltip: 'Sample clone pixels from the visible merged composite.',
+      tooltip: 'Sample clone pixels from the visible merged composite',
       value: 'merged',
     },
   ];
@@ -745,19 +745,19 @@ export function textAlignToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Align text left',
       label: 'Left',
-      tooltip: 'Align text to the left edge of the text box.',
+      tooltip: 'Align text to the left edge of the text box',
       value: 'left',
     },
     {
       ariaLabel: 'Center text',
       label: 'Center',
-      tooltip: 'Center text within the text box.',
+      tooltip: 'Center text within the text box',
       value: 'center',
     },
     {
       ariaLabel: 'Align text right',
       label: 'Right',
-      tooltip: 'Align text to the right edge of the text box.',
+      tooltip: 'Align text to the right edge of the text box',
       value: 'right',
     },
     {
@@ -774,11 +774,11 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn bold text off',
-          tooltip: 'Bold is enabled; click to return text to regular weight.',
+          tooltip: 'Bold is enabled; click to return text to regular weight',
         }
       : {
           ariaLabel: 'Turn bold text on',
-          tooltip: 'Apply bold weight to new text.',
+          tooltip: 'Apply bold weight to new text',
         };
   }
 
@@ -786,11 +786,11 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn underline off',
-          tooltip: 'Underline is enabled; click to remove the rule under the text.',
+          tooltip: 'Underline is enabled; click to remove the rule under the text',
         }
       : {
           ariaLabel: 'Turn underline on',
-          tooltip: 'Draw a rule under the text.',
+          tooltip: 'Draw a rule under the text',
         };
   }
 
@@ -798,22 +798,22 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn strikethrough off',
-          tooltip: 'Strikethrough is enabled; click to remove the rule through the text.',
+          tooltip: 'Strikethrough is enabled; click to remove the rule through the text',
         }
       : {
           ariaLabel: 'Turn strikethrough on',
-          tooltip: 'Draw a rule through the text.',
+          tooltip: 'Draw a rule through the text',
         };
   }
 
   return active
     ? {
         ariaLabel: 'Turn italic text off',
-        tooltip: 'Italic is enabled; click to return text to upright style.',
+        tooltip: 'Italic is enabled; click to return text to upright style',
       }
     : {
         ariaLabel: 'Turn italic text on',
-        tooltip: 'Apply italic style to new text.',
+        tooltip: 'Apply italic style to new text',
       };
 }
 
@@ -1087,21 +1087,21 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
   if (activeTool === 'pencil') {
     return {
       label: 'Hard edge',
-      tooltip: 'Pencil always paints with a hard edge; hardness is locked at 100%.',
+      tooltip: 'Pencil always paints with a hard edge; hardness is locked at 100%',
     };
   }
 
   if (activeTool === 'eraser') {
     return {
       label: 'Erases alpha',
-      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode.',
+      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode',
     };
   }
 
   if (activeTool === 'smudge') {
     return {
       label: 'Iterative pickup',
-      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply.',
+      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply',
     };
   }
 
@@ -1253,7 +1253,7 @@ export function pickerLayerSampleWarningMeta(
       actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
       ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
       label: 'Layer sample locked',
-      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged.',
+      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged',
     };
   }
 
@@ -1263,7 +1263,7 @@ export function pickerLayerSampleWarningMeta(
     actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
     ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
     label: 'Layer sample unavailable',
-    tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged.',
+    tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged',
   };
 }
 
@@ -1435,11 +1435,11 @@ const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> =
 
 export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
   return [
-    { value: 'rect', label: 'Rect', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square.' },
-    { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle.' },
-    { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box.' },
-    { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count.' },
-    { value: 'star', label: 'Star', ariaLabel: 'Draw star shapes', tooltip: 'Drag a star with the chosen point count.' },
+    { value: 'rect', label: 'Rect', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square' },
+    { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle' },
+    { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box' },
+    { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count' },
+    { value: 'star', label: 'Star', ariaLabel: 'Draw star shapes', tooltip: 'Drag a star with the chosen point count' },
   ];
 }
 
@@ -1450,15 +1450,15 @@ export function shapeKindUsesSides(kind: VectorToolOptions['shapeKind']): boolea
 
 export function vectorFillToggleItems(): ToolToggleOptionMeta[] {
   return [
-    { value: 'fill', label: 'Fill', ariaLabel: 'Fill new vector layers with the foreground color', tooltip: 'Fill the new shape or path with the current foreground color.' },
-    { value: 'none', label: 'No fill', ariaLabel: 'Leave new vector layers unfilled', tooltip: 'Leave the interior transparent.' },
+    { value: 'fill', label: 'Fill', ariaLabel: 'Fill new vector layers with the foreground color', tooltip: 'Fill the new shape or path with the current foreground color' },
+    { value: 'none', label: 'No fill', ariaLabel: 'Leave new vector layers unfilled', tooltip: 'Leave the interior transparent' },
   ];
 }
 
 export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
   return [
-    { value: 'stroke', label: 'Stroke', ariaLabel: 'Stroke new vector layers with the background color', tooltip: 'Stroke the outline with the current background color.' },
-    { value: 'none', label: 'No stroke', ariaLabel: 'Leave new vector layers unstroked', tooltip: 'Draw no outline.' },
+    { value: 'stroke', label: 'Stroke', ariaLabel: 'Stroke new vector layers with the background color', tooltip: 'Stroke the outline with the current background color' },
+    { value: 'none', label: 'No stroke', ariaLabel: 'Leave new vector layers unstroked', tooltip: 'Draw no outline' },
   ];
 }
 
