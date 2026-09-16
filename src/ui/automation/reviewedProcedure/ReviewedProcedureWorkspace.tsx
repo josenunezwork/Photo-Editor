@@ -154,6 +154,17 @@ export interface ReviewedProcedureWorkspaceProps {
   readonly executionAvailable: boolean;
   /** Synchronous cross-workspace exclusion; never defer this authority to React state. */
   readonly acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;
+  /**
+   * OAS M3 (ADR 0088) — observation only, for the host that renders this shell
+   * at an Autopilot intake: `true` once a procedure has been admitted by the
+   * unchanged version dispatcher below, `false` whenever no admitted procedure
+   * is held. It reports; it authorizes nothing, it is never read back by the
+   * shell, and no branch of the import fence, the envelope unwrap or the
+   * version dispatch consults it. The host uses it to declare the run's
+   * `proofRule` at the single grant-minting site — the declaration ADR 0088
+   * calls "what the person supplied beside the prompt".
+   */
+  readonly onAdmissionChange?: (admitted: boolean) => void;
 }
 
 type ProcedureState =
@@ -222,6 +233,7 @@ function resultCopy(result: AgentProcedureResult | null): string {
 export function ReviewedProcedureWorkspace({
   executionAvailable,
   acquireExecutionLease,
+  onAdmissionChange,
 }: ReviewedProcedureWorkspaceProps) {
   const actions = useCanvasActions();
   const runtime = useAutomationRuntime();
@@ -242,6 +254,20 @@ export function ReviewedProcedureWorkspace({
   }> | null>(null);
   const procedureRef = useRef<AgentProcedureV1 | null>(null);
   const [state, setState] = useState<ProcedureState>('idle');
+  /*
+   * OAS M3 (ADR 0088) — the admission report, derived rather than wired into
+   * the dispatcher. Every admitted version sets exactly one of the three
+   * holders below and clears the other two, so their disjunction is the whole
+   * answer to "does this shell hold an admitted procedure?" without a single
+   * branch of the import fence, the envelope unwrap or the version dispatch
+   * changing. A V1 audit, a V2 admission and a V3 admission all count: the
+   * host declares `checked-local` for a step list, not for one version of one.
+   */
+  const procedureAdmitted =
+    audit !== null || v2Admission !== null || v3Admission !== null;
+  useEffect(() => {
+    onAdmissionChange?.(procedureAdmitted);
+  }, [onAdmissionChange, procedureAdmitted]);
   const [message, setMessage] = useState(
     'Paste a reviewed procedure JSON. No data is sent to Gemini or saved to Jobs.',
   );
