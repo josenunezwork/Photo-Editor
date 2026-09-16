@@ -308,9 +308,7 @@ export function useEditorGuardController(
       cache.clear();
       ports.showStagedDocument(null);
     };
-    // `ports` is intentionally excluded: a new ports object must not wipe the
-    // session. Only the identity of the document session ends one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ports` is excluded: a new ports object must not wipe the session, and only the identity of the document session ends one.
   }, [observation.documentSessionId, observation.eligible]);
 
   // Branch and trim: anything no longer on the live timeline stops being
@@ -356,7 +354,7 @@ export function useEditorGuardController(
      * latch here lets the re-run seed.
      */
     return () => { cancelled = true; seededRef.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The seed is keyed on the document session, eligibility, the pointer edge and whether a document exists; `loadEvaluator` and `ports` are read at seed time, and listing the document object would re-import the evaluator and re-seed the baseline on every revision.
   }, [observation.documentSessionId, observation.eligible, observation.pointerActive, observation.document !== null]);
 
   // One committed command → at most one line.
@@ -465,7 +463,7 @@ export function useEditorGuardController(
       }
     })();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- One committed command is one line: the capture is keyed on that target and the idle edge. `calibration`, `isSuppressed`, `ports` and the document object are read at capture time, and listing them would re-measure an edit that already has its line.
   }, [observation.eligible, observation.pointerActive, target]);
 
   // The verification pass. Nothing becomes actionable until the exact staged
@@ -535,7 +533,7 @@ export function useEditorGuardController(
         : { ...current, candidate: null, refusal: verdict.refusal }));
     })();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The verification pass is keyed on the entry it verifies and the offer state around it. `ports`, the document and the active layer are read at stage time and re-checked against `observation.document` inside, so listing them would restage the same candidate on every revision.
   }, [entry, lineCode, offersEnabled, observation.pointerActive, state.candidate, state.refusal]);
 
   const onStage = useCallback(() => {
