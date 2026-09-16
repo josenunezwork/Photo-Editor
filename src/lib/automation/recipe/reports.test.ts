@@ -201,7 +201,7 @@ describe('OpenAI AI Edit reports', () => {
       mockVerification: 'verified',
       model: 'gpt-5-mini',
       resultText: 'Tool calls: 1',
-      snapshotLabel: '128x128 compositor snapshot',
+      snapshotLabel: '128 × 128 compositor snapshot',
       source: 'mock',
       sourceImageLabel: 'scene.png',
     });

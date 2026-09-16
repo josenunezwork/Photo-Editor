@@ -27,7 +27,7 @@ Read results from the resolved value of the bridge call, never from panel DOM at
 
 ```
 result.browserRun = {
-  imageContextLabel,     // e.g. "1080x1080 compositor snapshot", or null
+  imageContextLabel,     // e.g. "1080 × 1080 compositor snapshot", or null
   imageContextError,     // non-fatal snapshot capture error, or null
   imageContextSource,    // "canvas" | "compositor" | "disabled" | "none"
   instruction,           // the trimmed instruction the run executed

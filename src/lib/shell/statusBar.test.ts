@@ -282,9 +282,9 @@ describe('statusBarGeometryMeta', () => {
     });
 
     expect(statusBarGeometryMeta(layer)).toEqual({
-      ariaLabel: 'Layer geometry for Retouch: x 10, y 22 · 240 x 120 px · 15 deg',
-      label: 'x 10, y 22 · 240 x 120 px · 15 deg',
-      tooltip: 'Layer geometry for Retouch - x 10, y 22 · 240 x 120 px · 15 deg',
+      ariaLabel: 'Layer geometry for Retouch: x 10, y 22 · 240 × 120 px · 15 deg',
+      label: 'x 10, y 22 · 240 × 120 px · 15 deg',
+      tooltip: 'Layer geometry for Retouch - x 10, y 22 · 240 × 120 px · 15 deg',
     });
   });
 });
@@ -300,9 +300,9 @@ describe('statusBarSelectionMeta', () => {
 
   it('summarizes bounds, origin, and feather radius', () => {
     expect(statusBarSelectionMeta(selection())).toEqual({
-      ariaLabel: 'Selection bounds: 80 x 40 px, bounding box covers 32% of the canvas, feather 4 px at x 12, y 8',
-      label: '80 x 40 px · box 32% of canvas · feather 4 px',
-      tooltip: 'Selection bounds x 12, y 8 - 80 x 40 px - bounding box covers 32% of the canvas - feather 4 px',
+      ariaLabel: 'Selection bounds: 80 × 40 px, bounding box covers 32% of the canvas, feather 4 px at x 12, y 8',
+      label: '80 × 40 px · box 32% of canvas · feather 4 px',
+      tooltip: 'Selection bounds x 12, y 8 - 80 × 40 px - bounding box covers 32% of the canvas - feather 4 px',
     });
   });
 
@@ -324,9 +324,9 @@ describe('statusBarSelectionMeta', () => {
       height: 200,
       width: 200,
     }))).toEqual({
-      ariaLabel: 'Selection bounds: 1 x 1 px, bounding box covers <0.1% of the canvas at x 0, y 0',
-      label: '1 x 1 px · box <0.1% of canvas',
-      tooltip: 'Selection bounds x 0, y 0 - 1 x 1 px - bounding box covers <0.1% of the canvas',
+      ariaLabel: 'Selection bounds: 1 × 1 px, bounding box covers <0.1% of the canvas at x 0, y 0',
+      label: '1 × 1 px · box <0.1% of canvas',
+      tooltip: 'Selection bounds x 0, y 0 - 1 × 1 px - bounding box covers <0.1% of the canvas',
     });
   });
 });
@@ -335,7 +335,7 @@ describe('statusBarPickerMeta', () => {
   it('summarizes the next pick recipe before a color has been sampled', () => {
     expect(statusBarPickerMeta(null, pickerOptions)).toEqual({
       ariaLabel: 'Next pick samples into the foreground swatch from the visible merged composite using a 3 by 3 average',
-      label: 'FG · Merged · 3x3',
+      label: 'FG · Merged · 3×3',
       swatchHex: null,
       tooltip: 'Next pick: foreground swatch - visible merged composite - 3 by 3 average',
     });
@@ -347,7 +347,7 @@ describe('statusBarPickerMeta', () => {
       foregroundColor: '#f2f2f4',
     })).toEqual({
       ariaLabel: 'Next pick samples into the foreground swatch #F2F2F4 from the visible merged composite using a 3 by 3 average',
-      label: 'FG · Merged · 3x3',
+      label: 'FG · Merged · 3×3',
       swatchHex: '#F2F2F4',
       tooltip: 'Next pick: foreground swatch #F2F2F4 - visible merged composite - 3 by 3 average',
     });
@@ -371,7 +371,7 @@ describe('statusBarPickerMeta', () => {
       y: 17,
     }, pickerOptions)).toEqual({
       ariaLabel: 'Last picked color #AABBCC into the background swatch from the active layer using a 5 by 5 average at x 42, y 17',
-      label: '#AABBCC to BG · Layer · 5x5 · x 42, y 17',
+      label: '#AABBCC to BG · Layer · 5×5 · x 42, y 17',
       swatchHex: '#AABBCC',
       tooltip: 'Last pick: #AABBCC - background swatch - active layer - 5 by 5 average - x 42, y 17',
     });

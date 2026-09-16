@@ -1,6 +1,7 @@
 import type { ExportFormat } from './encode';
 import { exportExtension } from './encode';
 import { sanitizeFileName } from '@/lib/project/gimpshop';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type ExportBackground = 'transparent' | 'white' | 'black';
 
@@ -62,7 +63,7 @@ export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: n
   const targetWidth = Math.max(1, Math.round(sourceWidth * resolvedScale));
   const targetHeight = Math.max(1, Math.round(sourceHeight * resolvedScale));
 
-  return targetWidth.toString() + ' x ' + targetHeight.toString() + ' px';
+  return dimensionText(targetWidth, targetHeight);
 }
 
 export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {

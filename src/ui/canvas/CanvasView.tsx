@@ -182,6 +182,7 @@ import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
+import { dimensionText } from '@/lib/shell/copyFormat';
 /*
   CR6 — the transient marks layer. Both modules are agent-agnostic by
   construction: geometry, a painter and focusable pin buttons, with no import
@@ -3609,7 +3610,7 @@ export function CanvasView() {
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
-      const label = Math.round(rect.w).toString() + ' x ' + Math.round(rect.h).toString() + ' px';
+      const label = dimensionText(Math.round(rect.w), Math.round(rect.h));
       const padX = 6;
       const height = 20;
 
@@ -9005,8 +9006,8 @@ export function CanvasView() {
     if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
       showToast(
         'Merging ' + summary.layerIds.length.toString() + ' layers at '
-        + currentDocument.width.toString() + ' x ' + currentDocument.height.toString()
-        + 'px needs about ' + formatBytes(workingSetBytes)
+        + dimensionText(currentDocument.width, currentDocument.height)
+        + ' needs about ' + formatBytes(workingSetBytes)
         + ' of memory. Select fewer layers or scale the image down.',
         'error',
       );

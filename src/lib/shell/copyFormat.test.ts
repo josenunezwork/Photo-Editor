@@ -21,6 +21,10 @@ describe('dimensionText', () => {
     expect(dimensionText(-4, 8, '')).toBe('-4 × 8');
   });
 
+  it('takes two already-formatted sides, for the percent pair imageScaleSummary renders', () => {
+    expect(dimensionText('50%', '50%', '')).toBe('50% × 50%');
+  });
+
   it('never emits an ASCII x as the separator (the px unit is the only x it may carry)', () => {
     expect(dimensionText(2, 2, '')).not.toMatch(/x/);
     expect(dimensionText(2, 2)).toBe('2 × 2 px');

@@ -24,6 +24,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const REFERENCE_FACTS_V1 = 'reference-facts-v1' as const;
 
@@ -217,11 +218,11 @@ export function describeReferenceFactsV1(facts: ReferenceFactsV1): string {
     .map((entry) => `#${entry.rank} ${entry.hex} ${entry.coverageBp}bp`)
     .join(', ');
   const box = facts.saliency
-    ? `${facts.saliency.x},${facts.saliency.y} ${facts.saliency.width}x${facts.saliency.height} permille`
+    ? `${facts.saliency.x},${facts.saliency.y} ${dimensionText(facts.saliency.width, facts.saliency.height, '')} permille`
     : 'none';
   return [
     `reference ${facts.digest.slice(0, 12)} role=${facts.role}`,
-    `size=${facts.width}x${facts.height} aspectBp=${facts.aspectBp}`,
+    `size=${dimensionText(facts.width, facts.height, '')} aspectBp=${facts.aspectBp}`,
     `palette=[${palette}]`,
     `luminanceBp mean=${facts.luminance.meanBp} p05=${facts.luminance.p05Bp} p50=${facts.luminance.p50Bp} p95=${facts.luminance.p95Bp}`,
     `contrast=${facts.contrastClass} warmthBp=${facts.warmthBp}`,

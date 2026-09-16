@@ -12,16 +12,16 @@ import {
 
 describe('selection HUD helpers', () => {
   it('summarizes selection bounds compactly', () => {
-    expect(selectionHudSummary({ x: 4, y: 8, w: 120, h: 64 }, 0)).toBe('120 x 64 px');
+    expect(selectionHudSummary({ x: 4, y: 8, w: 120, h: 64 }, 0)).toBe('120 × 64 px');
   });
 
   it('includes rounded feathering when present', () => {
-    expect(selectionHudSummary({ x: 0, y: 0, w: 12, h: 18 }, 2.6)).toBe('12 x 18 px · feather 3 px');
+    expect(selectionHudSummary({ x: 0, y: 0, w: 12, h: 18 }, 2.6)).toBe('12 × 18 px · feather 3 px');
   });
 
   it('can include the selection bounds canvas footprint', () => {
     expect(selectionHudSummary({ x: 4, y: 8, w: 80, h: 40 }, 2.6, { width: 100, height: 100 })).toBe(
-      '80 x 40 px · box 32% of canvas · feather 3 px',
+      '80 × 40 px · box 32% of canvas · feather 3 px',
     );
   });
 
@@ -61,8 +61,8 @@ describe('selection HUD helpers', () => {
     expect(selectionStatusCopyText(selection)).toBe(
       [
         'Selection: active',
-        'Canvas: 2 x 2 px',
-        'Bounds: x 0, y 0, 2 x 2 px',
+        'Canvas: 2 × 2 px',
+        'Bounds: x 0, y 0, 2 × 2 px',
         'Feather: 3 px',
         'Coverage: 2.5 px weighted (62.5%)',
       ].join('\n'),

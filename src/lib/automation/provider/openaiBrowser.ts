@@ -20,6 +20,7 @@ import {
 } from './openaiSmoke';
 import { annotateOpenAiAutomationVisionGrid } from './visionGrid';
 import type { AutomationPhotoActionId } from '@/lib/automation/recipe/recipeTypes';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from '@/lib/automation/recipe/bridge';
 
@@ -131,7 +132,7 @@ function snapshotImageContext(
   return {
     detail,
     imageUrl: snapshot.dataUrl,
-    label: snapshot.width.toString() + 'x' + snapshot.height.toString() + ' compositor snapshot',
+    label: dimensionText(snapshot.width, snapshot.height, '') + ' compositor snapshot',
   };
 }
 

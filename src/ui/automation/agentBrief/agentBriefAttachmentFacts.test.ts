@@ -192,7 +192,7 @@ describe('Agent brief local reference facts', () => {
     expect(second).toEqual(first);
     expect(first).not.toBeNull();
     const text = describeAgentBriefAttachmentFactsV1(first!);
-    expect(text).toContain('size=400x200 aspectBp=20000');
+    expect(text).toContain('size=400 × 200 aspectBp=20000');
     expect(text).toContain('coverageBp=');
     expect(text).toContain('units: Bp values use 10000 as one full unit');
     expect(summarizeAgentBriefAttachmentFactsV1(first!)).toMatch(

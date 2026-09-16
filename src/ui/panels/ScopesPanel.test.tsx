@@ -156,14 +156,14 @@ describe('ScopesPanel', () => {
     const user = userEvent.setup();
     render(<ScopesPanel />);
 
-    const waveformMeta = await screen.findByLabelText('Luma waveform built from a 4 x 2 composite sample into a 256 x 168 scope output');
+    const waveformMeta = await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
     // The sample readout is a focus stop, so it needs a role that permits a name: a roleless div
     // is role=generic, where ARIA 1.2 prohibits aria-label and Chromium drops it — leaving a Tab
     // stop that announces only its two abbreviations.
     expect(waveformMeta.getAttribute('role')).toBe('group');
     expect(waveformMeta.getAttribute('tabindex')).toBe('0');
-    expect(waveformMeta.textContent).toContain('Sample 4 x 2');
-    expect(waveformMeta.textContent).toContain('Scope 256 x 168');
+    expect(waveformMeta.textContent).toContain('Sample 4 × 2');
+    expect(waveformMeta.textContent).toContain('Scope 256 × 168');
     expect(captureCompositeSample).toHaveBeenLastCalledWith(256);
     const waveformCanvas = screen.getByLabelText('Luma waveform — exposure and contrast across the frame.') as HTMLCanvasElement;
     expect(waveformCanvas.width).toBe(256);
@@ -171,12 +171,12 @@ describe('ScopesPanel', () => {
     expect(lastScopeDigest()).toBe('2d839fdd');
 
     await user.click(screen.getByRole('button', { name: 'Parade' }));
-    expect(await screen.findByLabelText('RGB parade built from a 4 x 2 composite sample into a 256 x 168 scope output')).not.toBeNull();
+    expect(await screen.findByLabelText('RGB parade built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
     expect(screen.getByLabelText('RGB parade — diagnose color casts and white balance.')).not.toBeNull();
     expect(lastScopeDigest()).toBe('6c0afbd7');
 
     await user.click(screen.getByRole('button', { name: 'Vector' }));
-    expect(await screen.findByLabelText('Vectorscope built from a 4 x 2 composite sample into a 200 x 200 scope output')).not.toBeNull();
+    expect(await screen.findByLabelText('Vectorscope built from a 4 × 2 composite sample into a 200 × 200 scope output')).not.toBeNull();
     const vectorCanvas = screen.getByLabelText('Vectorscope — hue is angle, saturation is radius.') as HTMLCanvasElement;
     expect(vectorCanvas.width).toBe(200);
     expect(vectorCanvas.height).toBe(200);
@@ -189,15 +189,15 @@ describe('ScopesPanel', () => {
     installSampleBridge();
     const user = userEvent.setup();
     render(<ScopesPanel />);
-    await screen.findByLabelText('Luma waveform built from a 4 x 2 composite sample into a 256 x 168 scope output');
+    await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
     const copy = screen.getByRole('button', { name: 'Copy scope sample summary' });
 
     await user.click(copy);
     await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
       'Scope sample summary',
       'Mode: Luma waveform',
-      'Composite sample: 4 x 2',
-      'Scope output: 256 x 168',
+      'Composite sample: 4 × 2',
+      'Scope output: 256 × 168',
     ].join('\n')));
     expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied scope sample summary.', 'success');
 

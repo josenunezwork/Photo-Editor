@@ -46,6 +46,7 @@ import {
   type TextRunStyle,
 } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Format Contracts and Capability  — Limits, warnings, assets, contexts, and blend mappings define one PSD interchange surface.
@@ -2259,7 +2260,7 @@ function exportPixelData(
   const height = validateProjectDimension(pixels.height, `${label} height`);
 
   if (width !== expectedWidth || height !== expectedHeight) {
-    throw new Error(`${label} is ${width.toString()}x${height.toString()}, expected ${expectedWidth.toString()}x${expectedHeight.toString()}.`);
+    throw new Error(`${label} is ${dimensionText(width, height, '')}, expected ${dimensionText(expectedWidth, expectedHeight, '')}.`);
   }
 
   const expectedBytes = checkedRgba8BufferByteLength(width, height, label);
@@ -2301,7 +2302,7 @@ function readResolution(psd: Psd, warnings: PhotoshopWarning[]): number {
   }
 
   if (Math.abs(horizontal - vertical) > 0.01) {
-    addWarning(warnings, 'non-square-resolution', `PSD uses ${formatNumber(horizontal)} x ${formatNumber(vertical)} ppi; the editor uses ${formatNumber(horizontal)} ppi for both axes.`, 'lossy');
+    addWarning(warnings, 'non-square-resolution', `PSD uses ${dimensionText(formatNumber(horizontal), formatNumber(vertical), '')} ppi; the editor uses ${formatNumber(horizontal)} ppi for both axes.`, 'lossy');
   }
 
   return clampNumber(horizontal, 1, 12000);

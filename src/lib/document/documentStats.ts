@@ -5,6 +5,7 @@ import { layerSourceSize } from '@/model/Layer';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import { documentLutAssetBytes } from '@/model/LutAsset';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
 /**
@@ -150,7 +151,7 @@ export function documentTopbarStatusMeta(
   }
 
   const zoomLabel = zoomPercentLabel(zoom);
-  const sizeLabel = document.width.toString() + ' x ' + document.height.toString() + ' px';
+  const sizeLabel = dimensionText(document.width, document.height);
   const dpiLabel = document.dpi.toString() + ' dpi';
   const saveStatus = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination);
 
@@ -176,7 +177,7 @@ export function documentStatusCopyText(
   return [
     'Document: ' + document.name,
     'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination),
-    'Size: ' + document.width.toString() + ' x ' + document.height.toString() + ' px @ ' + document.dpi.toString() + ' dpi',
+    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + document.dpi.toString() + ' dpi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
     'Memory: ' + formatBytes(estimateDocumentMemoryBytes(document, history)),

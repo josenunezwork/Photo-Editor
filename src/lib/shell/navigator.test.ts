@@ -67,7 +67,7 @@ describe('navigatorRecenterPan', () => {
     expect(pan).toEqual({ panX: 7, panY: 9 });
   });
 
-  // The minimap box is a fixed 240 x 150 and the thumbnail is letterboxed inside it, so every
+  // The minimap box is a fixed 240 × 150 and the thumbnail is letterboxed inside it, so every
   // document that is not 1.6:1 leaves dead bands on two sides. A click there must read as the
   // nearest document edge rather than panning off the document and stranding the drawn rectangle
   // (which navigatorViewRect clamps) against an edge it no longer matches.
@@ -180,11 +180,11 @@ describe('navigatorViewSummary', () => {
       panX: -200,
       panY: -100,
     })).toEqual({
-      ariaLabel: 'Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px',
+      ariaLabel: 'Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px',
       coverageLabel: '6.3% visible',
-      documentLabel: '1600 x 1000 px',
+      documentLabel: '1600 × 1000 px',
       positionLabel: 'x 100-500, y 50-300',
-      visibleLabel: 'View 400 x 250 px',
+      visibleLabel: 'View 400 × 250 px',
       zoomLabel: '200%',
     });
   });
@@ -237,10 +237,10 @@ describe('navigator view copy helpers', () => {
     expect(payload.text).toBe([
       'Navigator view summary',
       'Document: Campaign poster.gimpshop',
-      'Document size: 1600 x 1000 px',
-      'Canvas viewport: 800 x 500 px',
+      'Document size: 1600 × 1000 px',
+      'Canvas viewport: 800 × 500 px',
       'Zoom: 200%',
-      'Visible document: 400 x 250 px',
+      'Visible document: 400 × 250 px',
       'Visible coverage: 6.3% visible',
       'Visible range: x 100-500, y 50-300',
       'Visible origin: x 100, y 50',
@@ -252,7 +252,7 @@ describe('navigator view copy helpers', () => {
     expect(navigatorViewCopyPayload(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 }).text).toBe([
       'Navigator view summary',
       'Document size: No document',
-      'Canvas viewport: 800 x 500 px',
+      'Canvas viewport: 800 × 500 px',
       'Zoom: No zoom',
       'Visible document: unavailable',
       'Visible coverage: No coverage',

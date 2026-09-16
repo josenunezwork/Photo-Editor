@@ -43,7 +43,7 @@ describe('cropToSelectionSummary', () => {
     );
 
     expect(cropToSelectionSummary(doc)).toEqual({
-      body: 'Crop the document from 6 x 5 px to the active selection at x 2, y 1 (3 x 2 px)? This crops 2 raster layers and 1 raster mask, resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
+      body: 'Crop the document from 6 × 5 px to the active selection at x 2, y 1 (3 × 2 px)? This crops 2 raster layers and 1 raster mask, resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
       confirmLabel: 'Crop to Selection',
       cropHeight: 2,
       cropWidth: 3,
@@ -72,7 +72,7 @@ describe('cropToSelectionSummary', () => {
 
     expect(cropToSelectionSummary(doc)?.selectionBounds).toEqual({ x: 0, y: 2, w: 10, h: 3 });
     expect(cropToSelectionSummary(doc)?.body).toBe(
-      'Crop the document from 10 x 8 px to the active selection at x 0, y 2 (10 x 3 px)? This crops 1 raster layer, resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
+      'Crop the document from 10 × 8 px to the active selection at x 0, y 2 (10 × 3 px)? This crops 1 raster layer, resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
     );
   });
 });

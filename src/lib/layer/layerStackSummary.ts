@@ -2,6 +2,7 @@ import { getLayerChildren, getLayerDepth, flattenLayerTreeTopDown, type Document
 import { activeLayerOf, type Layer } from '@/model/Layer';
 
 import { layerRowMetaText, layerTypeLabel } from './layerMeta';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export interface LayerStackSummaryPayload {
   layerCount: number;
@@ -69,7 +70,7 @@ export function layerStackSummaryPayload(document: Document, options: LayerStack
     text: [
       'Layer stack summary',
       'Document: ' + document.name,
-      'Canvas: ' + document.width.toString() + ' x ' + document.height.toString() + ' px',
+      'Canvas: ' + dimensionText(document.width, document.height),
       'Total layers: ' + document.layers.length.toString(),
       'Visible layers: ' + stats.visibleCount.toString(),
       'Hidden layers: ' + stats.hiddenCount.toString(),

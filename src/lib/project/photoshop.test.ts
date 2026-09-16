@@ -818,7 +818,7 @@ describe('Photoshop PSD common-subset export', () => {
     expect(() => createPhotoshopDocument({
       document,
       readLayerPixels: () => pixels(1, 1),
-    })).toThrow(/expected 2x2/);
+    })).toThrow(/expected 2 × 2/);
   });
 
   it('does not write an active-layer reference for an omitted adjustment layer', () => {
@@ -999,7 +999,7 @@ describe('Photoshop PSD common-subset export', () => {
       document,
       readLayerPixels: () => pixels(2, 2),
       readMergedPixels: () => pixels(1, 1),
-    })).toThrow(/composite is 1x1, expected 2x2/);
+    })).toThrow(/composite is 1 × 1, expected 2 × 2/);
 
     expect(() => createPhotoshopDocument({ document, maxOutputBytes: 0, readLayerPixels: () => pixels(2, 2) })).toThrow(/positive safe integer/);
     expect(() => createPhotoshopDocument({ document, maxWorkingSetBytes: 1.5, readLayerPixels: () => pixels(2, 2) })).toThrow(/positive safe integer/);

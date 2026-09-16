@@ -218,19 +218,19 @@ const ENTRIES: readonly CatalogueEntryV1[] = Object.freeze([
   {
     // Story chrome eats the top and bottom of the frame on every platform that
     // shows one, so a symmetric inset would report a pass over copy nobody can read.
-    kind: 'pixel', id: 'social-story', label: 'Social story 1080x1920', widthPx: 1_080, heightPx: 1_920, dpi: 72,
+    kind: 'pixel', id: 'social-story', label: 'Social story 1080 × 1920', widthPx: 1_080, heightPx: 1_920, dpi: 72,
     safeTopPx: 250, safeRightPx: 64, safeBottomPx: 320, safeLeftPx: 64, minBodyPixelSize: 26,
   },
   {
-    kind: 'pixel', id: 'social-landscape', label: 'Social landscape 1920x1080', widthPx: 1_920, heightPx: 1_080, dpi: 72,
+    kind: 'pixel', id: 'social-landscape', label: 'Social landscape 1920 × 1080', widthPx: 1_920, heightPx: 1_080, dpi: 72,
     safeTopPx: 64, safeRightPx: 64, safeBottomPx: 64, safeLeftPx: 64, minBodyPixelSize: 24,
   },
   {
-    kind: 'pixel', id: 'web-banner-leaderboard', label: 'Web leaderboard 1456x180', widthPx: 1_456, heightPx: 180, dpi: 72,
+    kind: 'pixel', id: 'web-banner-leaderboard', label: 'Web leaderboard 1456 × 180', widthPx: 1_456, heightPx: 180, dpi: 72,
     safeTopPx: 12, safeRightPx: 16, safeBottomPx: 12, safeLeftPx: 16, minBodyPixelSize: 14,
   },
   {
-    kind: 'pixel', id: 'web-hero', label: 'Web hero 1920x960', widthPx: 1_920, heightPx: 960, dpi: 72,
+    kind: 'pixel', id: 'web-hero', label: 'Web hero 1920 × 960', widthPx: 1_920, heightPx: 960, dpi: 72,
     safeTopPx: 80, safeRightPx: 80, safeBottomPx: 80, safeLeftPx: 80, minBodyPixelSize: 18,
   },
 ]);

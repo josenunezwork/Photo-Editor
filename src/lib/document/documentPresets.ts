@@ -1,3 +1,5 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 export interface DocumentSizePreset {
   label: string;
   width: number;
@@ -13,7 +15,7 @@ export const DOCUMENT_SIZE_PRESETS: DocumentSizePreset[] = [
 ];
 
 export function presetSizeLabel(preset: DocumentSizePreset): string {
-  return preset.width.toString() + ' x ' + preset.height.toString();
+  return dimensionText(preset.width, preset.height, '');
 }
 
 export function presetMatchesSize(preset: DocumentSizePreset, width: number, height: number): boolean {
@@ -38,7 +40,7 @@ export function documentSetupSummary(width: number, height: number, dpi: number,
   const resolvedDpi = Math.max(1, Math.round(dpi));
 
   return [
-    resolvedWidth.toString() + ' x ' + resolvedHeight.toString() + ' px',
+    dimensionText(resolvedWidth, resolvedHeight),
     resolvedDpi.toString() + ' DPI',
     fillLabel(fill),
   ].join(' · ');

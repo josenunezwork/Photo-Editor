@@ -1,4 +1,5 @@
 import type { SelectionBounds } from '@/model/Selection';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type SelectionAdjustKind = 'border' | 'feather' | 'grow' | 'shrink';
 
@@ -14,7 +15,7 @@ function roundedRadius(radius: number): number {
 }
 
 function boundPart(bounds: SelectionBounds): string {
-  return bounds.w.toString() + ' x ' + bounds.h.toString() + ' px at x ' + bounds.x.toString() + ', y ' + bounds.y.toString();
+  return dimensionText(bounds.w, bounds.h) + ' at x ' + bounds.x.toString() + ', y ' + bounds.y.toString();
 }
 
 function clampBounds(bounds: SelectionBounds, width: number | null, height: number | null): SelectionBounds {

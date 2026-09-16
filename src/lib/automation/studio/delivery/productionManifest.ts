@@ -60,6 +60,7 @@ import {
 import type {
   DeliverableRefusalCodeV1, DeliveryFlagIdV1, DeliveryPlanEntryV1, DeliveryPlanV1,
 } from './deliveryPlan';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const DELIVERY_MANIFEST_V1 = 'delivery-manifest-v1' as const;
 
@@ -436,9 +437,9 @@ export function buildDeliveryManifestV1(input: Readonly<{
 export function describeDeliveryManifestV1(manifest: DeliveryManifestV1): readonly string[] {
   const lines: string[] = [];
   for (const entry of manifest.entries) {
-    const size = `${entry.geometry.mediaWidthPx.toString()}x${entry.geometry.mediaHeightPx.toString()}px`
+    const size = `${dimensionText(entry.geometry.mediaWidthPx, entry.geometry.mediaHeightPx, '')}px`
       + ` @${entry.dpi.toString()}dpi`
-      + ` trim ${(entry.trimWidthUm / 1_000).toFixed(1)}x${(entry.trimHeightUm / 1_000).toFixed(1)}mm`
+      + ` trim ${dimensionText((entry.trimWidthUm / 1_000).toFixed(1), (entry.trimHeightUm / 1_000).toFixed(1), '')}mm`
       + ` bleed ${entry.geometry.bleedPx.toString()}px`;
     const measured = entry.evaluation.kind === 'measured'
       ? `findings=${entry.evaluation.summary.findingCount.toString()}`

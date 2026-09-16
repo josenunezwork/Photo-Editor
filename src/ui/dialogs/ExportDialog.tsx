@@ -51,6 +51,7 @@ import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, Too
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
 
@@ -879,7 +880,7 @@ export function ExportDialog({
                     <div className="rounded border border-border bg-input px-3 py-2">
                       <div className="text-[10px] uppercase tracking-normal text-muted">Source capture</div>
                       <div className="numeric mt-1 text-[15px] font-semibold text-primary">
-                        {preview.width && preview.height ? preview.width.toString() + ' x ' + preview.height.toString() : '—'}
+                        {preview.width && preview.height ? dimensionText(preview.width, preview.height, '') : '—'}
                       </div>
                       <div className="mt-1 text-[10px] leading-4 text-muted">{summary.alphaText}</div>
                     </div>

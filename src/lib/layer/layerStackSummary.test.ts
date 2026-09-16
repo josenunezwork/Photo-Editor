@@ -61,7 +61,7 @@ describe('layerStackSummaryPayload', () => {
     expect(payload.text).toBe([
       'Layer stack summary',
       'Document: Campaign poster.gimpshop',
-      'Canvas: 1600 x 1000 px',
+      'Canvas: 1600 × 1000 px',
       'Total layers: 4',
       'Visible layers: 3',
       'Hidden layers: 1',

@@ -57,7 +57,7 @@ describe('canvasResizeSummary', () => {
       sourceHeight: 1000,
       sourceWidth: 1600,
       width: 1920,
-    })).toBe('1600 x 1000 px -> 1920 x 1080 px · +320 W, +80 H · Anchor Center');
+    })).toBe('1600 × 1000 px -> 1920 × 1080 px · +320 W, +80 H · Anchor Center');
   });
 
   it('summarizes mixed crop and expansion deltas', () => {
@@ -67,7 +67,7 @@ describe('canvasResizeSummary', () => {
       sourceHeight: 1600,
       sourceWidth: 1200,
       width: 800,
-    })).toBe('1200 x 1600 px -> 800 x 1200 px · -400 W, -400 H · Anchor Bottom right');
+    })).toBe('1200 × 1600 px -> 800 × 1200 px · -400 W, -400 H · Anchor Bottom right');
   });
 
   it('handles missing source dimensions without hiding the target size', () => {
@@ -77,7 +77,7 @@ describe('canvasResizeSummary', () => {
       sourceHeight: null,
       sourceWidth: null,
       width: 1280,
-    })).toBe('Unknown size -> 1280 x 720 px · Delta unknown · Anchor Top left');
+    })).toBe('Unknown size -> 1280 × 720 px · Delta unknown · Anchor Top left');
   });
 
   it('states a resize that changes nothing instead of measuring it', () => {
@@ -90,7 +90,7 @@ describe('canvasResizeSummary', () => {
       sourceHeight: 1000,
       sourceWidth: 1600,
       width: 1600,
-    })).toBe('1600 x 1000 px -> 1600 x 1000 px · No change · Anchor Center');
+    })).toBe('1600 × 1000 px -> 1600 × 1000 px · No change · Anchor Center');
   });
 });
 
@@ -102,7 +102,7 @@ describe('imageScaleSummary', () => {
       sourceHeight: 1000,
       sourceWidth: 1600,
       width: 800,
-    })).toBe('1600 x 1000 px -> 800 x 500 px · 50% x 50% · Locked ratio');
+    })).toBe('1600 × 1000 px -> 800 × 500 px · 50% × 50% · Locked ratio');
   });
 
   it('summarizes non-uniform scaling with a free aspect ratio', () => {
@@ -112,7 +112,7 @@ describe('imageScaleSummary', () => {
       sourceHeight: 1000,
       sourceWidth: 1000,
       width: 1500,
-    })).toBe('1000 x 1000 px -> 1500 x 300 px · 150% x 30% · Free ratio');
+    })).toBe('1000 × 1000 px -> 1500 × 300 px · 150% × 30% · Free ratio');
   });
 
   it('handles missing source dimensions without hiding the target size', () => {
@@ -122,6 +122,6 @@ describe('imageScaleSummary', () => {
       sourceHeight: null,
       sourceWidth: null,
       width: 1280,
-    })).toBe('Unknown size -> 1280 x 720 px · Scale unknown · Locked ratio');
+    })).toBe('Unknown size -> 1280 × 720 px · Scale unknown · Locked ratio');
   });
 });

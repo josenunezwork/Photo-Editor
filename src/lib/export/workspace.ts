@@ -101,6 +101,7 @@ export function suggestedExportSuffix(scale: number): string {
   const safeScale = clampExportScale(scale);
   const scaleText = safeScale.toFixed(2).replace(/\.00$/, '').replace(/0$/, '');
 
+  // ASCII: this is a filename suffix (`-2x`), not copy.
   return '-' + scaleText + 'x';
 }
 

@@ -7,6 +7,8 @@
  * pixel count, and bounded header traversal.
  */
 
+import { dimensionText } from '@/lib/shell/copyFormat';
+
 export const AGENT_BRIEF_ATTACHMENT_MIME_TYPES_V1 = Object.freeze([
   'image/png',
   'image/jpeg',
@@ -685,7 +687,7 @@ export function describeAgentBriefAttachmentFactsV1(
     )
     .join(', ');
   return (
-    `size=${facts.width.toString()}x${facts.height.toString()}` +
+    `size=${dimensionText(facts.width, facts.height, '')}` +
     ` aspectBp=${facts.aspectBp.toString()}` +
     ` | palette=[${palette}]` +
     ` | luminanceBp mean=${facts.luminance.meanBp.toString()}` +

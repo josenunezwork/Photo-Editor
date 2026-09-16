@@ -65,6 +65,7 @@ import {
   LAB_FONT_METRICS_V1, createLabTextMeasurerV1, labAdvancePxV1, labFontClassForStackV1,
   labFontClassIsInferredV1, labInkBandPxV1, labStemWidthPxV1,
 } from './labTextMetrics';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export const DESIGN_LAB_RASTER_V1 = 'design-lab-raster-v1' as const;
 
@@ -544,7 +545,7 @@ export function rasterizeDesignPlanV1(input: Readonly<{
   const plan = input.plan;
   const { canvasWidth: width, canvasHeight: height } = plan;
   if (width < 1 || height < 1 || width * height > LAB_MAX_CANVAS_PIXELS_V1) {
-    return refuse('canvas-over-lab-limit', null, `${width}x${height} exceeds the lab's ${LAB_MAX_CANVAS_PIXELS_V1}px budget`);
+    return refuse('canvas-over-lab-limit', null, `${dimensionText(width, height, '')} exceeds the lab's ${LAB_MAX_CANVAS_PIXELS_V1}px budget`);
   }
 
   const canvas = createLabCanvas(width, height);

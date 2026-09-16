@@ -10,7 +10,7 @@ export interface TextureOptions {
 
 export function assertValidTextureDimensions(width: number, height: number, label = 'texture'): void {
   if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
-    throw new Error(`Invalid ${label} dimensions: ${width}x${height}`);
+    throw new Error(`Invalid ${label} dimensions: ${width} × ${height}`);
   }
 }
 

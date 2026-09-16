@@ -266,7 +266,7 @@ describe('placed-image probe reuse', () => {
     // and it still read the NATURAL size from the token, never the fitted one: the
     // resample target and the warning both stay 3 x 2 -> 2 x 1.
     expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
-    expect(warning).toContain('resized from 3 x 2px to 2 x 1px');
+    expect(warning).toContain('resized from 3 × 2 px to 2 × 1 px');
     expect(layer.size).toEqual({ w: 2, h: 1 });
   });
 
@@ -300,6 +300,6 @@ describe('placed-image probe reuse', () => {
 
     expect(imageLoads()).toBe(1);
     expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
-    expect(warning).toContain('resized from 3 x 2px to 2 x 1px');
+    expect(warning).toContain('resized from 3 × 2 px to 2 × 1 px');
   });
 });

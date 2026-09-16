@@ -52,7 +52,7 @@ function attachment(
     sourceByteLength: 128,
     decodedByteLength: 640 * 480 * 4,
     digest: '0'.repeat(64),
-    factsText: 'size=640x480 | contrast=medium | units: Bp values use 10000 as one full unit',
+    factsText: 'size=640 × 480 | contrast=medium | units: Bp values use 10000 as one full unit',
     summaryText: 'landscape; medium contrast; balanced warmth; muted colour',
     previewUrl: null,
     ownsPreviewUrl: false,

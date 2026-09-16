@@ -7,6 +7,7 @@ import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolStatusLabel } from '@/model/toolRegistry';
 import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
+import { dimensionText, gridText } from './copyFormat';
 
 export interface StatusBarMeta {
   ariaLabel: string;
@@ -54,7 +55,7 @@ function pickerSourceLongLabel(source: PickedColorReadout['source']): string {
 }
 
 function pickerSampleSizeShortLabel(size: PickedColorReadout['sampleSize']): string {
-  return size === 1 ? 'Point' : size.toString() + 'x' + size.toString();
+  return size === 1 ? 'Point' : gridText(size);
 }
 
 function pickerSampleSizeLongLabel(size: PickedColorReadout['sampleSize']): string {
@@ -241,7 +242,7 @@ export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null
 
   const rotationDegrees = layer.rotation * RAD_TO_DEG;
   const position = 'x ' + rounded(layer.offset.x) + ', y ' + rounded(layer.offset.y);
-  const size = rounded(layer.size.w) + ' x ' + rounded(layer.size.h) + ' px';
+  const size = dimensionText(rounded(layer.size.w), rounded(layer.size.h));
   const rotation = Math.abs(rotationDegrees) > 1e-6 ? ' · ' + rounded(rotationDegrees, 1) + ' deg' : '';
   const label = position + ' · ' + size + rotation;
 
@@ -262,7 +263,7 @@ export function statusBarSelectionMeta(selection: Selection | null | undefined):
   }
 
   const bounds = selection.bounds;
-  const size = bounds.w.toString() + ' x ' + bounds.h.toString() + ' px';
+  const size = dimensionText(bounds.w, bounds.h);
   const footprintPercent = selectionBoundsFootprintPercent(bounds, selection);
   // The percentage is the bounding box's share of the canvas, never the selected
   // area's. The visible label gets the compact phrasing because the field

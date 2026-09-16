@@ -8,6 +8,7 @@ import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { dimensionText, gridText } from './copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Shapes and Shared Ranges  — The Pick option slices, the shared brush-size range, and every readout meta interface.
@@ -389,13 +390,13 @@ export function pickerSampleSizeToggleItems(): ToolToggleOptionMeta[] {
     },
     {
       ariaLabel: '3 by 3 average color sample',
-      label: '3x3',
+      label: gridText(3),
       tooltip: 'Average a 3 by 3 pixel area around the pointer.',
       value: '3',
     },
     {
       ariaLabel: '5 by 5 average color sample',
-      label: '5x5',
+      label: gridText(5),
       tooltip: 'Average a 5 by 5 pixel area around the pointer.',
       value: '5',
     },
@@ -841,7 +842,7 @@ function pickerTargetColor(
 }
 
 function pickerSampleSizeGuideLabel(size: PickerToolOptions['pickerSampleSize']): string {
-  return size === 1 ? 'Point sample' : size.toString() + 'x' + size.toString() + ' average';
+  return size === 1 ? 'Point sample' : gridText(size) + ' average';
 }
 
 function roundedInteger(value: number): string {
@@ -887,7 +888,7 @@ function roundedDegrees(value: number): string {
 function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size'>, includeRotation: boolean): string {
   const parts = [
     'x ' + roundedInteger(layer.offset.x) + ', y ' + roundedInteger(layer.offset.y),
-    roundedInteger(layer.size.w) + ' x ' + roundedInteger(layer.size.h) + ' px',
+    dimensionText(roundedInteger(layer.size.w), roundedInteger(layer.size.h)),
   ];
 
   if (includeRotation) {

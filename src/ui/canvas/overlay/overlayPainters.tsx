@@ -27,6 +27,7 @@ import { coverageToTextureBytes } from '@/tools/paint/brush';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 import { selectionValue, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { gridText } from '@/lib/shell/copyFormat';
 
 const RULER_TOP_HEIGHT = 24;
 export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
@@ -197,7 +198,7 @@ export function pickerSourceShortLabel(source: PickedColorReadout['source']): st
 }
 
 export function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? 'Point' : sampleSize.toString() + 'x' + sampleSize.toString();
+  return sampleSize === 1 ? 'Point' : gridText(sampleSize);
 }
 
 export function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selection | null): Uint8Array {

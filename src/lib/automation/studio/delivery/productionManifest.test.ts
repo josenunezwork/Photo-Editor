@@ -380,7 +380,7 @@ describe('production manifest', () => {
     const lines = describeDeliveryManifestV1(record);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('social-square [unmeasured]');
-    expect(lines[0]).toContain('1080x1080px @72dpi');
+    expect(lines[0]).toContain('1080 × 1080px @72dpi');
     // "none" would read as a clean bill of health; the line has to say nobody looked.
     expect(lines[0]).not.toContain('findings=none');
     expect(lines[0]).toContain('findings=not-measured (no render of this deliverable was supplied');

@@ -3220,7 +3220,7 @@ export class Compositor {
 
   private copyTexture(source: Texture, destination: Texture): void {
     if (source.width !== destination.width || source.height !== destination.height) {
-      throw new Error(`Cannot copy textures with different dimensions: ${source.width}x${source.height} -> ${destination.width}x${destination.height}.`);
+      throw new Error(`Cannot copy textures with different dimensions: ${source.width} × ${source.height} → ${destination.width} × ${destination.height}.`);
     }
 
     this.withGlState(() => {

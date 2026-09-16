@@ -128,7 +128,7 @@ describe('describeReferenceFactsV1', () => {
     expect(description).toContain('#0 #1c1d21 4200bp');
     expect(description).toContain('luminanceBp mean=4100');
     expect(description).toContain('warmthBp=1250');
-    expect(description).toContain('saliency=2000,1500 6000x7000 permille');
+    expect(description).toContain('saliency=2000,1500 6000 × 7000 permille');
     expect(description).not.toContain('data:');
   });
 

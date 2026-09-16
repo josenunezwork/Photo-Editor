@@ -24,6 +24,7 @@ import {
 // re-exported from here — a re-export would let a precached consumer pull this
 // whole graph back into install precache while every byte fence stayed green.
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
+import { dimensionText } from '@/lib/shell/copyFormat';
 export const OPENAI_AUTOMATION_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 export const OPENAI_AUTOMATION_MIN_MAX_OUTPUT_TOKENS = 256;
 export const OPENAI_AUTOMATION_MAX_MAX_OUTPUT_TOKENS = 4096;
@@ -806,7 +807,7 @@ export function captureOpenAiAutomationCanvasSnapshot(
     return {
       detail: options.detail ?? 'low',
       imageUrl: snapshotCanvas.toDataURL('image/png'),
-      label: targetWidth.toString() + 'x' + targetHeight.toString() + ' canvas snapshot',
+      label: dimensionText(targetWidth, targetHeight, '') + ' canvas snapshot',
     };
   } catch {
     return null;

@@ -364,8 +364,8 @@ const pickerPaletteOptions = [
   { id: 'source-merged', title: 'Color Picker: Source Merged', options: { pickerSampleMerged: true } },
   { id: 'source-layer', title: 'Color Picker: Source Layer', options: { pickerSampleMerged: false } },
   { id: 'sample-point', title: 'Color Picker: Point Sample', options: { pickerSampleSize: 1 } },
-  { id: 'sample-3x3', title: 'Color Picker: 3x3 Average', options: { pickerSampleSize: 3 } },
-  { id: 'sample-5x5', title: 'Color Picker: 5x5 Average', options: { pickerSampleSize: 5 } },
+  { id: 'sample-3x3', title: 'Color Picker: 3×3 Average', options: { pickerSampleSize: 3 } },
+  { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
 ] as const;
 
 function projectFileNameDraft(documentName: string): string {

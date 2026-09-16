@@ -21,8 +21,12 @@
  * not a canvas, `documentStats.ts` reports the stored integer, and the scale summaries round a
  * ratio. A helper that rounded on their behalf would quietly overrule all three, so this one only
  * ever spells the separator.
+ *
+ * The two sides are `number | string` because one pair is already formatted: `imageScaleSummary`
+ * renders `'50% × 50%'` from two percent strings. Letting it through here keeps every dimension
+ * pair on one function instead of leaving that one to spell the glyph inline.
  */
-export function dimensionText(width: number, height: number, unit: 'px' | '' = 'px'): string {
+export function dimensionText(width: number | string, height: number | string, unit: 'px' | '' = 'px'): string {
   const size = width.toString() + ' × ' + height.toString();
   return unit === '' ? size : size + ' ' + unit;
 }
