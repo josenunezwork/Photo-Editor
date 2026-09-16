@@ -2551,8 +2551,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * Both wand readbacks allocate a fresh document-sized RGBA8 buffer and finish
    * with a synchronous full-canvas `gl.readPixels` — a GPU pipeline stall — and
    * the merged one composites the whole document first. The preview scheduler
-   * runs one computation per animation frame while the pointer moves, so that
-   * was a stall and a document-sized allocation per frame.
+   * runs one computation per animation frame while the pointer moves, so without
+   * this cache that is a stall and a document-sized allocation per frame.
    *
    * The key is deliberately narrower than `wandPreviewKey`: these pixels depend
    * only on the document, its revision, the active layer and the sampling
@@ -3089,8 +3089,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showToast('Path layer added', 'success');
   }, [setInteraction, showToast, vectorStyleFromToolOptions]);
 
-  // Switching tools or documents abandons an unfinished path rather than leaving
-  // stale anchors floating over unrelated pixels (the magnetic-lasso precedent).
+  // Abandons an unfinished path on a tool or document switch, exactly as the
+  // magnetic-lasso effect above abandons an unfinished boundary.
   useEffect(() => {
     if (activeTool === 'pen' && document) {
       return;
