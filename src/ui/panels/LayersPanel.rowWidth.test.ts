@@ -168,8 +168,15 @@ describe('the footer stays reachable', () => {
 });
 
 describe('the rename affordance does not spend name width', () => {
+  /*
+   * The inline rename field carries the same `'Rename ' + layer.name` name, so
+   * the pattern is anchored on the opening `<button`: without it the first hit
+   * is the <input> and these pins would read the wrong className.
+   */
+  const RENAME_BUTTON = /<button[\s\S]{0,900}?aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/;
+
   it('reveals the rename button on hover and keyboard focus rather than always', () => {
-    const button = /aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    const button = RENAME_BUTTON.exec(SOURCE);
     expect(button, 'the rename button is still findable').not.toBeNull();
     const className = (button as RegExpExecArray)[1];
 
@@ -182,7 +189,7 @@ describe('the rename affordance does not spend name width', () => {
   });
 
   it('takes the invisible pencil out of the name row\'s flow', () => {
-    const button = /aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    const button = RENAME_BUTTON.exec(SOURCE);
     expect(button, 'the rename button is still findable').not.toBeNull();
     const className = (button as RegExpExecArray)[1];
 
