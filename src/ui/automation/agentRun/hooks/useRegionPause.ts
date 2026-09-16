@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { LocalRegionPauseSettlement } from '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace';
 import type { LocalSpatialTreatment } from '@/lib/automation/spatial/localSpatialGoalPreflight';
@@ -183,6 +183,25 @@ export function useRegionPause(ports: RegionPausePorts = {}): RegionPauseHost {
   const [retained, setRetained] = useState<Partial<RegionPauseAdvice>>(
     () => ({ ...retainedAdvice }),
   );
+  /*
+   * The retention is seeded lazily, so a host that resolves its handoff after
+   * mount — the Library read that decides eligibility is asynchronous — would
+   * otherwise be ignored for the life of the pause. The signature is compared
+   * by value because the port is an object literal rebuilt on every render;
+   * the merge it performs is the same one the lazy initialiser performs, so a
+   * late-arriving retention and a first-render one are indistinguishable at
+   * the next open. An already-open pause is deliberately untouched: advice a
+   * person is looking at never changes under them.
+   */
+  const retainedSignature = JSON.stringify(retainedAdvice ?? {});
+  const retainedAdviceRef = useRef(retainedAdvice);
+  retainedAdviceRef.current = retainedAdvice;
+  const appliedRetentionRef = useRef(retainedSignature);
+  useEffect(() => {
+    if (appliedRetentionRef.current === retainedSignature) return;
+    appliedRetentionRef.current = retainedSignature;
+    setRetained({ ...retainedAdviceRef.current });
+  }, [retainedSignature]);
   const [advice, setAdvice] = useState<RegionPauseAdvice>(() => ({
     ...EMPTY_REGION_PAUSE_ADVICE,
     ...retainedAdvice,

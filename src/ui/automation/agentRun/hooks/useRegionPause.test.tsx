@@ -365,6 +365,41 @@ describe('the region pause (ADR 0088)', () => {
     expect(treatment).not.toContain('initialAdvice: {');
   });
 
+  it('takes a retention supplied after mount into the next pause it opens', () => {
+    // A host whose eligibility read resolves asynchronously supplies the
+    // retention on a later render. The lazy initialiser alone would ignore it.
+    const { rerender, result } = renderHook(
+      ({ goal }: { goal: string | null }) =>
+        useRegionPause({ retainedAdvice: { reviewedGoal: goal } }),
+      { initialProps: { goal: null as string | null } },
+    );
+    act(() => {
+      result.current.openPause();
+    });
+    expect(result.current.advice.reviewedGoal).toBeNull();
+    act(() => {
+      result.current.cancelPause();
+    });
+
+    rerender({ goal: 'remove the sign from the wall' });
+    act(() => {
+      result.current.openPause({ advisoryTreatment: 'opaque-cover' });
+    });
+    expect(result.current.advice.reviewedGoal).toBe(
+      'remove the sign from the wall',
+    );
+    expect(result.current.advice.advisoryTreatment).toBe('opaque-cover');
+
+    // Merge semantics are the first render's: a settled pause still clears it.
+    act(() => {
+      result.current.settlePause({ completedCount: 1, skippedCount: 0 });
+    });
+    act(() => {
+      result.current.openPause();
+    });
+    expect(result.current.advice).toEqual(EMPTY_REGION_PAUSE_ADVICE);
+  });
+
   it('reaches execution only through the reviewed-mask doors the takeover used', () => {
     // ADR 0088 invariant 1: the pause mints an EXISTING one-use capability and
     // never a new door. The satellite is the only place those canvas actions
