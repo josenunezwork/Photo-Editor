@@ -590,7 +590,8 @@ coverage. Artifact-specific, live-provider, Edge Function and database gates rem
 must still run when required by the changed boundary.
 
 - `npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Playwright/Vitest configs; `npm run verify` runs both plus every other static/build gate, while Vitest and Playwright remain separate runs.
-- **989 Vitest files / 12,574 tests** (last full run, 2026-09-02) cover the pure-function core and integration
+- **1,497 Vitest files** (counted 2026-09-16 from the three `include` globs in `vitest.config.ts`; the
+  assertion count is omitted rather than quoted stale) cover the pure-function core and integration
   contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
