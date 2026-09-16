@@ -59,15 +59,6 @@ const CreativePlannerWorkspace = typeof __AGENTIC_PROVIDERS__ !== 'undefined' &&
 const localAiCompanionEnabled =
   typeof __LOCAL_AI_COMPANION__ === 'undefined' || __LOCAL_AI_COMPANION__;
 
-type AutopilotTaskMetrics = { turns: number; providerObserved: number | null; providerUpper: number; pendingProvider: boolean; visuals: number; successes: number; effectiveMutations: number };
-type AutopilotTaskFacts = { readonly epoch: number; readonly startedAt: number; readonly runId: string; readonly route: AgentAutopilotResolvedRouteV1; readonly metrics: AutopilotTaskMetrics; readonly settlement: ReturnType<typeof createAgentAutopilotSettlementLatchV1> };
-
-const AGENT_AUTOPILOT_OPERATIONAL_BUDGET: AgentRunBudgetV1 = Object.freeze({
-  maxMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1,
-  maxTurns: AGENT_AUTOPILOT_MAX_TURNS_V1,
-  maxVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
-});
-
 // The value import is already in this chunk's graph via `agentRun/workspace/copy.ts`;
 // only the route-bearing companion CLIENT stays behind the compile-time flag.
 import {
@@ -107,7 +98,6 @@ import {
 import {
   isAllowlistableOperationClassV1,
   type AgentOperationAllowlistStateV1,
-  type AgentOperationClassV1,
 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 // ADR 0026 — the outcome-driven repair loop. `agentRepairLoop` decides,
 // `agentRepairLedger` counts, and this workspace is the only execution layer
@@ -217,11 +207,9 @@ import {
   type AgentPolicyFeedbackV1,
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
-  type AgentPlanStepV1,
   type AgentProposalV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
-  type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   agentRunContinuationOutcomeFromStatusV1,
@@ -241,8 +229,6 @@ import {
 } from '@/lib/automation/agent/agentRunBudget';
 import {
   AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1,
-  AGENT_AUTOPILOT_MAX_TURNS_V1,
-  AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
 } from '@/lib/automation/agent/run/agentAutopilotLimits';
 import { denseList, sha256Blob } from '@/lib/automation/core/index';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
@@ -308,7 +294,6 @@ import {
   type ProposalPreviewCoordinator,
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
-  type ProposalStrengthVariantPreviewedV1,
 } from '@/automationRuntime/proposalPreviewCoordinator';
 import {
   createAgentRunTelemetry,
@@ -323,7 +308,6 @@ import {
 import { acquireAgentAutopilotPreparationV1, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
   defaultAgentRunHistoryStore,
-  type AgentRunHistoryStore,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/run/agentRunRestorePoint';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
@@ -437,7 +421,6 @@ import {
   agentPresetPlanActMatchesV1,
   agentPresetPlanReleasedResolutionV1,
   pinAgentPresetPlanEvaluationV1,
-  type AgentPresetPlanDisplayValueV1,
   type AgentPresetPlanResolutionV1,
 } from '@/ui/automation/agentRun/plan/presetPlanAdmission';
 import {
@@ -467,17 +450,27 @@ import {
   statusFenceMatches,
 } from '@/ui/automation/agentRun/run/runJournal';
 import {
+  CANVAS_REPLY_PROPOSED_SCALE_PERCENT_V1,
   agentRunStageNeedsCloseGuard,
+  type AgentCanvasReplyFrameId,
   type AgentExecutionOwner,
+  type AgentRepairOfferV1,
+  type AgentRepairPlanCursorCheckpointV1,
+  type AgentRunFocusTarget,
   type AgentRunStage,
+  type AgentRunWorkspaceHistoryStore,
   type AgentToolCallProposalV1,
   type AgentWorkspaceMode,
+  type CanvasReplyOfferV1,
   type CompanionState,
   type DeferredMilestoneResult,
+  type PendingPlanReview,
   type PendingProposalReview,
+  type PlanStrengthReleaseV1,
   type PreparedPreview,
   type PreviewTransferState,
   type ProposalDecision,
+  type ProposalOptionComparison,
   type ProposalPlanRelation,
   type ProposalReviewDetails,
   type ResultDiffPresentation,
@@ -639,55 +632,23 @@ import {
 import { recordAgentTasteStrengthPermilleDurablyV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import type { TransientDocumentPreviewActionResult } from '@/lib/shell/transientDocumentPreview';
-
-/** CR1's two frames. Later lanes append groups; they never rename these. */
-type AgentCanvasReplyFrameId = 'proposal' | 'committed';
-
-/**
- * CR2b — the one canvas-reply offer, in its two review shapes.
- *
- * Written as an explicit discriminated union rather than inferred, because the
- * derivation below has to read `pending` or `plan` on the strength of `kind`
- * alone: an inferred shape collapses the two into one object with nullable
- * members and the compiler stops proving which surface owns the frame.
- *
- * There is still exactly ONE offer, one lease, one host, and one occupant of
- * CR1's single speculative source. A plan card and a proposal review are never
- * pending at the same time.
- */
-/**
- * CR8a-feed — the unscrubbed frame's magnitude, as a share of the proposed one.
- *
- * cr3a calls 1,000 per mille the proposed position, so the frame CR1 admits
- * before any handle exists is that derivation at 100%. It is stated as a named
- * constant rather than a literal `100` inside a record, because the number is a
- * claim about which pixels were measured.
- */
-const CANVAS_REPLY_PROPOSED_SCALE_PERCENT_V1 = 100;
-
-type CanvasReplyOfferV1 =
-  | Readonly<{
-      kind: 'proposal';
-      ownerToken: string;
-      pending: PendingProposalReview;
-      request: ProposalPreviewableRequestV1;
-      plan: null;
-      title: string;
-      target: string;
-    }>
-  | Readonly<{
-      kind: 'plan';
-      ownerToken: string;
-      pending: null;
-      request: null;
-      plan: PendingPlanCanvasStagingV1;
-      title: string;
-      target: string;
-    }>;
 import { AgentRunReceiptRegion } from '@/ui/automation/agentRun/run/AgentRunReceiptRegion';
 import { AgentRunSettingsRegion } from '@/ui/automation/agentRun/run/AgentRunSettingsRegion';
 import { AgentRunHistoryRegion } from '@/ui/automation/agentRun/run/AgentRunHistoryRegion';
 import { AgentRunAuxiliaryRegions } from '@/ui/automation/agentRun/run/AgentRunAuxiliaryRegions';
+import { AGENT_INSTANT_READ_TOOLS_V1 } from '@/ui/automation/agentRun/run/agentInstantReadTools';
+import { restoreAgentRepairPlanCursorV1 } from '@/ui/automation/agentRun/run/agentRepairPlanCursor';
+import {
+  AGENT_AUTOPILOT_OPERATIONAL_BUDGET,
+  type AutopilotTaskFacts,
+  type AutopilotTaskMetrics,
+} from '@/ui/automation/agentRun/run/agentRunAutopilotTask';
+import {
+  agentRunFirstPreviewPreparedV1,
+  markAgentRunFirstPreviewPreparedV1,
+  resetAgentRunPrepareTeachingSessionState,
+} from '@/ui/automation/agentRun/run/agentRunPrepareTeaching';
+import { canvasReplyMeasurementIsLiveV1 } from '@/ui/automation/agentRun/run/canvasReplyMeasurement';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module contracts and test seams              — Provider loading, exports, and injectable seams define one closed runtime boundary.
@@ -717,117 +678,29 @@ const loadAgentCompanion = __LOCAL_AI_COMPANION__
   : null;
 
 /**
- * The read/append surface the workspace needs from the run-history ledger.
- * `AgentRunHistoryStore` satisfies it; tests inject a deterministic fake.
- * History is strictly best-effort: a store failure never affects a run.
+ * The module-scope contracts this workspace publishes, from their own homes.
+ *
+ * SHAPE2 lane C (2026-09-16) moved them under `workspace/` and `run/`: ADR 0068
+ * §4.4 admits module scope outright, and the regions extracted from this file
+ * already imported most of these names from it. Re-exported here under exactly
+ * the names their importers take, so no importer changed and this module stays
+ * the one published surface. The compile-time provider branches, the test seam
+ * below, and everything inside the component stay where they are.
  */
-export type AgentRunWorkspaceHistoryStore = Pick<
-  AgentRunHistoryStore,
-  'append' | 'list' | 'deleteEntry' | 'clearAll'
-> &
-  // IMP18 lane D — optional so every existing injected fake stays valid; a
-  // store without it simply keeps a stale ledger, which then fails its own
-  // proof and refuses rather than acting.
-  Partial<Pick<AgentRunHistoryStore, 'setRewindLedger'>>;
-
-/**
- * Every element this workspace hands focus to when a surface opens, closes,
- * or swaps. Naming them keeps each handoff readable at its call site and puts
- * the "focus the surface once it has settled" rule in one tested helper
- * instead of a fleet of refs and hand-rolled animation frames.
- */
-export type AgentRunFocusTarget =
-  | 'candidateGenerateButton'
-  | 'capabilityBrowserButton'
-  | 'checkpointStatus'
-  | 'compareOptionsButton'
-  | 'decisionHeading'
-  // IMP15 lane H
-  | 'feedbackField'
-  | 'geminiTab'
-  | 'goalInput'
-  | 'localRegionRecovery'
-  | 'prepareButton'
-  // IMP18 lane C
-  | 'planReviewHeading'
-  | 'procedureTab'
-  | 'projectLProfile'
-  | 'proposalDetailsHeading'
-  | 'rendererWarning'
-  | 'reviewConsent'
-  | 'reviewRequiredHeading'
-  // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
-  // "Show What It Can Do" redirect can hand focus to the capability list.
-  | 'startersSummary'
-  | 'proposalOptionInitial';
-
-export interface ProposalOptionComparison {
-  readonly generation: number;
-  readonly review: PendingProposalReview;
-  readonly set: ProposalStrengthVariantPreviewedV1;
-}
-
-/**
- * ADR 0026 default-posture offer state: everything the operator's click needs
- * to perform, prove, and account for a revert that has not happened yet. It
- * carries no authority — the revert is still fenced against the exact reviewed
- * history state at click time, exactly like the human Undo path it borrows.
- */
-export interface AgentRepairOfferV1 {
-  readonly attemptsUsed: number;
-  readonly distanceBp: number | null;
-  /** AX25 handoff H2 — the prior attempt's distance; null means no earlier attempt. */
-  readonly previousDistanceBp: number | null;
-  readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
-  readonly targetKey: string;
-  readonly turn: number;
-}
-
-/**
- * Exact in-memory plan objects surrounding one matched mutation proposal.
- * Restoring this after a proven repair revert is not a generic cursor rewind:
- * object identity, run/document binding, and action identity must all survive.
- */
-export interface AgentRepairPlanCursorCheckpointV1 {
-  readonly actionId: string;
-  readonly before: AgentRunPlanStateV1;
-  readonly after: AgentRunPlanStateV1;
-  readonly documentId: string;
-  readonly runId: string;
-}
-
-/**
- * Returns the one exact pre-attempt plan object that may be restored after a
- * proven repair revert. Structural equality is deliberately insufficient:
- * only the exact post-advance object for this action can surrender its cursor.
- */
-export function restoreAgentRepairPlanCursorV1(input: {
-  readonly actionId: string;
-  readonly checkpoint: AgentRepairPlanCursorCheckpointV1 | null;
-  readonly current: AgentRunPlanStateV1 | null;
-  readonly predecessor: EditorDocument;
-  readonly runId: string | null;
-}): AgentRunPlanStateV1 | null | undefined {
-  const checkpoint = input.checkpoint;
-  if (checkpoint === null) return undefined;
-  if (
-    checkpoint.actionId !== input.actionId ||
-    checkpoint.documentId !== input.predecessor.id ||
-    checkpoint.runId !== input.runId ||
-    input.current !== checkpoint.after ||
-    checkpoint.before.status !== 'approved' ||
-    checkpoint.before.budget === null ||
-    checkpoint.before.documentId !== checkpoint.documentId ||
-    checkpoint.after.documentId !== checkpoint.documentId ||
-    checkpoint.before.runId !== checkpoint.runId ||
-    checkpoint.after.runId !== checkpoint.runId ||
-    checkpoint.before.steps !== checkpoint.after.steps ||
-    checkpoint.before.budget !== checkpoint.after.budget ||
-    checkpoint.after.cursor !== checkpoint.before.cursor + 1
-  )
-    return null;
-  return checkpoint.before;
-}
+export type {
+  AgentRepairOfferV1,
+  AgentRepairPlanCursorCheckpointV1,
+  AgentRunFocusTarget,
+  AgentRunWorkspaceHistoryStore,
+  PendingPlanReview,
+  PlanStrengthReleaseV1,
+  ProposalOptionComparison,
+} from '@/ui/automation/agentRun/workspace/types';
+export {
+  canvasReplyMeasurementIsLiveV1,
+  resetAgentRunPrepareTeachingSessionState,
+  restoreAgentRepairPlanCursorV1,
+};
 
 // jsdom fixtures explicitly pass `executionAvailable` while lacking Web
 // Locks. Keep their checkpoint/content proof real, but replace only the lock
@@ -842,92 +715,6 @@ const TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE:
       })
     : undefined;
 
-/**
- * CR3c — one released strength, staged against one proposed plan step.
- *
- * It carries no authority of its own: the authority is the one-use token, and
- * the token is validated and consumed by the run loop long after this record is
- * read. Everything else here is presentation (the card's released row) and
- * identity (which step, which plan) so the promotion can be proved rather than
- * assumed.
- */
-export interface PlanStrengthReleaseV1 {
-  /** The plan proposal's action id — the id the token is sealed to. */
-  readonly actionId: string;
-  readonly stepIndex: number;
-  readonly step: AgentPlanStepV1;
-  readonly planProposed: AgentRunPlanStateV1;
-  readonly token: AgentProposalStrengthReleaseV1;
-  /** The released family proposal: the tool-call args, parser-revalidated. */
-  readonly proposal: unknown;
-  readonly strengthPermille: number;
-  readonly operationClass: AgentOperationClassV1;
-  /** The rail's settled percentage readout, exactly as it was displayed. */
-  readonly percentText: string;
-  /** The released rows the card re-displays in place of the preset's. */
-  readonly display: readonly AgentPresetPlanDisplayValueV1[];
-}
-
-export interface PendingPlanReview {
-  readonly view: AgentRunPlanViewV1;
-  readonly resolve: (decision: 'approve' | 'decline') => void;
-  readonly sharePreviews: boolean;
-  /** ADR 0024 partition remainder: operator-authored clauses this plan does NOT serve. */
-  readonly unservedClauses: readonly { text: string; reason: string }[] | null;
-  /** CR2b — the staged canvas frame, or null; built by agentPlanCanvasStagingV1. */
-  readonly canvas: PendingPlanCanvasStagingV1 | null;
-}
-
-/**
- * IMP35 (ux lens #7): whether this tab has already prepared its first exact
- * preview, so the one-line teaching note under Prepare Exact Preview shows
- * only before it. Session-only in the `StepExplanationCard` idiom — module
- * memory for exactly as long as the tab lives, never localStorage, IndexedDB,
- * a receipt, or a provider request.
- */
-let sessionFirstPreviewPrepared = false;
-
-/** Test-only reset of the in-tab teaching-note state. It carries no authority. */
-export function resetAgentRunPrepareTeachingSessionState(): void {
-  sessionFirstPreviewPrepared = false;
-}
-
-/**
- * CR8-evidence — the fence every canvas-reply measurement continuation asks
- * before it publishes, extracted so the conjunct below can be falsified.
- *
- * Three independent facts, and the third is the one this function exists for.
- * The mount and the monotonic generation between them cover almost everything:
- * an unmounted workspace, a withdrawn frame, a newer capture, a resolved
- * review. What they do NOT cover is a lease REPLACED by a different occupant
- * while a capture is in flight — the admission effect installs the new offer's
- * lease synchronously and does not touch the measurement generation, which is
- * only bumped when that offer's own frame is presented and measured. In that
- * window a reading captured for the previous owner would otherwise publish
- * against pixels belonging to the new one, and a reading beside the wrong
- * photograph is the single failure this whole feed exists to prevent.
- *
- * The orchestrator's audit found the conjunct surviving 116 workspace tests
- * for exactly that reason: the reachable paths all bump the generation too, so
- * a component-level case cannot discriminate. It is pinned here instead, where
- * removing `leaseOwnerToken === measuredOwnerToken` is a red test rather than
- * an equivalent mutant.
- */
-export function canvasReplyMeasurementIsLiveV1(input: {
-  /** The generation the capture recorded when it started. */
-  readonly capturedGeneration: number;
-  readonly currentGeneration: number;
-  /** The live lease's owner, or `null` when no frame is installed. */
-  readonly leaseOwnerToken: string | null;
-  /** The owner the capture was taken for. */
-  readonly measuredOwnerToken: string;
-  readonly mounted: boolean;
-}): boolean {
-  return input.mounted
-    && input.currentGeneration === input.capturedGeneration
-    && input.leaseOwnerToken === input.measuredOwnerToken;
-}
-
 // ── 2. Component state and authority ref belt ──
 
 /**
@@ -935,19 +722,6 @@ export function canvasReplyMeasurementIsLiveV1(input: {
  * preview, or provider output outside component memory; each proposal is
  * re-fenced against the local document before it can use editor authority.
  */
-/**
- * CR4 § 3.4 — the closed inspect vocabulary an admitted window may auto-approve.
- *
- * A literal, named set rather than a `sideEffect` lookup: the two tools below
- * return bounded numeric statistics from one scoped local readback and create
- * no file, network, UI or spatial authority. Anything not in this set is
- * `'other'` and pauses, so adding a tool here is a deliberate, reviewable act.
- */
-const AGENT_INSTANT_READ_TOOLS_V1: ReadonlySet<string> = new Set([
-  'gimpshop.inspect_image',
-  'gimpshop.inspect_rect',
-]);
-
 export function AgentRunWorkspace({
   executionAvailable,
   historyStore,
@@ -1260,7 +1034,7 @@ export function AgentRunWorkspace({
    * flag so the line disappears the moment preparation first starts.
    */
   const [prepareTeachingVisible, setPrepareTeachingVisible] = useState(
-    () => !sessionFirstPreviewPrepared,
+    () => !agentRunFirstPreviewPreparedV1(),
   );
   const runSourceRef = useRef<AgentRunSourceV1>(
     localAiCompanionEnabled ? 'gemini' : 'local-planner',
@@ -9078,8 +8852,8 @@ export function AgentRunWorkspace({
   const prepareFromButton = () => {
     // IMP35 (ux lens #7): the first preparation of the session retires the
     // teaching line under the primary action.
-    if (!sessionFirstPreviewPrepared) {
-      sessionFirstPreviewPrepared = true;
+    if (!agentRunFirstPreviewPreparedV1()) {
+      markAgentRunFirstPreviewPreparedV1();
       setPrepareTeachingVisible(false);
     }
     // Manual preview preparation preserves the caller's focus on this button;
