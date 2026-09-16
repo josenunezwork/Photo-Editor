@@ -1,3 +1,4 @@
+import { retainedBufferBytes } from '@/lib/retainedBufferBytes';
 import { unzlibSync } from 'fflate';
 
 export const MAX_EMBEDDED_ICC_PROFILE_BYTES = 16 * 1024 * 1024;
@@ -70,8 +71,8 @@ const UNMANAGED_PROFILE: ColorProfileSummary = {
  * makes the document's charge exact; this function stays honest for any view
  * that was not copied.
  *
- * A resizable buffer is charged at its maximum capacity, matching
- * `retainedSelectionBufferBytes` in `@/model/Selection`: a buffer that can grow
+ * A resizable buffer is charged at its maximum capacity through
+ * `retainedBufferBytes` in `@/lib/retainedBufferBytes`: a buffer that can grow
  * after admission has to be billed at what it may become, not at what it is.
  */
 export function embeddedColorProfileRetainedBytes(profile: Uint8Array | null | undefined): number {
@@ -79,24 +80,7 @@ export function embeddedColorProfileRetainedBytes(profile: Uint8Array | null | u
     return 0;
   }
 
-  const buffer = profile.buffer;
-  const maxByteLength = intrinsicBufferMaxByteLength(ArrayBuffer.prototype, buffer)
-    ?? (typeof SharedArrayBuffer === 'undefined'
-      ? null
-      : intrinsicBufferMaxByteLength(SharedArrayBuffer.prototype, buffer));
-  const bytes = maxByteLength ?? buffer.byteLength;
-
-  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.MAX_SAFE_INTEGER;
-}
-
-function intrinsicBufferMaxByteLength(prototype: object, buffer: ArrayBufferLike): number | null {
-  try {
-    const getter = Object.getOwnPropertyDescriptor(prototype, 'maxByteLength')?.get;
-    const value = getter?.call(buffer);
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
-  } catch {
-    return null;
-  }
+  return retainedBufferBytes(profile.buffer);
 }
 
 export function createDocumentColorSettings(sourceProfile: ColorProfileSummary = SRGB_PROFILE): DocumentColorSettings {
