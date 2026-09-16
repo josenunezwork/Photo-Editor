@@ -582,7 +582,8 @@ export function AgentFanController({ presentation, ports, onDismiss }: AgentFanC
   */
   const teardownRef = useRef(clearPreview);
   teardownRef.current = clearPreview;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Unmount only; see the note above. A changed Canvas-actions identity is not an unmount.
+  // The ref keeps this cleanup on the empty list: a changed Canvas-actions
+  // identity is not an unmount.
   useEffect(() => () => { generationRef.current += 1; teardownRef.current(); }, []);
 
   const auditionRef = useRef(audition);
