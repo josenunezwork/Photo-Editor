@@ -352,8 +352,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     attempt(() => { publishDocumentTabsBusyToEditorChrome(false); });
     attempt(() => { setDocumentTabsBusy(false); });
     if (firstError !== null) throw firstError;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The live-store facades read current busy/transition state; their per-render identities would churn the release callback graph.
-  }, [setDocumentTabsBusy]);
+  }, [setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
   const acquireTabBusy = useCallback(() => {
     try {
       tabOperationBusyRef.current = true;
@@ -364,12 +363,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { releaseTabBusy(); } catch { /* Preserve acquisition failure. */ }
       throw error;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The live-store facades read current busy/transition state; their per-render identities would churn the acquire callback graph.
-  }, [releaseTabBusy, setDocumentTabsBusy]);
+  }, [releaseTabBusy, setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The facade getter reads the live active tab; its per-render identity would churn this publisher and every dependent tab callback.
-  }, []);
+  }, [activeDocumentTabIdRef]);
   const setLoadedDocument = useCallback(
     (
       nextDocument: EditorDocument,
@@ -390,8 +387,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       setDocument(nextDocument, options);
       dirtyRef.current = true;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The active-tab facade reads live store state; its per-render identity would churn every document loader that depends on this callback.
-    [dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, setDocument],
+    [activeDocumentTabIdRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, setDocument],
   );
 
   const openImage = useCallback(
@@ -542,8 +538,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         showToast(warning, 'info');
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The transition facade reads live store state; its per-render identity would churn image loaders and their global keyboard consumers.
-    [captureRecentAssetRef, commitDocumentChange, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, rememberRecentFile, setLoadedDocument, showToast, sourceDocumentEditIsActive],
+    [captureRecentAssetRef, commitDocumentChange, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, rememberRecentFile, setLoadedDocument, showToast, sourceDocumentEditIsActive, tabTransitionRef],
   );
 
   const openProject = useCallback(
@@ -713,8 +708,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The transition facade reads live store state; its per-render identity would churn project loaders and their downstream consumers.
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, rememberRecentFile, remapImportedProjectIds, setLoadedDocument, setViewport, showToast],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef],
   );
 
   const openOpenRaster = useCallback(
@@ -807,8 +801,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The transition facade reads live store state; its per-render identity would churn OpenRaster loaders and their downstream consumers.
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, rememberRecentFile, remapImportedProjectIds, setLoadedDocument, showToast],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
   );
 
   const openPhotoshop = useCallback(
@@ -919,8 +912,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         warningSummary ? 'info' : 'success',
       );
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The transition facade reads live store state; its per-render identity would churn Photoshop loaders and their downstream consumers.
-    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, rememberRecentFile, remapImportedProjectIds, setLoadedDocument, showToast],
+    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
   );
 
   const createNewDocument = useCallback(
@@ -995,8 +987,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       });
       showToast('Created new document', 'success');
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The transition facade reads live store state; its per-render identity would churn new-document creation and downstream consumers.
-    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast],
+    [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef],
   );
 
   const createSample = useCallback(async (transitionToken?: DocumentTransitionToken) => {
@@ -1021,8 +1012,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
     showToast('Opened layered sample project', 'success');
     return true;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The transition facade reads live store state; its per-render identity would churn sample creation and downstream consumers.
-  }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast]);
+  }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef]);
 
   const syncLiveDocumentTab = useCallback((tabId: string) => {
     const session = useEditorStore.getState().captureDocumentSession();
@@ -1054,8 +1044,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       : createEmptyDocumentTab(tabId);
     commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? nextTab : tab), tabId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The facade getter reads live tabs; its per-render identity would churn autosaveRecovery and continually rearm the 2.5-second debounce.
-  }, [commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef]);
+  }, [commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef]);
 
   const captureLiveDocumentTab = useCallback((tabId: string): DocumentTabSession => {
     const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
@@ -1085,8 +1074,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
     commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? captured : tab), tabId);
     return captured;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The facade getter reads live tabs; its per-render identity would churn this otherwise stable capture callback.
-  }, [commitDocumentTabState]);
+  }, [commitDocumentTabState, documentTabsRef]);
 
   const restoreLiveDocumentTab = useCallback((
     tab: DocumentTabSession,
@@ -1279,8 +1267,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
       return false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live store state; their per-render identities would churn new-tab orchestration and its downstream registrations.
-  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -1564,8 +1551,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         releaseTabBusy();
       },
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab and spatial-authority facades read live store state; their per-render identities would churn transient-document orchestration.
-  }, [acquireTabBusy, commitDocumentTabState, compositorRef, deferHeavyWorkRef, dirtyRef, inlineTextEditRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setDocumentTabsBusy, setHubOpen, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, commitDocumentTabState, compositorRef, deferHeavyWorkRef, dirtyRef, documentTabsRef, inlineTextEditRef, releaseTabBusy, setDocumentTabsBusy, setHubOpen, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabTransitionRef]);
 
   const withTransientImageDocument = useCallback(<T,>(
     file: File,
@@ -1649,8 +1635,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error('Automation lost its source document tab.');
     }
     return branchResult;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live store state; their per-render identities would churn this otherwise stable revert wrapper.
-  }, [acquireTabBusy, releaseTabBusy, syncLiveDocumentTab]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, documentTabsRef, releaseTabBusy, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const openProjectInDocumentTab = useCallback(async (
     file: File,
@@ -1671,8 +1656,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!liveDocument || tab?.session?.document !== liveDocument) return;
     documentFileHandlesRef.current.set(tabId, writableHandle);
     documentFileHandleDocumentsRef.current.set(tabId, liveDocument);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live store state; their per-render identities would churn the project-tab opener and downstream callbacks.
-  }, [documentFileHandleDocumentsRef, documentFileHandlesRef, openProject, runAsNewDocumentTab]);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
 
   const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
     await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
@@ -1739,8 +1723,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     } finally {
       releaseTabBusy();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live store state; their per-render identities would churn tab switching and downstream registrations.
-  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<
     | { action: 'cancel' | 'discard' }
@@ -1793,8 +1776,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         title: tab.title,
       });
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The facade getters read live tab state; their per-render identities would churn this otherwise stable close-confirmation callback.
-  }, [documentFileHandleDocumentsRef, documentFileHandlesRef, setCloseDocumentRequest, syncLiveDocumentTab]);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, setCloseDocumentRequest, syncLiveDocumentTab]);
 
   const closeDocumentTab = useCallback(async (tabId: string) => {
     if (tabOperationBusyRef.current || closeInFlightRef.current) {
@@ -1944,8 +1926,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // `saveProject` is declared below; it is intentionally read from this
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live state and would churn close orchestration; saveProject is declared below, so adding it here would hit the temporal dead zone during hook construction.
-  }, [acquireTabBusy, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
+  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -2044,8 +2026,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       `Editing the contents of "${smartObject.name}". Use Layer ▸ Smart Object ▸ Commit Contents when you are done.`,
       'info',
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The facade getters read live tab state; their per-render identities would churn Smart Object edit orchestration.
-  }, [compositorRef, runAsNewDocumentTab, setLoadedDocument, showToast]);
+  }, [activeDocumentTabIdRef, compositorRef, documentTabsRef, runAsNewDocumentTab, setLoadedDocument, showToast]);
 
   /**
    * Flatten a contents tab back into the Smart Object it came from, then close it.
@@ -2124,8 +2105,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     );
     await closeDocumentTab(childTabId);
     showToast(`Committed the contents of "${link.layerName}"`, 'success');
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The facade getters read live tab state; their per-render identities would churn Smart Object commit orchestration.
-  }, [closeDocumentTab, compositorRef, showToast, switchDocumentTab]);
+  }, [activeDocumentTabIdRef, closeDocumentTab, compositorRef, documentTabsRef, showToast, switchDocumentTab]);
 
   const replaceContentsFilePicker = useCallback(() => {
     filePickerModeRef.current = 'replace-contents';
@@ -2345,8 +2325,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live store state; their per-render identities would churn save orchestration and its autosave consumers.
-  }, [acquireTabBusy, activeRecentCaptureTokensRef, captureRecentAssetRef, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, rememberRecentFile, releaseTabBusy, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;
@@ -2637,8 +2616,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (skipped > 0) {
       showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The tab facades read live store state; their per-render identities would churn recent-file actions and downstream registrations.
-  }, [isOpenableFile, openFileByMode, showToast]);
+  }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, openFileByMode, showToast]);
 
   // Import every supported image in a chosen folder. Uses the File System Access
   // directory picker where available; otherwise falls back to the multi-file
