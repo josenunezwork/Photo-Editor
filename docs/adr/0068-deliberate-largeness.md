@@ -104,6 +104,21 @@ dialog components (:4279–4726) that missed the existing `src/ui/dialogs/` lazy
 (b) the color-range block, which has the store-owned-dialog precedent (`SavedSelectionDialog`,
 zero props) to follow.
 
+> **Addendum (2026-09-15, SHAPE1 lane S-B).** The contextual suggestion strip's *mount* left this
+> file under §4. `src/ui/canvas/overlay/ContextualActionBarMount.tsx` now owns the collapsed state,
+> its storage write-through, the mount-time portal lookup and the `createPortal`; MenuBar keeps the
+> three pieces that read the catalog — the suggestions memo, the visibility meta and
+> `runContextualAction` — and passes suggestions, command count, callbacks and one `visible` flag in.
+> The benefit is ownership, not size: the strip's whole life — component, placement, mount,
+> persistence — is now under `src/ui/canvas/overlay/`, so a lane changes the strip without owning
+> MenuBar, which round 7 could not do. §4.2's empirical audit (mode `000` + the whole unit corpus)
+> put the real reader set at **30 files** where grep named eight; every one is a repo-wide walker or
+> a scanner whose assertion survives the move, so no class-B/C rewrite was owed. §4.4's
+> hook-call-sequence diff is exactly two `useState` and one `useEffect` leaving, in place, with the
+> other 314 calls unmoved. The audit also found a constraint worth recording for the next lane:
+> the agent-look feature boundary asserts that no eager shell file mentions it *at all*, so this
+> file's SECTION MAP cannot name that reader even to document it.
+
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
 The "one giant switch" hypothesis is **false**: param rendering is registry-driven (`NodeEditor`
 :4192 maps `definition.params`; `STYLE_PARAM_SPECS` :3363 is a Record). Load-bearing core
