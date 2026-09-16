@@ -430,6 +430,7 @@ function run(): void {
     'create-checkout-session',
     'create-billing-portal',
     'delete-account',
+    'agent-provider-turn',
   ]) {
     if (!/verify_jwt\s*=\s*true/.test(functionConfigSection(functionConfig, functionName))) {
       errors.push(`${functionName} must have verify_jwt=true in supabase/config.toml.`);
