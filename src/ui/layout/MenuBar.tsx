@@ -210,7 +210,7 @@ export function CommandPaletteLoadFailureNotice({ onDismiss, onReload }: { onDis
 
 // ── 2. Dialog and recipe loaders ─────────────────────────────────────────────
 
-// IMP19 Lane F — the MenuBar-owned dialogs resolve from one lazy barrel
+// The MenuBar-owned dialogs resolve from one lazy barrel
 // (`menuBarDialogs.ts`), so Rollup emits a single chunk for the group instead
 // of pinning ~55 kB of dialog source into the entry chunk of every cold boot.
 // Like ExportDialog above, the group mounts on first open and then stays
@@ -608,7 +608,7 @@ export function MenuBar() {
   // Latches on first open so the lazy dialog module only loads on demand, then
   // stays mounted for Radix close animations and focus return.
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
-  // Same latch for the `menuBarDialogs` group (IMP19 Lane F).
+  // Same latch for the `menuBarDialogs` group.
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
@@ -709,7 +709,7 @@ export function MenuBar() {
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
-  // IMP19 Lane F — mount gate for the lazy `menuBarDialogs` group. The union
+  // Mount gate for the lazy `menuBarDialogs` group. The union
   // covers every open path that never runs a MenuBar open callback (the
   // `menus` literal's inline setters for Open Recent… / Image Size… /
   // Content-Aware Scale… / Canvas Size… and the store-driven saved-selection
@@ -2002,20 +2002,10 @@ export function MenuBar() {
   }, [actions]);
 
   /*
-   * IMP30 Lane A — the Agent Run entry point.
-   *
-   * This used to be `openAutomationPanel(true)`, which meant clicking "Agent
-   * Run" silently rewrote the whole app to the Pro workspace (announced only
-   * by a toast), forced the panel dock visible, collapsed every panel the
-   * person had open, and shrank the Pro dock split — four global layout
-   * changes as a side effect of opening one surface, none of them undone when
-   * the surface closed.
-   *
-   * The fix is structural rather than a softening of that path: Agent Run has
-   * its own full-height workspace now, so it does not need the Pro dock and
-   * has no reason to care which experience mode is active. Opening it changes
-   * exactly one thing — this workspace opens — and closing it changes exactly
-   * that thing back. Essentials stays Essentials.
+   * Agent Run has its own full-height workspace, so opening it changes exactly
+   * one thing — this workspace opens — and closing it changes exactly that
+   * thing back. It must not touch experience mode, panel visibility or the
+   * dock split: Essentials stays Essentials.
    *
    * The *Automation panel* (recipes, jobs, handoffs) genuinely is Pro-only, so
    * `openAutomationPanel` above keeps its mode switch. That one stays honest
@@ -2635,10 +2625,10 @@ export function MenuBar() {
             disabled: !hasActiveLayer,
             onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
           },
-          // Layer ran to 33 top-level rows and ~950px against 853/673/513px of
-          // viewport, and Radix's DropdownMenu paints no scroll affordance, so
-          // Groups, Labels and Masks did not exist for the reader. The six
-          // commands that act on a multi-layer selection nest here unchanged.
+          // The Layer menu overflows every supported viewport height and Radix's
+          // DropdownMenu paints no scroll affordance, so the commands that act on a
+          // multi-layer selection nest into this submenu instead of adding top-level
+          // rows that nothing on screen would say are there.
           {
             label: 'Selected Layers',
             children: [
@@ -3785,10 +3775,9 @@ export function MenuBar() {
     setSelectionAdjustDialogOpen(false);
   };
 
-  // Nine triggers need well over 400 px of label; at 375 px the row has roughly
-  // 150-190 px between the hub button and the right cluster, which never yields
-  // width. The row already scrolled — with both scrollbar-hiding rules on — so
-  // Window, Help, View and Filter sat off-screen with nothing saying so.
+  // Nine triggers need more label width than a 375 px row has, and the row's own
+  // scrollbar is hidden, so without this overflow control Window, Help, View and
+  // Filter scroll off-screen with nothing on screen saying they are there.
   const { overflow: menuRowOverflow, scrollByPage: scrollMenuRow } = useHorizontalOverflow(menuRowViewportRef);
 
   return (
@@ -3988,10 +3977,8 @@ export function MenuBar() {
         </div>
       </header>
 
-      {/* IMP19 Lane F — the MenuBar dialogs resolve from the lazy
-          `menuBarDialogs` chunk. The group mounts on first open (any open
-          flag, or either store-driven dialog mode) and then stays
-          mounted via the `menuDialogsMounted` latch. */}
+      {/* The MenuBar dialogs resolve from the lazy `menuBarDialogs` chunk;
+          `menuDialogsVisible` above states the mount-and-latch rule. */}
       {menuDialogsVisible ? (
         <Suspense fallback={null}>
           <DocumentSizeDialog

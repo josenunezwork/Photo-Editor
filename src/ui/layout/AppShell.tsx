@@ -148,10 +148,9 @@ const PanelDock = lazy(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }));
 
-// IMP30 Lane A — the dedicated Agent workspace. It replaces the right column
-// while it is open and hands the column straight back on close, so it never
-// rewrites the person's experience mode, panel visibility, or dock layout the
-// way the old "Pro workspace enabled for the Automation panel" path did.
+// The dedicated Agent workspace. It replaces the right column while it is open
+// and hands the column straight back on close, so it never rewrites the
+// person's experience mode, panel visibility or dock layout.
 //
 // Lazy for the same reason as everything else agent-shaped: ADR 0024 keeps the
 // whole agent graph in the on-demand `agent-lazy/` segment, and a static import
@@ -449,7 +448,7 @@ export function AppShell() {
     (state) => state.panelDockFocusRequest?.generation ?? null,
   );
   const narrowWorkspace = useNarrowPanelDockWorkspace();
-  // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
+  // The agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
   const agentEditorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
   const creativeStudioOpen = useCreativeStudioLayoutStore((state) => state.open);
@@ -637,10 +636,9 @@ export function AppShell() {
   // command listener can stay subscribed and the panels retain their state
   // while the user temporarily returns to the canvas.
   //
-  // IMP30 Lane A: both automation commands now name the *Automation panel*.
-  // They used to split — `focus` opened a drawer titled "Agent Run" — because
-  // Agent Run was rendered inside that panel. It has its own workspace now, so
-  // a drawer with that title would be showing recipes under the agent's name.
+  // Both automation commands name the *Automation panel*: Agent Run has its own
+  // workspace, so a drawer carrying that title would be showing recipes under
+  // the agent's name.
   useEffect(() => {
     const receiveAutomationPanelCommand = (event: Event) => {
       if (!narrowWorkspace || deliveringNarrowAutomationCommandRef.current) {
@@ -1565,9 +1563,9 @@ function NarrowPanelDockSheet({
     let attempt = 0;
     const focusInitialTarget = () => {
       const content = contentRef.current;
-      // IMP30 Lane A: the drawer no longer hosts a surface with its own
-      // designated first target — Agent Run has its own workspace — so it
-      // focuses its own container and lets Tab do the rest.
+      // The drawer hosts no surface with its own designated first target —
+      // Agent Run has its own workspace — so it focuses its own container and
+      // lets Tab do the rest.
       const target = content;
       const active = document.activeElement;
       if (
