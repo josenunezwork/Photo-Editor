@@ -1,3 +1,4 @@
+import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/procedure/procedureTerminalOutcomeProofV3';
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
@@ -34,12 +35,17 @@ export interface StepsPauseWorkspaceProps {
   readonly onAdmissionChange?: (admitted: boolean) => void;
   /** Present only while a run is paused on its steps. */
   readonly onPauseCancelled?: () => void;
-  /** Present only while a run is paused on its steps. */
-  readonly onPauseSettled?: () => void;
+  /**
+   * The runner's own terminal-outcome proof, observed. This host renders NO
+   * control that could settle a run: a paused run ends as a success on this
+   * signal alone, and on nothing a person can press here. Present only while a
+   * run is paused on its steps, and forwarded to the shell only then.
+   */
+  readonly onTerminalOutcomeProof?: (
+    proof: AgentProcedureTerminalOutcomeProofV3,
+  ) => void;
   /** Beside the prompt before a run, in place inside a paused one. */
   readonly phase: 'intake' | 'paused';
-  /** The label of the settle control, supplied by the host that opened the pause. */
-  readonly settleLabel?: string;
 }
 
 const INTAKE_SENTENCE =
@@ -52,9 +58,8 @@ export function StepsPauseWorkspace({
   executionAvailable,
   onAdmissionChange,
   onPauseCancelled,
-  onPauseSettled,
+  onTerminalOutcomeProof,
   phase,
-  settleLabel,
 }: StepsPauseWorkspaceProps) {
   const paused = phase === 'paused';
   return (
@@ -77,24 +82,26 @@ export function StepsPauseWorkspace({
         acquireExecutionLease={acquireExecutionLease}
         executionAvailable={executionAvailable}
         onAdmissionChange={onAdmissionChange}
+        onTerminalOutcomeProof={paused ? onTerminalOutcomeProof : undefined}
       />
-      {paused && onPauseCancelled && onPauseSettled ? (
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
-            onClick={onPauseCancelled}
-            type="button"
-          >
-            Close Steps
-          </button>
-          <button
-            className="focus-ring min-h-11 rounded bg-action px-3 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover"
-            onClick={onPauseSettled}
-            type="button"
-          >
-            {settleLabel ?? 'Finish Steps'}
-          </button>
-        </div>
+      {/*
+        The ONLY control this host adds, and it cannot settle anything: it puts
+        the run back where the intake found it. There is deliberately no finish
+        button beside it — a run ends as a success only on the runner's own
+        terminal proof, emitted after its final exact local review, because a
+        person cannot truthfully report an outcome the runner did not observe
+        (ADR 0087: seven terminal outcomes, none dressable as success). A V1 or
+        V2 procedure emits no such proof, so those runs leave here by this
+        control or by the person's own Stop.
+      */}
+      {paused && onPauseCancelled ? (
+        <button
+          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
+          onClick={onPauseCancelled}
+          type="button"
+        >
+          Close Steps
+        </button>
       ) : null}
     </section>
   );

@@ -5,14 +5,38 @@ import { resolve } from 'node:path';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/procedure/procedureTerminalOutcomeProofV3';
+
 import {
   AGENT_RUN_STEPS_PAUSE_OUTCOME_V1,
+  agentProcedureTerminalProofSettlesRunV1,
   agentRunStepsDispatchSuppressionV1,
   agentRunStepsPauseSettlementV1,
   openStepsPauseTargetV1,
   useStepsPause,
   type AgentRunStepsIntakeOutcomeV1,
 } from './useStepsPause';
+
+/**
+ * The runner's fixed-shape terminal proof, in the shape
+ * `createAgentProcedureTerminalOutcomeProofV3` produces for a one-mutation
+ * run. The overrides exist so a test can present the shapes the runner
+ * withholds but a caller could still hand the pause.
+ */
+function terminalProof(
+  overrides: Partial<AgentProcedureTerminalOutcomeProofV3> = {},
+): AgentProcedureTerminalOutcomeProofV3 {
+  return {
+    version: 'agent-procedure-terminal-outcome-proof-v3',
+    completion: 'complete',
+    settlement: 'proven',
+    humanReview: 'accepted',
+    operationClassCounts: { inspection: 1, branch: 0, mutation: 1, assertion: 1 },
+    closedActionClassCounts: { 'set-layer-opacity': 1, 'set-layer-visibility': 0 },
+    assertionOutcomeCounts: { passed: 1, failed: 0 },
+    ...overrides,
+  } as AgentProcedureTerminalOutcomeProofV3;
+}
 
 const root = resolve(import.meta.dirname, '../../../../..');
 const source = (path: string) => readFileSync(resolve(root, path), 'utf8');
@@ -172,12 +196,20 @@ describe('the steps pause (ADR 0088)', () => {
     expect(run.dispatchArmed).toBe(false);
     expect(JSON.stringify({ ...run, stage: 'working' })).toBe(before);
 
-    // SETTLED — the person finished the steps, so the run really ends. This
-    // is the counter-identity proof's control: the same `settle` the pause
-    // never called now latches the epoch, revokes the grant and appends the
-    // receipt, so a pause that settled would have shown here.
+    // Re-opening after a cancel is the same run, not a new one: the grant is
+    // alive and its ceilings are unspent, and only an open pause can settle.
     act(() => {
-      result.current.settlePause();
+      result.current.openPause({ reviewedGoal: 'lighten the sky' });
+    });
+    expect(JSON.stringify({ ...run, stage: 'working' })).toBe(before);
+
+    // SETTLED — the RUNNER observed a complete, proven, accepted outcome, so
+    // the run really ends. This is the counter-identity proof's control: the
+    // same `settle` the pause never called now latches the epoch, revokes the
+    // grant and appends the receipt, so a pause that settled would have shown
+    // here.
+    act(() => {
+      result.current.settlePause(terminalProof());
     });
     expect(run.stage).toBe('finished');
     expect(run.grantRevoked).toBe(true);
@@ -187,6 +219,53 @@ describe('the steps pause (ADR 0088)', () => {
     ]);
     expect(result.current.open).toBe(false);
     expect(result.current.advice.reviewedGoal).toBeNull();
+  });
+
+  it('settles created on the runner proof alone, exactly once, and arms nothing', () => {
+    const { run, settle } = runUnderTest();
+    const settlements: string[] = [];
+    const { result } = renderHook(() =>
+      useStepsPause({
+        onSettled: (proof) => {
+          settlements.push(proof.completion);
+          settle('created');
+        },
+      }),
+    );
+    act(() => {
+      result.current.openPause({ reviewedGoal: 'lighten the sky' });
+    });
+
+    // Every shape the runner withholds is refused here too, so no caller can
+    // dress a reverted, stopped, unstarted or uncertain outcome as a success.
+    for (const refused of [
+      terminalProof({ humanReview: 'not-accepted' as never }),
+      terminalProof({ settlement: 'uncertain' as never }),
+      terminalProof({ completion: 'incomplete' as never }),
+    ]) {
+      expect(agentProcedureTerminalProofSettlesRunV1(refused)).toBe(false);
+      act(() => {
+        result.current.settlePause(refused);
+      });
+      expect(settlements).toEqual([]);
+      expect(run.receipts).toEqual([]);
+      expect(run.grantRevoked).toBe(false);
+      expect(run.stage).toBe('working');
+      // The pause stays open: the person's own Stop is still the only way out.
+      expect(result.current.open).toBe(true);
+    }
+
+    const proof = terminalProof();
+    expect(agentProcedureTerminalProofSettlesRunV1(proof)).toBe(true);
+    act(() => {
+      result.current.settlePause(proof);
+    });
+    expect(settlements).toEqual(['complete']);
+    expect(run.receipts).toEqual([
+      { counts: { mutationAttempts: 3, requests: 5, turns: 7, visuals: 2 }, outcome: 'created' },
+    ]);
+    expect(run.dispatchArmed).toBe(false);
+    expect(result.current.open).toBe(false);
   });
 
   it('resumes through no model turn at all, and says so in the shipped hook', () => {

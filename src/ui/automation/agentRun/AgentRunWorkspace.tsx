@@ -1273,10 +1273,15 @@ export function AgentRunWorkspace({
       setStage('paused');
       addTimeline('procedure-steps-review-cancelled', 'skipped');
     },
+    // Reached only from the V3 runner's own terminal-outcome proof, and only
+    // for a proof that states a complete, proven, human-accepted outcome: the
+    // pause refuses every other proof and renders no control that could stand
+    // in for one (ADR 0087 — none of the seven terminals is dressable as
+    // success; ADR 0088 invariant 1 — authority stays with the runner).
     onSettled: () => {
       addTimeline('procedure-steps-review-settled', 'ok');
       // A `checked-local` run has no model turn to resume into (ADR 0088
-      // invariant 1), so a finished step list ends the run rather than
+      // invariant 1), so an observed terminal outcome ends the run rather than
       // arming the dispatch flag. See `useStepsPause`'s resume documentation.
       const task = autopilotTaskRef.current;
       if (task !== null) settleAutopilot('created', task.epoch);
@@ -13050,9 +13055,8 @@ export function AgentRunWorkspace({
               stepsAdmittedRef.current = admitted;
             }}
             onPauseCancelled={stepsPause.cancelPause}
-            onPauseSettled={stepsPause.settlePause}
+            onTerminalOutcomeProof={stepsPause.settlePause}
             phase={stepsPause.open ? 'paused' : 'intake'}
-            settleLabel="Finish This Run"
           />
         </Suspense>
       ) : (
