@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
@@ -95,14 +95,17 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
   const height = text.boxHeight ?? fallbackHeight;
-  const readSelection = () => {
+  // Stable across renders: the body reads only the caller's textarea ref and
+  // the state updater, so listing it in the two layout effects below cannot
+  // refocus or reschedule selection on an unrelated render.
+  const readSelection = useCallback(() => {
     const node = inputRef.current;
     if (node) setSelection((current) => {
       const start = node.selectionStart ?? 0; const end = node.selectionEnd ?? 0;
       const backward = node.selectionDirection === 'backward';
       return { anchor: backward ? end : start, focus: backward ? start : end, anchorAffinity: current.anchorAffinity, focusAffinity: current.focusAffinity, preferredX: current.preferredX };
     });
-  };
+  }, [inputRef]);
   // CanvasView starts the edit transaction before this optional chunk exists.
   // Focusing here (after the delayed component actually mounts) preserves the
   // first keystroke; its earlier rAF can only focus a pre-import null ref.
@@ -111,10 +114,9 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     node?.focus({ preventScroll: true });
     node?.select();
     readSelection();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Keep delayed-mount focus one-shot; render-local readSelection would refocus and reselect after every render.
-  }, [inputRef]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Synchronize the DOM selection only when value changes; render-local readSelection would schedule selection state after every render.
-  useLayoutEffect(() => { readSelection(); }, [value]);
+  }, [inputRef, readSelection]);
+  // Synchronize the DOM selection only when the value changes.
+  useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
   const setCursorAt = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
