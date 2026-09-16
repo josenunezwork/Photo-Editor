@@ -30,7 +30,10 @@ describe('CanvasView displayed-frame terminal protocol', () => {
   it('revokes every terminal renderer path before clearing its lease or notifying', () => {
     const contextLoss = callbackBody('const handleContextLost =', 'const handleContextRestored =');
     const initializationFailure = callbackBody('} catch (error) {\n      renderHaltedRef.current = true;', '\n\n    return () => {');
-    const cleanup = callbackBody('return () => {\n      renderHaltedRef.current = true;', '\n    };\n  // eslint-disable-next-line react-hooks/exhaustive-deps');
+    // The compositor effect's dependency array closes this slice. It listed no
+    // marker of its own while an exhaustive-deps directive sat on that line;
+    // `canvasGeneration` is the first dependency and belongs to the effect.
+    const cleanup = callbackBody('return () => {\n      renderHaltedRef.current = true;', '\n    };\n  }, [canvasGeneration,');
     const renderFailure = callbackBody('} catch (error) {\n          renderHaltedRef.current = true;', '\n        }\n      }');
     const generationCleanup = callbackBody('useEffect(() => () => {\n    renderHaltedRef.current = true;', '\n\n  // Dispose the GPU backup');
 

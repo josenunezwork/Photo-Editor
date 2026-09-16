@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -861,5 +864,46 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
       return 'variant-result';
     })).rejects.toThrow('Automation lost its source document tab.');
     expect(ports.tabOperationBusyRef.current).toBe(false);
+  });
+});
+
+/**
+ * The dependency contract that lets this hook's arrays be exhaustive.
+ *
+ * `CanvasView` passes the document-tab compatibility facades in as ports. They
+ * are getter/setter objects over `useDocumentTabsStore`, so every array here
+ * may list them — but only while `CanvasView` holds one instance for the mount.
+ * Rebuild them per render and each array below changes on every render, which
+ * re-runs the mount-once fences and re-creates the WebGL2 compositor; the rule
+ * would stay green, so only these two expectations catch it.
+ */
+describe('stable document-tab facade dependencies', () => {
+  it('returns the identical lifecycle callbacks after a re-render with unchanged ports', () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const ports = lifecyclePorts(source);
+    const { result, rerender } = renderHook(() => useDocumentLifecycle(ports));
+    const first = { ...result.current };
+    rerender();
+    for (const key of Object.keys(first) as (keyof typeof first)[]) {
+      expect(result.current[key], key).toBe(first[key]);
+    }
+  });
+
+  it('holds the CanvasView tab facades for the mount instead of rebuilding them per render', () => {
+    const canvasView = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const holder = canvasView.indexOf('const documentTabFacadesRef = useRef({');
+    expect(holder).toBeGreaterThanOrEqual(0);
+    for (const facade of [
+      'documentTabsRef: {',
+      'activeDocumentTabIdRef: {',
+      'tabTransitionRef: {',
+      'tabOperationBusyRef: {',
+      'activeSpatialContentAwareFillLeaseRef: {',
+      'activeSpatialDocumentIsolationRef: {',
+    ]) {
+      expect(canvasView.indexOf(facade, holder), facade).toBeGreaterThan(holder);
+    }
+    expect(/^ {2}const (documentTabsRef|activeDocumentTabIdRef|tabTransitionRef|tabOperationBusyRef) = \{$/m.test(canvasView)).toBe(false);
   });
 });

@@ -1395,33 +1395,49 @@ export function CanvasView() {
 
   useDocumentTabsStore.getState().initialize(initialDocumentTabRef.current);
   // Compatibility facades keep the large transition code synchronous while the
-  // Zustand store is the sole tab/transition authority.
-  const documentTabsRef = {
-    get current() { return useDocumentTabsStore.getState().tabs; },
-    set current(tabs: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(tabs); },
-  };
-  const activeDocumentTabIdRef = {
-    get current() { return useDocumentTabsStore.getState().activeTabId ?? initialDocumentTabRef.current!.id; },
-    set current(activeTabId: string) { const state = useDocumentTabsStore.getState(); state.publish(state.tabs, activeTabId); },
-  };
-  const tabTransitionRef = {
-    get current() { return useDocumentTabsStore.getState().transitioning; },
-    set current(transitioning: boolean) { useDocumentTabsStore.getState().setTransitioning(transitioning); },
-  };
-  const tabOperationBusyRef = {
-    get current() { return useDocumentTabsStore.getState().busy; },
-    set current(busy: boolean) { useDocumentTabsStore.getState().setBusy(busy); },
-  };
-  /** Exact frozen transient authority accepted by reviewed spatial fill. */
-  const activeSpatialContentAwareFillLeaseRef = {
-    get current() { return (useDocumentTabsStore.getState().automationLease as AutomationTransientDocumentLease | null); },
-    set current(lease: AutomationTransientDocumentLease | null) { useDocumentTabsStore.getState().setAutomationLease(lease); },
-  };
-  /** Isolation capability is retained only for the exact leased transient tab. */
-  const activeSpatialDocumentIsolationRef = {
-    get current() { return (useDocumentTabsStore.getState().automationIsolation as { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null); },
-    set current(value: { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null) { useDocumentTabsStore.getState().setAutomationIsolation(value); },
-  };
+  // Zustand store is the sole tab/transition authority. Every accessor reads
+  // `useDocumentTabsStore.getState()` at call time and closes over nothing
+  // render-scoped but `initialDocumentTabRef`, which is itself stable, so one
+  // instance held for the mount behaves exactly as a fresh object per render
+  // did. The stable identity is the point: it lets every consumer here and in
+  // `useDocumentIO` list a facade in its dependency array instead of
+  // suppressing react-hooks/exhaustive-deps, and the arrays then never change.
+  const documentTabFacadesRef = useRef({
+    documentTabsRef: {
+      get current() { return useDocumentTabsStore.getState().tabs; },
+      set current(tabs: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(tabs); },
+    },
+    activeDocumentTabIdRef: {
+      get current() { return useDocumentTabsStore.getState().activeTabId ?? initialDocumentTabRef.current!.id; },
+      set current(activeTabId: string) { const state = useDocumentTabsStore.getState(); state.publish(state.tabs, activeTabId); },
+    },
+    tabTransitionRef: {
+      get current() { return useDocumentTabsStore.getState().transitioning; },
+      set current(transitioning: boolean) { useDocumentTabsStore.getState().setTransitioning(transitioning); },
+    },
+    tabOperationBusyRef: {
+      get current() { return useDocumentTabsStore.getState().busy; },
+      set current(busy: boolean) { useDocumentTabsStore.getState().setBusy(busy); },
+    },
+    /** Exact frozen transient authority accepted by reviewed spatial fill. */
+    activeSpatialContentAwareFillLeaseRef: {
+      get current() { return (useDocumentTabsStore.getState().automationLease as AutomationTransientDocumentLease | null); },
+      set current(lease: AutomationTransientDocumentLease | null) { useDocumentTabsStore.getState().setAutomationLease(lease); },
+    },
+    /** Isolation capability is retained only for the exact leased transient tab. */
+    activeSpatialDocumentIsolationRef: {
+      get current() { return (useDocumentTabsStore.getState().automationIsolation as { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null); },
+      set current(value: { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null) { useDocumentTabsStore.getState().setAutomationIsolation(value); },
+    },
+  });
+  const {
+    documentTabsRef,
+    activeDocumentTabIdRef,
+    tabTransitionRef,
+    tabOperationBusyRef,
+    activeSpatialContentAwareFillLeaseRef,
+    activeSpatialDocumentIsolationRef,
+  } = documentTabFacadesRef.current;
   const canvasInteractionState = useCanvasInteractionState();
   const {
     brushCursorRef,
@@ -1791,8 +1807,7 @@ export function CanvasView() {
         );
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Mount this capture fence once; the per-render facade reads live busy state but would churn every global capture listener if added.
-  }, []);
+  }, [tabOperationBusyRef]);
   const [recoverySessions, setRecoverySessions] = useState<StoredSession[]>([]);
   const [recoveryDiscardError, setRecoveryDiscardError] = useState<string | null>(null);
   const [recoveryDiscardPending, setRecoveryDiscardPending] = useState(false);
@@ -1870,8 +1885,7 @@ export function CanvasView() {
 
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Keep the publisher stable; the per-render facade reads the live active tab but would otherwise churn every dependent tab callback.
-  }, []);
+  }, [activeDocumentTabIdRef]);
 
   useEffect(() => {
     latestRef.current = {
@@ -1945,8 +1959,7 @@ export function CanvasView() {
       documentTabsRef.current.map((tab) => tab.id === activeTabId ? nextTab : tab),
       activeTabId,
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render tab facades read live Zustand state but would make session capture and publication run after every CanvasView render if added.
-  }, [commitDocumentTabState, dirty, document, history, savedProjectName]);
+  }, [activeDocumentTabIdRef, commitDocumentTabState, dirty, document, documentTabsRef, history, savedProjectName, tabTransitionRef]);
 
   useEffect(() => {
     if (!inlineTextEdit) {
@@ -2986,8 +2999,7 @@ export function CanvasView() {
 
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Mount beforeunload once; the per-render facade reads live tabs but would churn the global listener if added.
-  }, []);
+  }, [documentTabsRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -3139,8 +3151,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render tab facade reads live Zustand state but would dispose and recreate the WebGL compositor after every CanvasView render if added.
-  }, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -4888,8 +4899,7 @@ export function CanvasView() {
     return new Promise<boolean>((resolve) => {
       setConfirmDiscard({ resolve });
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Keep the discard guard stable; the per-render facade reads live transition state but would churn document-lifecycle callbacks if added.
-  }, []);
+  }, [tabTransitionRef]);
 
   const deferHeavyWorkRef = useRef(new Set<{
     firstFrame: number | null;
@@ -5065,8 +5075,7 @@ export function CanvasView() {
         /* best-effort per tab; one failure must not block the other dirty tabs */
       }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render facades read live tab state but would change autosaveRecovery every render and continually rearm its 2.5-second debounce if added.
-  }, [syncLiveDocumentTab]);
+  }, [activeDocumentTabIdRef, documentTabsRef, syncLiveDocumentTab, tabTransitionRef]);
 
   const restoreTiledSession = useCallback(async (session: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
     const compositor = compositorRef.current;
@@ -5384,8 +5393,7 @@ export function CanvasView() {
       try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* no publication witness: clean provisional resource */ }
       return Object.freeze({ status: 'failed' as const });
     }).catch(() => Object.freeze({ status: 'unavailable' as const }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render facade performs live source-residency checks but would churn this registered canvas action without making those checks fresher if added.
-  }, []);
+  }, [documentTabsRef]);
 
   const snapshotComposite = useCallback(
     async (
@@ -5467,8 +5475,7 @@ export function CanvasView() {
         return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, pixels.height, pixels.width, width), sourceRawDigest) : null;
       } catch { return null; }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render facade performs live currentness checks but would churn snapshotComposite and its dependent history-thumbnail rAF if added.
-    [],
+    [documentTabsRef],
   );
 
   const captureHistoryThumbnail = useCallback(async (
@@ -6836,8 +6843,7 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Content-Aware Fill revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Content-aware fill', revisionBefore, commitWitness.revision);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render authority facades read live lease/isolation state at each fence but would churn this registered canvas action without fresher checks if added.
-  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const opaqueCoverReviewedMask = useCallback(async (
     request: SpatialOpaqueCoverRequest,
@@ -6981,8 +6987,7 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Opaque Cover revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Opaque cover', revisionBefore, commitWitness.revision);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render authority facades read live lease/isolation state at each fence but would churn this registered canvas action without fresher checks if added.
-  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
     request: SpatialRegionalGaussianBlurRequest,
@@ -7120,8 +7125,7 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Regional Blur revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Regional Blur', revisionBefore, commitWitness.revision);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render authority facades read live lease/isolation state at each fence but would churn this registered canvas action without fresher checks if added.
-  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurApprovedMask = useCallback(async (
     request: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,

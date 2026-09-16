@@ -7756,8 +7756,7 @@ export function AgentRunWorkspace({
       }
       releaseProviderExecution();
     }
-    // State values intentionally re-enter only through explicit buttons; the loop itself is serial.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- State values intentionally re-enter only through explicit buttons; the loop itself is serial.
   }, [
     addTimeline,
     commitDeferredResults,
