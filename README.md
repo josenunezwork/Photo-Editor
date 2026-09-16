@@ -513,6 +513,8 @@ separate evidence.
 |---|---|
 | `npm run dev` | Vite dev server with HMR |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
+| `npm run verify:quick` | The per-commit fast tier: `typecheck`, cached `lint`, and `test:fast` (the unit tests attributed to your uncommitted changes). Run after each coherent change; it proves your change only |
+| `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
