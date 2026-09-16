@@ -462,6 +462,11 @@ not beside the constant it produced. Comments some tests read as text, `SECTION 
   - `.authority` — reads source statically to enforce authority or capability boundaries.
   - `tests/e2e/*.spec.ts` files are Playwright specs; their routing suffixes are defined in
     [`docs/agents/e2e-discipline.md`](docs/agents/e2e-discipline.md#1b-spec-suffixes).
+- **Growth in an ADR 0068 §2 file.** A new feature in one of the seven deliberately large files
+  lands as a satellite — a hook, region component or slice whose closure reads ≤ 12 identifiers by
+  `npx vite-node --script scripts/measure-closure-ports.ts <file> <closure-start> <closure-end>
+  name=lo-hi` — or the lane records the seam's price in that file's ADR 0068 §2 addendum before it
+  lands (ADR 0068 §4.6). Line count is never the measure; the ports number is.
 - Pure functions for math/color; keep GL side-effects in `engine/`.
 - Name shaders and ops after their GIMP/GEGL counterparts where applicable.
 - Performance: never allocate per-pixel in JS hot paths; reuse FBOs via a pool; throttle live

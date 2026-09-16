@@ -433,6 +433,12 @@ Distilled from five rounds of recorded history; binding on lanes:
    (IMP61D deviation pattern).
 5. **Never count lines as the win.** State the user-visible or lane-visible benefit, or don't
    run the lane.
+6. **A new feature in a §2 file lands as a satellite** — a hook, region component or slice whose
+   closure reads ≤ 12 identifiers by `scripts/measure-closure-ports.ts` — or the lane records the
+   seam's price in this file's §2 addendum before it lands. Line count is never the measure; the
+   ports number is. (Added 2026-09-16, FIX1 lane SCAN, from G4: `AgentRunWorkspace.tsx` grew
+   ≈ 5,000 lines in two weeks and every seam SHAPE2 measured priced at 39–52 residual ports, with
+   no rule saying where the next feature goes.)
 
 ## Consequences
 

@@ -47,8 +47,13 @@ text assertion never runs and the probe files it as an importer (the store's AST
 `creativeStudioCanvasPublication.test.ts` was invisible this way); and Vitest groups consecutive
 failing suites under one shared `EACCES`, so counting only the `FAIL` headers that print their own
 error misses the rest of the group (five `src/ui/canvas` suites in one run). The inventory
-undercounts by resolving only static path literals — 33 named readers against 53 probed for
-`CanvasView.tsx`, 1 against 11 for `editorStore.ts`. The reader set is the union.
+undercounted by resolving only a path expression decidable on its own — 33 named readers against 53
+probed for `CanvasView.tsx`, 1 against 11 for `editorStore.ts`; it now also resolves the forms the
+tests actually use (`for…of` and array-callback frames over a listed set of paths, destructuring
+included, and one-hop local reader helpers called from inside one), records a `readdir` root or a
+computed reader's anchor directory as a prefix pin, and lists a `try`-guarded read as `optional`
+rather than as a claim the file exists — 48 and 15 on the same two files (FIX1 lane SCAN,
+2026-09-16). The reader set is still the union: neither instrument sees what the other does.
 
 ## 2. Classify source-text readers
 
