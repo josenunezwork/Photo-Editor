@@ -105,6 +105,11 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * counted as a `bar×viewBar` overlap on six surfaces at 1024×768; the coarse
  * tier lifts the strip to the bell's own 4.5 rem, clear of the bar's top.
  *
+ * On a FINE pointer the bar is 3.125 rem tall over the same inset and the
+ * 3 rem tier still kisses its top edge by 2 px (measured at 1440×900). That is
+ * left as it shipped on purpose: raising the fine tier moves the strip on every
+ * desktop viewport, which is a design change and not this seam's business.
+ *
  * Both disclosure states MUST carry the identical string; a test pins that,
  * because the strip visibly jumps when they drift.
  */
