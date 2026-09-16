@@ -1500,26 +1500,29 @@ describe('Agent Run local planner wiring', () => {
     );
     await screen.findByTestId('agent-run-plan-review');
 
-    // The reading, in the region CR8 owns — outside CR1's listbox.
-    const voice = await screen.findByText(
-      (_text, element) => element?.getAttribute('data-critic-code')
-        === 'highlight-clipping-introduced',
-      {},
-      { timeout: 5_000 },
-    );
+    // The reading, in the region CR8 owns — outside CR1's listbox. Found
+    // *within* the region on one DOM snapshot: the two readings (displayed
+    // frame, committed source) settle asynchronously and the section is
+    // re-rendered between them, so a voice node captured before the region
+    // was queried can be a detached predecessor on a slow runner (CI run
+    // 35155061752 failed exactly that containment check with 19,027 green).
     const printer = CRITIC_VOICE_COPY_V1['highlight-clipping-introduced'];
-    expect(voice.textContent).toContain(printer.label);
-    expect(voice.textContent).toContain(printer.stance);
-    // 240 bp of newly clipped highlights, spoken by the evaluator's own clause.
-    expect(voice.textContent).toContain('2.4%');
-    const region = screen.getByRole('region', {
-      name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
-    });
-    expect(region.contains(voice)).toBe(true);
-    // One frame is measured, so there is no honest alternative to offer and the
-    // reading is text rather than a control (§ 5.1).
-    expect(within(region).queryByRole('button')).toBeNull();
-    expect(within(region).getByText(AGENT_CRITIC_NO_ALTERNATIVE_COPY)).toBeTruthy();
+    const isVoice = (_text: string, element: Element | null) =>
+      element?.getAttribute('data-critic-code') === 'highlight-clipping-introduced';
+    await waitFor(() => {
+      const region = screen.getByRole('region', {
+        name: AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
+      });
+      const voice = within(region).getByText(isVoice);
+      expect(voice.textContent).toContain(printer.label);
+      expect(voice.textContent).toContain(printer.stance);
+      // 240 bp of newly clipped highlights, spoken by the evaluator's own clause.
+      expect(voice.textContent).toContain('2.4%');
+      // One frame is measured, so there is no honest alternative to offer and the
+      // reading is text rather than a control (§ 5.1).
+      expect(within(region).queryByRole('button')).toBeNull();
+      expect(within(region).getByText(AGENT_CRITIC_NO_ALTERNATIVE_COPY)).toBeTruthy();
+    }, { timeout: 5_000 });
 
     // The committed half was read against the review's own source document,
     // and the displayed half against the exact presented frame.
