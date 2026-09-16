@@ -53,18 +53,26 @@ function portalHost(): HTMLElement {
   return host;
 }
 
-function renderMount(visible: boolean) {
-  return render(
+function mountTree(visible: boolean, commandCount = 12) {
+  return (
     <TooltipProvider>
       <ContextualActionBarMount
-        commandCount={12}
+        commandCount={commandCount}
         onMoreActions={vi.fn()}
         onRun={vi.fn()}
         suggestions={[SUGGESTION]}
         visible={visible}
       />
-    </TooltipProvider>,
+    </TooltipProvider>
   );
+}
+
+function renderMount(visible: boolean) {
+  return render(mountTree(visible));
+}
+
+function hostLookups(calls: readonly (readonly unknown[])[]): number {
+  return calls.filter(([id]) => id === CONTEXTUAL_ACTION_BAR_PORTAL_ID).length;
 }
 
 describe('contextual action bar mount', () => {
@@ -102,6 +110,26 @@ describe('contextual action bar mount', () => {
     const host = portalHost();
 
     expect(host.innerHTML).toBe('');
+  });
+
+  it('looks the host up exactly once, however often the caller re-renders', () => {
+    portalHost();
+    const lookup = vi.spyOn(document, 'getElementById');
+
+    try {
+      const { rerender } = render(mountTree(true));
+
+      expect(hostLookups(lookup.mock.calls)).toBe(1);
+
+      // The command count changes on every catalog rebuild. An effect without
+      // its empty dependency array would re-read the host on each one.
+      rerender(mountTree(true, 13));
+      rerender(mountTree(false, 13));
+
+      expect(hostLookups(lookup.mock.calls)).toBe(1);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('puts exactly what ContextualActionBar renders into the host', () => {
