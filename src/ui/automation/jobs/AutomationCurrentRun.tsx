@@ -230,12 +230,11 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             />
           </div>
           {/*
-            `border-current/30` emitted no CSS at all — Tailwind 3 cannot apply
-            an opacity modifier to `currentColor` any more than it can to a bare
-            `var(--token)`, so this badge drew Preflight's #e5e7eb grey and the
-            status hue never reached its frame. `border-current` is the same
-            intent in a form that compiles: the frame follows the label colour
-            `categoryClass` already sets.
+            An opacity modifier reaches `currentColor` no more than it reaches a
+            bare `var(--token)`: the class emits no CSS (`check-ui-contract`
+            rule 5) and the badge falls back to Preflight's grey.
+            `border-current` is the same intent in a form that compiles — the
+            frame follows the label colour `categoryClass` sets.
           */}
           <span className="rounded border border-current px-2 py-1 text-[10px] font-medium">
             {presentation.statusLabel}

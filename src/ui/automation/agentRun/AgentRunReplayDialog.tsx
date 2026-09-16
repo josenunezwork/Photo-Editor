@@ -331,8 +331,8 @@ export function AgentRunReplayDialog({
                 <li key={frame.index}>
                   <button
                     aria-current={frame.index === current.index ? 'true' : undefined}
-                    // The strip's mutation marks were carried by colour alone.
-                    // The fact the colour stands for now rides in the label too.
+                    // Colour alone cannot carry the strip's mutation mark: the
+                    // accessible label states the same fact in words.
                     aria-label={`Step ${frame.index + 1} of ${frameCount}: ${frame.headline}${
                       frame.consumesMutationAuthority
                         ? ' — consumed mutation authority'

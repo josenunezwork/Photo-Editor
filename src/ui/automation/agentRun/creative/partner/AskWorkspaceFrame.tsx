@@ -2,35 +2,21 @@ import type { ReactNode } from 'react';
 import type { AskPresentation } from './askPresentationTypes';
 
 /**
- * R94 (2026-09-07) — the height at which the Ask chrome compacts. It is NOT the
- * height at which the workspace becomes a sheet, and the two must not be merged.
- *
+ * The height at which the Ask chrome compacts. It is NOT the height at which the
+ * workspace becomes a sheet, and the two must not be merged:
  * `AGENT_WORKSPACE_SHORT_MAX_HEIGHT` (640) answers "column or sheet?"; this
  * answers "compact or full?". Between them the workspace keeps its column, so
  * the chrome is measured against the layout height minus roughly 109 px of
- * editor chrome rather than against the whole viewport — and the uncompacted
- * header is 248 px tall. Measured in Chromium at 1440 px wide with one Keep card
- * on screen, 2026-09-07 (`tests/e2e/cp-ui.editor-canary.spec.ts`, header band
- * client/scroll):
+ * editor chrome rather than against the whole viewport, and the uncompacted
+ * 248 px header does not fit until 775. The band grows 1:1 with the viewport.
  *
- *     660 -> 133/248   700 -> 173/248   720 -> 193/248   740 -> 213/248
- *     760 -> 233/248   780 -> 248/248   800 -> 248/248   820 -> 248/248
- *
- * The band grows 1:1 with the viewport, so the uncompacted header first fits at
- * 775 = 109 editor chrome + 248 header + 221 composer + 96 body floor + 101 Keep
- * card. Below that the header withdraws its own controls, and at 660 it is worse
- * than a scroll: **Show Editor Panels** — the only escape back to the manual
+ * Below 775 the header withdraws its own controls, and by 660 it is worse than a
+ * scroll: **Show Editor Panels** — the only escape back to the manual
  * Layers/Properties dock without ending the assignment (CP1 §3 §Manual tools) —
- * measured `covered by other chrome`, i.e. a real press at its own centre landed
- * on something else.
- *
- * CP18 re-measured this after the public Ask shell gained its 44 px Autopilot
- * entry row: at 1440 × 801 the header band is now 229/248 and scrolls, while
- * 1440 × 820 restores the full 248/248 band. Extending compaction through 820
- * keeps the full header out of that new 19 px overflow window without changing
- * its controls, targets, or mount identity. It also leaves the common 812 px
- * phone sheet on compact chrome, where spending a secondary meaning line would
- * otherwise reduce room for the composer.
+ * is `covered by other chrome`, so a real press at its own centre lands on
+ * something else. The band measurements behind this value, and the re-measure
+ * that raised it to 820 for the public Ask entry row, are in
+ * `tests/e2e/cp-ui.editor-canary.spec.ts`, which re-measures them.
  */
 export const ASK_SHORT_CHROME_MAX_HEIGHT = 820;
 
@@ -82,14 +68,13 @@ export interface AskWorkspaceFrameProps {
  * textarea.
  *
  * CP1 §3 — "Header/composer/active decision stay visible, body scrolls
- * independently". The frame used to be one scroll container with a `min-h-64`
- * body, so a short layout viewport (1440 at 200% browser zoom is a 720 × 500
- * layout viewport; a 320 × 720 phone in landscape chrome is the other end)
- * pushed the composer and its submit BELOW the viewport entirely — measured on
- * 2026-09-06, composer top 679 in a 500 px viewport, `toBeVisible()` passing
- * the whole time because the frame merely scrolled.
+ * independently". One scroll container with a `min-h-64` body pushes the
+ * composer and its submit BELOW a short layout viewport entirely (1440 at 200%
+ * browser zoom is a 720 × 500 layout viewport; a 320 × 720 phone in landscape
+ * chrome is the other end) while `toBeVisible()` keeps passing the whole time,
+ * because the frame merely scrolls.
  *
- * The four bands now divide the column explicitly:
+ * The four bands divide the column explicitly instead:
  *
  *   - header   — `shrink`, and the only band allowed to give room back. It
  *     scrolls inside its own band, so its identity row stays put.

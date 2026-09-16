@@ -84,24 +84,14 @@ export type FocusHandoffTypingPolicy = 'protect' | 'steal';
 /**
  * Why a handoff did or did not move focus.
  *
- * ## Pending follow-up for `"kept-typing"` (IMP30 lane G → post-merge)
- *
- * Declining to interrupt typing is only half of the behaviour. When a handoff
- * is declined, the decision it was carrying the operator to is still waiting,
- * and right now nothing on screen says so — the operator finishes their
- * sentence and has to find it. The intended completion, agreed with lane A and
- * recorded here because a message queue is not a durable place for it:
- *
- * a caller that gets `"kept-typing"` should reveal a persistent, focusable
- * "go to the decision" control rather than force focus. Lane A's shell gives it
- * a stable target that does not depend on which decision card is mounted —
- * `[data-agent-run-region="decision"]`, whose heading is
- * `#agent-run-region-decision-heading`. It is not built here because the
- * affordance belongs to the region, and the region did not exist in this lane's
- * tree; lane A has agreed to take the call site.
- *
- * Until it exists, the declined handoff is still the right call: a lost caret
- * is a worse failure than a decision the operator reaches a beat later.
+ * `"kept-typing"` is only half of the behaviour. The decision the handoff was
+ * carrying the operator to is still waiting, and nothing on screen says so: a
+ * caller that gets `"kept-typing"` should reveal a persistent, focusable "go to
+ * the decision" control rather than force focus, against the region shell's
+ * mount-independent target `[data-agent-run-region="decision"]` and its heading
+ * `#agent-run-region-decision-heading`. No caller does that today. Declining is
+ * still the right call meanwhile: a lost caret is a worse failure than a
+ * decision the operator reaches a beat later.
  */
 export type FocusHandoffOutcome =
   | 'moved'

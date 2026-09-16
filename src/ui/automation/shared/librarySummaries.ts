@@ -19,9 +19,12 @@ import type {
 } from '@/lib/library/types';
 
 /**
- * The eight valid project color-tag values, reimplemented locally to avoid a
- * cross-bucket import from `libraryDb` this wave. Mirrors the `PROJECT_COLOR_TAGS`
- * set there; TODO consolidate onto a single exported source once the buckets merge.
+ * The eight valid project color-tag values. Spelled out here rather than
+ * imported: `libraryDb`'s `PROJECT_COLOR_TAGS` set is module-private, and this
+ * module holds only type imports so it stays unit-testable in the Node env.
+ * The element type is {@link ProjectColorTag}, so a value outside the union
+ * fails to compile — a *missing* one does not, and nothing keeps this list in
+ * step with `libraryDb`'s set or `@/ui/projects/projectColor`'s ordered array.
  */
 export const AUTOMATION_PROJECT_COLOR_TAGS: readonly ProjectColorTag[] = [
   'red',
@@ -44,9 +47,9 @@ export type AutomationProjectSyncState = 'local' | 'syncing' | 'synced' | 'error
 
 /**
  * Derives the coarse sync-state label from a project's persisted `sync` meta plus
- * whether an ephemeral busy label is currently set for it. Reimplemented locally
- * (same rules as the Projects-browser UI) to avoid a cross-bucket import this wave;
- * TODO consolidate onto a single shared mapper once the buckets merge.
+ * whether an ephemeral busy label is currently set for it. The Projects browser
+ * resolves the same precedence in `syncStateForProject`
+ * (`@/ui/projects/syncModel`); the two must stay in step and nothing gates that.
  *
  * Precedence: an active busy label wins (a push/pull is in flight → `syncing`);
  * then a recorded `lastError` → `error`; then a pending `replacedRemoteAt` conflict

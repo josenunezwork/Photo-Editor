@@ -15,7 +15,6 @@ import {
 import { downloadBlob } from '@/lib/export/encode';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
-// IMP15 lane J
 import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
@@ -51,7 +50,6 @@ import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeA
 import { expectationAssertionLine } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
 import { AgentRunInsightsDisclosure } from './AgentRunInsightsDisclosure';
 
-// IMP15 lane B
 import { Suspense, lazy } from 'react';
 
 /**
@@ -63,8 +61,6 @@ const AgentRunReplayDialog = lazy(async () => ({
   default: (await import('./AgentRunReplayDialog')).AgentRunReplayDialog,
 }));
 
-// IMP15 lane C — Run Compare (A/B two stored runs). `Suspense`/`lazy` are
-// already imported above for lane B's replay dialog.
 import { compareAgentRuns } from '@/lib/automation/agent/run/agentRunComparison';
 
 /** The compare dialog is only ever needed once Compare mode is used. */
@@ -102,20 +98,14 @@ export interface AgentRunHistoryPanelProps {
 }
 
 /**
- * Terminal-status presentation tone. Enum-driven local classification only —
- * the status code is a validated lowercase code, never model text. The tones
- * and their row classes mirror the existing Agent Run receipts timeline
- * (failed → danger, rejected/stopped → yellow, everything else → neutral).
- *
- * IMP15 lane J: the classification and its headings moved to
- * `agentRunInsights.ts` so this panel and the insight aggregates share one
- * source. Only the row classes below remain panel presentation.
+ * Terminal-status presentation tone, re-exported so the goal composer's
+ * recent-goal list shows one tone per status. Enum-driven local classification
+ * only — the status code is a validated lowercase code, never model text.
+ * Classification, headings and row classes are declared in
+ * `agentRun/run/runHistoryTone.ts`, which renames `agentRunInsights.ts`'s
+ * `agentRunTerminalTone` / `AGENT_RUN_TERMINAL_TONE_LABELS`; this file adds no
+ * second mapping.
  */
-// IMP15 lane J owns the classification itself (it moved to
-// `agentRunInsights.ts` so the panel and the insight aggregates share one
-// source). IMP15 lane G re-exports it here — keyword only, no second mapping —
-// so the goal composer's recent-goal list shows the same tone for the same
-// status.
 export type { TerminalStatusTone };
 export { terminalStatusTone, TONE_HEADINGS, TONE_ROW_CLASSES };
 
@@ -682,7 +672,6 @@ export function AgentRunHistoryPanel({
           </p>
         </div>
         <div className="flex shrink-0 items-start gap-2">
-          {/* IMP15 lane C — Compare mode toggle. */}
           <button
             aria-pressed={compareMode}
             className="focus-ring min-h-11 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover aria-pressed:bg-active"
@@ -767,7 +756,6 @@ export function AgentRunHistoryPanel({
             </p>
           ) : (
             <>
-              {/* IMP15 lane J */}
               <AgentRunInsightsDisclosure entries={view.entries} />
               <ul
                 aria-label="Stored Agent Runs"
@@ -793,7 +781,6 @@ export function AgentRunHistoryPanel({
                       className={compareMode ? 'flex items-stretch gap-2' : undefined}
                       key={entry.id}
                     >
-                      {/* IMP15 lane C — per-row selection affordance. */}
                       {compareMode ? (
                         <label className="flex min-h-11 shrink-0 items-center rounded border border-border bg-input px-2">
                           <input
@@ -1077,7 +1064,6 @@ export function AgentRunHistoryPanel({
                 Use as New Goal
               </button>
             ) : null}
-            {/* IMP15 lane B */}
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
               onClick={() => setReplayEntryId(selectedEntry.id)}
@@ -1095,7 +1081,6 @@ export function AgentRunHistoryPanel({
               Delete Stored Run
             </button>
           </div>
-          {/* IMP15 lane B */}
           {replayEntryId === selectedEntry.id ? (
             <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">Loading the run replay…</p>}>
               <AgentRunReplayDialog

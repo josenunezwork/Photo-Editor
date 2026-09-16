@@ -619,14 +619,8 @@ export function AgentTrustDial({
                   operationPolicyGrantGuard === undefined ? (
                     <div
                       aria-label={`Confirm allow ${copy.label}`}
-                      /*
-                        A confirm step is the "waiting on the operator" state,
-                        so it keeps the accent border. It is spelled without an
-                        opacity modifier because Tailwind 3 emits no rule for
-                        tinted `border-accent` or `bg-accent` on a bare
-                        `var(--token)` colour — this box has been rendering
-                        borderless and untinted.
-                      */
+                      /* A confirm step is the "waiting on the operator" state,
+                         so it keeps the full accent border. */
                       className="mt-2 rounded border border-accent bg-panel-raised p-2"
                       onKeyDown={(event) => {
                         if (event.key !== 'Escape') return;

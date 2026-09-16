@@ -187,15 +187,14 @@ export function agentCapabilityPresentation(
   if (item.availability === 'agent-run') {
     return {
       availabilityBadge: 'Ready in Agent Run',
-      // A tinted `bg-accent-muted` emitted no rule — Tailwind 3 cannot apply
-      // an opacity modifier to a bare `var(--token)` colour — so this badge
-      // has been transparent. The plain token reads as intended.
+      // The badge wears the plain token: an opacity modifier on a bare
+      // `var(--token)` colour emits no CSS (`check-ui-contract` rule 5).
       //
-      // `text-accent-hover` here is deliberate and is *not* the state-colour
-      // rule's forbidden case: that rule bars `accent`/`danger` from label
-      // text because they measure 4.09:1 and 4.00:1 on panel. `accent-hover`
-      // is a separate, lighter token — 5.70:1 on `panel-raised`, over the
-      // 4.5:1 this 11px label needs. Do not "correct" it to `accent`.
+      // `text-accent-hover` is deliberate and is *not* the state-colour rule's
+      // forbidden case: that rule bars `accent`/`danger` from label text
+      // because they measure 4.09:1 and 4.00:1 on panel. `accent-hover` is a
+      // separate, lighter token — 5.70:1 on `panel-raised`, over the 4.5:1
+      // this 11px label needs. Do not "correct" it to `accent`.
       availabilityClassName:
         'border-accent-muted bg-panel-raised text-accent-hover',
       authorityBadge:

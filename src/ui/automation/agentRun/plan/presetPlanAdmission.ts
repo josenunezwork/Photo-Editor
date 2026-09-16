@@ -13,11 +13,13 @@
  * 2026-09-03 the keyless local planner also emits `presetId` — for one
  * enumerated direction-only case — and it reaches exactly this admission,
  * unchanged and unrelaxed. Do not reintroduce a "provider" qualifier here: it
- * would describe a gate this module does not have. Resolution happens strictly against the closed
- * `AGENT_PLAN_PRESETS_V1` table: unknown ids refuse, mismatched
- * tool/operation/target refuse, and nothing here executes, approves, or
- * journals anything. The caller (the workspace's plan-proposal branch) treats
- * a refusal exactly like any other plan-admission refusal.
+ * would describe a gate this module does not have.
+ *
+ * Resolution happens strictly against the closed `AGENT_PLAN_PRESETS_V1` table:
+ * unknown ids refuse, mismatched tool/operation/target refuse, and nothing here
+ * executes, approves, or journals anything. The caller (the workspace's
+ * plan-proposal branch) treats a refusal exactly like any other plan-admission
+ * refusal.
  *
  * Identity contract: for a given preset id, every successful admission
  * returns the SAME frozen resolution object (`Object.is`-stable across
@@ -206,12 +208,11 @@ const RESOLUTIONS: Readonly<Record<AgentPlanPresetIdV1, AgentPresetPlanResolutio
  * ------------------------------------------------------------------ */
 
 /**
- * Admits one proposed plan step that carries `presetId`, from any run source.
- * The step's
- * own `tool` / `operation` / `targetKind` must equal the preset's — a preset
- * can never be smuggled onto a different operation than the one it was
- * audited for — and a well-formed operator goal must exist for the run.
- * Success returns the shared frozen resolution for that preset id.
+ * Admits one proposed plan step carrying `presetId`, from any run source. The
+ * step's own `tool` / `operation` / `targetKind` must equal the preset's — a
+ * preset can never be smuggled onto an operation it was not audited for — and
+ * the run must have a well-formed operator goal. Success returns the shared
+ * frozen resolution for that preset id.
  */
 export function admitAgentPresetPlanStepV1(step: unknown, goal: unknown): AgentPresetPlanAdmissionV1 {
   if (!goalIsWellFormed(goal)) return refuse('goal-malformed');

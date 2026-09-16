@@ -12,13 +12,11 @@ import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
  * stay in the accessibility tree and both are named: `${id}-meaning` and
  * `${id}-refusal` are the select's `aria-describedby` targets, the second added
  * exactly when the control is disabled. So the compaction stops spending visible
- * lines on secondary chrome without taking the reason with it.
- *
- * F6-4 (2026-09-14) — before that, the refusal line carried no id and was referenced
- * by nothing, so at 812 px (the common phone sheet, deliberately inside this
- * threshold) a locked Involvement select showed a greyed control with no visible
- * reason and no relationship carrying one. The selector is deliberately NOT narrowed
- * to spare the line: this band is measured as over-subscribed.
+ * lines on secondary chrome without taking the reason with it. Without that id, a
+ * locked Involvement select at 812 px (the common phone sheet, deliberately inside
+ * this threshold) is a greyed control with no visible reason and no relationship
+ * carrying one. The selector is deliberately NOT narrowed to spare the line: this
+ * band is measured as over-subscribed.
  *
  * This only applies when the control is a real select — when one mode is qualified
  * its paragraph IS the mode name, and hiding that would hide the state itself.
@@ -35,42 +33,32 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * CP1 §3 — "Narrow chrome prioritizes task identity/scope; involvement is secondary,
  * and Context/Activity share an accessible view switcher."
  *
- * The header used to be four stacked full-width bands: identity, involvement, the
- * view switcher, and Show Editor Panels. At roughly 280 px that is affordable on a
- * tall shell and ruinous on a short one — measured on 2026-09-07, at a 500 px layout
- * height (a 1440 × 1000 desktop at 200% browser zoom is 720 × 500) the involvement
- * selector, the switcher and Show Editor Panels all fell below the header band and
- * could only be reached by scrolling the header itself.
- *
- * The bands are now one wrapping row, in the priority order CP1 §3 states: identity
- * and scope, then the shared Context/Activity switcher and the manual-panels escape,
- * and involvement last because it is the secondary one. Above the short-viewport
- * threshold every part still claims a full line, so nothing changes on an ordinary
- * desktop, laptop or phone; below it they share lines and the header stops competing
- * with the one decision and the composer for the same pixels.
+ * The bands are one wrapping row, in the priority order CP1 §3 states: identity and
+ * scope, then the shared Context/Activity switcher and the manual-panels escape, and
+ * involvement last because it is the secondary one. Above the short-viewport threshold
+ * every part still claims a full line, so nothing changes on an ordinary desktop,
+ * laptop or phone; below it they share lines and the header stops competing with the
+ * one decision and the composer for the same pixels. Four stacked full-width bands
+ * cost roughly 280 px, which a short shell cannot pay: at a 500 px layout height (a
+ * 1440 × 1000 desktop at 200% browser zoom is 720 × 500) the involvement selector, the
+ * switcher and Show Editor Panels all fall below the header band and are reachable
+ * only by scrolling the header itself.
  *
  * This is CSS only, deliberately: the transition must not reparent anything, because
  * the same subtree change that reflows the header would take the unsent words with it.
  * Every control keeps its 44 × 44 floor; the compaction comes from sharing lines, never
  * from shrinking a target.
  *
- * R72 (2026-09-07) — compaction alone was not enough at 1440 × 500, where the editor
- * column leaves the band 132 px against this header's compacted 167 px and the
- * involvement selector scrolls out of reach. At or below 640 px the whole workspace
- * now presents as a sheet (`AGENT_WORKSPACE_SHORT_MAX_HEIGHT`,
- * `agentWorkspaceUsesSheet`), so there the compacted header is measured against the
- * full layout height rather than against what the column has left over.
- *
- * R94 (2026-09-07) — that sheet threshold is NOT this compaction threshold, and R72
- * left them equal by accident of history rather than by measurement. Just above 640
- * the shell keeps the column and none of the compaction applied, so the band was asked
- * to hold the whole 248 px header out of what the column had left and could not until
- * 775: at 1440 × 660 the band measured 133/248 and Show Editor Panels was `covered by
- * other chrome`. The rules here now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (820 after
- * CP18's public Ask entry-row measurement), which
- * carries the compaction across that mid-band; the sheet threshold deliberately did not
- * move, because making 1440 × 700 a modal sheet is a far larger product change than
- * this defect asks for.
+ * Two thresholds, deliberately unequal. At or below 640 px the whole workspace presents
+ * as a sheet (`AGENT_WORKSPACE_SHORT_MAX_HEIGHT`, `agentWorkspaceUsesSheet`), where the
+ * compacted header is measured against the full layout height rather than against what
+ * the column has left over; compaction alone does not carry 1440 × 500, where the
+ * editor column leaves the band 132 px against this header's compacted 167 px. The
+ * rules here key to `ASK_SHORT_CHROME_MAX_HEIGHT` (820) instead, so they also cover the
+ * mid-band above 640, where the shell keeps its column and the whole 248 px header does
+ * not fit out of what the column has left until 775. The sheet threshold does not move
+ * with them: making 1440 × 700 a modal sheet is a far larger product change than the
+ * fit problem asks for.
  */
 export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef }: AskHeaderProps) {
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
