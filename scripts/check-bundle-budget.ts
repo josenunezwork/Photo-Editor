@@ -181,6 +181,40 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
 // for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
 // Prior values (201 -> 220 -> 232 -> 240 -> 348) and their arguments, including the two
 // install-precache relocations that produced them: docs/plan/18-bundle-fence-history.md § 4.
+//
+// ── Attribution, FIX1 lane BUNDLE, 2026-09-16 (Node 24.20.0 gate, base 9fe658e5). ──
+//
+// Measured 346.23 / 351 kB: 4.77 kB of headroom, the tightest of the five fences. Where the
+// bytes are, by emitted chunk gzip: project-automation-lazy 94.14 (three workspaces —
+// AiTreatment, FullProjectRequest, LocalRegionCleanup — in one chunk), litert-wasm glue
+// 132.74 (litert_wasm_compat_internal.js 66.40 + litert_wasm_internal.js 66.34, copied
+// verbatim from @litertjs/core beside the two .wasm binaries the WASM fence prices),
+// creative-studio-lazy 42.47, worker-lazy 12.80, agent-provider-lazy 11.64,
+// segmentation-lazy 19.46, editor-coach-lazy 8.19, project-mission-lazy 6.99, then seven
+// roots under 5 kB each. The lane looked for reductions and found none it could prove; what
+// it ruled out, so the next lane does not repeat it:
+//
+//   - No duplicate dependency. Every node_modules package in the emitted sourcemaps resolves
+//     to exactly one version, and only four sources appear in more than one chunk at all
+//     (seamCarving, medianCut, color, mathUtils — the Worker build's own copies, which a
+//     separate rollup pass cannot share with the main graph, and which are why worker-lazy
+//     costs 12.80 kB rather than the delta over what install precache already holds).
+//   - Nothing dev-only ships: no test, fixture, cassette or experiment source is in any map.
+//     `runOpenAiAutomationSmoke` (openaiSmoke.ts, ~2.3 kB source) is reached only by
+//     scripts/openai-automation-smoke.ts, but openaiSmoke.ts is a dynamic-import entry, so
+//     splitting the CLI tail out would move well under 0.5 kB gzip while touching a pinned
+//     routing path — recorded, not taken.
+//   - Minifier settings are already at their useful setting. terser `compress.ecma`/
+//     `format.ecma` at 2020 measured within churn of the baseline on every fence (esbuild has
+//     already emitted modern forms by the time terser runs); `passes: 3` bought entry -0.85,
+//     boot -0.89 and install -0.67 kB but cost the Agent Run fence +1.32 kB and non-Agent only
+//     -0.08, so it trades a tight fence's headroom for a loose one's and was reverted.
+//   - Splitting project-automation-lazy per workspace relocates bytes inside this same
+//     aggregate and shrinks nothing (bundle-audit § 3), and re-routing agent-provider-lazy
+//     into the Agent family is the fetcher argument this file already answers above.
+//
+// So the headroom stands at 4.77 kB and the reprice justification is the owner's to take, not
+// this constant's to absorb.
 export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 351 * KB;
 // A169's unchanged Agentic baseline measured 353.56 kB, already above the
 // common 351 kB fence. RF1 snapshot 085f72fb measured 354.24 kB (+0.68 kB).
@@ -656,6 +690,13 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // of install-precache and INTO this aggregate on the day it is pinned, which
   // is why NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES is repriced alongside it.
   // A relocation from install cost to first-use cost, not a size win.
+  //
+  // FIX1 lane BUNDLE, 2026-09-16: this root currently emits NOTHING. The registry's only
+  // remaining value importer is wholeLayerFilter.worker.ts, and Vite's Worker build is a
+  // separate rollup pass that the main graph's manual chunks do not reach, so the 22 kernels
+  // ship in worker-lazy/ and the whole-layer-filters pin in vite.config.ts is inert. Charged
+  // to the same aggregate either way, so no byte moved; kept registered because the pin's
+  // source still exists and a future main-thread importer must land here, not in assets/.
   'whole-layer-filters-lazy',
   // The two 2026-09-05 evictions, both arriving carrying weight rather than
   // reserving space for it, exactly like the filters above.
