@@ -42,4 +42,40 @@ describe('library thumbnail sizing', () => {
     await expect(captureFittingLibraryThumbnail(capture)).resolves.toBe('data:image/png;base64,bounded');
     expect(capture).toHaveBeenCalledOnce();
   });
+
+  // Regression guard for the shipped `connect-src 'self'` policy: fetching our own
+  // `data:` URL is refused in every built artifact, and the caller swallows the
+  // rejection, so the downsizing path must never reach the network stack.
+  it('decodes an over-budget capture without calling fetch', async () => {
+    const payload = 'A'.repeat(Math.ceil((MAX_LIBRARY_THUMBNAIL_BYTES + 4) / 4) * 4);
+    const fetchSpy = vi.fn(() => Promise.reject(new Error('fetch must not be used')));
+    const decoded: Blob[] = [];
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('createImageBitmap', (blob: Blob) => { decoded.push(blob); return Promise.reject(new Error('stop after decode')); });
+
+    try {
+      await expect(captureFittingLibraryThumbnail(() => Promise.resolve(`data:image/png;base64,${payload}`))).resolves.toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(decoded).toHaveLength(1);
+      expect(decoded[0]?.type).toBe('image/png');
+      expect(decoded[0]?.size).toBe((payload.length / 4) * 3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('returns null for a capture that is not a base64 data URL', async () => {
+    const fetchSpy = vi.fn(() => Promise.reject(new Error('fetch must not be used')));
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('must not be reached')));
+
+    try {
+      await expect(captureFittingLibraryThumbnail(() => Promise.resolve('x'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES + 1)))).resolves.toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

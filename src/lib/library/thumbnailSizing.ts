@@ -100,14 +100,34 @@ async function decodeThumbnailDataUrl(dataUrl: string): Promise<ImageBitmap | nu
   }
 
   try {
-    const response = await fetch(dataUrl);
-    if (!response.ok) {
-      return null;
-    }
-    return await createImageBitmap(await response.blob());
+    return await createImageBitmap(blobFromThumbnailDataUrl(dataUrl));
   } catch {
     return null;
   }
+}
+
+// The shipped CSP is `connect-src 'self'` (STANDALONE_CONNECT_SOURCES in
+// src/lib/security/cspPolicy.ts), and connect-src governs fetch() of a `data:`
+// URL too. Fetching our own thumbnail therefore threw in every built artifact
+// and the caller's `catch { return null; }` swallowed it, so downsizing
+// silently never ran. Decode in-document instead; a malformed URL still lands
+// in the same fail-closed `return null`.
+function blobFromThumbnailDataUrl(dataUrl: string): Blob {
+  const commaIndex = dataUrl.indexOf(',');
+  if (commaIndex < 0) {
+    throw new Error('Library thumbnail data URL could not be decoded.');
+  }
+  const header = dataUrl.slice(0, commaIndex);
+  if (!header.includes(';base64')) {
+    throw new Error('Library thumbnail data URL could not be decoded.');
+  }
+  const mimeType = header.slice('data:'.length, header.indexOf(';')) || 'image/png';
+  const binary = atob(dataUrl.slice(commaIndex + 1).replace(/\s+/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type: mimeType });
 }
 
 async function captureSmallerLibraryThumbnail(bitmap: ImageBitmap): Promise<string | null> {
