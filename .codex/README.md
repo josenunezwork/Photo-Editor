@@ -411,6 +411,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux8-20260915-census-gate-and-suite-hardening.md`](ux8-20260915-census-gate-and-suite-hardening.md) | UX8 — the tour becomes a gate, and the browser suites stop being probabilistic (2026-09-15) |
 | [`shape1-20260915-owned-seams-and-copy-sweep.md`](shape1-20260915-owned-seams-and-copy-sweep.md) | SHAPE1 — two owned seams in the canvas chrome (view bar + corner seats, contextual-strip mount) and one copy sweep (×, →, plurals) (2026-09-15) |
 | [`ux9-20260916-close-the-census.md`](ux9-20260916-close-the-census.md) | UX9 — close what the census left open: the nine items SHAPE1 recorded as still open (2026-09-16) |
+| [`shape2-20260916-four-owned-seams.md`](shape2-20260916-four-owned-seams.md) | SHAPE2 — owned seams in the four largest files under ADR 0068 §4: export and merges out of CanvasView, pure helpers and input sub-hooks out of useCanvasInteraction, two slices out of editorStore, and the priced audit of AgentRunWorkspace (2026-09-16) |
 
 ## AUTOPILOT — one-prompt AI workflows
 
