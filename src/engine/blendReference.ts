@@ -6,11 +6,10 @@
  * follow `GIMP_ALGORITHMS.md` §1.1 (per-channel `f`), §1.2 (whole-pixel component modes),
  * §1.3 (the UNION / CLIP_TO_BACKDROP compositing equations) and §1.5.1 (Color erase).
  *
- * Why this module exists (IMP17 lane H / sweep §B6): the blend tests used to declare their
- * reference arithmetic inside `blendModes.test.ts`, so they asserted numbers the test itself
- * computed — a tautology that could not notice the GPU drifting away from it. Hoisting the
- * references into a shipped module lets a GPU↔CPU parity canary
- * (`src/engine/shaders/blend.parity.test.ts`) drive *the same* reference the unit tests assert
+ * Why this module exists: reference arithmetic declared inside `blendModes.test.ts` asserts
+ * numbers the test itself computes — a tautology that cannot notice the GPU drifting away from
+ * it. With the references in a shipped module, the GPU↔CPU parity canary
+ * (`src/engine/shaders/blend.parity.test.ts`) drives *the same* reference the unit tests assert
  * against, so one CPU implementation is the single expectation for both.
  *
  * Scope is deliberately partial, and the admission test is explicit: an `f` belongs here when it

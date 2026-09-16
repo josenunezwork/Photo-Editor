@@ -23,6 +23,17 @@
  *     element silently falls back to Preflight's `#e5e7eb` — losing whatever
  *     state it was signalling. See `tokenAlphaModifierRule` for why the token
  *     list is read out of `tailwind.config.js` instead of being written here.
+ *  6. No numbered Tailwind palette hue in a theme-aware surface
+ *     (`text-amber-400`). Rule 5's quieter sibling: the class emits CSS
+ *     perfectly and is simply FIXED, so it can only be tuned for one theme —
+ *     `text-amber-400` reads on the dark panel and measures ~1.5:1 on the light
+ *     one. The one exemption is a fixed foreground over a fixed scrim. See
+ *     `fixedPaletteColorPattern`.
+ *  7. A raw `bg-accent` / `bg-danger` fill never carries label text: those are
+ *     semantic STATE surfaces, and an action uses `action` / `danger-action`.
+ *     Resolved through the class expander rather than read off the line, so a
+ *     className assembled from variables is still seen. See
+ *     `semanticActionFillViolations` and `SEMANTIC_ACTION_RULE`.
  *  8. Document preconditions never use "Create or open a document"; the
  *     binding product voice puts "Open or create" in that order.
  *  9. The field-border token is spelled `border-control` and nothing else.
@@ -132,14 +143,11 @@ const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
  * `border-color: #e5e7eb`, which is a near-white hairline on the dark chrome
  * and invisible on the light one.
  *
- * The tree carried 20 of them (11 `border-control-border`, 9
- * `border-border-control`) against 48 correct sites, because the config key
- * used to be spelled `control-border` while the CSS custom property was
- * `--border-control`, and every author had a 50/50 chance of writing the one
- * the config did not emit. Renaming the key to `control` made the majority
- * spelling the real one; this rule is what keeps the other two from coming
- * back. Rule 10 would also catch them, but only as "not a colour" — this one
- * names the repair.
+ * Both misspellings are reachable by an author who reads the CSS custom property
+ * (`--border-control`) rather than the config key, which is why the tree carried
+ * 20 of them against 48 correct sites before the key was renamed to `control`.
+ * Rule 10 would also catch them, but only as "not a colour" — this one names the
+ * repair.
  */
 export const DEAD_CONTROL_BORDER_RULE =
   'the field-border token is spelled `border-control`. `border-control-border` and '

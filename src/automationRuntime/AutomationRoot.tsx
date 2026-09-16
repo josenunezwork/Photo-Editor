@@ -5,12 +5,11 @@ import { AutomationJobCoordinatorProvider } from '@/automationRuntime/Automation
  * Everything the automation subsystem needs mounted at boot, in one lazily
  * loaded chunk: the durable job coordinator and the browser-API bridge.
  *
- * Both used to be static imports in `AppShell`, with the coordinator wrapping
- * the entire application tree. That pinned ~930 kB (raw) of
+ * Neither may become a static import in `AppShell`: that pins ~930 kB (raw) of
  * `src/lib/automation` — the recipe registry, the jobs database and coordinator,
  * the agent and responses protocols, the AI-treatment planner — into the entry
- * chunk of every cold boot, including the overwhelming majority that never
- * touch automation at all.
+ * chunk of every cold boot, including the overwhelming majority of boots that
+ * never touch automation at all.
  *
  * Neither renders UI: the coordinator is a context/channel host and the bridge
  * publishes `window.gimpshopAutomation`, a manifest element, a readiness

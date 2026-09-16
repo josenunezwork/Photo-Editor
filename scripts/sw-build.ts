@@ -68,20 +68,14 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // The shell entries are added explicitly below; skip any stray copies so
     // they are never duplicated or double-sorted into the asset tail.
     if (!normalized || normalized === 'index.html') continue;
-    // ADR 0011 reserves raw-wasm/ for a specialist decoder fetched only when
-    // a person opens RAW. Do not charge every offline install for it. The
-    // service worker's existing same-origin GET path runtime-caches it after
-    // first use. The dedicated segment keeps the policy stable across hashes.
+    // Each filter below drops one reviewed first-use root from the install
+    // manifest; the reason for each is the predicate's own JSDoc below, and the
+    // policy they share is the banner above them. A root dropped here is still
+    // runtime-cached on first use, so nothing loses offline support after one
+    // real visit — an install-time cost becomes a first-use cost.
     if (isOnDemandRawDecoderAssetPath(normalized)) continue;
-    // Same policy, same reason, far more bytes: the LiteRT local-segmentation
-    // runtime and its model live behind Local Region Treatment and are what
-    // the shipped docs already describe as "downloaded on first use".
     if (isOnDemandLocalSegmentationAssetPath(normalized)) continue;
     if (isOnDemandLocalSegmentationJavaScriptAssetPath(normalized)) continue;
-    // ADR 0024 ships Agent Run's provider-free local planner in a stable,
-    // lazy segment. Do not charge every offline install for a workspace the
-    // visitor may never open: the worker's same-origin GET handler caches it
-    // after its first real use, and the segment keeps this rule hash-stable.
     if (isOnDemandAgentRunAssetPath(normalized)) continue;
     if (isOnDemandLutPickerAssetPath(normalized)) continue;
     if (isOnDemandPixelProvenanceAssetPath(normalized)) continue;
@@ -90,50 +84,45 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandHistoryRecorderAssetPath(normalized)) continue;
     if (isOnDemandCreativeStudioAssetPath(normalized)) continue;
     if (isOnDemandProjectMissionAssetPath(normalized)) continue;
-    // Agent Experience (AX3) family roots, reserved before the lanes emit
-    // anything so a lane's first heavy module cannot reach install precache
-    // by default. Same policy as agent-lazy/: runtime-cached on first use.
+    // AX3 family roots, reserved before the lanes emit anything so a lane's
+    // first heavy module cannot reach install precache by default.
     if (isOnDemandAgentBriefAssetPath(normalized)) continue;
     if (isOnDemandAgentReviewAssetPath(normalized)) continue;
     if (isOnDemandAgentProjectAssetPath(normalized)) continue;
     if (isOnDemandAgentLearnAssetPath(normalized)) continue;
-    // Designer Team (DT0) reserved family roots. Reserved in the gate's policy
-    // list and in the non-Agent budget aggregate since DT0, but never filtered
-    // here — the exclusion held only because vite.config.ts also never
-    // enumerated those directories, so the builder was never handed one. Two
-    // omissions cancelling is not a boundary; the day someone enumerates them
-    // (the standard the AX comment above states) they would have been warmed
-    // into every install. Found by scripts/vite.config.chunk-policy.test.ts.
+    // Designer Team (DT0) reserved family roots. These were on the gate's
+    // policy list and in the non-Agent aggregate long before this filter
+    // existed, and the exclusion held only because vite.config.ts never
+    // enumerated those directories either, so this builder was never handed
+    // one — two omissions cancelling, not a boundary. The day anyone enumerates
+    // them they would be warmed into every install, so they are filtered here
+    // like the AX roots above. Found by scripts/vite.config.chunk-policy.test.ts.
     if (isOnDemandDesignerTeamAssetPath(normalized)) continue;
-    // Canvas Reply (north star §11 item 8) reserved roots. Same policy again:
-    // runtime-cached on first use, never warmed for a visitor who never asks.
     if (isOnDemandAgentLookAssetPath(normalized)) continue;
     if (isOnDemandEditorCoachAssetPath(normalized)) continue;
-    // The 22 whole-layer CPU filters. Unlike every root above this one, the
-    // code it holds already shipped: it was install-precached under `assets/`
-    // because a first-use `await import()` with no on-demand route relocates
-    // parse time, not install cost. Runtime-cached on the same gesture that
-    // already loads the module.
+    // These three are evictions rather than reservations: each already sat
+    // behind an `await import()` and still emitted into `assets/`, because a
+    // first-use import with no on-demand route relocates parse time and not
+    // install cost, so every install warmed it.
     if (isOnDemandWholeLayerFiltersAssetPath(normalized)) continue;
-    // The project automation workspace and the provider seat, evicted
-    // 2026-09-05. Both are the whole-layer-filters shape again: code that was
-    // already behind an `await import()` but emitted into `assets/` for want of
-    // a route, so every install warmed it. Runtime-cached on first use.
     if (isOnDemandProjectAutomationAssetPath(normalized)) continue;
     if (isOnDemandAgentProviderAssetPath(normalized)) continue;
-    // Everything Vite's separate worker build emits. A Worker is by
-    // definition the heavy, optional, off-main-thread half of a feature, and
-    // Vite's own worker output default would have put it in `assets/` —
-    // install-precached — because `config.worker.rollupOptions.output` is a
-    // second, independent output config that none of the main build's chunk
-    // routing reaches. Runtime-cached on the gesture that first constructs the
-    // worker, like every root above.
+    // Everything Vite's separate worker build emits. Its output default would
+    // have put all of it in `assets/`, because `config.worker.rollupOptions
+    // .output` is a second, independent output config that none of the main
+    // build's chunk routing reaches.
     if (isOnDemandWorkerAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
   return `${JSON.stringify(list, null, 2)}\n`;
 }
+
+// Each predicate below matches ONE exact top-level root: a nested lookalike
+// (`assets/<root>/…`) stays ordinary install surface. All are runtime-cached by
+// the worker's stale-while-revalidate fetch handler on first use, so a root is
+// offline-capable once the visitor has asked for it. Only what distinguishes a
+// root from that shared policy is written beside it.
 
 export function isOnDemandRawDecoderAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
@@ -170,28 +159,27 @@ export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
 }
 
 /**
- * The local segmentation host and LiteRT JavaScript runtime. This exact
- * top-level root is deliberately separate from the model/WASM predicate:
- * nested `assets/segmentation-lazy/...` lookalikes remain install-cached.
+ * The local segmentation host and LiteRT JavaScript runtime — deliberately a
+ * separate root from the model/WASM predicate above.
  */
 export function isOnDemandLocalSegmentationJavaScriptAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('segmentation-lazy/');
 }
 
-/** Agent Run's shipped, provider-free workspace is runtime-cached on first use. */
+/** Agent Run's shipped, provider-free workspace (ADR 0024). */
 export function isOnDemandAgentRunAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-lazy/');
 }
 
-/** The local LUT parser is fetched only after the user opens the file picker. */
+/** The local `.cube` parser, behind a human file-picker gesture. */
 export function isOnDemandLutPickerAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('lut-lazy/');
 }
 
-/** Pixel provenance is runtime-cached after the explicit inspector opens. */
+/** The Pixel Provenance inspector and evaluator. */
 export function isOnDemandPixelProvenanceAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('provenance-lazy/');
@@ -204,47 +192,45 @@ export function isOnDemandCullAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('cull-lazy/');
 }
-/** Recorded-history replay UI is a reviewed first-use root when it is emitted. */
+/** The recorded-history replay UI, when it is emitted at all. */
 export function isOnDemandHistoryRecorderAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('history-recorder-lazy/');
 }
-/** Creative Studio is an explicit future first-use workspace, never a hash heuristic. */
+/** Creative Studio's workspace — reserved by name, never by a hash heuristic. */
 export function isOnDemandCreativeStudioAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('creative-studio-lazy/');
 }
-/** The explicit Batch Treatment matcher is runtime-cached after first use. */
+/** The Batch Treatment matcher, behind Start Batch Treatment. */
 export function isOnDemandProjectMissionAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('project-mission-lazy/');
 }
-/** AX intake family (brief/queue/attachments): runtime-cached on first use. */
+/** AX intake family: brief, queue, attachments. */
 export function isOnDemandAgentBriefAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-brief-lazy/');
 }
-/** AX decision family (review surfaces/inbox): runtime-cached on first use. */
+/** AX decision family: review surfaces and inbox. */
 export function isOnDemandAgentReviewAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-review-lazy/');
 }
-/** AX project-scale family (fan-out/segments): runtime-cached on first use. */
+/** AX project-scale family: fan-out and segments. */
 export function isOnDemandAgentProjectAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-project-lazy/');
 }
-/** AX learning family (taste/demonstration): runtime-cached on first use. */
+/** AX learning family: taste and demonstration. */
 export function isOnDemandAgentLearnAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-learn-lazy/');
 }
 /**
- * The five Designer Team (DT0) family roots, matched from one exact list
- * rather than five near-identical predicates: they were reserved together as
- * one program's roots and are added or removed together. Exact top-level roots
- * only, like every predicate above — a nested `assets/design-grammar-lazy/...`
- * lookalike stays ordinary install surface.
+ * The five Designer Team (DT0) family roots, matched from one exact list rather
+ * than five near-identical predicates: they were reserved together as one
+ * program's roots and are added or removed together.
  */
 const DESIGNER_TEAM_ON_DEMAND_ROOTS = [
   'design-grammar-lazy/',
@@ -258,28 +244,23 @@ export function isOnDemandDesignerTeamAssetPath(path: string): boolean {
   return DESIGNER_TEAM_ON_DEMAND_ROOTS.some((root) => normalized.startsWith(root));
 }
 /**
- * CR6's Look surface: fetched by a human Look gesture inside an already-open
- * Agent Run workspace, so it is runtime-cached on first use like the rest of
- * the Agent family. The exact top-level root is what is matched — a nested
- * `assets/agent-look-lazy/...` lookalike stays install-cached.
+ * The Look surface: fetched by a human Look gesture inside an already-open Agent
+ * Run workspace, so it is charged to the Agent family's fence.
  */
 export function isOnDemandAgentLookAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('agent-look-lazy/');
 }
-/** CR8's Guard coach: reached from an editor commit, never from boot. */
+/** The editor Guard coach: reached from an editor commit, never from boot. */
 export function isOnDemandEditorCoachAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('editor-coach-lazy/');
 }
 /**
- * The whole-layer CPU filter registry: fetched when a person picks one of the
- * 22 filters from Image > Filters, with no Agent Run workspace involved.
- *
- * The exact top-level root is matched, so `assets/whole-layer-pixel-ops-*.js`
- * — which still carries the Layer > Merge float-pyramid trio — stays
- * install-cached, as does any nested `assets/whole-layer-filters-lazy/…`
- * lookalike.
+ * The whole-layer CPU filter registry: fetched when a person picks one of the 22
+ * filters from Image > Filters, with no Agent Run workspace involved. Because
+ * only the exact root matches, `assets/whole-layer-pixel-ops-*.js` — which still
+ * carries the Layer > Merge float-pyramid trio — stays install-cached.
  */
 export function isOnDemandWholeLayerFiltersAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
@@ -287,14 +268,11 @@ export function isOnDemandWholeLayerFiltersAssetPath(path: string): boolean {
 }
 /**
  * The project automation workspace and the three treatment surfaces it hosts.
- * Unlike every reservation above it, this root arrives carrying weight that
- * already shipped: the graph sat behind `AutomationWorkspaceHost`'s
- * `await import()` but still emitted into `assets/`, so it was warmed into
- * every install. Runtime-cached on the same gesture that already fetches it.
- *
- * The exact top-level root is matched, so `project-mission-lazy/` — the
- * separately reserved Batch Treatment matcher one level down — is untouched,
- * as is any nested `assets/project-automation-lazy/…` lookalike.
+ * Unlike most roots here this one carries weight that already shipped: the graph
+ * sat behind `AutomationWorkspaceHost`'s `await import()` but still emitted into
+ * `assets/`, so every install warmed it. Because only the exact root matches,
+ * `project-mission-lazy/` — the separately reserved Batch Treatment matcher one
+ * level down — is untouched.
  */
 export function isOnDemandProjectAutomationAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
@@ -303,8 +281,8 @@ export function isOnDemandProjectAutomationAssetPath(path: string): boolean {
 /**
  * The OpenAI-shaped provider seat: the Responses protocol and the mock harness
  * built on it, reached from the Automation panel's and the bridge's own
- * asynchronous call sites (and, honestly, from an opened Agent Run). It shipped
- * inside an install-precached `assets/` chunk until 2026-09-05.
+ * asynchronous call sites — and also from an opened Agent Run, which is why it
+ * is charged to the non-Agent aggregate rather than the Agent family.
  */
 export function isOnDemandAgentProviderAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
@@ -312,12 +290,9 @@ export function isOnDemandAgentProviderAssetPath(path: string): boolean {
 }
 /**
  * Output from Vite's separate worker build, routed to its own root by
- * `workerOutputFileName` in `scripts/chunk-policy.ts`.
- *
- * The exact top-level root is matched, like every predicate above, so a nested
- * `assets/worker-lazy/…` lookalike stays ordinary install surface. The root
- * covers the worker entry, any chunk the worker build splits out, and any
- * asset it references — Vite takes all three names from one output config.
+ * `workerOutputFileName` in `scripts/chunk-policy.ts`. The root covers the worker
+ * entry, any chunk that build splits out, and any asset it references — Vite
+ * takes all three names from one output config.
  */
 export function isOnDemandWorkerAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');

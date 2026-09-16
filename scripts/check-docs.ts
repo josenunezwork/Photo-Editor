@@ -133,11 +133,11 @@ export function assertSourceDirectoryLayout(
  * Every Markdown file under docs/, the maintained root guides, and every
  * documentation index is link-checked.
  *
- * This used to be a hand-maintained list of 15 paths, which silently excluded
- * whatever nobody remembered to add — AUTOMATION.md, CAPABILITY_MATRIX.md,
- * ADRs 0002-0012, root contracts, and indexes outside docs/ among them. The
- * docs walk and index-derived inventory cannot forget: a maintained document
- * is covered as soon as it lands.
+ * Derived by walking docs/ and reading the indexes, never from a hand-maintained
+ * path list: a list silently excludes whatever nobody remembers to add, and this
+ * one had excluded AUTOMATION.md, CAPABILITY_MATRIX.md, ADRs 0002-0012, root
+ * contracts and every index outside docs/. A walk cannot forget — a maintained
+ * document is covered as soon as it lands.
  */
 async function docsMarkdownFiles(): Promise<string[]> {
   const entries = await readdir(resolve(root, 'docs'), { encoding: 'utf8', recursive: true });
@@ -694,13 +694,13 @@ await assertJpeg('public/og-image.jpg', { height: 630, width: 1200 }, 500_000);
 // ---------------------------------------------------------------------------
 // Published feature counts, derived from the shipped registries.
 //
-// These numbers used to be hardcoded literals here, which inverted the failure
-// direction: the gate compared one piece of prose against another piece of
-// prose, so adding an operation left index.html, the social card, and the
-// README all stale while the check stayed green (it only failed if someone
-// edited the docs *away* from the frozen literal). Deriving them from the same
-// arrays `npm run stats` prints means a registry change is what fails the gate,
-// and the fix is to update the docs — never the other way round.
+// Derived from the same arrays `npm run stats` prints, never written as literals
+// here. A literal inverts the failure direction: the gate then compares one piece
+// of prose against another, so adding an operation leaves index.html, the social
+// card and the README stale while the check stays green, and it fails only when
+// someone edits the docs *away* from the frozen number. Derived, a registry
+// change is what fails the gate and the fix is to update the docs — never the
+// other way round.
 // ---------------------------------------------------------------------------
 const blendFamilyCounts = BLEND_MODES.reduce<Record<string, number>>(
   (acc, mode: BlendModeDefinition) => {

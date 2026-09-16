@@ -224,10 +224,10 @@ function assetDataUrl(assets: ReadonlyMap<string, PreparedAiTreatmentAsset>, pat
  * The AI Treatment canary is deliberately a two-vendor runner. `AutomationProvider`
  * grew a third arm in DT5 for the Designer Team council; widening this canary
  * with it would add an unrehearsed live path to a script whose whole job is
- * reproducible evidence. Narrowing here keeps the union honest: the ternary
- * that used to dispatch these two is now a switch over a union that provably
- * has exactly these two members, so a fourth vendor cannot silently route to
- * whichever arm the `else` happened to be.
+ * reproducible evidence. Narrowing here keeps the union honest: dispatch is a
+ * switch over a union that provably has exactly these two members, not a
+ * ternary, so a third vendor cannot silently route to whichever arm the `else`
+ * happens to be.
  */
 type AiTreatmentProvider = Extract<AutomationProvider, 'gemini' | 'openai'>;
 const AI_TREATMENT_PROVIDER_LABELS: Readonly<Record<AiTreatmentProvider, string>> = Object.freeze({

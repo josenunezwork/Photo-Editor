@@ -13,8 +13,8 @@ const CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY = 'gimpshop:contextualActionBarCollaps
  * Whether the suggestion strip should open collapsed.
  *
  * The strip floats over the bottom-left of the image, so hiding it is a
- * deliberate choice about the picture, not a transient one — but it used to be
- * plain component state and every reload put the strip back over the photo.
+ * deliberate choice about the picture and not a transient one: held in component
+ * state instead, every reload would put the strip back over the photo.
  *
  * Expanded is the default on anything but an explicit `'true'`: a missing key, a
  * malformed value and a storage that refuses to be read all leave a fresh

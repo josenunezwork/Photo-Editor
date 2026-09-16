@@ -82,15 +82,15 @@ const DIRECT_SELECT_ACTION = 'Edit anchors';
 /**
  * The one brush-size range, shared by the `[`/`]` keys and the Size slider.
  *
- * The two used to disagree: the keyboard clamped to 1–512 while the single Size
- * control was built 1–256. Holding `]` — advertised in the hint for every
- * basic-paint and effect-brush tool — walked the store past the slider's end in
- * 10 px steps, so the bar showed a slider pinned at its maximum beside a readout
- * printing a number outside its own range, and one ArrowDown on that readout
- * clamped to 256 and silently halved the brush. 512 is the shared value because
- * it takes no reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine
- * accepts it. This module already supplies the slider's meta, and both callers
- * import from here.
+ * The two must not disagree. Give the keyboard a wider clamp than the Size
+ * control and holding `]` — advertised in the hint for every basic-paint and
+ * effect-brush tool — walks the store past the slider's end in 10 px steps: the
+ * bar then shows a slider pinned at its maximum beside a readout printing a
+ * number outside its own range, and one ArrowDown on that readout clamps and
+ * silently halves the brush. 512 is the shared value because it takes no
+ * reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine accepts it.
+ * This module already supplies the slider's meta, and both callers import from
+ * here.
  */
 export const BRUSH_SIZE_MIN = 1;
 export const BRUSH_SIZE_MAX = 512;
@@ -999,14 +999,8 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  * Status-bar field density for the Pro workspace.
  *
  * The Pro bar is a single 26 px row (`--statusbar-h`) asked to carry fifteen
- * readouts. Every field used to pick its own breakpoint, field by field, and
- * nothing checked the sum: at 1280 px the fixed-width readouts overran the
- * bar, the document group overflowed its own box and painted over the field
- * beside it (the shipped screenshot reads `Mem 52 MBayer:` — the `L` of
- * `Layer:` is underneath the memory readout), and the Hint, the only field
- * that is a sentence rather than a key/value pair, was cut mid-word.
- *
- * Visibility is therefore data, not a per-field guess:
+ * readouts, so visibility is data here rather than a per-field breakpoint —
+ * a per-field guess has no way to check the sum against the width of the bar:
  *
  * - `rank` is the demotion order. Rank 1 survives the narrowest bar; the
  *   highest rank is the first field to go. Zoom, the document name and the
@@ -1021,22 +1015,14 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  *   back out of the class and requires it to equal `minWidth`, so the two
  *   cannot drift.
  *
- * The budget behind the widths: at each step the fields that cannot shrink
- * (zoom, save state, tool, target, document size, dpi, memory, cursor,
- * selection) plus the Hint's minimum slot and the document name's floor must
- * still fit inside the bar, which leaves the shrinkable key/value fields
- * (layer, stack composition, geometry) to truncate into their tooltips
- * instead of overflowing. 1280 is where that budget first breaks: the colour
- * pipeline and the paint target both arrive there as shrink-0 fields that
- * cannot give way, and the Hint -- the one field with a floor rather than a
- * ceiling -- is what yields, so the sentence is cut mid-word on the commonest
- * laptop width. Both are expert readouts ('RGB/Linear F16', 'Target: Pixels')
- * that the Layers panel and the Hint itself already state, so they wait for
- * 1440 and the sentence finishes. Cursor and geometry rank last on purpose: they are
- * the two readouts the canvas, rulers and Inspector already answer, so they
- * are the cheapest to defer to a wider window. Nothing is removed — every
- * field still renders, with its full text and accessible name, once the bar
- * is wide enough to state it honestly.
+ * The widths come from a fit budget: at each step the unshrinkable fields plus
+ * the Hint's minimum slot and the document name's floor must fit inside the
+ * bar, leaving the shrinkable key/value fields to truncate into their tooltips.
+ * 1280 is where that first fails, so the colour pipeline and the paint target —
+ * both restated by the Layers panel and the Hint — wait for 1440, as do cursor
+ * and geometry, which the canvas, rulers and Inspector already answer. Nothing
+ * is ever removed; a field renders with its full text and accessible name once
+ * the bar is wide enough to state it honestly.
  */
 export type StatusBarFieldId =
   | 'color-pipeline'
@@ -1138,12 +1124,12 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
 /**
  * Heal's guide pill states only what a heal click reads.
  *
- * It used to be a copy of the clone pill: it advertised Aligned/Fixed source —
- * a toggle the Heal bar never renders and the bounded-spot path never reads —
- * plus Flow and Spc, two controls the Heal bar deliberately hides. All three
- * described a drag stroke the tool does not have. What is left is true: whether
- * this brush size finds its own source, the diameter the repair actually
- * reaches, and the three options heal really consumes.
+ * Deliberately not the clone pill: Aligned/Fixed source is a toggle the Heal bar
+ * never renders and the bounded-spot path never reads, and Flow and Spc are
+ * controls the Heal bar hides — all three describe a drag stroke this tool does
+ * not have. What it states instead is whether this brush size finds its own
+ * source, the diameter the repair actually reaches, and the three options heal
+ * really consumes.
  */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
@@ -1364,7 +1350,7 @@ export function textToolGuideText(options: TextToolOptions): string {
  * The geometry pill's own text (UX9 G10).
  *
  * The pill is `max-w-[360px] truncate`, and the layer name sits in the MIDDLE of this sentence,
- * so a 20+ character name used to push `x N, y N · W × H` — the whole reason the pill exists —
+ * so an unbounded 20+ character name pushes `x N, y N · W × H` — the whole reason the pill exists —
  * past the clip. Only the name segment is bounded here; the geometry stays whole, and
  * `geometryToolGuideTooltip` carries the untruncated sentence.
  */

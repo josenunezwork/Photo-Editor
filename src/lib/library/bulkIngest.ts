@@ -90,10 +90,10 @@ const THUMBNAIL_MAX_EDGE = 192;
  * so a single bad decode never aborts the batch. Returns the aggregate counts the
  * caller surfaces as one toast. Never throws.
  *
- * `opts.signal` ends the batch at the next file boundary — a 200-file folder drop
- * used to run for minutes with the tab close button as the only exit, and closing
- * the tab left a partly populated project with no summary of what landed. An
- * un-aborted signal changes nothing.
+ * `opts.signal` ends the batch at the next file boundary. Without it a 200-file
+ * folder drop runs for minutes with the tab close button as the only exit, and
+ * closing the tab leaves a partly populated project with no summary of what
+ * landed. An un-aborted signal changes nothing.
  */
 export async function ingestFilesToProject(
   sources: readonly IngestSource[],

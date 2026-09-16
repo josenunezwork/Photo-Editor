@@ -2,13 +2,9 @@
  * The UI census: a five-viewport headless tour of the whole product, compared against a
  * committed per-platform baseline.
  *
- * WHY THIS EXISTS. UI round 7 (`.codex/ux7-20260915-feel-finished.md`) found its top items — and
- * both of its own regressions — only because the orchestrator ran a throwaway Playwright tour
- * before and after the round and diffed the two JSON reports by hand. Neither regression was
- * visible to any existing gate: the view bar's `justify-end` overflow put the zoom field at
- * x = -9 at 375 px, and the Edit menu grew 557 -> 719 px, pushing Preferences below the fold at
- * 1280x720. Both are geometry, both are only visible in a real browser at a real viewport, and
- * both were one diff line away from shipping. UX8 turns that throwaway tour into this gate.
+ * WHY THIS EXISTS. Geometry is only true in a real browser at a real viewport, and neither browser
+ * suite measures it: `docs/agents/ui-census.md` § "Why it exists" has the two regressions that
+ * passed every unit test and every Playwright spec.
  *
  * WHAT IT DOES. For each of five contexts (1440x900, 1280x720, 1024x768 touch, 375x812 phone,
  * 1280x560 short) it walks the hub sections, opens the layered sample, visits every panel, the
@@ -28,7 +24,7 @@
  * A missing baseline for the running platform is a `::warning::`, never a failure — Linux text
  * metrics differ from macOS, so CI stays green until a Linux baseline is committed.
  *
- * Method, how to read a FAIL, and how to lower a baseline honestly: `docs/agents/ui-census.md`.
+ * Method, how to read a FAIL, and how to lower a baseline honestly: the same document.
  *
  * Usage:
  *   npm run ui:census                      # start a private dev server, tour, compare, verdict
@@ -406,8 +402,8 @@ function censusProbe() {
     const r = t.getBoundingClientRect();
     return { name: t.getAttribute('aria-label') || t.textContent.trim().slice(0, 50), rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
   });
-  // Inputs whose value cannot fit in their box. No spinner term: round 7 removed the native
-  // spinner from `input.numeric[type='number']`, so nothing reserves that 14 px any more.
+  // Inputs whose value cannot fit in their box. No spinner term — see `tightInputs` in the
+  // porting notes above.
   const measure = document.createElement('canvas').getContext('2d');
   const tightInputs = [...document.querySelectorAll('input')].filter(visible)
     .filter((i) => i.value && i.type !== 'range' && i.type !== 'checkbox' && i.type !== 'radio' && i.type !== 'color')
@@ -556,10 +552,10 @@ const NARROW_SHEET_TRIGGER = '[data-narrow-panel-sheet-trigger="true"]';
 const NARROW_SHEET_OPEN = '[data-narrow-panel-sheet="open"]';
 
 /**
- * At <= 699 px (`AppShell.tsx:1525-1733`) the dock lives in `NarrowPanelDockSheet`, which is
- * `pointer-events-none invisible` until the "Open Inspector drawer" trigger
- * (`AppShell.tsx:1752-1786`) opens it. Before UX9 the tour clicked its tabs anyway and recorded
- * four `click-failed` panels at `phone375`: the phone's whole inspector was uncensused.
+ * At <= 699 px the dock lives in `NarrowPanelDockSheet` (`AppShell.tsx`), which is
+ * `pointer-events-none invisible` until its "Open Inspector drawer" trigger opens it. A tour that
+ * clicks the dock's tabs without opening the sheet first records four `click-failed` panels at
+ * `phone375` and leaves the phone's whole inspector uncensused.
  */
 async function openNarrowPanelSheet(page) {
   const trigger = page.locator(NARROW_SHEET_TRIGGER).first();

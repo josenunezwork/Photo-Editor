@@ -78,9 +78,9 @@ function mergeRanges(indices: readonly number[]): MatchRange[] {
  * The rule, in one sentence: after the first matched character, every further
  * character must be either contiguous with the previous one or sitting at a
  * word boundary. So `nl` still finds "New Layer" and any substring still
- * matches, but `hue` no longer drags in "Hide R(u)l(e)rs" and `undo` no longer
- * drags in "Copy Backgro(und) T(o)ken" — scattered mid-word hits, which used to
- * crowd out the real results, are simply not matches.
+ * matches, but `hue` does not drag in "Hide R(u)l(e)rs" and `undo` does not drag
+ * in "Copy Backgro(und) T(o)ken": a scattered mid-word hit crowds out the real
+ * results, so it is simply not a match.
  *
  * Because a greedy left-to-right scan can strand itself on a bad first hit
  * ("Clear Layer" for `lay` would consume the `l` of "Clear"), the scan is run

@@ -1349,23 +1349,16 @@ export function normalizeLayerSourceSizes(layers: readonly Layer[]): Layer[] {
 }
 
 /**
- * The layer with this id, or `undefined` when there is none.
+ * The layer with this id, or `undefined` when there is none — the same value
+ * `Array.prototype.find` returns, so a call site that needs `null` keeps its own `?? null`.
  *
- * Before IMP56 this lookup was written out by hand 186 times
- * (`document.layers.find((candidate) => candidate.id === someId)`), 59 of them inside
- * `editorStore.ts` alone. It lives in this module rather than a new one because a module boundary
- * is not free: IMP55 measured a 13-way split of `recipes.ts` at **+2.06 kB gzip** for zero new code,
- * and at IMP56 the boot budget had 0.78 kB of headroom. `Layer.ts` already carries 44 runtime
- * exports beside its types, imports only types, and is already value-imported by 122 files, so
- * putting it here adds no dependency edge anywhere.
+ * Both parameters tolerate `null`/`undefined` because the common caller holds an optional
+ * document and a `string | null` id; requiring a definite array costs every such site a
+ * `doc ? … : null` ternary or a `?? []`.
  *
- * Returns `undefined`, exactly like the `Array.prototype.find` it replaces, so a call site that
- * needs `null` keeps its own `?? null` and nothing changes shape underneath it.
- *
- * Both parameters tolerate `null`/`undefined` because the overwhelmingly common caller holds an
- * optional document and a `string | null` id. Requiring a definite array here bought nothing and
- * cost every such site a `doc ? … : null` ternary or a `?? []` — the first version of this helper
- * did require it, and twelve call sites had to work around it before the signature was widened.
+ * Lives in `Layer.ts` rather than a new module because a module boundary costs install-time
+ * bytes the boot budget does not have; see
+ * `.codex/imp56-convention-becomes-enforcement.md` § B2.
  */
 export function findLayerById(
   layers: readonly Layer[] | null | undefined,
@@ -1382,10 +1375,9 @@ export function findLayerById(
  * importing it back would close a cycle. This is the same technique `lib/layerMeta.ts` uses with its
  * `Pick<Layer, …>` parameter types.
  *
- * Returns `null` rather than `undefined` — the deliberate asymmetry with {@link findLayerById}.
- * Of the 186 hand-written lookups this pair replaces, 53 were specifically "find the active layer",
- * and they overwhelmingly ended in `?? null` because the result feeds a prop typed `Layer | null`.
- * Returning `null` here removes that trailing coalesce instead of preserving it.
+ * Returns `null` where {@link findLayerById} returns `undefined` — a deliberate asymmetry, because
+ * the result usually feeds a prop typed `Layer | null` and would otherwise carry a trailing
+ * `?? null` at every call site.
  */
 export function activeLayerOf(
   document: { readonly layers: readonly Layer[]; readonly activeLayerId: string | null } | null | undefined,

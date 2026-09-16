@@ -264,11 +264,11 @@ function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null
 
     if (!bestToken) {
       // Connector words carry no intent: "scale layer TO selection bounds" is
-      // still that command's phrase even though no alias contains "to". They
-      // used to pass only because the old scattered matcher found t…o inside
-      // "selection"; the cohesive matcher no longer does, so the exemption is
-      // stated rather than accidental. A query that is nothing but connectors
-      // still matches nothing (`matchedLabels` stays empty).
+      // still that command's phrase even though no alias contains "to". The
+      // cohesive matcher will not find a scattered t…o inside "selection", so
+      // the exemption has to be stated here rather than fall out of matching.
+      // A query that is nothing but connectors still matches nothing
+      // (`matchedLabels` stays empty).
       if (queryTokens.length > 1 && KEYWORD_CONNECTOR_TOKENS.has(queryToken)) {
         continue;
       }

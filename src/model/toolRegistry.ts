@@ -1,16 +1,14 @@
 /**
  * The single source of truth for every per-tool *fact* in the editor.
  *
- * Before IMP53 these facts lived in eleven places — two `TOOL_LABELS` records that had already
- * drifted apart (`bucket` was 'Bucket Fill' in one and 'Bucket' in the other), a shortcut table
- * whose `directSelect: 'A'` entry no dispatch branch honoured, three overlapping `Set<ToolId>`
- * literals, a toolbar order plus two placement arrays, and a hand-copied id list in a test. Adding
- * one tool meant editing all of them and hoping.
+ * Identity, copy, shortcut, toolbar placement and behavioural family membership all live here, so
+ * that adding a tool is one edit. Spread across separate label records, shortcut tables and
+ * `Set<ToolId>` literals they drift silently: a label record disagreeing with its twin publishes
+ * two names for one tool, and a shortcut table entry no dispatch branch honours publishes a key
+ * that does nothing. `.codex/imp53-tool-registry.md` has the eleven places this replaced.
  *
  * Behaviour (pointer handling, cursor branches, Tool Options controls) deliberately stays with the
- * interaction layer: that is real per-tool code, not duplication. What lives here is everything the
- * app was previously restating — identity, copy, shortcut, toolbar placement, and behavioural
- * family membership.
+ * interaction layer: that is real per-tool code, not duplication.
  *
  * This module is pure data. It must not import React, lucide, or anything from `@/lib`, `@/state`,
  * or `@/ui`: every one of those layers imports *this*, and `Toolbar.tsx` owns the id→icon map
@@ -89,9 +87,8 @@ export interface ToolDefinition {
   /** Canonical display name: menus, command palette, tooltips, status bar, shortcut help. */
   readonly label: string;
   /**
-   * Status-bar readout when the canonical label is too long for it. Only Bucket Fill differs today
-   * — that difference used to be an undeclared drift between two label records rather than a
-   * decision, and it is a decision now.
+   * Status-bar readout when the canonical label is too long for it. Only Bucket Fill differs today,
+   * and it differs by declaration here rather than by drift between two label records.
    */
   readonly statusLabel?: string;
   /** Compact paint status-chip label, when the canonical one is too long for the chip. */

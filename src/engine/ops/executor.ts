@@ -568,9 +568,9 @@ export class OpExecutor {
         return this.applyGlitch(node, source, width, height);
       default: {
         // Exhaustiveness guard: adding a new AdjustmentOpType without a case above makes
-        // this assignment fail to compile — turning what used to be a silent identity
-        // no-op (a half-wired op that "applies" but renders nothing) into a build error.
-        // The copyToTemp fallback remains as a runtime safety net for forward-compat data.
+        // this assignment fail to compile, so a half-wired op that "applies" but renders
+        // nothing is a build error rather than a silent identity no-op. The copyToTemp
+        // fallback remains as a runtime safety net for forward-compat data.
         const unhandled: never = node.type;
         void unhandled;
 

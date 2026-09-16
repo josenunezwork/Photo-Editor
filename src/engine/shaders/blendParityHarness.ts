@@ -1,65 +1,40 @@
 /**
  * The GPU↔CPU blend parity harness: the case table, the epsilon model, and the runner.
  *
- * It lives in a shipped module rather than inside the test so that **two** runners can drive the
- * identical table — the Node unit test (`blend.parity.test.ts`), which can only check the source
+ * It ships as a module rather than living inside a test so that **two** runners drive the
+ * identical table — the Node unit test (`blend.parity.test.ts`), which can check only the source
  * pins and the epsilon model, and the Chromium spec (`tests/e2e/blend.parity.browser.spec.ts`),
- * which runs the pixels on a real GPU. Before that split the pixel assertions existed but were
- * behind `describe.skipIf(no WebGL)` in a Node-only suite, so they had never once executed.
+ * which runs the pixels on a real GPU. Pixel assertions behind `describe.skipIf(no WebGL)` in a
+ * Node-only suite never execute. Nothing in the application imports this module, so it costs no
+ * shipped bytes.
  *
- * Nothing in the application imports this module; it is reached only by the two runners, so it
- * costs no shipped bytes.
- *
- * ## Which modes are in the table, and why the rest are not
- * `blendModeGLSL` ships 39 `f` branches. A mode is admitted here when its CPU reference is a
- * closed form with **no `safe_div`** and **no discontinuity a sample could land on**:
- *
- *   - Multiply, Screen, Darken, Lighten — products and pure per-channel selections.
- *   - Overlay, Hard light, Linear light, Pin light — piecewise, but each pair of arms agrees
- *     exactly where they meet, so the branch point is not a cliff (asserted, not assumed).
- *   - Difference, Exclusion, Addition, Subtract, Soft light, Grain extract, Grain merge,
- *     Linear burn — single closed forms.
- *   - Luma darken / Luma lighten — whole-pixel selection on `lumY`; the only cliff is at equal
- *     luma, and the samples are asserted to stay clear of it.
- *
- * Deliberately excluded, each for a stated reason: Divide / Dodge / Burn / Vivid light are built
- * on `safe_div`, whose behaviour near zero needs its own tolerance story; Hard mix is a step
- * function with a real cliff; the HSV/HSL/LCh component family needs a hue-crossover budget; and
- * Dissolve's coverage comes from a per-fragment hash with no deterministic CPU counterpart.
+ * ## Admission: which of `blendModeGLSL`'s 39 `f` branches are in the table
+ * A mode is admitted when its CPU reference is a closed form with **no `safe_div`** and **no
+ * discontinuity a sample could land on**. That covers the products and per-channel selections
+ * (Multiply, Screen, Darken, Lighten), the piecewise modes whose arms agree exactly where they
+ * meet (Overlay, Hard light, Linear light, Pin light — asserted, not assumed), the single closed
+ * forms (Difference, Exclusion, Addition, Subtract, Soft light, Grain extract, Grain merge,
+ * Linear burn) and the whole-pixel Luma pair, whose only cliff is at equal luma and whose samples
+ * are asserted to stay clear of it. Excluded, each for a stated reason: Divide / Dodge / Burn /
+ * Vivid light are built on `safe_div`, whose behaviour near zero needs its own tolerance story;
+ * Hard mix is a step function with a real cliff; the HSV/HSL/LCh family needs a hue-crossover
+ * budget; Dissolve's coverage is a per-fragment hash with no deterministic CPU counterpart.
  * Growing the set is a per-mode job with its own proof, not a sweep.
  *
- * ## The epsilon design (this is the substance of the canary)
- * A parity epsilon is only meaningful if you can name every term it is paying for. This harness
- * is built to make the list short and each term computable:
+ * ## Two properties of the table the epsilon depends on
+ * The epsilon is only meaningful because every term it pays for is named, and the case table
+ * eliminates two of them outright — see `OUTPUT_QUANTIZATION`, `TRANSCENDENTAL_SLOP`,
+ * `EPSILON_HEADROOM` and `PARITY_EPSILON` for the terms that remain, each with its own argument.
  *
- * 1. **Input quantization → eliminated.** The samples are fed to the shader as `vec4` *uniforms*,
- *    not textures, so no sampler, filter, or texture-format conversion sits between the two
- *    implementations. Every sample component is a multiple of 1/64 in [1/16, 1], which needs at
- *    most 7 significant bits and so is *exactly* representable in binary16, binary32 and
- *    binary64 alike. The CPU reference and the GPU therefore start from bit-identical numbers,
- *    and the input term of the budget is exactly zero rather than "small".
- * 2. **sRGB toe → avoided by construction.** Several modes blend in perceptual space, and the
- *    linear→sRGB slope is 12.92 below the knee (linear 0.0031308): a perturbation there is
- *    amplified an order of magnitude. Keeping every operand at or above 1/16 caps the forward
- *    slope near 2.5 and the reverse slope near 2.3, so no term in this budget is multiplied by
- *    more than ~4 on its way through the round trip.
- * 3. **Output quantization → the dominant term.** The draw target is RGBA16F, matching the
- *    compositor's real intermediate storage, so the answer the canary reads back is the answer
- *    the editor actually composites. Rounding a value in [0, 1] to the nearest binary16 costs at
- *    most 2^-12 ≈ 2.44e-4 — about 96% of the whole modelled budget.
- * 4. **Transcendental slop.** GLSL ES 3.0 specifies `log2`/`exp2` to 3 ULP and defines `pow` in
- *    terms of them, so each sRGB conversion carries ~1e-6 relative error; two conversions,
- *    amplified by the ≤4 round-trip gain from (2), stay under 1e-5. Real drivers are sometimes
- *    looser than spec here, which is what the headroom multiplier below is for.
- * 5. **fp32 arithmetic.** The fragment shader is `precision highp float` and the blend is a
- *    handful of operations, so ~2^-24 per operation is three orders of magnitude below (3) and
- *    is absorbed rather than modelled separately.
- *
- * That yields `MODELLED_WORST_CASE ≈ 2.5e-4`. `PARITY_EPSILON` is 1e-3 — just under 4× the model,
- * and deliberately squeezed from both sides by an assertion that runs even without a GPU:
- * *too tight* and the canary flakes on driver `pow` differences; *too loose* and it stops being a
- * proof. The upper bound is half of one 8-bit display code value (1/255 ≈ 3.92e-3), so any
- * divergence this canary is willing to tolerate cannot be seen on screen.
+ * 1. **Input quantization is zero, not small.** Samples reach the shader as `vec4` *uniforms*,
+ *    never textures, so no sampler, filter or format conversion sits between the two
+ *    implementations, and every component is a multiple of 1/64 in [1/16, 1] — at most 7
+ *    significant bits, so exactly representable in binary16, binary32 and binary64 alike.
+ * 2. **The sRGB toe is avoided by construction.** The linear→sRGB slope is 12.92 below the knee
+ *    (linear 0.0031308), which amplifies a perturbation an order of magnitude. Keeping every
+ *    operand at or above 1/16 caps the forward slope near 2.5 and the reverse near 2.3, so no
+ *    term is multiplied by more than ~4 through the round trip. Change that floor and every
+ *    downstream budget here is understated.
  */
 
 import { getBlendModeDefinition } from '@/engine/blendModes';

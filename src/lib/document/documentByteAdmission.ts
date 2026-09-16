@@ -10,11 +10,11 @@ import {
  * Byte admission for the human geometry/creation gestures that grow a
  * document's durable GPU footprint (IMP19 lane C).
  *
- * The session byte policy in `documentTabs.ts` used to be enforced at exactly
- * one seam — the tab-capture gate — which refuses *after* the bytes already
- * exist in VRAM, at a gesture unrelated to the one that grew the document.
- * This module moves the same policy forward to the admission seam: each
- * guarded entry point (Scale Image, Content-Aware Scale, Canvas Size, New
+ * This module holds the session byte policy in `documentTabs.ts` forward to the
+ * admission seam. Enforced only at the tab-capture gate, that policy refuses
+ * *after* the bytes already exist in VRAM, at a gesture unrelated to the one
+ * that grew the document. Here each guarded entry point (Scale Image,
+ * Content-Aware Scale, Canvas Size, New
  * Document, Add Layer, Duplicate Layer, Add Layer Mask, and placing an image
  * into an open document) builds its pure after-model, asks
  * {@link admitDocumentByteGrowth} whether the growth fits, and refuses —

@@ -620,8 +620,8 @@ export async function loadTiledRecoveryPixels(
 /**
  * One attempt, then one retry. A discard is the user asking for their own pixels
  * to be gone and nothing in the app ever revisits one — this is the single
- * deletion path and every caller fires it as `void` — so a single aborted
- * IndexedDB transaction used to be final. An abort raised by a concurrent
+ * deletion path and every caller fires it as `void` — so without the retry a
+ * single aborted IndexedDB transaction is final. An abort raised by a concurrent
  * transaction is the common transient and clears on the next try; a second
  * failure is reported rather than retried further, because the queue this runs
  * on is shared with every other tab's checkpoint.
@@ -644,12 +644,11 @@ async function deleteWithOneRetry(work: () => Promise<unknown>): Promise<boolean
  * Deletes a tab's crash checkpoint — both the legacy archive record and the
  * tiled document with every layer's source pixels.
  *
- * Returns `false` when stored checkpoint data may still exist. `Promise.allSettled`
- * used to drop both rejections on the floor under an empty catch, so a failed
- * tile-store delete left a complete checkpoint on disk while the caller — and the
- * recovery list the user had just discarded from — reported it gone. Callers may
- * still ignore the result (recovery must never block the editing flow), but the
- * outcome is no longer unknowable.
+ * Returns `false` when stored checkpoint data may still exist — the result is the
+ * point. Swallow the settled rejections instead and a failed tile-store delete
+ * leaves a complete checkpoint on disk while the caller, and the recovery list
+ * the user has just discarded from, report it gone. Callers may ignore the
+ * result (recovery must never block the editing flow); it must still be knowable.
  */
 export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   // A clean or closed tab has nothing left to protect, so its last checkpoint

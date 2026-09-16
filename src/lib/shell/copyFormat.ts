@@ -1,13 +1,9 @@
 /**
- * The four shared copy formatters (SHAPE1 lane S-C).
- *
- * One idea had three spellings in this tree: 31 ASCII `x` dimension strings against 38 `×`, 9
- * ASCII `->` against 36 `→`, and 54 bare `+ ' layers'` plurals against six private plural helpers
- * that were never shared. None of it was a rendering difference a user could ask about; all of it
- * was reviewer attention spent re-deciding a settled question every round.
- *
- * So the decision lives here once, and `scripts/check-ui-contract.ts` rules 14-16 keep the old
- * spellings from coming back. AGENTS.md §Copy conventions states the three rules in prose.
+ * The four shared copy formatters. One idea had three spellings across this tree (ASCII `x` vs
+ * `×`, `->` vs `→`, ad-hoc plurals vs a helper); the decision lives here once,
+ * `scripts/check-ui-contract.ts` rules 14-16 keep the old spellings from coming back, and
+ * AGENTS.md §Copy conventions states them in prose. The counts behind the decision are in
+ * `.codex/shape1-20260915-owned-seams-and-copy-sweep.md` § S-C.
  *
  * Layering: `src/lib/shell` is importable from every `src/lib/**` and `src/ui/**` site. The two
  * `src/engine/**` error strings spell the glyph inline — the engine does not import `@/lib/shell`.
