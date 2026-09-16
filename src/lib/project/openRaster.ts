@@ -1,3 +1,4 @@
+import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 
 // The file-kind predicate, the MIME literal, and the download-name helper live
@@ -544,22 +545,6 @@ export async function parseOpenRasterFile(file: File): Promise<ParsedOpenRaster>
   return parseOpenRasterArchive(await file.arrayBuffer(), {
     documentName: file.name.replace(/\.ora$/i, '') || 'OpenRaster document',
   });
-}
-
-/**
- * The toast leads with the most consequential warning's own sentence and keeps
- * the count as the tail, for the reason `photoshop.ts` states at its own
- * `WARNING_SUMMARY_MAX_LENGTH`. The full list is retained verbatim in Recent
- * notifications.
- */
-const WARNING_SUMMARY_MAX_LENGTH = 160;
-
-function warningSummaryLine(lead: string, remaining: number): string {
-  const tail = remaining > 0 ? ` · +${remaining.toString()} more` : '';
-  const room = WARNING_SUMMARY_MAX_LENGTH - tail.length;
-  const head = lead.length > room ? `${lead.slice(0, Math.max(1, room - 1)).trimEnd()}…` : lead;
-
-  return head + tail;
 }
 
 export function openRasterWarningSummary(warnings: readonly OpenRasterWarning[]): string | null {
