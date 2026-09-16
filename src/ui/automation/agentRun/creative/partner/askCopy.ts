@@ -190,3 +190,15 @@ export function askWithdrawLabel(wording: string): string {
 export function askCharacterCount(length: number, limit: number): string {
   return `${length.toString()} / ${limit.toString()}`;
 }
+
+/**
+ * The composer field's name, in one place.
+ *
+ * `AskComposer` renders it twice — as the visible `<label>` and as the
+ * textarea's own `aria-label` — so the field keeps a name no matter what the
+ * chrome does with the visible line, and rule 12's identifier comparison sees
+ * one constant with two readers rather than two strings that can drift.
+ */
+export function askComposerLabel(continuation: boolean): string {
+  return continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel;
+}

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_COPY } from './askCopy';
+import { ASK_COPY, askComposerLabel } from './askCopy';
 
 afterEach(cleanup);
 
@@ -88,5 +88,33 @@ describe('AskComposer short-viewport compaction', () => {
     // `sr-only`, never `hidden`: the field keeps its name and its hint at every height.
     expect(label.getAttribute('for')).toBe(field.id);
     expect(hint?.textContent).toBe(ASK_COPY.shortcut);
+  });
+});
+
+/**
+ * G12 — the composer may never be the anonymous control.
+ *
+ * The visible `<label for>` is the primary name, but it is a label on a
+ * TEXTAREA and it loses its visible line on a short viewport, so the field
+ * carries the same sentence as its own `aria-label`. One constant
+ * (`askComposerLabel`), two readers: these assertions fail if either reader
+ * stops rendering it, or if the two ever say different things.
+ */
+describe('AskComposer accessible name', () => {
+  it('names the field from one constant in both request modes, label or no label', () => {
+    for (const continuation of [false, true]) {
+      cleanup();
+      render(<AskComposer {...props({ continuation })} />);
+      const name = askComposerLabel(continuation);
+      const field = screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
+      // Reader one: the visible label, pointing at this field.
+      const label = screen.getByText(name);
+      expect(label.tagName).toBe('LABEL');
+      expect(label.getAttribute('for')).toBe(field.id);
+      // Reader two: the field's own name, which survives the label leaving the tree.
+      expect(field.getAttribute('aria-label')).toBe(name);
+      label.remove();
+      expect(screen.getByRole('textbox', { name })).toBe(field);
+    }
   });
 });
