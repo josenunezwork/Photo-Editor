@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 import {
   AGENT_PLAN_EDIT_VERSION,
   agentPlanEditIsIdentityV1,
@@ -240,7 +242,7 @@ describe('agentPlanEditSummaryV1', () => {
 
 describe('module discipline (acceptance criterion 4)', () => {
   it('imports no plan-state constructor and never names the plan state type', () => {
-    const source = readFileSync(join(import.meta.dirname, 'agentPlanEdit.ts'), 'utf8');
+    const source = codeOnly(readFileSync(join(import.meta.dirname, 'agentPlanEdit.ts'), 'utf8'));
     // An edit is applied to a raw step array and RE-ADMITTED; a module that
     // could build a plan state directly would be a second, ungated admission.
     expect(source).not.toContain("from '@/lib/automation/agent/run/agentRunPlan'");

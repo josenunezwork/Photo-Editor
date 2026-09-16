@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 import {
   AGENT_CRITIC_CALIBRATION_V1,
   AGENT_CRITIC_GUARD_OFFERS_ENABLED_V1,
@@ -11,22 +13,21 @@ import {
   agentCriticNonClippingVoicesEnabledV1,
 } from './agentCriticCalibrationV1';
 
-const MODULE_SOURCE = readFileSync(
-  join(import.meta.dirname, 'agentCriticCalibrationV1.ts'),
-  'utf8',
-);
-
 /**
- * The module minus its prose.
+ * The module minus its prose ({@link codeOnly}).
  *
  * The comments in this module argue *against* granting authority, so they
- * necessarily contain the words a naive scan would flag. Scanning the code
- * alone is the honest form of the question: does anything here name a commit,
- * a grant, or a mutation as an identifier, a call, or a string?
+ * necessarily contain the words a naive scan would flag — this header included.
+ * Scanning the code alone is the honest form of both questions below: does
+ * anything here READ an ambient input, and does anything here name a commit, a
+ * grant, or a mutation as an identifier, a call, or a string? Comments are
+ * exempt; the bans are on code, so this file no longer has to be hand-worded
+ * around its own guard.
  */
-const MODULE_CODE = MODULE_SOURCE
-  .replace(/\/\*[\s\S]*?\*\//g, ' ')
-  .replace(/\/\/[^\n]*/g, ' ');
+const MODULE_CODE = codeOnly(readFileSync(
+  join(import.meta.dirname, 'agentCriticCalibrationV1.ts'),
+  'utf8',
+));
 
 describe('CR8 §3.1 — the shipped calibration constant', () => {
   it('ships measurement without suggestion', () => {
@@ -51,7 +52,7 @@ describe('CR8 §3.1 — the shipped calibration constant', () => {
     // it. Anything that could flip it while the app is running — a preference,
     // a URL parameter, a dev-only global — would make "calibrated" mean
     // "whatever this session happens to say".
-    expect(MODULE_SOURCE).not.toMatch(
+    expect(MODULE_CODE).not.toMatch(
       /localStorage|sessionStorage|indexedDB|import\.meta\.env|process\.env|globalThis|window\.|location|URLSearchParams|fetch\(/,
     );
   });

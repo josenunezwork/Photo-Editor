@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 import {
   buildAgentDelegationTrackRecordV1,
   type AgentDelegationTrackRecordClassRowV1,
@@ -668,8 +670,10 @@ describe('persistence prohibition (ADR 0010/0065)', () => {
 
   it('neither graduation module references a grant-minting symbol or a storage global it must not touch', () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const graduation = readFileSync(join(here, 'agentTrustGraduation.ts'), 'utf8');
-    const store = readFileSync(join(here, 'agentTrustGraduationStore.ts'), 'utf8');
+    // Code only: both modules cite the minting factory by name in prose to say
+    // they never call it, and the ban is on the call, not the sentence.
+    const graduation = codeOnly(readFileSync(join(here, 'agentTrustGraduation.ts'), 'utf8'));
+    const store = codeOnly(readFileSync(join(here, 'agentTrustGraduationStore.ts'), 'utf8'));
     const minting = /grantAgentOperationClassV1|createAgentOperationAllowlistV1|AgentOperationAllowlistGrantV1|AgentOperationAllowlistStateV1/;
     // B1 as source text: an offer can be armed only by the existing
     // fail-closed factory, called from the UI on an in-session human gesture

@@ -3,6 +3,8 @@ import { join, relative, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import { AGENT_IMAGE_INSPECTION_V1, type AgentImageInspectionV1 } from './agentImageInspection';
 import {
@@ -36,7 +38,15 @@ import {
 } from './agentEditCritic';
 
 const MODULE_PATH = join(import.meta.dirname, 'agentEditCritic.ts');
-const MODULE_SOURCE = readFileSync(MODULE_PATH, 'utf8');
+/**
+ * The module's code, comments blanked ({@link codeOnly}).
+ *
+ * Every scan below asks what the module DOES. Its header argues at length
+ * against the authority it refuses, so it necessarily names `dispatch`, a keep
+ * surface and an undo surface; reading raw source would make the explanation
+ * the failure.
+ */
+const MODULE_CODE = codeOnly(readFileSync(MODULE_PATH, 'utf8'));
 
 function histogramBins(interiorEmpty: number): Record<string, number> {
   const bins: Record<string, number> = {};
@@ -469,7 +479,7 @@ const CR8_REVIEWED_DYNAMIC_CONSUMERS = new Set([
 
 describe('agent edit critics — purity and authority isolation', () => {
   it('contains no nondeterminism, network, storage, or environment reads', () => {
-    expect(MODULE_SOURCE).not.toMatch(
+    expect(MODULE_CODE).not.toMatch(
       /Math\.random|Date\.now|new Date|fetch\(|localStorage|sessionStorage|indexedDB|import\.meta\.env/,
     );
   });
@@ -477,7 +487,7 @@ describe('agent edit critics — purity and authority isolation', () => {
   it('references no keep, undo, stop, or auto-decision surface', () => {
     // §2.2: an advisory verdict must not auto-keep or auto-undo anything.
     // The module may not even name a decision affordance.
-    expect(MODULE_SOURCE).not.toMatch(
+    expect(MODULE_CODE).not.toMatch(
       /keepReviewedResult|undoReviewedResult|onKeep|onUndo|onStop|autoKeep|autoUndo|dispatch/i,
     );
   });
@@ -529,17 +539,17 @@ describe('agent edit critics — purity and authority isolation', () => {
       const relativePath = relative(process.cwd(), path).split(sep).join('/');
       if (allowed.has(relativePath)) continue;
       expect(
-        /agentEditCritic/.test(readFileSync(path, 'utf8')),
+        /agentEditCritic/.test(codeOnly(readFileSync(path, 'utf8'))),
         `unexpected critic reference in ${relativePath}`,
       ).toBe(false);
     }
   });
 
   it('loads the creative comparative evaluator only through a literal dynamic import', () => {
-    const source = readFileSync(
+    const source = codeOnly(readFileSync(
       join(process.cwd(), 'src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts'),
       'utf8',
-    );
+    ));
     expect(/^import\s+(?!type\s)[^;]*from\s+'@\/lib\/automation\/agent\/agentEditCritic'/m.test(source)).toBe(false);
     expect(/await import\('@\/lib\/automation\/agent\/agentEditCritic'\)/.test(source)).toBe(true);
     expect(source).not.toMatch(/executeExactAgentDocumentCommand|keepReviewedResult|undoReviewedResult|dispatch/);
@@ -549,10 +559,10 @@ describe('agent edit critics — purity and authority isolation', () => {
     // The allowlisted production consumer may name the critic in exactly one
     // shape: `import('@/lib/automation/agent/agentEditCritic')`. A static value
     // import would pull the critic into whatever chunk the executor lives in.
-    const executor = readFileSync(
+    const executor = codeOnly(readFileSync(
       join(process.cwd(), 'src/lib/automation/project/jobs/projectBatchExecutor.ts'),
       'utf8',
-    );
+    ));
     const staticImport = /^import\s+(?!type\s)[^;]*from\s+'@\/lib\/automation\/agent\/agentEditCritic'/m;
     expect(staticImport.test(executor), 'a static value import of the critic').toBe(false);
     if (/agentEditCritic/.test(executor)) {
@@ -630,13 +640,13 @@ describe('agent edit critics — purity and authority isolation', () => {
     ];
     for (const path of graded) {
       expect(
-        /agentEditCritic/.test(readFileSync(join(process.cwd(), path), 'utf8')),
+        /agentEditCritic/.test(codeOnly(readFileSync(join(process.cwd(), path), 'utf8'))),
         path,
       ).toBe(false);
     }
     // The module's header comment names the exclusion it argues against, so
     // this pin is on imports: the critic may never pull the outcome grammar
     // into scope, which is what would make its codes constructible there.
-    expect(MODULE_SOURCE).not.toMatch(/import[^;]*agentOutcomeAssertion/);
+    expect(MODULE_CODE).not.toMatch(/import[^;]*agentOutcomeAssertion/);
   });
 });
