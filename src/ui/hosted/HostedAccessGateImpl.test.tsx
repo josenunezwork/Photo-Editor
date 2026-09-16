@@ -233,6 +233,30 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(hostedMocks.syncController).not.toHaveBeenCalled();
   });
 
+  // The boot session read fails two ways, and neither may leave the person on a
+  // screen they cannot act from: the loading screen has no control at all, and
+  // the sign-in form asks for a password that was never the problem. Both must
+  // reach the error screen, whose Try again re-reads.
+  // Each failure is built inside its case: a rejected promise created at
+  // collection time is unhandled until the case runs, and Vitest reports that.
+  for (const [label, failedRead] of [
+    ['rejects', (): Promise<SessionResult> => Promise.reject(new Error('Session storage is unreadable.'))],
+    ['reports an error', (): SessionResult => ({ data: { session: null }, error: new Error('Session storage is unreadable.') })],
+  ] as const) {
+    it(`surfaces the error screen when the session read ${label}`, async () => {
+      installClient(failedRead());
+
+      renderGate();
+
+      expect(await screen.findByRole('heading', { name: 'Workspace access needs attention' })).toBeTruthy();
+      expect(screen.getAllByText('Session storage is unreadable.').length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+      expect(screen.queryByRole('heading', { name: 'Securing your workspace' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: /Sign in by email/ })).toBeNull();
+      expect(screen.queryByText('Editor workspace')).toBeNull();
+    });
+  }
+
   it('shows the signed-out email flow and submits only after security verification', async () => {
     const user = userEvent.setup();
     const client = installClient({ data: { session: null }, error: null });

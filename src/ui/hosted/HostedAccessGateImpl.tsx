@@ -255,14 +255,28 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       commitSession(nextSession);
     });
 
+    // The boot read can fail two ways: it can report `{ error }`, or it can
+    // reject outright when the storage adapter throws on a corrupt persisted
+    // session. Both mean the same thing — no session was learned — so both take
+    // this path, which leaves the envelope undefined on purpose. Publishing a
+    // null session here instead would run the admission effect below, and its
+    // `session === null` arm overwrites this phase with `signed-out`, so the
+    // person would be offered a sign-in form for a failure that a retry fixes.
+    const reportUnreadableSession = (message: string) => {
+      if (!active || authEventSeen) return;
+      leaseRef.current = null;
+      setGateState({ phase: 'error', message, requestId: null });
+    };
+
     void client.auth.getSession().then(({ data, error }) => {
       if (!active || authEventSeen) return;
       if (error) {
-        commitSession(null);
-        setGateState({ phase: 'error', message: error.message, requestId: null });
+        reportUnreadableSession(error.message);
         return;
       }
       commitSession(data.session);
+    }, (cause: unknown) => {
+      reportUnreadableSession(cause instanceof Error ? cause.message : 'Could not read the hosted session.');
     });
 
     return () => {
