@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 import {
   AGENT_BRIEF_SCOPE_PROJECT_NAME_CHAR_CAP_V1,
   MAX_AGENT_BRIEF_SCOPE_DOCUMENT_REFS_V1,
@@ -152,10 +154,12 @@ describe('Agent brief project scope', () => {
   });
 
   it('keeps the frozen-scope module out of Agent and UI value-import graphs', () => {
-    const source = readFileSync(
+    // The import list and both bans read code only, so a comment naming an
+    // Agent or UI module cannot invent a phantom import.
+    const source = codeOnly(readFileSync(
       new URL('./agentBriefScopeDraft.ts', import.meta.url),
       'utf8',
-    );
+    ));
     const imports = [...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu)].map(
       (match) => match[1],
     );

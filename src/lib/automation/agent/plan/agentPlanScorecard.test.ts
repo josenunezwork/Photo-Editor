@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 import {
   AGENT_OUTCOME_EVALUATION_V1,
   type AgentOutcomeAssertionResultV1,
@@ -232,7 +234,10 @@ describe('agentPlanScorecardActionV1', () => {
 
 describe('module discipline', () => {
   it('recomputes no delta and names no cost-shaped figure', () => {
-    const source = readFileSync(join(import.meta.dirname, 'agentPlanScorecard.ts'), 'utf8');
+    // Comments are exempt: the module explains why it names no cost, and a
+    // rule nobody may write about is a rule nobody explains. The bans are on
+    // code — a `token` in a string literal still fires.
+    const source = codeOnly(readFileSync(join(import.meta.dirname, 'agentPlanScorecard.ts'), 'utf8'));
     // The delta rides verbatim from the evaluator; any subtraction here would
     // be a second measurement pipeline (acceptance criterion 8).
     expect(source).not.toMatch(/afterBp\s*-\s*beforeBp/u);

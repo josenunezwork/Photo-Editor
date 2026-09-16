@@ -39,22 +39,21 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
+
 const HERE = import.meta.dirname ?? __dirname;
 const AUTOMATION_ROOT = join(HERE, '..', '..');
 
 /**
- * Blank comment prose, preserving line structure: block-comment interiors and
- * whole-line `//` comments become spaces; code — string literals included —
- * is untouched.
+ * A review surface's code, comments blanked ({@link codeOnly}).
+ *
+ * Every scan here bans a gesture verb or a decision callback. A comment saying
+ * why a swipe is refused is the explanation, not the gesture, so the bans read
+ * code only — string literals included, since a handler name in a string is
+ * still a wiring.
  */
-function blankComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//gu, (block) => block.replace(/[^\n]/gu, ' '))
-    .replace(/^[ \t]*\/\/.*$/gmu, (line) => line.replace(/./gu, ' '));
-}
-
 function reviewSurface(relativePath: string): string {
-  return blankComments(readFileSync(join(AUTOMATION_ROOT, relativePath), 'utf8'));
+  return codeOnly(readFileSync(join(AUTOMATION_ROOT, relativePath), 'utf8'));
 }
 
 /*
@@ -614,7 +613,7 @@ describe('the touch-consent invariant (clause 8: the Instant Keep is a labelled 
     // effective-peek gate. The region is scanned here rather than added to
     // `REVIEW_SURFACES` because it binds no DOM handler at all: every `on…=`
     // in it is a prop passed to a child that owns the control.
-    const source = blankComments(readFileSync(join(AUTOMATION_ROOT, REGION), 'utf8'));
+    const source = codeOnly(readFileSync(join(AUTOMATION_ROOT, REGION), 'utf8'));
     for (const banned of [
       'onTouchStart',
       'onTouchEnd',
@@ -804,7 +803,7 @@ describe('the touch-consent invariant (clause 14: the held key auditions, and is
   const WORKSPACE = 'agentRun/AgentRunWorkspace.tsx';
 
   const read = (name: string): string =>
-    blankComments(readFileSync(join(AUTOMATION_ROOT, name), 'utf8'));
+    codeOnly(readFileSync(join(AUTOMATION_ROOT, name), 'utf8'));
 
   it('gives the held key one destination on the press and one on the release', () => {
     const source = read(HOOK);
@@ -1162,7 +1161,7 @@ describe('the touch-consent invariant (clause 17: the post-edit marks seat has o
     // a 12,000-line file whose handler vocabulary belongs to a dozen surfaces
     // it composes, and clause 1's whole-file ban is a claim about a component,
     // not about a coordinator. What is asserted here is this seat's own shape.
-    const workspace = blankComments(readFileSync(join(AUTOMATION_ROOT, WORKSPACE), 'utf8'));
+    const workspace = codeOnly(readFileSync(join(AUTOMATION_ROOT, WORKSPACE), 'utf8'));
     expect(workspace).toContain('settle: clearHotspotMarks,');
     // The strip's primary is that same callback, by identity: no wrapper, no
     // second effect, nothing chained behind it.

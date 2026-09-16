@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { codeOnly } from '@/test/sourceText';
 import {
   AGENT_LOOK_IDLE_TIMEOUT_MS,
   scheduleAgentLookImportV1,
@@ -106,8 +107,10 @@ describe('the agent-look root is reached only by a gesture, through one dynamic 
       'src/ui/automation/agentRun/look/agentLookCopy.ts',
       'src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx',
     ]);
+    // Code only: the ban is on an eager shell REACHING the feature, so a
+    // comment in the shell that names the reader it hands off to is free.
     for (const eager of ['src/ui/layout/AppShell.tsx', 'src/ui/layout/MenuBar.tsx', 'src/ui/canvas/CanvasView.tsx']) {
-      const eagerSource = source(eager);
+      const eagerSource = codeOnly(source(eager));
       expect(eagerSource.includes('agentLook')).toBe(false);
       expect(eagerSource.includes('AgentLook')).toBe(false);
     }
@@ -149,7 +152,7 @@ describe('the agent-look root is reached only by a gesture, through one dynamic 
 
   it('never imports the annotation slice, the overlay, or a durable store', () => {
     for (const path of ROOT_MODULES) {
-      const moduleSource = source(path);
+      const moduleSource = codeOnly(source(path));
       expect(moduleSource.includes('annotationSlice')).toBe(false);
       expect(moduleSource.includes('AnnotationOverlay')).toBe(false);
       expect(moduleSource.includes('libraryDb')).toBe(false);

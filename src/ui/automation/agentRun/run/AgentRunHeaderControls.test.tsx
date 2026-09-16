@@ -15,6 +15,8 @@ import { AgentRunModeSwitcher } from '@/ui/automation/agentRun/run/AgentRunModeS
 import { AGENT_RUN_MODE_LEASE_AUTHORITY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import type { AgentExecutionOwner } from '@/ui/automation/agentRun/workspace/types';
 
+import { codeOnly } from '@/test/sourceText';
+
 /*
  * IMP31 item 13 — the agent pre-run header's four control idioms.
  *
@@ -36,15 +38,15 @@ const source = readFileSync(
 );
 
 /**
+ * The module's code, comments blanked ({@link codeOnly}).
+ *
  * The same exclusion `scripts/check-ui-contract.ts` makes: the module's own
  * doc comment quotes the off-scale classes it exists to have removed, and a
  * rule nobody may write about is a rule nobody explains. A comment emits no
- * CSS, so dropping comment lines costs the scan nothing.
+ * CSS, so dropping it costs the scan nothing — while a trailing `// text-11px`
+ * beside a live class, which the old line filter kept, cost it a false hit.
  */
-const styled = source
-  .split('\n')
-  .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/u.test(line))
-  .join('\n');
+const styled = codeOnly(source);
 
 afterEach(() => {
   cleanup();
