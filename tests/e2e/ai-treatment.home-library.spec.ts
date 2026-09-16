@@ -5293,7 +5293,7 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
     planner.getByRole('img', { name: /Disposable canary result:/ }),
   ).toBeVisible();
   await expect(planner).toContainText(
-    'Mutation steps: Resize canvas: 1200x900, Add text layer: E2E',
+    'Mutation steps: Resize canvas: 1200 × 900, Add text layer: E2E',
   );
   await expect(planner).toContainText(
     'This canary proves the exact recipe on one representative target',

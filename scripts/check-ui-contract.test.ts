@@ -949,6 +949,10 @@ describe('the dimension separator (rule 14)', () => {
     expect(fires("const s = '3x3';", DIMENSION_RULE)).toBe(true);
   });
 
+  it('fires in JSX text, the shape the SHAPE1 landing gate found after the string sweep', () => {
+    expect(fires('<span>{target.width} x {target.height}</span>', DIMENSION_RULE)).toBe(true);
+  });
+
   it('is silent on the bare axis key, which is what `x` almost always means here', () => {
     expect(fires("const keys = ['x', 'y', 'width', 'height'];", DIMENSION_RULE)).toBe(false);
     expect(fires("function axis(a: 'x' | 'y'): void {}", DIMENSION_RULE)).toBe(false);
@@ -1002,6 +1006,13 @@ describe('the bare plural after a count (rule 16)', () => {
   it('is silent once the site goes through countNoun', () => {
     expect(fires("return countNoun(stats.groupCount, 'group');", PLURAL_RULE)).toBe(false);
     expect(fires("return countNoun(total, 'match', 'matches');", PLURAL_RULE)).toBe(false);
+  });
+
+  it('fires on a JSX expression followed by the noun, and not on a JSX prop of that name', () => {
+    expect(fires('remaining {Math.max(0, ids.length - 1)} targets are held.', PLURAL_RULE)).toBe(true);
+    expect(fires('{turns}/{budget.maxTurns} turns', PLURAL_RULE)).toBe(true);
+    expect(fires('<SeriesGroupReview {...props.groupReview} targets={targets} />', PLURAL_RULE)).toBe(false);
+    expect(fires('className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center rounded`}', PLURAL_RULE)).toBe(false);
   });
 
   it('is silent on a Tailwind class, which is why the noun needs a hyphen guard', () => {

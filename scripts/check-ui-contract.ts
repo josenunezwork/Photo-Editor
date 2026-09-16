@@ -358,7 +358,9 @@ const TSX_ONLY = ['.ts', '.tsx'] as const;
  *   correct ASCII `x` is `'-' + scaleText + 'x'` at `src/lib/export/workspace.ts`,
  *   a FILENAME suffix (`-2x`), and it has no trailing `+`. That is why this rule
  *   needs no file exemption to spare it.
- * - `}x${` and `}x9`, the template-literal forms.
+ * - `}x${` and `}x9`, the template-literal forms, and `} x {`, the JSX-text form
+ *   (`<span>{w} x {h}</span>`) — the shape the SHAPE1 landing gate found in the
+ *   Export dialog after the string-literal sweep had reached zero.
  * - a bare `9x9`, which must not be preceded by a word character, a `$` or a `-`.
  *   The `-` is what keeps command ids (`editor.tool-options.picker.sample-3x3`)
  *   and asset filenames (`selfie_multiclass_256x256.tflite`) out: an id is a
@@ -373,7 +375,7 @@ export const DIMENSION_SEPARATOR_RULE =
   + 'from @/lib/shell/copyFormat. An ASCII `x` between numbers is a filename, never copy.';
 
 export const DIMENSION_SEPARATOR_PATTERN =
-  /['"] x ['"]|\+\s*['"]x['"]\s*\+|\}\s*x\s*\$\{|\}\s*x\s*\d|(?<![\w$-])(?!0x)\d+\s*x\s*(?:\d|\$\{)/;
+  /['"] x ['"]|\+\s*['"]x['"]\s*\+|\}\s*x\s*\$\{|\}\s*x\s*\d|\}\s*x\s*\{|(?<![\w$-])(?!0x)\d+\s*x\s*(?:\d|\$\{)/;
 
 /**
  * Rule 15 — the ASCII arrow.
@@ -394,7 +396,9 @@ export const ASCII_ARROW_PATTERN = /(?<!-)->/;
  * The population is the plural nouns this tree renders after a count. Two
  * decisions narrow it:
  *
- * - The count must be COMPUTED — `${…}` or `.toString() + '`. A literal digit in
+ * - The count must be COMPUTED — `${…}`, `.toString() + '`, or a JSX expression
+ *   (`{n} targets`, which the string-only shapes could not see; a `=` after the
+ *   noun is a JSX prop, not prose, and a `-` is a Tailwind class). A literal digit in
  *   a fixed sentence ("Up to 6 requests", "A design council seats 1 to 5 roles")
  *   is correct English that can never become 1, and flagging it would have made
  *   this rule mostly false positives.
@@ -420,7 +424,7 @@ export const BARE_PLURAL_RULE =
   + '@/lib/shell/copyFormat; pass the plural explicitly when the noun does not take + s.';
 
 export const BARE_PLURAL_PATTERN = new RegExp(
-  String.raw`(?:\$\{[^}\n]+\}|\.toString\(\)\s*\+\s*')\s?(?:` + COUNTED_NOUNS.join('|') + String.raw`)(?![-\w])`,
+  String.raw`(?:\$\{[^}\n]+\}|\.toString\(\)\s*\+\s*'|\})\s?(?:` + COUNTED_NOUNS.join('|') + String.raw`)(?![-\w=])`,
 );
 
 /**
@@ -467,6 +471,9 @@ export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
 export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/layer/layerStyleMeta.ts': 1,
   'src/model/Document.ts': 2,
+  // Mean and median turns are decimal measures (`2.4 turns`), like stops: a
+  // count helper that floors would render them wrong.
+  'src/ui/automation/agentRun/AgentRunInsightsPanel.tsx': 2,
 };
 
 export function buildRules(configSource: string): Rule[] {
