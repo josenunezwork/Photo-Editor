@@ -265,7 +265,10 @@ function contextMenuItems(
     && document.layers.some((candidate) => candidate.id === layer.parentId && candidate.type === 'group'),
   );
   const batchSelection = selected && selectedLayerCount > 1;
-  const selectedLayerCountLabel = selectedLayerCount.toString() + ' Selected Layers';
+  // `countNoun`, not a bare plural: every caller below is behind `batchSelection`, which is
+  // already `> 1`, but a raw `n + ' Selected Layers'` is one guard away from reading
+  // "1 Selected Layers" and the copy rule counts it as the defect it is.
+  const selectedLayerCountLabel = countNoun(selectedLayerCount, 'Selected Layer');
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename' },
@@ -1077,7 +1080,7 @@ export function LayersPanel() {
     const clippingReleaseNote = clippingReleaseNoteForRemoval(document, affectedIds);
     return {
       ...summary,
-      body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
+      body: 'Delete ' + countNoun(selectedLayerIds.length, 'selected layer')
         + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
         + '?' + (clippingReleaseNote ? ' ' + clippingReleaseNote : '')
         + ' This can be undone from History.',
