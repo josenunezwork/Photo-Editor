@@ -5,6 +5,7 @@ import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createDocumentColorSettings } from '@/lib/image/colorProfile';
+import { textLayerCss } from '@/lib/text/textCss';
 import {
   createAdjustmentLayer,
   createGroupLayer,
@@ -626,6 +627,31 @@ describe('Photoshop PSD import', () => {
       expect(text?.runs).toBeUndefined();
       expect(text).toMatchObject({ color: '#000000', fontFamily: 'Inter, sans-serif', fontSize: 20 });
       expect(warningCodes(result.warnings)).toContain('mixed-text-styles-approximated');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
+  it('quotes and escapes a PSD family name that is not a bare CSS identifier', async () => {
+    const bytes = sourcePsd();
+    const module = await importPhotoshopWithAgPsd({
+      readPsd: () => hoistedTextLayerPsd({
+        style: { fillColor: { b: 0, g: 0, r: 0 }, font: { name: 'x}body{display:none' }, fontSize: 20 },
+        styleRuns: [{ length: 20, style: {} }],
+      }),
+    });
+
+    try {
+      const text = module.parsePhotoshopBuffer(bytes).document.layers[0]?.text;
+
+      // Unquoted, this family closes the rule it is written into.
+      expect(text?.fontFamily).toBe('"x}body{display:none", sans-serif');
+
+      const css = textLayerCss(text!);
+      const declaration = css.split('\n').find((line) => line.includes('font-family'));
+
+      expect(declaration).toBe('  font-family: "x}body{display:none", sans-serif;');
+      expect(css.replace(/"[^"]*"/g, '""')).not.toContain('}body');
     } finally {
       restoreAgPsdModule();
     }

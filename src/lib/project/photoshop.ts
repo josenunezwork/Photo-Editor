@@ -2561,8 +2561,25 @@ function safeFontName(value: string | undefined): string {
   return cleaned || 'Arial';
 }
 
+// A PSD states its family name verbatim, and the stored value is written
+// straight into copied CSS and into a `style=""` attribute by `textLayerCss`
+// and `textLayerHtml` in `@/lib/text/textCss`, whose attribute escape covers
+// only & < > " — so an unquoted name carrying `}` or `;` would close the rule
+// it lands in. Only a strict CSS custom-ident may stay unquoted; everything
+// else is quoted and escaped exactly as `escapeCssString` in
+// `@/lib/shell/fontCatalog` does, including the backslash that would otherwise
+// escape its own closing quote. fontCatalog is deliberately not imported here:
+// that would cross the lib/shell boundary and move bytes between chunks.
+const CSS_CUSTOM_IDENT = /^[A-Za-z][A-Za-z0-9-]*$/;
+
 function quoteFontFamily(value: string): string {
-  return /[\s,]/.test(value) ? `"${value.replace(/"/g, '\\"')}", sans-serif` : `${value}, sans-serif`;
+  if (CSS_CUSTOM_IDENT.test(value)) {
+    return `${value}, sans-serif`;
+  }
+
+  const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\n\r\f]/g, ' ');
+
+  return `"${escaped}", sans-serif`;
 }
 
 function readPsdBitDepth(source: PsdPixelData): number {
