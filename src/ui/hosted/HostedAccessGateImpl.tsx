@@ -408,7 +408,10 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       setGateState({ phase: 'signed-out' });
     } else {
       const identity = identityFor(sessionEnvelope);
-      const binding = gateState.phase === 'granted' ? gateState : null;
+      // The mirrored ref, as at every other claim fence in this file: the
+      // effect must read the current grant without a claim/heartbeat update
+      // re-running it into a claim loop. Session generations are the trigger.
+      const binding = gateStateRef.current.phase === 'granted' ? gateStateRef.current : null;
       const silent = grantIsCurrent(binding, identity);
       const billingReturn = billingReturnRef.current;
       if (billingReturn === 'success') {
@@ -421,9 +424,6 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
         void claimAccess(sessionEnvelope, { silent });
       }
     }
-  // gateState is intentionally read but not a dependency: claim/heartbeat updates
-  // must not create a claim loop. Session generations are the trigger.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claimAccess, config.enabled, configResult.errors.length, consumeBillingReturn, identityFor, reconcileCheckout, sessionEnvelope]);
 
   useEffect(() => {

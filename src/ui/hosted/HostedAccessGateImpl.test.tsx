@@ -307,6 +307,26 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(syncProps.getSyncClient()).toBe(installed.client);
   });
 
+  it('re-claims the same identity silently, leaving the granted workspace on screen', async () => {
+    const installed = installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession
+      .mockResolvedValueOnce(accessGrant())
+      .mockReturnValueOnce(new Promise(() => undefined));
+
+    renderGate();
+    expect(await screen.findByText('Editor workspace')).toBeTruthy();
+
+    // A refreshed auth session for the SAME identity re-runs the admission
+    // effect. It reads the live grant through the mirrored ref, so the claim
+    // is silent: while the second claim is still in flight the workspace stays
+    // on screen instead of falling back to a blocking admission screen.
+    act(() => installed.emitAuth(signedInSession));
+    await waitFor(() => expect(hostedMocks.accessSession).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByText('Editor workspace')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Hosted access required' })).toBeNull();
+  });
+
   it('ignores a stale claim that resolves after the signed-in identity changes', async () => {
     const oldClaim = deferred<HostedAccessGrant>();
     const installed = installClient({ data: { session: signedInSession }, error: null });

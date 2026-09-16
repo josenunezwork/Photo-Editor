@@ -283,10 +283,7 @@ export function CullMode() {
     return () => {
       cancelled = true;
     };
-    // `current` identity changes whenever a mutation re-creates the ref, but the
-    // preview only depends on the id + source, so key on those to avoid reloading
-    // after a rate/flag edit that leaves the pixels untouched.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `current` takes a new identity whenever a mutation re-creates the ref, but the preview depends only on its id and source: keying on those avoids a reload after a rate or flag edit that leaves the pixels untouched.
   }, [current?.id, current?.source.kind, safeIndex, documents]);
 
   const handleLoadFullPreview = useCallback(async () => {

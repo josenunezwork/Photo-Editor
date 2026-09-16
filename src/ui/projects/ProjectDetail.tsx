@@ -357,11 +357,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setCullFilter('all');
     const frame = window.requestAnimationFrame(scrollToHit);
     return () => window.cancelAnimationFrame(frame);
-    // Keyed on the hit alone, deliberately. `cullFilter` and `project.documents`
-    // are read at effect time, which is the state at the moment of the jump;
-    // listing them would re-run this during the 1.6s flash and snap a filter the
-    // user chose in that window back to All.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the hit alone: `cullFilter` and `project.documents` are read at effect time, the state at the moment of the jump, and listing them would re-run this during the flash and snap a filter the user chose in that window back to All.
   }, [searchHitRefId]);
 
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
@@ -435,9 +431,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     return () => {
       flushNotes();
     };
-    // Intentionally keyed on the project id only — re-seeding on every `project`
-    // identity change (e.g. a re-sort after our own save) would clobber typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
   }, [project.id]);
 
   // A card or hub-search result replaces the grid with this detail pane. Move

@@ -373,7 +373,9 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
     })();
 
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ONE measurement per mount; see the note above. A changed Canvas-actions identity is not a new gesture, and re-running this effect would take a second, ungestured readback batch.
+    // ONE measurement per mount. `portsRef` carries the Canvas actions into the
+    // effect, so a changed actions identity is not a new gesture: re-running
+    // here would take a second, ungestured readback batch.
   }, []);
 
   /* ── Presentation: the marks follow the findings and the active id ─────── */
@@ -433,7 +435,8 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
   */
   const revokeRef = useRef(revoke);
   revokeRef.current = revoke;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Teardown only: see the note above. A changed Canvas-actions identity is not an unmount.
+  // The ref keeps this cleanup on the empty list: a changed Canvas-actions
+  // identity is not an unmount.
   useEffect(() => () => { revokeRef.current(); }, []);
 
   useEffect(() => {

@@ -379,7 +379,9 @@ export function HistoryPanel() {
     thumbnailCache.allowRetry(key);
     requestThumbnail(currentIndex, key);
     return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Document id is the capture boundary; the panel no longer subscribes to the full document object, which changed on every revision and would duplicate thumbnail requests.
+    // Document id is the capture boundary: the panel subscribes to the entry
+    // list rather than the full document object, whose per-revision identity
+    // would duplicate thumbnail requests.
   }, [currentIndex, documentId, entries, requestThumbnail, thumbnailCache]);
 
   useEffect(() => () => {
