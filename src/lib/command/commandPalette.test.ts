@@ -1,6 +1,8 @@
 import { commandSearchLauncherCopy, commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
 import { describe, expect, it } from 'vitest';
 
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+
 import { mergeCommandKeywords } from './commandAliases';
 import {
   COMMAND_PALETTE_AGENT_OFFER_GROUP,
@@ -64,6 +66,45 @@ describe('fuzzyMatch', () => {
     expect(contiguous).not.toBeNull();
     expect(scattered).not.toBeNull();
     expect(contiguous!.score).toBeGreaterThan(scattered!.score);
+  });
+
+  // G14 — the cohesive-subsequence rule. Every character after the first must be
+  // contiguous with the previous one or at a word boundary, so the scattered
+  // mid-word hits that used to crowd real results are no longer matches at all.
+  it.each([
+    ['hue', 'Hide Rulers'],
+    ['hue', 'Hide Guides'],
+    ['hue', 'Merge Selected as HDR (Exposure Fusion)'],
+    ['hue', 'Pinch / Bulge'],
+    ['undo', 'Add Layer Bounds to Selection'],
+    ['undo', 'Copy Background CSS Token'],
+    ['crop', 'Copy LLM Automation Prompt'],
+    ['crop', 'Collapse All Groups'],
+    ['crop', 'Apply Clarity Pop Look'],
+    ['sharp', 'Edge-Preserving Smooth (Anisotropic)'],
+    ['sharp', 'Focus Channels Panel in Pro Workspace'],
+  ])('drops the scattered mid-word match of %s in %s', (query, label) => {
+    expect(fuzzyMatch(query, label)).toBeNull();
+  });
+
+  it.each([
+    ['nl', 'New Layer'],
+    ['nl', 'New Levels Adjustment Layer'],
+    ['lay', 'Clear Layer'],
+    ['hue', 'Hue-Saturation'],
+    ['hue', 'Sort Saved Palette by Hue'],
+    ['undo', 'Undo'],
+    ['crop', 'Crop Layer to Selection'],
+    ['sharp', 'Unsharp Mask'],
+    ['map', 'Roadmap 2026'],
+    ['blue sky', 'Blue Sky Studio'],
+  ])('keeps the word-boundary or substring match of %s in %s', (query, label) => {
+    expect(fuzzyMatch(query, label)).not.toBeNull();
+  });
+
+  it('scans from every occurrence of the first character rather than stranding on the first', () => {
+    // A left-to-right greedy scan would consume the "l" of "Clear" and fail.
+    expect(fuzzyMatch('lay', 'Clear Layer')?.ranges).toEqual([[6, 9]]);
   });
 
   it('rewards word-boundary matches over mid-word matches', () => {
@@ -953,5 +994,49 @@ describe('plain-English joiner queries', () => {
   it('leaves the contrast-accessibility commands to their own words', () => {
     expect(topTitle('readable background color')).toBe('Set Readable Background');
     expect(topTitle('readable text color')).toBe('Set Readable Foreground');
+  });
+});
+
+
+/**
+ * G14 — the ten queries the matcher was re-measured on, run over the real
+ * registered catalog rather than a fixture. These pin the top result, which is
+ * what a user sees first and presses Enter on.
+ */
+describe('rankPaletteCommands over the registered catalog', () => {
+  const catalog: PaletteCommand[] = PINNED_EDITOR_COMMANDS.map((pinned) => command({
+    id: pinned.id,
+    title: pinned.title,
+    group: pinned.group,
+    keywords: mergeCommandKeywords(pinned.title),
+  }));
+
+  it.each([
+    ['blur', 'Blur / Sharpen'],
+    ['crop', 'Crop'],
+    ['exp', 'Exposure'],
+    ['hue', 'Hue-Saturation'],
+    ['curves', 'Curves'],
+    ['nl', 'New Layer'],
+    ['sharp', 'Sharpen'],
+    ['undo', 'Undo'],
+    ['text', 'Text'],
+  ])('ranks %s first for the query %s', (query, title) => {
+    expect(rankPaletteCommands(catalog, query)[0]?.command.title).toBe(title);
+  });
+
+  it('keeps New Layer in reach of the prefix "lay"', () => {
+    const titles = rankPaletteCommands(catalog, 'lay').slice(0, 8).map((match) => match.command.title);
+    expect(titles).toContain('New Layer');
+  });
+
+  it.each([
+    ['hue', 'Hide Rulers'],
+    ['undo', 'Copy Background CSS Token'],
+    ['crop', 'Copy LLM Automation Prompt'],
+    ['sharp', 'Focus Channels Panel in Pro Workspace'],
+  ])('no longer returns %s\'s scattered result %s at all', (query, title) => {
+    const titles = rankPaletteCommands(catalog, query, catalog.length).map((match) => match.command.title);
+    expect(titles).not.toContain(title);
   });
 });

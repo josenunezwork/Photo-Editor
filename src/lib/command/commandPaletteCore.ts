@@ -72,30 +72,76 @@ function mergeRanges(indices: readonly number[]): MatchRange[] {
   return ranges;
 }
 
-/** Greedy subsequence matcher shared with Project Hub search. */
+/**
+ * Cohesive-subsequence matcher shared with Project Hub search.
+ *
+ * The rule, in one sentence: after the first matched character, every further
+ * character must be either contiguous with the previous one or sitting at a
+ * word boundary. So `nl` still finds "New Layer" and any substring still
+ * matches, but `hue` no longer drags in "Hide R(u)l(e)rs" and `undo` no longer
+ * drags in "Copy Backgro(und) T(o)ken" — scattered mid-word hits, which used to
+ * crowd out the real results, are simply not matches.
+ *
+ * Because a greedy left-to-right scan can strand itself on a bad first hit
+ * ("Clear Layer" for `lay` would consume the `l` of "Clear"), the scan is run
+ * from every occurrence of the query's first character and the best-scoring
+ * successful run wins.
+ */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   const normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery.length === 0) return { score: 0, ranges: [] };
 
   const lower = text.toLowerCase();
-  const matched: number[] = [];
-  let score = 0;
-  let searchFrom = 0;
-  let previousIndex = -2;
-  for (let i = 0; i < normalizedQuery.length; i += 1) {
-    const foundIndex = lower.indexOf(normalizedQuery[i], searchFrom);
+  const lengthBonus = Math.max(0, 12 - lower.length) * 0.1;
+  let best: FuzzyMatch | null = null;
+
+  for (let start = lower.indexOf(normalizedQuery[0]); start !== -1; start = lower.indexOf(normalizedQuery[0], start + 1)) {
+    const attempt = scanFrom(normalizedQuery, lower, start);
+    if (attempt && (!best || attempt.score > best.score)) best = attempt;
+  }
+
+  return best ? { score: best.score + lengthBonus, ranges: best.ranges } : null;
+}
+
+function isWordBoundary(lower: string, index: number): boolean {
+  return index === 0 || WORD_BOUNDARY_CHARS.has(lower[index - 1]);
+}
+
+/**
+ * One constrained greedy run: `start` matches the query's first character, and
+ * each later character takes the earliest position that is contiguous with the
+ * previous match or at a word boundary.
+ */
+function scanFrom(normalizedQuery: string, lower: string, start: number): FuzzyMatch | null {
+  const matched: number[] = [start];
+  let score = 1 + (start === 0 ? 6 : isWordBoundary(lower, start) ? 4 : 0);
+  let previousIndex = start;
+
+  for (let i = 1; i < normalizedQuery.length; i += 1) {
+    let foundIndex = -1;
+    for (
+      let candidate = lower.indexOf(normalizedQuery[i], previousIndex + 1);
+      candidate !== -1;
+      candidate = lower.indexOf(normalizedQuery[i], candidate + 1)
+    ) {
+      if (candidate === previousIndex + 1 || isWordBoundary(lower, candidate)) {
+        foundIndex = candidate;
+        break;
+      }
+    }
     if (foundIndex === -1) return null;
+
     let bonus = 1;
     if (foundIndex === previousIndex + 1) bonus += 3;
     if (foundIndex === 0) bonus += 6;
     else if (WORD_BOUNDARY_CHARS.has(lower[foundIndex - 1])) bonus += 4;
-    if (i > 0 && foundIndex > previousIndex + 1) bonus -= Math.min((foundIndex - previousIndex - 1) * 0.5, 3);
+    if (foundIndex > previousIndex + 1) bonus -= Math.min((foundIndex - previousIndex - 1) * 0.5, 3);
     score += bonus;
     matched.push(foundIndex);
     previousIndex = foundIndex;
-    searchFrom = foundIndex + 1;
   }
-  return { score: score + Math.max(0, 12 - lower.length) * 0.1, ranges: mergeRanges(matched) };
+
+  return { score, ranges: mergeRanges(matched) };
 }
 
 function pluralize(count: number, singular: string, plural = singular + 's'): string {

@@ -222,6 +222,11 @@ interface KeywordMatch {
   match: FuzzyMatch;
 }
 
+/** Connector words a phrase query may contain without any alias carrying them. */
+const KEYWORD_CONNECTOR_TOKENS = new Set([
+  'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with',
+]);
+
 function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null {
   const trimmedKeywords = keywords?.trim();
   const trimmedQuery = query.trim();
@@ -258,11 +263,25 @@ function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null
     }
 
     if (!bestToken) {
+      // Connector words carry no intent: "scale layer TO selection bounds" is
+      // still that command's phrase even though no alias contains "to". They
+      // used to pass only because the old scattered matcher found t…o inside
+      // "selection"; the cohesive matcher no longer does, so the exemption is
+      // stated rather than accidental. A query that is nothing but connectors
+      // still matches nothing (`matchedLabels` stays empty).
+      if (queryTokens.length > 1 && KEYWORD_CONNECTOR_TOKENS.has(queryToken)) {
+        continue;
+      }
+
       return null;
     }
 
     matchedLabels.push(bestToken.label);
     totalScore += bestToken.match.score;
+  }
+
+  if (matchedLabels.length === 0) {
+    return null;
   }
 
   return {
