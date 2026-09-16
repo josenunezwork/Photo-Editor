@@ -940,7 +940,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     renderPanel();
 
     fireEvent.keyDown(within(row('Hero Glow')).getByRole('button', { name: 'Hero Glow' }), { key: 'F2' });
-    const rename = within(row('Hero Glow')).getByRole('textbox');
+    const rename = within(row('Hero Glow')).getByRole('textbox', { name: 'Rename Hero Glow' });
     await user.clear(rename);
     await user.type(rename, '  Hero Final  {Enter}');
 

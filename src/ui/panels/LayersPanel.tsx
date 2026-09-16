@@ -2551,6 +2551,11 @@ function LayerRow({
           <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
               <input
+                // The field replaces the row's name cell, so the layer name that
+                // would otherwise name it is gone from the DOM while it is open.
+                // Same string the rename trigger builds, so the name a user hears
+                // before and during the rename is the same.
+                aria-label={'Rename ' + layer.name}
                 autoFocus
                 className="focus-ring h-6 w-full rounded border border-accent bg-input px-1.5 text-[12px] text-primary"
                 onBlur={() => onRenameCommit(layer.id)}
