@@ -1,0 +1,145 @@
+# FIX1 — CI back to green, fence headroom, the source-text idiom, the dependency backlog, and four standing defects
+
+**Status:** planned 2026-09-16 (Fable decided and planned from the SHAPE2/TRIM1 evidence; Opus lanes implement
+through one Workflow, each lane audited by a second Opus agent before root merges). **Base:** the TRIM1
+wave-1 merge on `main` (root records the sha in the integration record). **Owner instruction:** "what else
+should we tackle that looks problematic" → "tackle all in lanes with opus workflows … use as many opus
+agents as needed."
+
+## What is wrong, measured (2026-09-16)
+
+- **G1 CI is red on `main` and has been for weeks, for shifting reasons.** The last three CI runs
+  (`bd4abf59`, `4026b9a8`, `89a773d4`) all failed. At `89a773d4`: `build-and-test` dies in the
+  **Type-check** step — `tsc --noEmit` exits 134 with `FATAL ERROR: Ineffective mark-compacts near heap
+  limit — JavaScript heap out of memory` at ≈ 2,035 MB after 72 s (Node 24 on `ubuntu-latest`); locally
+  the same program passes because this Mac's default heap is 4,396 MB. `tsconfig.json` includes `src`
+  (source and its colocated tests, ≈ 880k lines with `tests/`); `tsconfig.scripts.json` covers
+  `scripts`, `tests`, `experiments`. `hosted-database` fails in **Run hosted control-plane pgTAP suite**:
+  `supabase/tests/project_sync.test.sql:531–532` does `delete from storage.objects …` to simulate exact
+  Storage absence, and the current `ghcr.io/supabase/pg_prove:3.36` image's storage schema now refuses
+  it — `storage.protect_delete(): Direct deletion from storage tables is not allowed. Use the Storage API
+  instead.` — so all 50 subtests pass and the file exits 3 ("No plan found"). Neither `supabase` nor
+  `docker` is installed on this Mac; the pgTAP fix is proven by dispatching CI on the lane's branch
+  (`workflow_dispatch` is enabled; root pushes the branch and dispatches). The Linux UI-census baseline
+  UX9 was waiting on has never been produced because `build-and-test` never reaches it.
+- **G2 Three bundle fences have almost no headroom** (Node 24 gate at `26e76785`): non-Agent on-demand
+  **346.27 / 351 kB** (0.73 kB), install-precached **1110.73 / 1126** (15.3), Agent Run on-demand
+  **629.72 / 642** (12.3); entry 207.28 / 340 and boot 541.30 / 700 have room. Constants:
+  `scripts/check-bundle-budget.ts:180/320/364/522/783`. AGENTS.md: constants change only with written
+  justification; never exempt a category; dormant code gets no boot bytes.
+- **G3 The source-text scanner idiom is the repo's hidden coupling.** 51 test files read source files
+  as text; ten assertions ban words across a whole module's source *including comments*
+  (`agentEditCritic.test.ts:472,480`, `review/agentCriticCalibrationV1.test.ts:54`,
+  `plan/agentPlanScorecard.test.ts:239`, `plan/agentPlanEdit.test.ts:246`,
+  `trust/agentTrustGraduation.test.ts:671–678`, `brief/agentBriefScopeDraft.test.ts:166`,
+  `look/agentLookBoundary.contract.test.ts:109–112`, `workspace/touchConsentInvariant.test.ts:370,630`,
+  `run/AgentRunHeaderControls.test.tsx:78`); `npm run docs:source-pins` recognises only
+  `readFile`/`readFileSync` with a static path literal (`scripts/list-source-pins.ts:628,996,1021`) and
+  undercounted SHAPE2's reader sets by 2–11× (33 vs 53, 14 vs 38, 13 vs 38, 1 vs 11). Root's
+  closure-ports measurement (`deps.py`) is a scratch script the lanes had to correct (comment words,
+  property accesses, shadowed locals scored as ports).
+- **G4 AgentRunWorkspace grew ≈ 5,000 lines in two weeks** and every component seam measured 39–52
+  residual ports (ADR 0068 §2, SHAPE2 addendum). No rule governs where its next feature lands.
+- **G5 The dependency backlog**: 87 `eslint-disable` in non-test `src`, of which **74** are
+  `react-hooks/exhaustive-deps` — `hooks/useDocumentIO.ts` 23, `CanvasView.tsx` 18,
+  `useCanvasInteraction.ts` 4, `editor-coach-lazy/useEditorGuardController.ts` 4, `AgentLookController.tsx`
+  3, `AgentRunWorkspace.tsx` 3, then ones and twos. Also 114 `as unknown as` and 178 non-null `!`.
+- **G6 Six copies of the project colour-tag list**: `src/ui/projects/projectColor.ts:30` (exported),
+  `src/ui/projects/ProjectDetail.tsx:165`, `src/ui/automation/shared/librarySummaries.ts:26`
+  (`AUTOMATION_PROJECT_COLOR_TAGS`, "mirrors"), `src/lib/hosted/projectSync.ts:29`,
+  `src/lib/library/libraryDb.ts:136` (a Set), `src/lib/project/projectArchive.ts:76` (a Set). Nothing
+  keeps them equal; `src/lib` may not import `src/ui` (`eslintLayering.lint.test.ts`), so the canonical
+  home is `src/model/` or `src/lib/`.
+- **G7 TSP2's product follow-up is still open** (`.codex/tsp2-test-system-big-reductions.md` § Separate
+  product follow-up): `executeAgentManageLayerMaskV1` commits add-mask-from-selection *metadata* without
+  the native editor's resource allocation, selection upload and resource-history work, so the agent's
+  mask has no readable selection-derived pixels. The repair needs real selection/black-mask pixels,
+  exact undo/redo resources and the existing authority checks — the native path is the store's
+  `addLayerMask` plus the canvas gateway.
+- **G8 The series-intent browser intermittency is unattributed** (PLAN.md "Open work"; HUNT1 recorded a
+  timeout that also occurred on an earlier tree; HUNT2 passed the cases without finding the mechanism).
+  The specs: `tests/e2e/creative-series.agent-run.browser.spec.ts`, `cp-series-review.agent-run.browser.spec.ts`,
+  `cp-host-series-mount.agent-run.browser.spec.ts` (Agent Run config).
+- **G9 The vendored bundle** `supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs`
+  (21,206 lines) and its `.d.ts` are imported by `logic.ts` and `vendor.test.ts`; no script in
+  `package.json`, `scripts/` or a README names how they are produced.
+- **G10 `src/lib/text/text.ts:206–235`** records a deliberate parity divergence between two wrap modes
+  (pre-CS3a) as "a recorded pre-existing bug", owned by a future CS3b, with no PLAN item. Not a lane's
+  code change: root adds the PLAN item.
+
+## Decisions
+
+1. **CI first.** Heap for the two Type-check steps via `NODE_OPTIONS` on the step (additive; the runner
+   has 7 GB), and the pgTAP teardown goes through the storage image's sanctioned path (the
+   `storage.protect_delete` bypass or the Storage API function the image provides — the lane reads the
+   image's migration source, never disables the trigger globally). A `tsconfig` split that keeps tests
+   out of `typecheck` is reported as an option with its measured heap, not applied.
+2. **Fence headroom is bought with bytes, not moved.** The bundle lane attributes the three tight
+   fences and lands every byte reduction it can prove (duplicate dependency, dead export, a chunk that
+   should be lazier); if the non-Agent on-demand fence still has < 5 kB after that, it writes the
+   reprice justification in the AGENTS.md form and leaves the constant for the owner.
+3. **Negative source regexes match code, not comments.** One helper strips comments before those ten
+   assertions run, each proven in both directions. The inventory learns the helper forms tests actually
+   use, and the closure-ports measurement becomes a script with a README row and a test.
+4. **A growth rule for the ADR 0068 files**: a new feature in one of the seven lands as a satellite
+   (a hook, region or slice under 12 ports, measured with the script) or records its price in the ADR
+   addendum first — ADR 0068 §4.6, one AGENTS.md bullet.
+5. **The dependency backlog is burned down where the fix is provable**, file-owned, with the four
+   SHAPE2 files in a second wave after TRIM1 lands. A disable that is intentional keeps its `-- reason`.
+6. **One colour-tag list.** Canonical in `src/model/projectColorTags.ts`, every copy imports it or a
+   test asserts equality where an import would cross a layer.
+7. **The TSP2 mask defect gets its product repair**, with a test that reads the mask pixels back.
+8. **The series-intent flake gets a verifier**, following `docs/agents/verify-baseline.md`.
+9. **The vendored bundle gets provenance**: a build script or a documented origin plus a digest pin.
+
+## Lanes (wave 1 in parallel through the Workflow; each audited before merge)
+
+Every lane: its own worktree cut from the base; commits per item with explicit `git add`; `npm run
+verify:quick` per commit; the focused suites it names; one Playwright file at most on its own band;
+never a full suite; report in the preamble's format. Ownership is strict; a needed change elsewhere is
+`CROSS-LANE`.
+
+- **CI** — `.github/workflows/ci.yml`, `supabase/tests/*.sql`. Proof: `NODE_OPTIONS=--max-old-space-size=2048
+  npm run typecheck` reproduces the OOM locally, the chosen setting passes; the pgTAP change is derived
+  from the storage image's own migration source and proven by root's CI dispatch on the branch.
+- **BUNDLE** — `vite.config.ts`, `scripts/check-bundle-budget.ts` (comment/justification only unless a
+  reduction lands), lazy-import sites it evicts (listed). Proof: the gate line before/after on Node 24
+  (`npx -y -p node@24.20.0 …`), attribution per `docs/agents/bundle-audit.md`.
+- **NARROW** — the ten test files in G3 and a new `src/test/sourceText.ts` helper. Proof: two-direction
+  receipts (a banned token in code → still red; the same token in a comment → now green).
+- **SCAN** — `scripts/list-source-pins.ts` (+ test), new `scripts/measure-closure-ports.ts` (+ test,
+  `scripts/README.md` row), ADR 0068 §4.6, one AGENTS.md § Conventions bullet. Proof: the inventory now
+  names the SHAPE2 readers it missed (re-run `docs:source-pins` on the four files and compare with the
+  probe counts in the SHAPE2 spec); the ports script reproduces SHAPE2's accepted numbers.
+- **DEPS-A** — every file with an `exhaustive-deps` disable except the four SHAPE2 files and
+  `useDocumentIO.ts`'s callers in CanvasView. Proof: per disable, `FIXED` (dep added, behaviour proven
+  unchanged by an existing or new test) / `REF` (the IMP61D ref pattern, commented) / `KEPT` (with its
+  reason). Count before/after.
+- **SMALL** — G6 (canonical list + six adoptions or equality tests) and G9 (provenance). Proof: a test
+  that fails when any copy drifts; `vendor.test.ts` still green; a digest pin with its regeneration
+  command.
+- **MASK** — G7: `src/lib/automation/agent/layer/**` mask execution, the canvas gateway
+  (`src/ui/canvas/hooks/useAgentCanvasGateway.ts`) if the resource path lives there, their tests. Proof:
+  a test that adds a mask from a nontrivial selection through the agent path and reads back non-uniform
+  mask pixels; undo/redo restore the exact resources; the existing authority tests unedited.
+- **FLAKE** — G8: `tests/e2e/*series*.spec.ts` and `tests/e2e/helpers/**` if the mechanism is
+  test-side. Proof: seeded repeated runs on band 5700 through `playwright.agent.config.ts`, three-way
+  attribution per the playbook; a fix only for a test-side mechanism, otherwise a mechanism report.
+
+### Wave 2 (after TRIM1 wave 2 and FIX1 wave 1 merge)
+
+- **DEPS-B** — the `exhaustive-deps` disables in `CanvasView.tsx`, `useCanvasInteraction.ts`,
+  `AgentRunWorkspace.tsx`, `useDocumentIO.ts`.
+
+## Root
+
+Push each lane branch that CI must prove and dispatch CI on it; merge serially; the PLAN item for G10;
+PLAN rows; CHANGELOG lines the lanes owe; the landing gate; push.
+
+## Integration record
+
+_(root writes this as lanes land)_
+
+## Outcome
+
+_(root writes this at closeout)_
