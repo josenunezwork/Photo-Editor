@@ -50,8 +50,11 @@ The root Playwright configs and their project names below are the supported rout
   billed provider lane to CI. See
   [the live-evaluation playbook](agent-run-live-gemini-evaluation.md) for the required contract and
   the dated evidence boundary.
-- Every dev-server `webServer` runs `npm run dev` → **never edit the tree while a suite runs**;
-  HMR reloads the app mid-suite and manufactures phantom failures.
+- The default and Agent Run suites start their own Vite dev servers from `globalSetup`
+  (`playwright.default.servers.mjs` / `playwright.agent.servers.mjs`), and `npm run docs:screenshots`
+  uses a `webServer` of `npm run dev` → **never edit the tree while one of those runs**; HMR reloads
+  the app mid-suite and manufactures phantom failures. The built-preview suites (`:shipped`,
+  `:agentic`, colocation) serve `dist/` and do not hot-reload.
 - `fullyParallel: false` preserves case order within files. BR1 makes Agent Run the bounded
   exception to one worker: local headless runs default to three, while CI, headed and debug
   runs retain one. Its dev-server entry above is implemented by `playwright.agent.servers.mjs`,

@@ -513,6 +513,8 @@ separate evidence.
 |---|---|
 | `npm run dev` | Vite dev server with HMR |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
+| `npm run verify:quick` | The per-commit fast tier: `typecheck`, cached `lint`, and `test:fast` (the unit tests attributed to your uncommitted changes). Run after each coherent change; it proves your change only |
+| `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
@@ -527,7 +529,7 @@ separate evidence.
 | `npm run test:parallel` | Run the complete unit corpus with two fresh source workers and exclusive process-boundary tests on a qualified runtime ([limits and qualification](./tests/runner/README.md)) |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
-| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all six Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
+| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
 | `npm run ui:census` | Tour the UI at five viewports and fail if a layout, contrast, naming or overlap count rose against the committed baseline ([method](./docs/agents/ui-census.md); `npm run ui:census:update` rewrites the baseline) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
@@ -590,7 +592,8 @@ coverage. Artifact-specific, live-provider, Edge Function and database gates rem
 must still run when required by the changed boundary.
 
 - `npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Playwright/Vitest configs; `npm run verify` runs both plus every other static/build gate, while Vitest and Playwright remain separate runs.
-- **989 Vitest files / 12,574 tests** (last full run, 2026-09-02) cover the pure-function core and integration
+- **1,497 Vitest files** (counted 2026-09-16 from the three `include` globs in `vitest.config.ts`; the
+  assertion count is omitted rather than quoted stale) cover the pure-function core and integration
   contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,

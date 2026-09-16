@@ -58,9 +58,12 @@ Run several seeds red before the fix and the same seeds green after.
 
 ## 4. Playwright-specific ground rules
 
-- The Playwright `webServer` is `npm run dev` — **editing the tree while a suite runs lets HMR
+- The default and Agent Run suites start their own Vite dev servers from `globalSetup`
+  (`playwright.default.servers.mjs` / `playwright.agent.servers.mjs`), and `npm run docs:screenshots`
+  uses a `webServer` of `npm run dev` — **editing the tree while one of those runs lets HMR
   reload the app mid-suite and manufactures phantom failures.** Hold all edits until the run
-  finishes; discard any baseline captured while the tree was being edited.
+  finishes; discard any baseline captured while the tree was being edited. The built-preview
+  suites (`:shipped`, `:agentic`, colocation) serve `dist/` and do not hot-reload.
 - A failure that reproduces on clean `main` under *new timing* is a **latent prior bug
   surfacing**, not noise — fix it at its root (IMP13: a spec booting outside the shared bridge
   gate failed only once a lazy chunk changed arrival timing).

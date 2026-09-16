@@ -386,22 +386,40 @@ function censusProbe() {
     const cs = getComputedStyle(el);
     return cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1 && el.textContent.trim();
   }).map((el) => ({ text: el.textContent.trim().slice(0, 70), sw: el.scrollWidth, cw: el.clientWidth, cls: typeof el.className === 'string' ? el.className.slice(0, 90) : '' }));
-  const clipped = targets.filter((t) => {
+  // The clipping ancestor is kept, not discarded, so each entry can say whether that ancestor
+  // actually scrolls. A control below the fold of a real scroller (the tool rail, which also
+  // ships explicit page buttons) is reachable; one inside an `overflow: hidden` box is not.
+  // `scrollable` triages the two without a debugger; the counter itself is unchanged, and the
+  // baseline stores only `count(value.clipped)`.
+  const clipOf = (t) => {
     let ancestor = t.parentElement;
     const r = t.getBoundingClientRect();
     while (ancestor && ancestor !== document.body) {
       const cs = getComputedStyle(ancestor);
-      if (/(hidden|auto|scroll|clip)/.test(cs.overflowX) || /(hidden|auto|scroll|clip)/.test(cs.overflowY)) {
+      const clipsX = /(hidden|auto|scroll|clip)/.test(cs.overflowX);
+      const clipsY = /(hidden|auto|scroll|clip)/.test(cs.overflowY);
+      if (clipsX || clipsY) {
         const ar = ancestor.getBoundingClientRect();
-        return r.right > ar.right + 1 || r.left < ar.left - 1 || r.bottom > ar.bottom + 1 || r.top < ar.top - 1;
+        const outside = r.right > ar.right + 1 || r.left < ar.left - 1 || r.bottom > ar.bottom + 1 || r.top < ar.top - 1;
+        if (!outside) return null;
+        return {
+          scrollable:
+            (clipsY && ancestor.scrollHeight > ancestor.clientHeight + 1)
+            || (clipsX && ancestor.scrollWidth > ancestor.clientWidth + 1),
+          host: ancestor.getAttribute('aria-label')
+            || (typeof ancestor.className === 'string' ? ancestor.className.slice(0, 60) : ''),
+        };
       }
       ancestor = ancestor.parentElement;
     }
-    return false;
-  }).map((t) => {
+    return null;
+  };
+  const clipped = targets.map((t) => {
+    const clip = clipOf(t);
+    if (!clip) return null;
     const r = t.getBoundingClientRect();
-    return { name: t.getAttribute('aria-label') || t.textContent.trim().slice(0, 50), rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
-  });
+    return { name: t.getAttribute('aria-label') || t.textContent.trim().slice(0, 50), rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], scrollable: clip.scrollable, host: clip.host };
+  }).filter(Boolean);
   // Inputs whose value cannot fit in their box. No spinner term — see `tightInputs` in the
   // porting notes above.
   const measure = document.createElement('canvas').getContext('2d');
@@ -575,7 +593,10 @@ async function openNarrowPanelSheet(page) {
 async function closeNarrowPanelSheet(page) {
   const close = page.getByRole('button', { name: /^Close .+ drawer$/ }).first();
   if (await close.count()) {
-    await close.click({ timeout: 5_000 }).catch(() => {});
+    await close.click({ timeout: 5_000 }).catch(() => {
+      /* A click that misses is not a failure: the Escape fallback below is the real close, and
+         the assert after it is the proof. */
+    });
     await page.waitForTimeout(400);
   }
   if (await page.locator(NARROW_SHEET_OPEN).count()) {
