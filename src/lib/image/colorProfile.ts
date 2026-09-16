@@ -1,3 +1,4 @@
+import { concatenateBytes as concatBytes } from '@/lib/bytes';
 import { retainedBufferBytes } from '@/lib/retainedBufferBytes';
 import { unzlibSync } from 'fflate';
 
@@ -422,18 +423,6 @@ function readU32(bytes: Uint8Array, offset: number): number {
 
 function readU32Le(bytes: Uint8Array, offset: number): number {
   return (((bytes[offset + 3] ?? 0) * 0x1000000) + ((bytes[offset + 2] ?? 0) << 16) + ((bytes[offset + 1] ?? 0) << 8) + (bytes[offset] ?? 0)) >>> 0;
-}
-
-function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
-  const result = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  return result;
 }
 
 function fnv1a(bytes: Uint8Array): string {
