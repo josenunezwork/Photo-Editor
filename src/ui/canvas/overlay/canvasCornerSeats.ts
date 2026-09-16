@@ -3,14 +3,12 @@
  *
  * Corner ownership (keep new widgets a deliberate choice). The bottom-right is
  * a FOUR-seat stack, and every seat is the one below it plus a control and its
- * air — so a widget added without a seat lands on another one. Until this
- * module the four values were declared in four files and related to each other
- * only in a comment inside `CanvasView.tsx`, which was wrong once already: the
- * round-7 tour falsified its "never collide at any width" claim at two of five
- * viewports (the view bar wrapped to two rows past the bell's fixed offset, and
- * the Jobs launcher landed in the strip's phone band). The coarse tiers exist
- * because the bar's and the bell's controls take the 44 px floor on a touch
- * pointer, which makes every seat above them taller too.
+ * air — so a widget added without a seat lands on another one. Declaring a
+ * seat's value anywhere but here is what `canvasCornerSeats.test.ts` refuses:
+ * four values that relate to each other only in prose collide at some
+ * viewport, and that test's own doc records the two occasions they did. The
+ * coarse tiers exist because the bar's and the bell's controls take the 44 px
+ * floor on a touch pointer, which makes every seat above them taller too.
  *
  * Seat 1 — `VIEW_BAR_BOTTOM_INSET_STYLE`, 0.75 rem: the zoom/view bar
  *   (`CanvasViewBar`), one row at every width.
@@ -26,15 +24,15 @@
  *   the contextual suggestion strip (`ContextualActionBar`). At `sm` and wider
  *   the strip moves out of the stack into its own row beside the bell, where it
  *   takes `bottom-14` on a fine pointer and the bell's own coarse tier on a
- *   coarse one. Both tiers were once a single `bottom-12`: 3 rem sat INSIDE the
- *   3.375 rem coarse bar (the census counted the overlap on six surfaces at
+ *   coarse one. Neither tier may be a single `bottom-12`: 3 rem sits INSIDE the
+ *   3.375 rem coarse bar (the census counted that overlap on six surfaces at
  *   1024×768 coarse) and 2 px inside the 2.375 rem fine one.
  *
- * The bottom-LEFT corner is a separate stack, and since 2026-09-16 its one
- * positioned member is described here too — `SELECTION_HUD_BOTTOM_INSET_CLASS`,
- * below seat 4. It is not a seat in the right-hand stack (nothing sits on top
- * of it), but it clears the SAME view bar, which is why its arithmetic belongs
- * beside the bar's height rather than beside the HUD's markup.
+ * The bottom-LEFT corner is a separate stack, and its one positioned member is
+ * described here too — `SELECTION_HUD_BOTTOM_INSET_CLASS`, below seat 4. It is
+ * not a seat in the right-hand stack (nothing sits on top of it), but it clears
+ * the SAME view bar, which is why its arithmetic belongs beside the bar's
+ * height rather than beside the HUD's markup.
  *
  * Every class string below is written as a literal on purpose: Tailwind scans
  * this file (`content: ['./src/**\/*.{ts,tsx}']`) for the arbitrary-value
@@ -105,35 +103,36 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * Seat 4 — where the contextual suggestion strip sits, in both disclosure
  * states.
  *
- * It used to take its right inset from a private `panelWidth + 16` computed in
- * MenuBar, which knew about the panel dock and nothing else — so with Ask in
- * column presentation the strip ran underneath the Ask column. AppShell already
- * publishes `--editor-right-gutter`, which mirrors the stage's grid template
- * branch for branch, and `gutter + 0.75rem` reproduces the old arithmetic
- * exactly (the gutter is `panelWidth + 4`). The extra 2.5rem on top of that
- * reserves the notification bell's own column, which is the 1024 collision:
- * the bell was painted on the bar's "Hide".
+ * The right inset rides AppShell's published `--editor-right-gutter`, which
+ * mirrors the stage's grid template branch for branch. A private
+ * `panelWidth + 16` computed in MenuBar knows about the panel dock and nothing
+ * else, so it runs the strip underneath the Ask column whenever Ask is in
+ * column presentation; `gutter + 0.75rem` is the same arithmetic for the dock
+ * (the gutter is `panelWidth + 4`) and right for every other branch. The extra
+ * 2.5rem on top of that reserves the notification bell's own column — without
+ * it the bell is painted on the bar's "Hide" at 1024.
  *
  * The phone tier is the fourth seat of the canvas's bottom-right stack: the
  * view bar at 0.75rem, the bell at 4.5rem, the Jobs launcher at 8.25rem, this
  * at 11.5rem — each the one below it plus a 44 px control and its air.
  *
- * `sm:bottom-12` is the wide-viewport tier, where the strip leaves the stack
- * and sits beside the bell instead. On a coarse pointer 3 rem is INSIDE the
- * view bar (3.375 rem tall there, over a 0.75 rem inset), which the census
- * counted as a `bar×viewBar` overlap on six surfaces at 1024×768; the coarse
- * tier lifts the strip to the bell's own 4.5 rem, clear of the bar's top.
+ * The `sm:` pair is the wide-viewport tier, where the strip leaves the stack
+ * and sits beside the bell instead. Neither tier may be `sm:bottom-12`: on a
+ * coarse pointer 3 rem is INSIDE the view bar (3.375 rem tall there, over a
+ * 0.75 rem inset), which the census counted as a `bar×viewBar` overlap on six
+ * surfaces at 1024×768, so the coarse tier takes the bell's own 4.5 rem, clear
+ * of the bar's top.
  *
  * On a FINE pointer the bar's top is 0.75 + 2.375 = 3.125 rem over the same
- * edge, so the old 3 rem tier put the strip's bottom 2 px INSIDE it (measured
+ * edge, so a 3 rem tier puts the strip's bottom 2 px INSIDE it (measured
  * 1440×900, strip bottom 825, bar top 823, both boxes bottoming out at the same
- * 873). An earlier note here guessed the 2 px came from the strip sitting in a
- * different containing block; it does not — the portal `#contextual-action-bar-
- * portal` is `absolute inset-0` over the same stage the bar measures from, and
- * the two containers' bottom edges coincide. The 2 px is simply the difference
- * between a 3 rem tier and a 3.125 rem bar top. The fine tier is now `bottom-14`
- * (3.5 rem): the smallest quarter-rem step that clears the fine bar by 6 px,
- * which is the same 0.375 rem of air the bell takes above the bar in both tiers.
+ * 873). Those 2 px are the difference between a 3 rem tier and a 3.125 rem bar
+ * top and nothing else — the portal `#contextual-action-bar-portal` is
+ * `absolute inset-0` over the same stage the bar measures from, so the two
+ * containers' bottom edges coincide and the two insets are directly
+ * comparable. The fine tier is `bottom-14` (3.5 rem): the smallest quarter-rem
+ * step that clears the fine bar by 6 px, which is the same 0.375 rem of air the
+ * bell takes above the bar in both tiers.
  *
  * Both disclosure states MUST carry the identical string; a test pins that,
  * because the strip visibly jumps when they drift.
@@ -148,9 +147,9 @@ export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed 
  * Same arithmetic as seat 2, and for the same reason: 0.75 rem of inset, the
  * bar's height in this pointer tier, and 0.375 rem of air. Fine is
  * 0.75 + 2.375 + 0.375 = 3.5 rem, which is what the HUD already had as an
- * inline `style`; coarse is 0.75 + 3.375 + 0.375 = 4.5 rem, which it did NOT
- * have — with one tier only, the HUD's bottom sat 10 px inside the coarse bar
- * at 1024×768 (measured 2026-09-16: HUD bottom 685, bar top 675). An inline
- * style cannot carry a media query, so the seat is a class pair like seat 2's.
+ * inline `style`; coarse is 0.75 + 3.375 + 0.375 = 4.5 rem. With the fine tier
+ * only, the HUD's bottom sits 10 px inside the coarse bar at 1024×768 (measured:
+ * HUD bottom 685, bar top 675). An inline style cannot carry a media query, so
+ * the seat is a class pair like seat 2's.
  */
 export const SELECTION_HUD_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';

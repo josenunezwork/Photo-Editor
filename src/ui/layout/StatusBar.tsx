@@ -30,8 +30,8 @@ import { dimensionText } from '@/lib/shell/copyFormat';
  * `State:`, `Layer:`, `Mem:`, `Target:`, `Geom:`, `Tool:` and `Selection:`. The
  * Hint is the one field that is a sentence rather than a value, so it takes a
  * micro-label instead of a key -- the same one in Essentials and in Pro. It is
- * `text-muted` in both: the accent it used to wear in Essentials put a state
- * hue on label text, which AGENTS.md reserves for a border, an icon or a fill.
+ * `text-muted` in both: an accent here would put a state hue on label text,
+ * which AGENTS.md reserves for a border, an icon or a fill.
  */
 const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tracking-normal text-muted';
 
@@ -41,24 +41,24 @@ const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tr
  * bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1' — beside an
  * abbreviated readout.
  *
- * That sentence used to be an `aria-label` on a bare `<span>`. A span with no
- * role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming: the browser
+ * That sentence must never be an `aria-label` on a bare `<span>`. A span with
+ * no role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming: the browser
  * discards the label and exposes the element unnamed, so the app's densest
- * readout surface said nothing at all. jsdom does not implement the
- * prohibition, which is why the old assertions passed while the browser
- * dropped the name.
+ * readout surface would say nothing at all. jsdom does not implement the
+ * prohibition, so an assertion written here passes while the browser drops the
+ * name.
  *
- * The repo's shipped answer (MenuBar's document chip) is the pattern used
- * here: hide the abbreviation from assistive technology and put the sentence
- * beside it as content, which no role prohibits. The visible text is unchanged.
+ * MenuBar's document chip is the pattern used here instead: hide the
+ * abbreviation from assistive technology and put the sentence beside it as
+ * content, which no role prohibits. The visible text is unchanged.
  *
  * `relative` on the host is load-bearing, not decoration. `sr-only` is
  * `position: absolute`, and a static ancestor is not a containing block — so
- * the full sentence was laid out at its static position, escaped the
- * `truncate` ancestor's `overflow: hidden` entirely, and pushed the DOCUMENT's
+ * without it the full sentence is laid out at its static position, escapes the
+ * `truncate` ancestor's `overflow: hidden` entirely, and pushes the DOCUMENT's
  * scroll width past the viewport: 1135 px against 1024 px with the transform
- * tool's hint active (measured 2026-09-16), which is the `hOverflow` the
- * census counted on both Ask surfaces at `tablet1024touch`. Positioning the
+ * tool's hint active, which is the `hOverflow` the census counted on both Ask
+ * surfaces at `tablet1024touch`. Positioning the
  * host makes it the containing block, so its own clipping applies and the
  * invisible sentence stops widening the page.
  */

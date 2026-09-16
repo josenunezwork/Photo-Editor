@@ -1,33 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
- * Return focus to whatever opened a dialog, once that dialog closes.
- *
- * Radix's modal content calls `preventDefault()` on its close-auto-focus and refocuses its
- * own `Dialog.Trigger`. No editor dialog has a Radix trigger — every one is opened from
- * store or menu state — so the trigger is null and focus lands on `<body>`. A layout effect
- * captures the opener before Radix's passive auto-focus effect moves focus, and the restore
- * is deferred one frame so it wins the close-time focus race.
- *
- * Extracted from `Dialog` so `ExportDialog`, which builds its own `DialogPrimitive.Content`
- * for a legitimately different surface, gets the same behaviour from the same code rather
- * than a second copy of the shape. It was the one dialog in the product still dropping
- * focus while the rest restored it.
- *
- * The caller must also render `onCloseAutoFocus={(event) => event.preventDefault()}` on its
- * content, or Radix's own dead-trigger restore races the frame this schedules.
- */
-/**
  * How long a remembered opener stays valid, in milliseconds.
  *
  * The slot exists to carry a menu trigger across the gap between the menu item's
  * handler and the dialog's first commit. For an eagerly mounted dialog that gap is
  * one commit; for a lazy one it is a dynamic `import()` of the whole `menuBarDialogs`
  * chunk, and that is not a formality: a cold `Edit › Preferences` measured 4.2 s
- * between the item's activation and the dialog taking focus (1280×720, dev server,
- * 2026-09-16) — a three-second window expired mid-load and dropped the user on the
- * canvas exactly as before. Fifteen seconds clears a cold chunk on a slow link with
- * room to spare.
+ * between the item's activation and the dialog taking focus (1280×720, dev server),
+ * so a three-second window expires mid-load and drops the user on the canvas.
+ * Fifteen seconds clears a cold chunk on a slow link with room to spare.
  *
  * The window can be generous because it is not the only guard, and because the worst
  * case it admits is benign. The slot is consumed on read, refilled or emptied by the
@@ -139,6 +121,22 @@ function openerFor(active: Element | null): HTMLElement | null {
   return trigger instanceof HTMLElement ? trigger : active;
 }
 
+/**
+ * Return focus to whatever opened a dialog, once that dialog closes.
+ *
+ * Radix's modal content calls `preventDefault()` on its close-auto-focus and refocuses its
+ * own `Dialog.Trigger`. No editor dialog has a Radix trigger — every one is opened from
+ * store or menu state — so the trigger is null and focus lands on `<body>`. A layout effect
+ * captures the opener before Radix's passive auto-focus effect moves focus, and the restore
+ * is deferred one frame so it wins the close-time focus race.
+ *
+ * `ExportDialog` builds its own `DialogPrimitive.Content` for a legitimately different
+ * surface, so the shape lives here rather than inside `Dialog`: one implementation, both
+ * callers.
+ *
+ * The caller must also render `onCloseAutoFocus={(event) => event.preventDefault()}` on its
+ * content, or Radix's own dead-trigger restore races the frame this schedules.
+ */
 export function useDialogFocusRestore(open: boolean): void {
   const restoreRef = useRef<HTMLElement | null>(null);
   // Starts `false` even when the dialog mounts open: a host that mounts the dialog on
@@ -196,13 +194,11 @@ export function useDialogFocusRestore(open: boolean): void {
      *
      * The dev build runs setup → cleanup → setup on mount. The cleanup below is the
      * unmount restore, so on a dialog that MOUNTS open (every lazy one: its chunk
-     * resolves and it commits already open) the sequence was capture, discard, and
-     * then a second setup that saw `open === wasOpen` and captured nothing — leaving
-     * the opener null and Escape on the canvas. Measured on the first `Edit ›
-     * Preferences` of a session at 1280×720; the second open, no longer a mount,
-     * restored to `BUTTON Edit` correctly, which is what made it look like a
-     * cold-chunk problem rather than a mount one. The cleanup now leaves the ref
-     * alone, so the second setup simply keeps what the first one captured.
+     * resolves and it commits already open) a cleanup that cleared the ref would
+     * give capture, discard, and then a second setup that sees `open === wasOpen`
+     * and captures nothing — leaving the opener null and Escape on the canvas, on
+     * the first open of a session only. The cleanup deliberately leaves `restoreRef`
+     * alone, so the second setup keeps what the first one captured.
      */
     if (wasOpen) return;
 

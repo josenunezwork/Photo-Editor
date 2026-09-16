@@ -2,9 +2,8 @@
  * Copy and the control contract for a multi-file Export for Web run.
  *
  * A responsive size queue can hold eight targets, and each one is a full
- * composite render followed by a main-thread encode. Before round 5 the whole
- * queue reported a flat "Encoding…", every exit was closed for its duration,
- * and a run that ended early never said how many files had been written.
+ * composite render followed by a main-thread encode, so the run is long enough
+ * that a flat "Encoding…" with no exit and no count is not an option.
  *
  * Two rules are encoded here and must stay encoded here:
  *

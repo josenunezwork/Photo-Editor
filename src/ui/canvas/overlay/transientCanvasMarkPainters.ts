@@ -202,8 +202,8 @@ export const TRANSIENT_CANVAS_MARK_STROKE_STYLE = 'rgba(90,152,255,0.45)';
  * tapped point, so when the DOM changes underneath it — pressing Look replaces
  * the door with the findings, in the same place — Chromium re-hit-tests and
  * fires `pointerover`/`pointerenter` with `pointerType: 'mouse'` and no
- * movement whatsoever. Measured in Chromium at 375 x 812 on 2026-09-04: after
- * one tap on Look the first finding received `pointerover:mouse`,
+ * movement whatsoever. Measured in Chromium at 375 x 812: after one tap on
+ * Look the first finding received `pointerover:mouse`,
  * `pointerenter:mouse` and nothing else — no `pointermove`, no `pointerdown`,
  * no `focusin` — which auditioned and staged a correction the operator had not
  * chosen, and left their genuine first tap on it as the SECOND gesture of the
@@ -233,7 +233,7 @@ export const TRANSIENT_CANVAS_MARK_HOVER_AUDITION_EVENT_V1 = 'onPointerMove';
  *
  * One tap is one gesture, and a browser spends it in two parts: focusing the
  * control (which auditions) and then, milliseconds later, clicking it. Measured
- * in Chromium at 375 x 812 on 2026-09-04 with a real CDP touch: `pointerdown`
+ * in Chromium at 375 x 812 with a real CDP touch: `pointerdown`
  * at 5067 ms, `focusin` at 5084, `click` at 5089 — and because the staged
  * correction had resolved in the 5 ms between the last two, the click read the
  * audition as already-current and COMMITTED. A single tap applied an edit, which
@@ -298,11 +298,11 @@ export function transientCanvasMarkFanRadiusV1(count: number): number {
  *
  * `bottomInsetPx` is CR1's published phone-peek strip height. The strip is a
  * panel drawn over the photograph, not part of the canvas, so the bottom edge
- * a finger can reach is above it — measured in Chromium at 375 x 812 on
- * 2026-09-05: with CR8-evidence's reading on screen the strip stood at its
- * 45 vh cap (365.56 px, top at y 421.6) while the second Look pin projected to
- * y 410.8, and `document.elementFromPoint` at that pin's centre returned the
- * strip, so the second tap of the pair reached the panel instead of the pin.
+ * a finger can reach is above it — measured in Chromium at 375 x 812: with a
+ * reading on screen the strip stood at its 45 vh cap (365.56 px, top at
+ * y 421.6) while the second Look pin projected to y 410.8, and
+ * `document.elementFromPoint` at that pin's centre returned the strip, so the
+ * second tap of the pair reached the panel instead of the pin.
  * The inset is `0` with no strip on screen, which is what keeps every desktop
  * point byte-identical.
  */
