@@ -785,6 +785,24 @@ export screenshot needs regenerating. Delivery is local on `main`; no push or de
 was requested or performed.
 
 
+## UX8 — the tour becomes a gate, and the browser suites stop being probabilistic (2026-09-15) ✅
+
+Spec `.codex/ux8-20260915-census-gate-and-suite-hardening.md`. Three Opus lanes: **U8-A** the
+five-viewport UI census (`npm run ui:census`, `scripts/ui-census.mjs`, a committed darwin baseline,
+a CI step that prints the diff against the baseline and fails on any counter that rose, any new
+overlap pair, any page error or any dialog whose initial focus regressed; `docs/agents/ui-census.md`);
+**U8-B** `openLayeredSample` gates on the resolved editor chrome, every settle loop compares only the
+region its assertions read, and `E2E_PORT_BASE` moves both browser suites' ports as one band so a
+lane runs one spec on a private pair (`docs/agents/e2e-discipline.md` §1c); **U8-C** a real
+`EditorChromeSkeleton` behind the five editor-chrome Suspense sites, so the canvas has its final area
+on the first paint (52 × 38 was a grid auto-placement slide, not a missing track).
+
+**Verification.** Final executable source `7ea69117` on Node 24.20.0 on the frozen merged tree:
+`npm run verify` exit 0; serial Vitest 18,763 passed, 32 skipped, 1,484 files; default Playwright 175 passed (2.9 min); Agent Run
+Playwright 253 passed (6.5 min); `npm run ui:census` PASS against the committed darwin baseline (no counter moved; the standing pair bar×viewBar printed as debt); bundle entry 206.29/340, boot 539.87/700,
+install-precached 1108.77/1126, Agent Run 629.62/642, non-Agent 346.21/351 kB gzip. Evidence
+`/private/tmp/photo-ux7-evidence-20260915/ux8/`.
+
 ## UI round 7 — feel finished: the first five minutes and the first hour (2026-09-15) ✅
 
 A polish round after the four correctness rounds. The orchestrator toured the product headlessly

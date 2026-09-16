@@ -13,6 +13,14 @@ or tool, a workflow or shortcut change, a file-format change, or a fixed bug tha
 altered behavior. Internal refactors, tests, and docs-only changes don't need one.
 
 ## [Unreleased]
+
+### UX8 — the tour becomes a gate (2026-09-15)
+
+- Added a five-viewport UI census (`npm run ui:census`) that tours the hub, editor, panels, menus, dialogs, palette, Ask and the Pro workspace in a headless browser and fails the build when a layout, contrast, naming, overlap or page-error count rises against a committed per-platform baseline; `npm run ui:census:update` rewrites the baseline, and CI runs the census after the Agent Run browser canary and uploads its report with the other browser diagnostics.
+- Fixed the editor chrome collapsing while its code loaded: the tool options bar, tool rail, document tab strip, panel dock and status bar now hold their seats with a placeholder, so the canvas has its final area on the first paint instead of briefly shrinking to 52 × 38.
+- Playwright's two dev-server browser suites now derive every port from `E2E_PORT_BASE` (default 4179, so unset behaviour is unchanged), letting a lane run one spec from its own worktree without colliding with the root's gate; a base whose derived ports would land on the docs, live, shipped or agentic servers is refused by name.
+- `openLayeredSample` now waits for the editor chrome's lazy chunk before settling, the full-canvas settle loops hide every floating corner seat, and the geometry loop gained the ten-second deadline its sibling had.
+- Documented the census (`docs/agents/ui-census.md`) and the one-file-from-a-lane Playwright recipe (`docs/agents/e2e-discipline.md` §1c); `npm run clean` removes the census artifacts.
 - **Numeric fields show the value they exist to show.** Chromium's spin button silently took about 14 px from every field and a fixed 32 px label column took more, so the Move tool's Position X and Y rendered blank and the Color panel printed “242” as “2”. The spinner is hidden, a label sizes to its own text, and the Inspector's Box W, Box H and Width % stopped wrapping.
 - **A numeric field that is unavailable draws the same box as the live field**, instead of collapsing to bare text.
 - **Sliders got a 40 px hit band and a 24 px thumb on a touch device.** Density under a mouse is unchanged.

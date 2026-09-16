@@ -1,6 +1,6 @@
 # UX8 — the tour becomes a gate, and the browser suites stop being probabilistic
 
-**Status:** specification. Committed before implementation.
+**Status:** landed 2026-09-15 (integration record and outcome below).
 **Date:** 2026-09-15. **Base:** `e5003063` (UI round 7 closed; final executable source `ead97249`).
 **Why:** round 7's top items and both lane regressions were visible only in the orchestrator's
 five-viewport headless census (`.codex/ux7-20260915-feel-finished.md` § Ground truth and § What
@@ -140,3 +140,59 @@ Root, on the merged frozen tree, Node 24.20.0: `npm run verify`, `npx vitest run
 --no-file-parallelism`, `npm run test:e2e`, `npm run test:e2e:agent-run`, `npm run ui:census`
 (must pass against the committed darwin baseline), `vite-node scripts/check-bundle-budget.ts`.
 Evidence under `/private/tmp/photo-ux7-evidence-20260915/ux8/`.
+
+## Integration record (root, 2026-09-15)
+
+Three Opus lanes in manual worktrees from `e0e4cac8`; merged no-ff in the order C (`101c4095`), B
+(`631ef7ef`), A (`3fb42ab9`) — C and B are disjoint, so C went first while B finished; A's darwin
+baseline was generated on its own tree (`80b1eb9a`, no skeleton) and the gate below re-measured it
+on the merged tree. Root commits: `3649f0a0` (U8-B's six cross-lane e2e edits, proved with
+`E2E_PORT_BASE=5500` on the four default-suite files, 20 passed) and `7ea69117` (U8-A's cross-lane
+items: `clean` owns `.artifacts/ui-census`, AGENTS.md indexes the playbook, CI runs the census with
+`--shots key`). Lane reports and proofs: `/private/tmp/photo-ux7-evidence-20260915/ux8/`.
+
+Lane DEVIATIONs accepted as written in the lanes' reports:
+
+> **DEVIATION (U8-C, 2026-09-15):** the grid tracks always existed; a `null` fallback broke
+> auto-placement (the canvas stage slid into the rail's column and `<main>` into the options-bar
+> row — 52 × (40 − 2) = 52 × 38). The dock skeleton has NO width (the column is `panelWidth`px, a
+> dragged value; `--panel-w` is only its default); each seat mirrors its own surface's background
+> (`bg-panel-raised` / `bg-panel` / `bg-app`); `aria-busy` is absent on purpose.
+
+> **DEVIATION (U8-B, 2026-09-15):** the collision guard tests the ten derived ports for exact
+> membership, not the span (the default band 4179–4196 deliberately interleaves 4180); the shared
+> module is `playwright.ports.mjs` + `playwright.ports.d.mts` (`allowJs: false`; `.mjs` resolves to
+> `.d.mts` under Bundler resolution); the Agent Run proof used `cp-source-integrity` (the smallest
+> spec that calls `openLayeredSample`).
+
+> **DEVIATION (U8-A, 2026-09-15):** the tree has a standing overlap the round-7 prototype could not
+> see (its selector matched the strip's collapsed toggle, not its expanded section): at 1024 × 768
+> coarse the contextual strip and the view bar overlap by 13 px on six surfaces. Overlaps are
+> therefore compared by PAIR NAME against the baseline, never as an absolute zero, and the standing
+> pair prints as debt on every run. No transform strip exists to census; the plain server kind also
+> sets `GIMPSHOP_AGENT_RUNS=1` (same build as `npm run dev`). U8-A's commits carry Opus's own
+> `Co-Authored-By` line — accurate attribution over uniformity.
+
+Root proofs: the first-paint geometry proof (`first-paint-proof.mjs`, EditorChrome chunk delayed
+3 s): merged tree `1440x858, 1096x760`, skeleton seats seen, PASS; the spec commit as control
+`1440x858, 52x38, 1096x760`, FAIL — the script detects the defect it guards.
+
+## Outcome
+
+Final executable source `7ea69117` on Node 24.20.0, on the frozen merged tree with every lane
+worktree retired.
+
+| Step | Result |
+| --- | --- |
+| `npm run verify` | exit 0 |
+| `npx vitest run --no-file-parallelism` | 18,763 passed, 32 skipped, 1,484 files |
+| `npm run test:e2e` | 175 passed (2.9 min) |
+| `npm run test:e2e:agent-run` | 253 passed (6.5 min) |
+| `npm run ui:census` | PASS against the committed darwin baseline (no counter moved; the standing pair bar×viewBar printed as debt) |
+| `vite-node scripts/check-bundle-budget.ts` | entry 206.29/340, boot 539.87/700, install-precached 1108.77/1126, Agent Run 629.62/642, non-Agent 346.21/351 kB gzip (round-7 gate: 206.13 / 539.70 / 1108.59 / 629.62 / 346.21) |
+
+What the census found on its first baseline, carried as follow-ups: the strip × view bar overlap at
+1024 × 768 coarse (six surfaces); Ask makes the document scroll horizontally at 1024 px; four panel
+tabs unreachable at 375 px (recorded as `click-failed`); `unspaced` 32–53 per context is the largest
+standing number; a Linux baseline is not committed (CI warns and passes until the playbook's
+bootstrap is followed).
