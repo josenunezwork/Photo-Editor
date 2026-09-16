@@ -55,3 +55,26 @@ export function countNoun(count: number, singular: string, plural: string = sing
   const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
   return safeCount.toString() + ' ' + (safeCount === 1 ? singular : plural);
 }
+
+/**
+ * `'A very long layer na…me here'` — a user-authored name bounded to `max` characters so the
+ * formatted parts after it survive a one-line surface (UX9 G10).
+ *
+ * The ellipsis is in the MIDDLE, not at the tail. Layer names in this app differ far more often
+ * at their end than in their middle — `Retouch copy`, `Retouch copy 2`, `Retouch mask` — so a
+ * tail truncation renders exactly the names a user has to tell apart identically. Head + tail
+ * keeps both ends that carry identity.
+ *
+ * Callers pass the raw name; the full one belongs in the tooltip or the panel that owns it.
+ */
+export function shortenName(name: string, max: number = 20): string {
+  if (name.length <= max) {
+    return name;
+  }
+
+  const kept = Math.max(2, max - 1);
+  const head = Math.ceil(kept / 2);
+  const tail = kept - head;
+
+  return name.slice(0, head).trimEnd() + '…' + (tail > 0 ? name.slice(name.length - tail).trimStart() : '');
+}

@@ -26,6 +26,7 @@ import {
   healToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
+  geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
   gradientDitherToggleItems,
   gradientReverseToggleItems,
@@ -1227,6 +1228,46 @@ describe('textToolGuideText', () => {
 });
 
 describe('geometryToolGuideText', () => {
+  // UX9 G10. The pill is `max-w-[360px] truncate` and the layer name sits in the
+  // middle of the sentence, so a long name used to push the coordinates and the
+  // dimensions — the only reason the pill is on screen — past the clip.
+  it('bounds a long layer name so the geometry still reaches the end of the pill', () => {
+    const layer = {
+      locked: false,
+      name: 'Editable headline text for the hero band',
+      offset: { x: 12, y: -4 },
+      rotation: 0,
+      size: { h: 480, w: 640 },
+      type: 'raster',
+    } as const;
+
+    const pill = geometryToolGuideText('move', layer);
+
+    expect(pill?.endsWith('x 12, y -4 · 640 × 480 px')).toBe(true);
+    expect(pill).not.toContain(layer.name);
+    expect(pill).toContain('…');
+    expect(pill!.split(' · ')[2]!.length).toBeLessThanOrEqual(20);
+    // The tooltip still carries the whole sentence, name included.
+    expect(geometryToolGuideTooltip('move', layer)).toBe(
+      'Move · Raster layer · ' + layer.name + ' · x 12, y -4 · 640 × 480 px',
+    );
+  });
+
+  it('leaves a name that already fits byte-identical, locked rows included', () => {
+    const short = {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 12, y: -4 },
+      rotation: 0,
+      size: { h: 480, w: 640 },
+      type: 'raster',
+    } as const;
+
+    expect(geometryToolGuideText('move', short)).toBe('Move · Raster layer · Retouch · x 12, y -4 · 640 × 480 px');
+    expect(geometryToolGuideText('move', short)).toBe(geometryToolGuideTooltip('move', short));
+    expect(geometryToolGuideText('transform', { ...short, locked: true })).toBe('Transform · Locked Raster layer · Retouch');
+  });
+
   it('summarizes editable move geometry for raster layers', () => {
     expect(geometryToolGuideText('move', {
       locked: false,

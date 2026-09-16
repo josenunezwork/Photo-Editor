@@ -8,7 +8,7 @@ import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { dimensionText, gridText } from './copyFormat';
+import { dimensionText, gridText, shortenName } from './copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Shapes and Shared Ranges  — The Pick option slices, the shared brush-size range, and every readout meta interface.
@@ -1360,7 +1360,28 @@ export function textToolGuideText(options: TextToolOptions): string {
 
 // ── 9. Layer Geometry Guides ─────────────────────────────────────────────────
 
+/**
+ * The geometry pill's own text (UX9 G10).
+ *
+ * The pill is `max-w-[360px] truncate`, and the layer name sits in the MIDDLE of this sentence,
+ * so a 20+ character name used to push `x N, y N · W × H` — the whole reason the pill exists —
+ * past the clip. Only the name segment is bounded here; the geometry stays whole, and
+ * `geometryToolGuideTooltip` carries the untruncated sentence.
+ */
 export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLayer | null): string | null {
+  return composeGeometryToolGuide(activeTool, layer, shortenName);
+}
+
+/** The same sentence with the layer's full name, for the pill's tooltip. */
+export function geometryToolGuideTooltip(activeTool: ToolId, layer: GeometryGuideLayer | null): string | null {
+  return composeGeometryToolGuide(activeTool, layer, (name) => name);
+}
+
+function composeGeometryToolGuide(
+  activeTool: ToolId,
+  layer: GeometryGuideLayer | null,
+  formatName: (name: string) => string,
+): string | null {
   if (activeTool !== 'move' && activeTool !== 'transform') {
     return null;
   }
@@ -1376,12 +1397,12 @@ export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLa
   }
 
   if (layer.locked) {
-    return action + ' · Locked ' + layerTypeLabel(layer) + ' · ' + layer.name;
+    return action + ' · Locked ' + layerTypeLabel(layer) + ' · ' + formatName(layer.name);
   }
 
   return [
     action + ' · ' + layerTypeLabel(layer),
-    layer.name,
+    formatName(layer.name),
     geometryLabel(layer, activeTool === 'transform'),
   ].join(' · ');
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { arrowText, countNoun, dimensionText, gridText } from './copyFormat';
+import { arrowText, countNoun, dimensionText, gridText, shortenName } from './copyFormat';
 
 describe('dimensionText', () => {
   it('spells a dimension with the Unicode multiplication sign and the px unit', () => {
@@ -77,5 +77,26 @@ describe('countNoun', () => {
   it('floors a fractional count', () => {
     expect(countNoun(1.9, 'layer')).toBe('1 layer');
     expect(countNoun(2.1, 'layer')).toBe('2 layers');
+  });
+});
+
+describe('shortenName', () => {
+  it('leaves a name that already fits byte-identical', () => {
+    expect(shortenName('Retouch')).toBe('Retouch');
+    expect(shortenName('12345678901234567890')).toBe('12345678901234567890');
+  });
+
+  it('bounds a long name to the budget with a single middle ellipsis', () => {
+    const shortened = shortenName('Editable headline text layer 2');
+
+    expect(shortened.length).toBeLessThanOrEqual(20);
+    expect(shortened.split('…')).toHaveLength(2);
+    // Both ends survive: the tail is where layer names differ from each other.
+    expect(shortened.startsWith('Editable')).toBe(true);
+    expect(shortened.endsWith('layer 2')).toBe(true);
+  });
+
+  it('honours a caller-chosen budget', () => {
+    expect(shortenName('abcdefghij', 5).length).toBeLessThanOrEqual(5);
   });
 });
