@@ -21,7 +21,7 @@ export function InspectorInlineDisclosure({ children, id, onOpenChange, open, su
   return (
     <div className="border-t border-border" data-inspector-section={id}>
       <button
-        aria-controls={contentId}
+        aria-controls={open ? contentId : undefined}
         aria-expanded={open}
         className="focus-ring flex min-h-8 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
         onClick={() => onOpenChange(!open)}

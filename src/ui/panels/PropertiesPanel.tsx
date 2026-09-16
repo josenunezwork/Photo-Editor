@@ -205,7 +205,7 @@ function InspectorDisclosure({ children, id, onOpenChange, open, summary, title 
   return (
     <section className="overflow-hidden rounded border border-border bg-input" data-inspector-section={id}>
       <button
-        aria-controls={contentId}
+        aria-controls={open ? contentId : undefined}
         aria-expanded={open}
         className="focus-ring flex min-h-9 w-full min-w-0 items-center gap-2 bg-panel-raised px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
         onClick={() => onOpenChange(!open)}
