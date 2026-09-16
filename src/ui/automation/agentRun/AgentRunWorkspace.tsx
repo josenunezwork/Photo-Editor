@@ -651,7 +651,7 @@ import {
 import { canvasReplyMeasurementIsLiveV1 } from '@/ui/automation/agentRun/run/canvasReplyMeasurement';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Module contracts and test seams              — Provider loading, exports, and injectable seams define one closed runtime boundary.
+//   1. Module contracts and test seams              — Provider loading, the contracts re-exported from workspace/types.ts and run/, and injectable seams define one closed runtime boundary.
 //   2. Component state and authority ref belt       — Coupled run state and live authority refs must share one lifecycle.
 //   3. Lifecycle, focus, and authority bridges      — Effects reconcile mounted UI, focus, and revocation around the same run state.
 //   4. Exact preview preparation                    — Preview builders bind reviewed inputs to the current document and revision.
@@ -663,7 +663,13 @@ import { canvasReplyMeasurementIsLiveV1 } from '@/ui/automation/agentRun/run/can
 //  10. Settings projection                         — Persisted options are projected into the same run configuration.
 //  11. Rewind and whole-run rollback                — Human-only rollback controls consume the workspace’s checkpoint ledger.
 //  12. Keyboard routing, run-core context, and region mounts — Final composition wires shortcuts, context, overlays, and extracted regions.
-// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts, src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts, src/lib/automation/agent/run/agentRunRollback.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts, src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts, src/lib/automation/agent/run/agentRunRollback.test.ts, src/ui/automation/agentRun/AgentRunWorkspace.regions.test.ts, src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts, src/lib/automation/agent/trust/agentAutopilotTaskGrant.authority.test.ts.
+// 2026-09-16 (ADR 0068 §2 addendum): §1's types, its two pure functions, its session flag and
+// its three constants are now workspace/types.ts and five run/ modules, re-exported above under
+// the same names. A chmod-000 probe of this file failed 38 suites — 26 read it as text, 12 import
+// it — where source-pins named 13, so run the probe before moving anything else out. The line
+// numbers ADRs and lane specs cite for this file are unchanged above :62 and move up by 220
+// below the component, which now opens at :731 rather than :951; nothing was renumbered.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Module contracts and test seams ──

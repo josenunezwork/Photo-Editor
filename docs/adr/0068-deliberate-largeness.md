@@ -116,6 +116,59 @@ Eight text scanners read it; rollback's allowlist made one prior extraction (IMP
 arithmetically impossible. Margins: further region-mount trimming per the IMP61D scanner-first
 path only.
 
+> **Addendum (2026-09-16, SHAPE2 lane C).** This entry now carries measured numbers instead of a
+> phrase, and §1's module scope has left the file.
+>
+> *The reader set, measured.* `chmod 000` plus the whole unit corpus failed **38** suites: **26**
+> read this file as text and **12** import it (two further failures, `scripts/ai-treatment-run.test.ts`
+> and `scripts/run-agent-ladder-mounted-evidence.test.ts`, fail the same way at base in a worktree
+> and name nothing). `docs:source-pins` names 13; §1.3 above records IMP60B's 8; the SECTION MAP
+> named 3. **None is class B.** No reader pins the text of anything this lane moved. Three are
+> whole-tree walkers that name this file as the *exclusive* owner of a symbol, which is the real
+> constraint on any future seam here: `createAgentAutopilotTaskGrantV1(` and
+> `reserveAgentAutopilotProviderRequestV1(` (`agent/trust/agentAutopilotTaskGrant.authority.test.ts`),
+> the seven-needle rollback allowlist (`agent/run/agentRunRollback.test.ts`, the scanner that made
+> IMP61D E5 arithmetically impossible), and a feature boundary that forbids any eager shell file
+> from naming it — so a new module under `workspace/` or `run/` joins three walked universes the
+> moment it is written, and must be grepped for those needles before it lands.
+>
+> *The four seams that grew this file since 2026-09-01, priced.* Component scope is `:951–13408` at
+> `2522b130`; the ranges are that file's line numbers. "Owned" is the refs and state no line outside
+> the seam reads, which would move with it; "ports" is what is left, against §4's budget of **12**.
+>
+> | Seam | Range (lines) | Identifiers read | refs | setters | Owned | **Residual ports** |
+> | --- | --- | --- | --- | --- | --- | --- |
+> | Instant window (CR4 Half A) | `:7988–8992` (1,005) | 58 | 23 | 10 | 12 | **39** (16 refs, 5 setters) |
+> | CR3 strength binding | `:11225–11655` (431) | 50 | 17 | 13 | 2 | **46** (17 refs, 12 setters) |
+> | Checkpointing and parking (§9) | `:11656–12189` (534) | 53 | 24 | 10 | 1 | **52** (23 refs, 10 setters) |
+> | Settings projection (§10) | `:12190–12240` (51) | 25 | 2 | 0 | 2 | **23** (2 refs, 0 setters) |
+> | Rewind and rollback (§11) | `:12241–12766` (526) | 55 | 21 | 9 | 2 | **52** (21 refs, 7 setters) |
+>
+> Every seam is two to four times the budget, and the residual is what a hook signature would have
+> to carry: the instant window alone would take 16 refs and 5 setters in and hand 12 back. Even the
+> 51-line settings projection prices at 23, because it is a props object over the whole run. Nothing
+> was extracted as a hook, and the margin in this entry is unchanged: region-mount trimming only.
+>
+> *What did move, under §4.4.* The eleven module-scope types are now
+> `agentRun/workspace/types.ts` (beside `PendingProposalReview`, which this file already imported
+> from there) and `agentRun/run/agentRunAutopilotTask.ts`; the two pure functions are
+> `run/agentRepairPlanCursor.ts` and `run/canvasReplyMeasurement.ts`; the Prepare teaching note's
+> session flag is `run/agentRunPrepareTeaching.ts`, where a module-scope `let` that two call sites
+> write needs two accessors, and gains its first direct test; the three constants sit beside the
+> types they belong to (`run/agentInstantReadTools.ts` for the Instant window's closed inspect
+> vocabulary). Bodies and comments are byte-identical apart from the `export` keyword on four
+> previously module-private declarations. All **nine** externally imported names — not the three
+> the round's spec predicted — are re-exported from `AgentRunWorkspace.tsx`, so no importer
+> changed and the module's public surface is identical: 11 exports before, 11 after. The
+> compile-time provider branches and `TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE` stay. The component's
+> hook-call sequence is unchanged, all 250 calls in place. Line citations against this file are
+> unchanged above `:62` and move up by 220 below the component, which now opens at `:731`.
+>
+> *Benefit (§4.5).* The next lane that wants a seam here starts from a number rather than from a
+> re-derivation, and the types the extracted regions import no longer require the coordinator as
+> their home: `AgentRunDecisionRegion`, `AgentRunAuxiliaryRegions`, `agentRunCoreContext` and the
+> rest now take them from the same `workspace/types.ts` they already use.
+
 ### `src/ui/canvas/hooks/useCanvasInteraction.ts` — mixed; improve in place
 Coordinator core (~2,200 lines): interaction union, three dispatch handlers (:3758, :4402,
 :4756), cancel path enumerating every live session ref to restore GPU backups, preview-lineage
