@@ -17,3 +17,10 @@
 [build]
   command = "npm run build"
   publish = "dist"
+
+[build.environment]
+  # Same major CI and the deploy workflows prove (node-version: 24). Without
+  # this, Netlify resolves package.json engines ">=20" to a floating newest
+  # major, so the shipped client artifact would be built on a toolchain nothing
+  # in this repository has gated.
+  NODE_VERSION = "24"
