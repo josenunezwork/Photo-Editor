@@ -124,9 +124,8 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //     without the same measured justification.
 //   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
 //     install-time cost, but lazy loading is not permission for unbounded
-//     growth; 430 kB caps the provider-free workspace with measured headroom
-//     (repriced from 300 at AX3 and from 355 by owner decision on 2026-09-03;
-//     see ON_DEMAND_JS_GZIP_BUDGET_BYTES for both measured arguments).
+//     growth; it caps the provider-free workspace with measured headroom. The
+//     number and its argument are at ON_DEMAND_JS_GZIP_BUDGET_BYTES.
 //
 // IF THIS GATE JUST WENT RED, READ THIS BEFORE RAISING A NUMBER.
 //
@@ -277,20 +276,8 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // piece -- paying a real capability cost to save bytes we can afford; and there is no
 // lazy boundary to hide the synchronous mint behind, which is what makes this a
 // budget decision rather than a chunking one.
-// OUTSTANDING DEBT against this reprice, recorded so the next person to consider
-// moving this fence sees the bill first. Of the +0.90 kB of boot growth on
-// 2026-08-28, +0.77 kB is AX15a: `LibraryProjectBriefV1` types, the `libraryDb`
-// brief/decision validation (the caps and the strict field rejection), and three
-// `libraryStore` actions. **No user can reach any of it.** Its only consumer, AX15b
-// (the project-surface editor and run-time inheritance), is deferred, so today the
-// validation guards data that cannot exist. Two ways this resolves, and only two:
-//   * AX15b ships. The bytes then serve a reachable feature and the debt is paid --
-//     this is the expected outcome and the reason the code was kept rather than
-//     reverted.
-//   * AX15b is abandoned. Then AX15a is dead weight on every cold load and should be
-//     REMOVED, not left to rot behind a fence that was raised for it.
-// Do not let a third outcome happen quietly: AX15a still sitting here, unreachable,
-// while some later lane cites this reprice as precedent for its own.
+// The +0.77 kB of AX15a persistence this reprice paid for became reachable when
+// AX15b shipped (docs/plan/10-agent-experience-ax.md § AX15b, 2026-08-30).
 // RF1 owner authorization, 2026-09-08: raise 524 -> 528 kB after the exact
 // Node 24.20 integrated artifact bf2a3067 measured 524.73 kB (12 preloads).
 // The Library extractions already recovered 4.38 kB against their matched
@@ -489,7 +476,7 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // canonical contracts, native proof and streaming, regions, taste, provider
 // adapter and covered exploration, context storage/UI, series runtime/review,
 // demonstration and Activity. Read-only sourcemap attribution
-// (/private/tmp/cp-claude-evidence/root-findings.md R34): zero source modules
+// (.codex/cp-execution-ledger.md, finding R34): zero source modules
 // ship in more than one chunk; every candidate cut re-lands inside this same
 // fence because the code is fetched only when Ask opens; the jobs database
 // already sits in install precache; the only other exits are precache
@@ -506,8 +493,8 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // to 642”) after the wave-3 gate on c290711e measured Agent 639.16 kB gzip
 // (agent-lazy 575.69; the other five Agent chunks unchanged). Read-only
 // sourcemap attribution against the last push 07524bb1
-// (/private/tmp/cp-claude-evidence/final-gate-c290711e/bundle-attribution.log,
-// root-findings R90): +5.48 kB gzip-scaled, 489 -> 492 modules, zero removed,
+// (.codex/cp-execution-ledger.md § Wave 3 landed and final gate, finding R90):
+// +5.48 kB gzip-scaled, 489 -> 492 modules, zero removed,
 // zero duplicated — three new modules for the protected-area controls, copy
 // and registry (1.91), the canvas host’s protection and retained-draft wiring
 // (1.32), and the rest spread over the Ask surface and the Creative Partner
@@ -853,14 +840,12 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // prefix can do. They were never able to keep it out of the cold load, and
   // the fix is at the mount site, not here. See STARTUP_RESIDENT_DYNAMIC_ROOTS.
   //
-  // It was one `recipes.ts`, so a file-level
-  // prefix fenced the whole catalog. IMP55 split that god module into modules
-  // named for what they hold, and every importer was repointed at them — which
-  // would have left this rule guarding an orphan barrel while the catalog itself
-  // walked into the entry chunk through any of the new names. Each piece is
-  // fenced by name instead, so adding a module to the catalog means adding it
-  // here too (deliberately: a new catalog module is exactly the thing that
-  // should have to justify itself).
+  // The catalog is fenced module by module rather than by one file-level prefix,
+  // because it is thirteen modules named for what they hold and not the single
+  // `recipes.ts` a file prefix could fence whole. Adding a module to the catalog
+  // means adding it here too — deliberately: a new catalog module is exactly the
+  // thing that should have to justify itself. Miss one and the catalog walks into
+  // the entry chunk through the new name while this rule guards an orphan barrel.
   'src/lib/automation/recipe/recipes.',
   'src/lib/automation/recipe/agentCapabilities.',
   'src/lib/automation/recipe/agentCommandSchema.',
@@ -1216,8 +1201,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
 ] as const;
 
 /**
- * Every root charged to the 430 kB Agent on-demand fence, as ONE family with
- * one budget. The number does not move when a root is added here; the set of
+ * Every root charged to the Agent on-demand fence
+ * (`ON_DEMAND_JS_GZIP_BUDGET_BYTES`), as ONE family with one budget. The number does not move when a root is added here; the set of
  * directories summed against it grows, so an AX root's growth can red-gate a
  * lane that only touched agent-lazy. That contention is by design — it is the
  * mechanism that forces the Agent Experience program to spend its measured
@@ -1444,7 +1429,8 @@ export interface BundleReport {
    * gzip byte sizes grouped by every Agent-family on-demand root
    * (AGENT_ON_DEMAND_JS_ROOTS): `agent-lazy` plus the four reserved AX family
    * roots, keyed root → file name → bytes. The whole family is summed against
-   * the one 430 kB Agent fence; the grouping exists so an over-budget failure
+   * the one Agent fence (`ON_DEMAND_JS_GZIP_BUDGET_BYTES`); the grouping exists
+   * so an over-budget failure
    * can name WHICH family spent the bytes. Empty roots are retained so a
    * missing segment is distinguishable from an unmeasured root, mirroring the
    * non-Agent field below.

@@ -267,19 +267,14 @@ export const DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export type DesignerTeamOnDemandChunkName = (typeof DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES)[number];
 
 /**
- * Agent Experience (AX3) first-use roots, one per lane family.
+ * Agent Experience (AX3) first-use roots — reserved on the DT0 precedent above,
+ * one root per family (intake / decision / project scale / learning) so an
+ * aggregate move is attributable to a family rather than to "the agent work".
  *
- * Reserved before the AX lanes emit anything, so a lane's first heavy module
- * cannot reach install precache by default — the DT0 precedent, applied to the
- * Agent Experience program. One root per family (intake / decision / project
- * scale / learning) so the bundle auditor can attribute a move to a FAMILY
- * rather than to "the agent work": these roots are charged to the same 300 kB
- * Agent on-demand fence as `agent-lazy`, and when that fence tightens the
- * question that actually gets asked is which family spent the kilobyte.
+ * Unlike the DT0 roots these are charged to the Agent on-demand fence
+ * (`AGENT_ON_DEMAND_JS_ROOTS`), not the non-Agent aggregate.
  *
- * Exact names only — never a `startsWith('agent-')` heuristic. An `agentRun*`
- * prefix rule once mislabelled a boot-reachable Jobs graph as Agent-Run-only
- * and could break offline reload (see AGENT_RUN_ON_DEMAND_CHUNK_NAMES above).
+ * Exact names only — see AGENT_RUN_ON_DEMAND_CHUNK_NAMES.
  */
 export const AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-brief',
@@ -292,13 +287,8 @@ export type AgentExperienceOnDemandChunkName =
   (typeof AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES)[number];
 
 /**
- * Canvas Reply (CR) first-use roots, reserved by the orchestrator before the
- * lanes that fill them exist (north star `.codex/north-star-canvas-reply.md`
- * §11 item 8). Same reasoning as the DT0 and AX3 reservations above: the
- * default failure mode for a new heavy module is not a blown fence but a
- * silent landing in `assets/`, where it joins the install precache and nobody
- * notices until the next audit. Naming the root first makes a lane's bytes
- * attributable from its first commit.
+ * Canvas Reply (CR) first-use roots, reserved on the DT0 precedent above
+ * (north star `.codex/north-star-canvas-reply.md` §11 item 8).
  *
  * Two roots, deliberately in two different budget families, because the
  * question "who fetches this?" has two different answers:
@@ -314,9 +304,7 @@ export type AgentExperienceOnDemandChunkName =
  *     interaction, with no Agent Run workspace involved, so it belongs to the
  *     non-Agent on-demand aggregate.
  *
- * Exact names only, never a `startsWith('agent-')` heuristic — an `agentRun*`
- * prefix rule once mislabelled a boot-reachable Jobs graph as Agent-Run-only
- * (see AGENT_RUN_ON_DEMAND_CHUNK_NAMES above).
+ * Exact names only — see AGENT_RUN_ON_DEMAND_CHUNK_NAMES.
  *
  * No `MANUAL_CHUNK_SOURCE_PINS` entry ships with the reservation: the pins
  * land with the lanes, at the moment the modules exist, because
@@ -557,9 +545,8 @@ export function isAgentProviderOnDemandChunkName(name: string): boolean {
  *
  * The `agent-` in the name is the seat's subject, not a family claim: this root
  * is charged to the non-Agent aggregate, and no `startsWith('agent-')` rule
- * exists anywhere in this file precisely so a name cannot smuggle itself into
- * the Agent family (see AGENT_RUN_ON_DEMAND_CHUNK_NAMES above, where an
- * `agentRun*` prefix once mislabelled a boot-reachable Jobs graph).
+ * exists anywhere in this file, so a name cannot smuggle itself into the Agent
+ * family — see AGENT_RUN_ON_DEMAND_CHUNK_NAMES.
  */
 export function agentProviderOnDemandChunkRoot(name: string): string | null {
   return isAgentProviderOnDemandChunkName(name) ? `${name}-lazy` : null;
