@@ -4,8 +4,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-  type Dispatch,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent,
@@ -20,8 +18,6 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
-import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
-import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
@@ -49,7 +45,7 @@ import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import type { CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
+import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
@@ -133,7 +129,6 @@ import {
   snappedRotation,
   transformCorners,
   type LocalPoint,
-  type RectDragKind,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
 import {
@@ -185,6 +180,9 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
+import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
+import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -192,15 +190,10 @@ import type {
   ConvolveSession,
   GuideDragSession,
   InlineTextEditState,
-  LayerPickerState,
   LiquifySession,
   MagneticLassoInteraction,
-  MoveSession,
-  PanState,
   PenDraftAnchor,
   PenInteraction,
-  PinchGesture,
-  StrokeSession,
   SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
@@ -1008,300 +1001,6 @@ const liquifySessionMachine = createLayerSessionMachine<
 
 // ── 4. Input sub-hooks and contracts ─────────────────────────────────────────
 
-export interface CanvasKeyboardInteractionPorts {
-  readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
-  readonly isEditableTarget: (target: EventTarget | null) => boolean;
-  readonly getViewState: () => Readonly<{
-    compareEffectsEnabled: boolean;
-    compareEffectsPeek: boolean;
-    effectSoloTarget: unknown;
-    document: unknown;
-  }>;
-  readonly spacePressedRef: { current: boolean };
-  readonly setSpacePanning: (active: boolean) => void;
-  readonly openImage: (file: File, mode: 'open' | 'place') => Promise<void>;
-  readonly showError: (error: unknown) => void;
-}
-
-/** Owns the global keyboard/paste part of canvas interaction lifecycle. */
-export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPorts): void {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)) return;
-      const state = ports.getViewState();
-      if (
-        effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
-        || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
-        || ports.isEditableTarget(event.target)
-      ) return;
-      if (event.code === 'Space') {
-        ports.spacePressedRef.current = true;
-        ports.setSpacePanning(true);
-        event.preventDefault();
-      }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') {
-        ports.spacePressedRef.current = false;
-        ports.setSpacePanning(false);
-      }
-    };
-    const onPaste = (event: ClipboardEvent) => {
-      const clipboard = event.clipboardData;
-      if (!clipboard) return;
-      const file = Array.from(clipboard.files).find((candidate) => candidate.type.startsWith('image/'))
-        ?? Array.from(clipboard.items)
-          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-          .map((item) => item.getAsFile())
-          .find((candidate): candidate is File => candidate !== null);
-      if (!file) return;
-      event.preventDefault();
-      ports.openImage(file, ports.getViewState().document ? 'place' : 'open').catch(ports.showError);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('paste', onPaste);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('paste', onPaste);
-    };
-  }, [ports]);
-}
-
-export interface CanvasPointerCoordinatePorts {
-  readonly container: { current: HTMLElement | null };
-  readonly documentSize: Readonly<{ width: number; height: number }> | null;
-  readonly viewport: Readonly<{ panX: number; panY: number; zoom: number }>;
-  readonly lastCursor: { current: CursorPosition | null };
-  readonly brushCursor: { current: LocalPoint | null };
-  readonly setCursor: (cursor: CursorPosition | null) => void;
-}
-
-/** Keeps coordinate conversion and cursor publication together. */
-export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts): Readonly<{
-  getLocalPoint: (clientX: number, clientY: number) => LocalPoint;
-  screenToDocument: (point: LocalPoint) => LocalPoint;
-  updateCursor: (point: LocalPoint) => void;
-}> {
-  // `getLocalPoint` runs on every pointermove (often several times per event
-  // once cursor publication and tool handlers are counted), and each call used
-  // to force a layout read. The container's origin is cached instead, with
-  // three independent invalidations so it can never be meaningfully stale:
-  //  - a ResizeObserver on the container itself (panel dock, zen mode, window
-  //    chrome — every layout change that moves the canvas resizes its host),
-  //  - window `resize` and capture-phase `scroll` (an ancestor scrolling moves
-  //    the container without resizing it),
-  //  - a one-frame expiry, so the cache is a per-frame coalescer and nothing
-  //    more; anything the first two miss self-corrects on the next frame.
-  const containerOriginRef = useRef<{ left: number; top: number } | null>(null);
-  const observedContainerRef = useRef<HTMLElement | null>(null);
-  const containerObserverRef = useRef<ResizeObserver | null>(null);
-  const originExpiryFrameRef = useRef<number | null>(null);
-
-  const invalidateContainerOrigin = useCallback(() => {
-    containerOriginRef.current = null;
-
-    if (originExpiryFrameRef.current !== null) {
-      cancelAnimationFrame(originExpiryFrameRef.current);
-      originExpiryFrameRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    window.addEventListener('resize', invalidateContainerOrigin);
-    window.addEventListener('scroll', invalidateContainerOrigin, true);
-
-    return () => {
-      window.removeEventListener('resize', invalidateContainerOrigin);
-      window.removeEventListener('scroll', invalidateContainerOrigin, true);
-      containerObserverRef.current?.disconnect();
-      containerObserverRef.current = null;
-      observedContainerRef.current = null;
-      invalidateContainerOrigin();
-    };
-  }, [invalidateContainerOrigin]);
-
-  const containerOrigin = useCallback((): { left: number; top: number } | null => {
-    const container = ports.container.current;
-
-    if (!container) {
-      invalidateContainerOrigin();
-      return null;
-    }
-
-    if (observedContainerRef.current !== container) {
-      containerObserverRef.current?.disconnect();
-      containerObserverRef.current = typeof ResizeObserver === 'function'
-        ? new ResizeObserver(invalidateContainerOrigin)
-        : null;
-      containerObserverRef.current?.observe(container);
-      observedContainerRef.current = container;
-      invalidateContainerOrigin();
-    }
-
-    const cached = containerOriginRef.current;
-
-    if (cached) {
-      return cached;
-    }
-
-    const rect = container.getBoundingClientRect();
-    const origin = { left: rect.left, top: rect.top };
-    containerOriginRef.current = origin;
-    originExpiryFrameRef.current = requestAnimationFrame(() => {
-      originExpiryFrameRef.current = null;
-      containerOriginRef.current = null;
-    });
-
-    return origin;
-  }, [invalidateContainerOrigin, ports]);
-
-  const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
-    const origin = containerOrigin();
-    return origin ? { x: clientX - origin.left, y: clientY - origin.top } : { x: 0, y: 0 };
-  }, [containerOrigin]);
-
-  const screenToDocument = useCallback((point: LocalPoint): LocalPoint => ({
-    x: (point.x - ports.viewport.panX) / ports.viewport.zoom,
-    y: (point.y - ports.viewport.panY) / ports.viewport.zoom,
-  }), [ports]);
-
-  const updateCursor = useCallback((point: LocalPoint) => {
-    ports.brushCursor.current = point;
-    const documentSize = ports.documentSize;
-    if (!documentSize) {
-      if (ports.lastCursor.current !== null) {
-        ports.lastCursor.current = null;
-        ports.setCursor(null);
-      }
-      return;
-    }
-    const docPoint = screenToDocument(point);
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= documentSize.width || docPoint.y >= documentSize.height) {
-      if (ports.lastCursor.current !== null) {
-        ports.lastCursor.current = null;
-        ports.setCursor(null);
-      }
-      return;
-    }
-    const next = { x: Math.floor(docPoint.x), y: Math.floor(docPoint.y) };
-    if (!ports.lastCursor.current || ports.lastCursor.current.x !== next.x || ports.lastCursor.current.y !== next.y) {
-      ports.lastCursor.current = next;
-      ports.setCursor(next);
-    }
-  }, [ports, screenToDocument]);
-
-  return { getLocalPoint, screenToDocument, updateCursor };
-}
-
-export interface CanvasInteractionState {
-  readonly interaction: CanvasInteraction;
-  readonly setInteraction: Dispatch<SetStateAction<CanvasInteraction>>;
-  readonly guideDraft: GuideDragSession | null;
-  readonly setGuideDraft: Dispatch<SetStateAction<GuideDragSession | null>>;
-  readonly selectedGuideId: string | null;
-  readonly setSelectedGuideId: Dispatch<SetStateAction<string | null>>;
-  readonly isPanning: boolean;
-  readonly setIsPanning: Dispatch<SetStateAction<boolean>>;
-  readonly spacePanning: boolean;
-  readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
-  readonly cropHoverTarget: RectDragKind | null;
-  readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
-  readonly layerPicker: LayerPickerState | null;
-  readonly setLayerPicker: Dispatch<SetStateAction<LayerPickerState | null>>;
-  readonly interactionRef: MutableRefObject<CanvasInteraction>;
-  readonly panRef: MutableRefObject<PanState | null>;
-  readonly pinchRef: MutableRefObject<PinchGesture | null>;
-  readonly touchPointersRef: MutableRefObject<Map<number, LocalPoint>>;
-  readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
-  readonly strokeRef: MutableRefObject<StrokeSession | null>;
-  readonly quickMaskStrokeRef: MutableRefObject<QuickMaskStrokeSession | null>;
-  readonly cloneRef: MutableRefObject<CloneSession | null>;
-  readonly convolveRef: MutableRefObject<ConvolveSession | null>;
-  readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
-  readonly liquifyRef: MutableRefObject<LiquifySession | null>;
-  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
-  readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
-  readonly moveRef: MutableRefObject<MoveSession | null>;
-  readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
-  readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
-  readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
-  readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
-  readonly spacePressedRef: MutableRefObject<boolean>;
-  readonly wandPreviewSelection: Selection | null;
-  readonly setWandPreviewSelection: Dispatch<SetStateAction<Selection | null>>;
-}
-
-export function useCanvasInteractionState(): CanvasInteractionState {
-  const interactionRef = useRef<CanvasInteraction>(null);
-  const panRef = useRef<PanState | null>(null);
-  const pinchRef = useRef<PinchGesture | null>(null);
-  const touchPointersRef = useRef(new Map<number, LocalPoint>());
-  const touchGesturePointerIdsRef = useRef(new Set<number>());
-  const strokeRef = useRef<StrokeSession | null>(null);
-  const quickMaskStrokeRef = useRef<QuickMaskStrokeSession | null>(null);
-  const cloneRef = useRef<CloneSession | null>(null);
-  const convolveRef = useRef<ConvolveSession | null>(null);
-  const smudgeRef = useRef<SmudgeSession | null>(null);
-  const liquifyRef = useRef<LiquifySession | null>(null);
-  const cloneSourceRef = useRef<LocalPoint | null>(null);
-  const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
-  const moveRef = useRef<MoveSession | null>(null);
-  const guideDragRef = useRef<GuideDragSession | null>(null);
-  const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
-  const brushCursorRef = useRef<LocalPoint | null>(null);
-  const lastCursorRef = useRef<CursorPosition | null>(null);
-  const spacePressedRef = useRef(false);
-  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
-  const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
-  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  const [isPanning, setIsPanning] = useState(false);
-  const [spacePanning, setSpacePanning] = useState(false);
-  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
-  const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
-  const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);
-  interactionRef.current = interaction;
-
-  return {
-    brushCursorRef,
-    cloneAlignedOffsetRef,
-    cloneRef,
-    convolveRef,
-    cloneSourceRef,
-    commitCropRef,
-    cropHoverTarget,
-    guideDraft,
-    guideDragRef,
-    interaction,
-    interactionRef,
-    isPanning,
-    lastCursorRef,
-    layerPicker,
-    liquifyRef,
-    moveRef,
-    panRef,
-    pinchRef,
-    quickMaskStrokeRef,
-    selectedGuideId,
-    setCropHoverTarget,
-    setGuideDraft,
-    setInteraction,
-    setIsPanning,
-    setLayerPicker,
-    setSelectedGuideId,
-    setSpacePanning,
-    setWandPreviewSelection,
-    spacePanning,
-    spacePressedRef,
-    smudgeRef,
-    strokeRef,
-    touchGesturePointerIdsRef,
-    touchPointersRef,
-    wandPreviewSelection,
-  };
-}
-
 export interface CanvasInteractionPorts {
   readonly state: CanvasInteractionState;
   readonly containerRef: MutableRefObject<HTMLElement | null>;
@@ -1415,6 +1114,15 @@ interface CachedWandPreview {
   readonly key: string;
   readonly selection: Selection;
 }
+
+/**
+ * The three input sub-hooks are leaf modules (SHAPE2 lane B): the keyboard and
+ * paste listeners, the coordinate cache, and the ref belt. `useCanvasInteractionState`
+ * and its type are re-exported here under the names `CanvasView.tsx` has always
+ * imported from this file, so the coordinator stays the one import site for the
+ * whole interaction surface.
+ */
+export { useCanvasInteractionState, type CanvasInteractionState };
 
 // ── 5. Tool geometry and pixel helpers ───────────────────────────────────────
 

@@ -41,7 +41,10 @@ const machineDefinitionBoundaries: Readonly<Record<MachineName, string>> = {
   Clone: 'const convolveSessionMachine',
   Convolve: 'const smudgeSessionMachine',
   Smudge: 'const liquifySessionMachine',
-  Liquify: 'export interface CanvasKeyboardInteractionPorts',
+  // §4's three input sub-hooks became leaf modules (SHAPE2 lane B), so the
+  // first declaration after the last machine is now the coordinator's own
+  // ports contract.
+  Liquify: 'export interface CanvasInteractionPorts',
 };
 
 function sliceRequired(haystack: string, start: string, end: string): string {
