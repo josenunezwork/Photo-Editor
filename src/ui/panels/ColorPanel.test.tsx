@@ -645,15 +645,20 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     renderPanel();
 
     const rail = screen.getByRole('slider', { name: /^Set hue\./ });
-    const thumb = rail.querySelector('span');
+    const band = rail.querySelector('span');
+    const thumb = rail.querySelectorAll('span')[1];
 
-    expect(rail.className).toContain('[@media(pointer:coarse)]:h-6');
+    expect(band?.className).toContain('[@media(pointer:coarse)]:h-6');
     // A 24px rail under a 16px thumb is a target that cannot be seen to move.
     expect(thumb?.className).toContain('[@media(pointer:coarse)]:h-7');
     expect(thumb?.className).toContain('[@media(pointer:coarse)]:w-2');
-    // The fine-pointer rail is deliberately unchanged: 12px in a 288px dock is the desktop
-    // density the picker above it was designed at.
-    expect(rail.className).toContain('h-3');
+    // UX9 G4 class 6: the rail's own box is the target, and 12px failed the 24px floor on a fine
+    // pointer. The button takes the floor; the band inside it keeps 12px, which in a 288px dock is
+    // the desktop density the picker above it was designed at. Coarse renders as it shipped: a
+    // 24px box whose band fills it.
+    expect(rail.className).toContain('h-6');
+    expect(rail.className).not.toContain('h-3 ');
+    expect(band?.className).toContain('h-3');
     expect(thumb?.className).toContain('h-4');
     expect(thumb?.className).toContain('w-1.5');
   });

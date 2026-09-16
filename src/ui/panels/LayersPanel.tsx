@@ -265,7 +265,10 @@ function contextMenuItems(
     && document.layers.some((candidate) => candidate.id === layer.parentId && candidate.type === 'group'),
   );
   const batchSelection = selected && selectedLayerCount > 1;
-  const selectedLayerCountLabel = selectedLayerCount.toString() + ' Selected Layers';
+  // `countNoun`, not a bare plural: every caller below is behind `batchSelection`, which is
+  // already `> 1`, but a raw `n + ' Selected Layers'` is one guard away from reading
+  // "1 Selected Layers" and the copy rule counts it as the defect it is.
+  const selectedLayerCountLabel = countNoun(selectedLayerCount, 'Selected Layer');
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename' },
@@ -1077,7 +1080,7 @@ export function LayersPanel() {
     const clippingReleaseNote = clippingReleaseNoteForRemoval(document, affectedIds);
     return {
       ...summary,
-      body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
+      body: 'Delete ' + countNoun(selectedLayerIds.length, 'selected layer')
         + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
         + '?' + (clippingReleaseNote ? ' ' + clippingReleaseNote : '')
         + ' This can be undone from History.',
@@ -2571,11 +2574,20 @@ function LayerRow({
                     </span>
                   </Tooltip>
                 ) : null}
+                {/*
+                  UX9 G4 class 2: the collapse chevron shipped 20x20, under the 24px target floor,
+                  and the census counted it `unspaced` on every desktop context. 24 is the floor it
+                  takes; 44 is not available here, because the chevron sits inside the name cell of
+                  a 288px dock and a 44px square would spend a quarter of the row's name width on a
+                  coarse pointer. The whole 48px row is already the touch target that selects the
+                  layer, and the chevron only toggles the group's disclosure.
+                */}
                 {layer.type === 'group' && !forceExpanded ? (
                   <Tooltip content={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'} side="left">
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}
-                      className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      // UX9 G4 class 2: 20x20 -> 24. See the note above this Tooltip.
+                      className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={(event) => {
                         event.stopPropagation();
                         onToggleCollapse();
@@ -2591,7 +2603,13 @@ function LayerRow({
                   <button
                     aria-current={active ? 'true' : undefined}
                     className={clsx(
-                      'focus-ring min-w-0 flex-1 truncate rounded px-1 text-left text-[12px] font-medium',
+                      // UX9 G4 class 1: the name button is the largest target class in the census
+                      // (7 rows x 3 surfaces per context) and it measured 16px tall — the text's own
+                      // line box. `min-h-6`/`leading-6` give it the 24px floor without a wrapper:
+                      // `truncate` needs the block box it already has, so the line box grows instead
+                      // of the button gaining a flex centre. The row's `min-h-[48px]` still holds; the
+                      // name line goes 20 -> 24, which is the row's only change.
+                      'focus-ring min-h-6 min-w-0 flex-1 truncate rounded px-1 text-left text-[12px] font-medium leading-6',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
                     )}
                     onClick={(event) => {

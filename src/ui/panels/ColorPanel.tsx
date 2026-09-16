@@ -1125,7 +1125,13 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           aria-valuemin={0}
           aria-valuenow={hue}
           aria-valuetext={hue.toString() + ' degrees'}
-          className="focus-ring relative mt-2 h-3 w-full cursor-ew-resize rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] touch-none [@media(pointer:coarse)]:h-6"
+          // UX9 G4 class 6: the rail measured 161x12 on a fine pointer, under the 24px target
+          // floor. The button is now a 24px hit box and the painted band is an inner span, so the
+          // visible rail keeps its 12px desktop density inside a target that clears the floor. On
+          // a coarse pointer the box is still 24 and the band fills it, which is byte-identical to
+          // what shipped — the coarse tier already cleared the floor and raising it further would
+          // push the panel's lower controls toward the fold.
+          className="focus-ring relative mt-2 flex h-6 w-full cursor-ew-resize items-center touch-none"
           onKeyDown={adjustHueWithKeyboard}
           onPointerDown={beginHueDrag}
           onPointerMove={updateCapturedHueDrag}
@@ -1133,6 +1139,10 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           role="slider"
           type="button"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none h-3 w-full rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] [@media(pointer:coarse)]:h-6"
+          />
           {/* The rail is the only keyboard-free way to set hue, and it shipped 161x12 on the
               1024 touch tablet — the 44px coarse floor this file already honours for the saved
               swatch's delete badge never reached it. The fine-pointer path is byte-identical;
