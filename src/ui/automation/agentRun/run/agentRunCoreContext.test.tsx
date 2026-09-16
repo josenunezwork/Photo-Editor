@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunFocusTarget } from '@/ui/automation/agentRun/AgentRunWorkspace';
 import {
@@ -49,9 +49,16 @@ describe('useAgentRunCore', () => {
   });
 
   it('fails closed outside the Agent Run workspace', () => {
-    expect(() => renderHook(() => useAgentRunCore())).toThrow(
-      'useAgentRunCore must be used inside the Agent Run workspace.',
-    );
+    // React logs every throw it catches during render; this case throws on
+    // purpose, so the expected failure does not read as a real one in the run.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(() => renderHook(() => useAgentRunCore())).toThrow(
+        'useAgentRunCore must be used inside the Agent Run workspace.',
+      );
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('delivers a fresh value on every publish rather than capturing the first', () => {
