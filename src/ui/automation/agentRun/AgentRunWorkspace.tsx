@@ -560,7 +560,6 @@ import {
   truncateAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
 } from '@/lib/automation/agent/run/agentRunRewindLedger';
-// IMP15 lane F
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   MAX_AGENT_RUN_PROCEDURE_LEDGER_ENTRIES,
@@ -751,7 +750,7 @@ export function AgentRunWorkspace({
    * IMP30 lane A — how this workspace is framed by whatever hosts it.
    *
    * `boxed` is the historical inset card: its own border, corner radius, and
-   * 8 px padding, because it used to sit inside another panel's body.
+   * 8 px padding, for a workspace hosted inside another panel's body.
    * `workspace` is the dedicated full-height agent column, where that frame
    * would be a second border drawn just inside the column's own — so the root
    * goes flush and each region supplies its own 16 px padding instead.
@@ -1118,6 +1117,10 @@ export function AgentRunWorkspace({
   const [stage, setStageState] = useState<AgentRunStage>('idle');
   /** Mirror for callbacks that must read the live stage outside render. */
   const stageRef = useRef<AgentRunStage>('idle');
+  /**
+   * Stable `useCallback([])` identity over a ref plus a state setter; still
+   * listed in every dependency array below so exhaustive-deps stays satisfiable.
+   */
   const setStage = useCallback((next: AgentRunStage) => {
     // ADR 0046: arming acknowledges spending a stored browser-provider key on
     // one run only. A terminal transition withdraws that acknowledgement so a
@@ -1354,7 +1357,8 @@ export function AgentRunWorkspace({
   const planUnservedClausesRef = useRef<readonly { text: string; reason: string }[] | null>(null);
   // ADR 0034: index-aligned shipped-preset resolutions for the currently proposed plan (null
   // for steps that named no preset). Feeds the plan card's concrete-value rows and the drift
-  // matcher's act pinning; run-scoped, replaced wholesale on each plan proposal.
+  // matcher's act pinning; replaced wholesale on each plan proposal, and cleared wherever the
+  // run record is — a later run's plan must never be pinned to another run's shipped values.
   const planPresetResolutionsRef = useRef<readonly (AgentPresetPlanResolutionV1 | null)[]>([]);
   /**
    * ADR 0024 amendment follow-up: the remainder, RUN-scoped for the receipt.
@@ -1362,7 +1366,8 @@ export function AgentRunWorkspace({
    * per-turn ref above is nulled by every later turn, so the durable record
    * needs this sticky copy: set when a partitioned plan turn arrives, cleared
    * wherever the run's journal record is cleared. State, not only a ref,
-   * because the receipt memo and the history append depend on it.
+   * because the receipt memo and the history append depend on it. Cleared
+   * wherever the run record is: the remainder is cleared with it.
    */
   const [runUnservedClauses, setRunUnservedClauses] = useState<
     readonly { text: string; reason: string }[] | null
@@ -1470,7 +1475,12 @@ export function AgentRunWorkspace({
     generation: number;
   }> | null>(null);
   const proposalPreviewOperationGenerationRef = useRef(0);
-  /** Per-run telemetry recorder (ADR-neutral: counters and latency only). */
+  /**
+   * Per-run telemetry recorder (ADR-neutral: counters and latency only). Across
+   * all three provider transports it observes only that a request is in flight
+   * and how long it took — never request or response content — and a failed or
+   * aborted dispatch records no latency sample.
+   */
   const telemetryRef = useRef<AgentRunTelemetryRecorder | null>(null);
   /** One history append per run key; failures never affect the run. */
   const historyPersistRef = useRef<{
@@ -2108,6 +2118,11 @@ export function AgentRunWorkspace({
    * offer, and the last shortfall all belong to one run identity; a refund
    * granted in one run must never be spendable in the next.
    */
+  /**
+   * Drops the repair attempt ledger, the pending offer and the last shortfall.
+   * Refunds are run-scoped (ADR 0026), so nothing here may survive into a
+   * different run: every run-identity clear in this file calls it for that.
+   */
   const resetRepairState = useCallback(() => {
     repairLedgerRef.current?.reset();
     commitRepairOffer(null);
@@ -2486,13 +2501,9 @@ export function AgentRunWorkspace({
       localReviewRecoveryRef.current = null;
       rejectedProposalRef.current = null;
       resultEligibilityRef.current = null;
-      // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-      // ADR 0026: run identity cleared — drop the repair attempt ledger,
-      // the pending offer, and the last shortfall. Refunds are run-scoped,
-      // so they must never survive into a different run.
       resetRepairState();
       // ADR 0046: run identity cleared — the key authorization dies with it.
       // Revoking rather than merely dropping the reference means a binding some
@@ -2951,10 +2962,7 @@ export function AgentRunWorkspace({
     checkpointEpochRef.current += 1;
     journalRef.current = [];
     cumulativeRawJournalRef.current = [];
-    // ADR 0024 amendment: the run record is cleared, so its remainder is too.
     setRunUnservedClauses(null);
-    // ADR 0034: the run record is cleared, so its preset resolutions are too —
-    // a later run's plan must never be pinned to another run's shipped values.
     planPresetResolutionsRef.current = [];
     // CR3c: and so is any strength released on that run's plan card. The token
     // would refuse at consume anyway — it is sealed to the exact document
@@ -2972,12 +2980,8 @@ export function AgentRunWorkspace({
     rendererRecoveryRequiredRef.current = false;
     setRendererRecoveryRequired(false);
     mutationsRef.current = 0;
-    // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
     acceptedMutationLedgerRef.current = EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
     setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-    // ADR 0026: run identity cleared — drop the repair attempt ledger,
-    // the pending offer, and the last shortfall. Refunds are run-scoped,
-    // so they must never survive into a different run.
     resetRepairState();
     invalidatePreviewAuthority();
     setResultConversation(null);
@@ -3367,8 +3371,6 @@ export function AgentRunWorkspace({
       invalidatePreviewAuthority,
       planPreviewConsentIsLive,
       segmentPreviewConsentIsLive,
-      // `setStage` is a useCallback([]) identity over a ref and state setter;
-      // exhaustive-deps needs the stable local callback listed explicitly.
       setStage,
       visuals,
     ],
@@ -4548,9 +4550,7 @@ export function AgentRunWorkspace({
         checkpointEpochRef.current += 1;
         journalRef.current = [];
         cumulativeRawJournalRef.current = [];
-        // ADR 0024 amendment: the run record is cleared, so its remainder is too.
         setRunUnservedClauses(null);
-        // ADR 0034: preset resolutions are part of the run record too.
         planPresetResolutionsRef.current = [];
         persistedCheckpointJournalRef.current = [];
         setContinuationSeed(null);
@@ -4585,9 +4585,6 @@ export function AgentRunWorkspace({
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-      // ADR 0026: run identity cleared — drop the repair attempt ledger,
-      // the pending offer, and the last shortfall. Refunds are run-scoped,
-      // so they must never survive into a different run.
       resetRepairState();
       // A freshly minted run identity gets fresh telemetry (counters and
       // provider latency only — never text) and a fresh history-append key.
@@ -5336,8 +5333,6 @@ export function AgentRunWorkspace({
           // identical degradation to an absent companion.
           const browser = runBrowserTransportRef.current;
           lastProviderDispatchStartedAtRef.current = Date.now();
-          // Telemetry observes only that a provider request is in flight and
-          // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
             response = autopilotActive ? await requestAutopilot(() => {
@@ -5349,7 +5344,6 @@ export function AgentRunWorkspace({
             });
             telemetryRef.current?.providerRequestSettled();
           } catch (error) {
-            // A failed or aborted dispatch records no latency sample.
             telemetryRef.current?.providerRequestAbandoned();
             throw error;
           }
@@ -5368,8 +5362,6 @@ export function AgentRunWorkspace({
           if (hosted === null)
             throw new AgentCompanionFailureError('companion-unavailable');
           lastProviderDispatchStartedAtRef.current = Date.now();
-          // Telemetry observes only that a provider request is in flight and
-          // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
             response = autopilotActive ? await requestAutopilot(() => {
@@ -5381,7 +5373,6 @@ export function AgentRunWorkspace({
             });
             telemetryRef.current?.providerRequestSettled();
           } catch (error) {
-            // A failed or aborted dispatch records no latency sample.
             telemetryRef.current?.providerRequestAbandoned();
             throw error;
           }
@@ -5391,8 +5382,6 @@ export function AgentRunWorkspace({
             throw new Error('local-ai-companion-disabled');
           const companion = await loadCompanion();
           lastProviderDispatchStartedAtRef.current = Date.now();
-          // Telemetry observes only that a provider request is in flight and
-          // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
             response = autopilotActive ? await requestAutopilot(() => companion.requestAutopilotAgentCompanionTurn(parsedOutgoingRequest, { signal: controller.signal })) : await companion.requestAgentCompanionTurn(parsedOutgoingRequest, {
@@ -5422,7 +5411,6 @@ export function AgentRunWorkspace({
             });
             telemetryRef.current?.providerRequestSettled();
           } catch (error) {
-            // A failed or aborted dispatch records no latency sample.
             telemetryRef.current?.providerRequestAbandoned();
             throw error;
           } finally {
@@ -6336,9 +6324,7 @@ export function AgentRunWorkspace({
             checkpointEpochRef.current += 1;
             journalRef.current = [];
             cumulativeRawJournalRef.current = [];
-            // ADR 0024 amendment: the run record is cleared, so its remainder is too.
             setRunUnservedClauses(null);
-            // ADR 0034: preset resolutions are part of the run record too.
             planPresetResolutionsRef.current = [];
             readResultsRef.current = Object.freeze([]);
             clearModelFeedbackState();
@@ -6348,13 +6334,9 @@ export function AgentRunWorkspace({
             rejectedProposalRef.current = null;
             resultEligibilityRef.current = null;
             mutationsRef.current = 0;
-            // IMP15 lane F: run identity cleared — drop the ledger.
             acceptedMutationLedgerRef.current =
               EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
             setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-            // ADR 0026: run identity cleared — drop the repair attempt ledger,
-            // the pending offer, and the last shortfall. Refunds are run-scoped,
-            // so they must never survive into a different run.
             resetRepairState();
             pauseRequestedRef.current = false;
             setResultConversation(null);
@@ -8815,10 +8797,7 @@ export function AgentRunWorkspace({
     checkpointEpochRef.current += 1;
     journalRef.current = [];
     cumulativeRawJournalRef.current = [];
-    // ADR 0024 amendment: the run record is cleared, so its remainder is too.
     setRunUnservedClauses(null);
-    // ADR 0034: the run record is cleared, so its preset resolutions are too —
-    // a later run's plan must never be pinned to another run's shipped values.
     planPresetResolutionsRef.current = [];
     readResultsRef.current = Object.freeze([]);
     clearModelFeedbackState();
@@ -8830,12 +8809,8 @@ export function AgentRunWorkspace({
     rendererRecoveryRequiredRef.current = false;
     setRendererRecoveryRequired(false);
     mutationsRef.current = 0;
-    // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
     acceptedMutationLedgerRef.current = EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
     setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-    // ADR 0026: run identity cleared — drop the repair attempt ledger,
-    // the pending offer, and the last shortfall. Refunds are run-scoped,
-    // so they must never survive into a different run.
     resetRepairState();
     pauseRequestedRef.current = false;
     stopRequestedRef.current = false;
@@ -8882,9 +8857,7 @@ export function AgentRunWorkspace({
       checkpointEpochRef.current += 1;
       journalRef.current = [];
       cumulativeRawJournalRef.current = [];
-      // ADR 0024 amendment: the run record is cleared, so its remainder is too.
       setRunUnservedClauses(null);
-      // ADR 0034: preset resolutions are part of the run record too.
       planPresetResolutionsRef.current = [];
       readResultsRef.current = Object.freeze([]);
       clearModelFeedbackState();
@@ -8896,13 +8869,9 @@ export function AgentRunWorkspace({
       rendererRecoveryRequiredRef.current = false;
       setRendererRecoveryRequired(false);
       mutationsRef.current = 0;
-      // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-      // ADR 0026: run identity cleared — drop the repair attempt ledger,
-      // the pending offer, and the last shortfall. Refunds are run-scoped,
-      // so they must never survive into a different run.
       resetRepairState();
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
@@ -9282,16 +9251,17 @@ export function AgentRunWorkspace({
   /**
    * ADR 0062 (AX25 handoff H3) — the opt-in's two gate props, recomputed
    * pre-approval from the pending proposal so a destructive or external
-   * command never sees the control even by mistake. `deferredToMilestone`
-   * here is a conservative read of the trust dial rather than the turn
-   * loop's fully composed value (ADR 0013 plan relief, ADR 0014 policy, and
-   * the proposal's own operation class all narrow it further inside the
-   * loop) — safe because it can only ever be too cautious: a checked box
-   * whose later, more precise evaluation turns out to be milestone-deferred
-   * still refuses to mint a grant (`proposalConsumesMutationV1` /
-   * `responseExpectation` gate the actual mint), and a consumed grant that
-   * somehow reached a milestone-deferred outcome would read
-   * `posture-mismatch` and fall through to the unaffected offer.
+   * command never sees the control even by mistake.
+   *
+   * `deferredToMilestone` here reads the trust dial alone. The run loop narrows
+   * it further (ADR 0013 plan relief, ADR 0014 policy, the proposal's own
+   * operation class), so this read can only ever be too cautious, never too
+   * permissive.
+   *
+   * Being too cautious is safe. A box checked under the coarse read still
+   * cannot mint a grant — `proposalConsumesMutationV1` / `responseExpectation`
+   * gate the mint — and a grant that somehow reached a milestone-deferred
+   * outcome reads `posture-mismatch` and falls through to the unaffected offer.
    */
   const preauthorizeRepairDeferredToMilestone =
     trustDialModeRef.current === 'review-at-milestones';
@@ -9445,22 +9415,16 @@ export function AgentRunWorkspace({
       checkpointEpochRef.current += 1;
       journalRef.current = [];
       cumulativeRawJournalRef.current = [];
-      // ADR 0024 amendment: the run record is cleared, so its remainder is too.
       setRunUnservedClauses(null);
-      // ADR 0034: preset resolutions are part of the run record too.
       planPresetResolutionsRef.current = [];
       rejectedProposalRef.current = null;
       resultEligibilityRef.current = null;
       rendererRecoveryRequiredRef.current = false;
       setRendererRecoveryRequired(false);
       mutationsRef.current = 0;
-      // IMP15 lane F: run identity cleared — drop the accepted-mutation ledger.
       acceptedMutationLedgerRef.current =
         EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
       setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-      // ADR 0026: run identity cleared — drop the repair attempt ledger,
-      // the pending offer, and the last shortfall. Refunds are run-scoped,
-      // so they must never survive into a different run.
       resetRepairState();
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
@@ -9830,7 +9794,6 @@ export function AgentRunWorkspace({
     // CR4-mount: the two Instant dependencies moved inside
     // `settleInstantWindowKept`, whose own identity now stands for both.
     settleInstantWindowKept,
-    // `setStage` is a useCallback([]) identity over a ref and state setter.
     setStage,
   ]);
 
@@ -9887,7 +9850,6 @@ export function AgentRunWorkspace({
     addTimeline,
     commitRepairOffer,
     detachRunAuthority,
-    // `setStage` is a useCallback([]) identity over a ref and state setter.
     setStage,
   ]);
 
@@ -10034,7 +9996,6 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority,
     recordProvenRepairRevert,
     restoreRepairPlanCursor,
-    // `setStage` is a useCallback([]) identity over a ref and state setter.
     setStage,
   ]);
 
@@ -11905,9 +11866,7 @@ export function AgentRunWorkspace({
           checkpointEpochRef.current += 1;
           journalRef.current = [];
           cumulativeRawJournalRef.current = [];
-          // ADR 0024 amendment: the run record is cleared, so its remainder is too.
           setRunUnservedClauses(null);
-          // ADR 0034: preset resolutions are part of the run record too.
           planPresetResolutionsRef.current = [];
           // IMP15 lane F: hydration restores redacted counters only; the
           // accepted-mutation ledger stays empty so a resumed run can never
@@ -11915,9 +11874,6 @@ export function AgentRunWorkspace({
           acceptedMutationLedgerRef.current =
             EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
           setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-          // ADR 0026: run identity cleared — drop the repair attempt ledger,
-          // the pending offer, and the last shortfall. Refunds are run-scoped,
-          // so they must never survive into a different run.
           resetRepairState();
           setTurns(loaded.run.checkpoint.counters.turns);
           const mutationAccounting =
@@ -11963,7 +11919,6 @@ export function AgentRunWorkspace({
     resetRepairState,
     resolvePendingProposalReview,
     restoreParkedGoalDraft,
-    // `setStage` is a useCallback([]) identity over a ref and state setter.
     setStage,
   ]);
 
@@ -12106,12 +12061,12 @@ export function AgentRunWorkspace({
       }
     }
   }, [currentDocument, fullRawJournal]);
-  // IMP18 lane D — restore the offer after a workspace remount (the Automation
+  // IMP18 lane D — restores the offer after a workspace remount. The Automation
   // panel defaults to collapsed and unmounts its children, which is what
-  // actually destroys a rollback offer today). The persisted ledger proves
-  // itself against the live document; a foreign page session, a different
-  // document, a different generation, or commands History would no longer undo
-  // all refuse. Nothing here presses anything.
+  // destroys a live offer. The persisted ledger proves itself against the live
+  // document: a foreign page session, a different document, a different
+  // generation, or commands History would no longer undo all refuse. Nothing
+  // here presses anything.
   useEffect(() => {
     let cancelled = false;
     const store = historyStore ?? defaultAgentRunHistoryStore();
@@ -12339,7 +12294,6 @@ export function AgentRunWorkspace({
       commitDeferredResults,
       detachRunAuthority,
       historyStore,
-      // `setStage` is a useCallback([]) identity over a ref and state setter.
       setStage,
       stage,
     ],
