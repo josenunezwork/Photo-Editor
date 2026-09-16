@@ -94,3 +94,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0085 | [Explicit Bounded Manual Demonstration](0085-creative-partner-manual-demonstration.md) |
 | 0086 | [Namespaced Process Coordination](0086-namespaced-process-coordination.md) |
 | 0087 | [Autopilot Task Grants and Editable-Copy Output](0087-agent-autopilot-task.md) |
+| 0088 | [One Agent Surface: Consent Rungs Inside a Single Run](0088-one-agent-surface.md) |
