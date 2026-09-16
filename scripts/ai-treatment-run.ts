@@ -418,6 +418,11 @@ export interface ViteStartupOptions {
   forceKillWaitMs?: number;
 }
 
+/** Terminal styling stripped, so a match reads what was printed, not how. */
+// eslint-disable-next-line no-control-regex -- ANSI escapes are control characters by definition.
+const ANSI_ESCAPE = /\u001B\[[0-9;]*[A-Za-z]/g;
+export function plainText(text: string): string { return text.replace(ANSI_ESCAPE, ''); }
+
 export async function startViteOnPort(port: number, options: ViteStartupOptions = {}): Promise<{ child: ViteStartupChild; url: string }> {
   const url = 'http://127.0.0.1:' + port.toString() + '/';
   const child = options.spawn?.() ?? spawn('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', port.toString(), '--strictPort'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -459,7 +464,11 @@ export async function startViteOnPort(port: number, options: ViteStartupOptions 
     };
     const fail = (message: string) => settleFailure(message, true);
     const ready = () => { if (settled) return; settled = true; cleanupStartup(); resolveReady(); };
-    const onData = (chunk: Buffer) => { output += chunk.toString(); if (output.includes(url)) ready(); };
+    // Vite's banner is colourized whenever `CI` is set, even on a pipe, and the
+    // escape codes land *inside* the URL ("…:\u001b[1m5173\u001b[22m/"), so a raw
+    // substring match never sees the port the server just claimed and the wait
+    // runs out its whole budget. Match the styling-free text instead.
+    const onData = (chunk: Buffer) => { output += plainText(chunk.toString()); if (output.includes(url)) ready(); };
     const onExit = () => fail('GIMPshop dev server exited before it claimed its strict loopback port.');
     const onError = () => settleFailure('Could not spawn the GIMPshop dev server.', false);
     const startupBudgetMs = options.startupTimeoutMs ?? runnerStartupBudgetMs();

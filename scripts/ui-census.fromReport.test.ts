@@ -5,7 +5,7 @@
  * what a tour on that platform would have produced, and that it refuses the two ways it could lie.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -76,12 +76,15 @@ describe('ui-census --from-report', () => {
     const reportPath = resolve(dir, 'self.json');
     writeFileSync(reportPath, JSON.stringify(report({ platform: process.platform })));
     const committed = resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`);
-    const before = readFileSync(committed, 'utf8');
+    // A platform whose baseline has not been cut yet (Linux, until CI's census step runs) must
+    // still refuse — and must not conjure the missing baseline into existence.
+    const before = existsSync(committed) ? readFileSync(committed, 'utf8') : null;
     const result = run(['--from-report', reportPath, '--update'], dir);
     expect(result.code).toBe(1);
     expect(result.out).toContain('nothing was toured');
     // The point of the refusal is the file on disk, not the message: assert it was not touched.
-    expect(readFileSync(committed, 'utf8')).toBe(before);
+    if (before === null) expect(existsSync(committed)).toBe(false);
+    else expect(readFileSync(committed, 'utf8')).toBe(before);
   });
 
   it('refuses a report with no platform, and refuses to compare instead of write', () => {
