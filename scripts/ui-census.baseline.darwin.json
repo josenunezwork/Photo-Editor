@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-09-15T23:24:28.419Z",
-  "commit": "80b1eb9a442f19a19e2d2c0b229868a9601f02ad",
+  "generatedAt": "2026-09-16T04:06:56.105Z",
+  "commit": "44828e336dfc0b6ef83d211cf0bc343dc1c982b4",
   "platform": "darwin",
   "contexts": {
     "desk1440": {
@@ -637,10 +637,8 @@
           "unnamed": 0,
           "titleOnly": 0,
           "errors": 0,
-          "overlaps": 1,
-          "collisions": [
-            "bar×viewBar"
-          ],
+          "overlaps": 0,
+          "collisions": [],
           "hOverflow": 0,
           "viewBarOneRow": true
         },
@@ -699,10 +697,8 @@
           "unnamed": 0,
           "titleOnly": 0,
           "errors": 0,
-          "overlaps": 1,
-          "collisions": [
-            "bar×viewBar"
-          ],
+          "overlaps": 0,
+          "collisions": [],
           "hOverflow": 0,
           "viewBarOneRow": true
         },
@@ -716,10 +712,8 @@
           "unnamed": 0,
           "titleOnly": 0,
           "errors": 0,
-          "overlaps": 1,
-          "collisions": [
-            "bar×viewBar"
-          ],
+          "overlaps": 0,
+          "collisions": [],
           "hOverflow": 0,
           "viewBarOneRow": true
         },
@@ -733,10 +727,8 @@
           "unnamed": 0,
           "titleOnly": 0,
           "errors": 0,
-          "overlaps": 1,
-          "collisions": [
-            "bar×viewBar"
-          ],
+          "overlaps": 0,
+          "collisions": [],
           "hOverflow": 0,
           "viewBarOneRow": true
         },
@@ -750,10 +742,8 @@
           "unnamed": 0,
           "titleOnly": 0,
           "errors": 0,
-          "overlaps": 1,
-          "collisions": [
-            "bar×viewBar"
-          ],
+          "overlaps": 0,
+          "collisions": [],
           "hOverflow": 0,
           "viewBarOneRow": true
         },
@@ -767,10 +757,8 @@
           "unnamed": 0,
           "titleOnly": 0,
           "errors": 0,
-          "overlaps": 1,
-          "collisions": [
-            "bar×viewBar"
-          ],
+          "overlaps": 0,
+          "collisions": [],
           "hOverflow": 0,
           "viewBarOneRow": true
         },
