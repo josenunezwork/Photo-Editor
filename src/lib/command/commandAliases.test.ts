@@ -498,7 +498,7 @@ describe('whole-layer algorithm op aliases', () => {
   const titlesFor = (q: string) => rankPaletteCommands(commands, q).map((m) => m.command.title);
 
   it('curates aliases for every new op', () => {
-    for (const t of ops) expect(commandAliasKeywords(t)).toBeDefined();
+    for (const t of ops) expect(commandAliasKeywords(t)?.trim(), `${t} has curated aliases`).toBeTruthy();
   });
 
   it('surfaces ops by intent words', () => {
