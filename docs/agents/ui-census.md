@@ -53,6 +53,26 @@ Plus, per context: each menu's `scrollHeight`, each dialog's initial-focus class
 `viewBarOneRow` boolean — the view bar is one row (`clientHeight < 60`) **and** its first control
 starts inside `#canvas-workspace`. That boolean is round 7's second regression reduced to a gate.
 
+### Which tablist the panel tour walks
+
+The panel surfaces (`panel.*`, `proPanel.*`) come from the **dock's** tab strip and no other: the
+loop is scoped to `#editor-panel-dock [role="tablist"] [role="tab"]`. The document is full of other
+tablists — the document tab strip (`src/ui/layout/DocumentTabStrip.tsx:224`), Ask, the Agent Run
+header — and an unscoped locator latches onto whichever is first in the document. Before UX9 it did:
+every context reported a `panel.layered-sample-project` surface, which was the *open project's
+document tab*, and the Pro workspace reported only that, never a Pro panel.
+
+At ≤ 699 px the dock is not in the layout at all. It lives inside `NarrowPanelDockSheet`
+(`src/ui/layout/AppShell.tsx:1525-1733`), `pointer-events-none invisible` until the
+**Open Inspector drawer** trigger (`AppShell.tsx:1752-1786`,
+`data-narrow-panel-sheet-trigger="true"`) opens it. So at `phone375` the tour clicks that trigger,
+waits for `[data-narrow-panel-sheet="open"]`, scopes the tab loop to the open drawer, then closes
+the drawer (close button, then Escape) and **asserts it is closed** before the rest of the tour —
+nothing after the panels may be measured through a modal drawer. The drawer's own rect is recorded
+as `editor.narrowPanelSheet.sheet {l,t,r,b}`, a diagnostic, not a gated counter. Until UX9 the tour
+clicked the invisible tabs anyway and `phone375` recorded four `click-failed` panels: the phone's
+entire inspector was uncensused.
+
 The full report keeps far more than the gate compares: every rect, label, colour pair, type-scale
 histogram, live region, scroller, disabled control and its reason, tool-rail fold, tool-options
 overflow per tool, dialog geometry, and a coarse-pointer (44 px) floor census for dialog actions,
@@ -106,9 +126,24 @@ To bootstrap the Linux baseline:
 
 1. Let CI run the step once. Download the `browser-canary-diagnostics` artifact and take
    `ui-census/report.json` from it.
-2. Either run `npm run ui:census:update` on a Linux checkout at the same commit, or derive
-   `scripts/ui-census.baseline.linux.json` from that report — the baseline is the report reduced to
-   its counters, so the two agree by construction.
+2. Either run `npm run ui:census:update` on a Linux checkout at the same commit, or derive the
+   baseline from that report offline — the baseline is the report reduced to its counters, so the
+   two agree by construction:
+
+   ```bash
+   node scripts/ui-census.mjs --from-report path/to/ui-census/report.json --update
+   ```
+
+   `--from-report` tours nothing. It takes the **platform and the commit from the report**, so a
+   Linux artifact writes `scripts/ui-census.baseline.linux.json` from a macOS desk. Two refusals
+   keep it honest: a report that does not carry all five contexts is rejected (a `--contexts`
+   subset would write a partial baseline that reads as a clean bill of health), and it refuses to
+   write the running platform's own committed baseline, so nobody launders an untoured darwin
+   report back over `ui-census.baseline.darwin.json`. `--out-baseline <path>` writes elsewhere,
+   which is how the flag is tested without touching `scripts/`.
+
+   Step 1 only yields a report once CI's build-and-test job actually reaches the census step; it had
+   been stopping earlier, at the audit step, until UX9 fixed it (spec G5).
 3. Commit it with the commit hash it was generated at, and CI gates from then on.
 
 ## Standing debt

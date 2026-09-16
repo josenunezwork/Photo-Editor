@@ -113,6 +113,8 @@ function parseArgs(argv) {
     out: '.artifacts/ui-census',
     contexts: Object.keys(CONTEXTS),
     shots: 'all',
+    fromReport: null,
+    outBaseline: null,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -129,6 +131,8 @@ function parseArgs(argv) {
       case '--out': options.out = value(); break;
       case '--contexts': options.contexts = value().split(',').map((name) => name.trim()).filter(Boolean); break;
       case '--shots': options.shots = value(); break;
+      case '--from-report': options.fromReport = value(); break;
+      case '--out-baseline': options.outBaseline = value(); break;
       case '--help': options.help = true; break;
       default: throw new Error(`Unknown flag ${flag}. Run with --help.`);
     }
@@ -138,6 +142,9 @@ function parseArgs(argv) {
   }
   if (!['all', 'key', 'none'].includes(options.shots)) {
     throw new Error('--shots must be all, key, or none.');
+  }
+  if (options.fromReport && !options.update) {
+    throw new Error('--from-report only makes sense with --update: it writes a baseline, it does not compare.');
   }
   const unknown = options.contexts.filter((name) => !(name in CONTEXTS));
   if (unknown.length) {
@@ -154,6 +161,11 @@ const HELP = `ui-census — the five-viewport UI regression census.
   --out <dir>        Report and screenshot directory (default .artifacts/ui-census).
   --contexts <csv>   Subset of ${Object.keys(CONTEXTS).join(',')}.
   --shots <mode>     all (default) | key (one per context) | none.
+  --from-report <p>  With --update: build the baseline from an existing report.json (e.g. CI's
+                     browser-canary-diagnostics/ui-census/report.json) WITHOUT touring. The
+                     platform and commit come from the report. Refused when the target is this
+                     platform's own committed baseline — that would launder an untoured report.
+  --out-baseline <p> Write the baseline here instead of scripts/ui-census.baseline.<platform>.json.
 
   UI_CENSUS_SELFTEST=1 lowers every baseline counter by one before comparing: the gate's own
   fail-closed proof. It must print "UI census: FAIL".
@@ -322,8 +334,10 @@ function censusProbe() {
   const unnamed = targets.filter((t) => {
     const name = t.getAttribute('aria-label') || t.getAttribute('aria-labelledby') || t.getAttribute('title') || t.textContent.trim();
     if (name) return false;
-    if (t.tagName === 'INPUT') {
-      if (t.id && document.querySelector('label[for="' + t.id + '"]')) return false;
+    // A `<label>` names every LABELABLE element, not only INPUT: a correctly labelled TEXTAREA or
+    // SELECT was being counted as unnamed by an exemption that tested for INPUT alone.
+    if (/^(INPUT|TEXTAREA|SELECT|BUTTON|METER|OUTPUT|PROGRESS)$/.test(t.tagName)) {
+      if (t.id && document.querySelector('label[for="' + CSS.escape(t.id) + '"]')) return false;
       if (t.closest('label')) return false;
     }
     return true;
@@ -529,6 +543,70 @@ async function axDuplicates(page) {
   return { totalNamedFocusables: Object.values(names).reduce((a, b) => a + b, 0), unnamed, dups };
 }
 
+/**
+ * G3 — the dock's tab strip is not the only `role="tablist"` in the document. The document tab
+ * strip (`DocumentTabStrip.tsx:224`) is one, and Ask and the Agent Run header carry others; an
+ * unscoped `[role="tablist"] [role="tab"]` loop latches onto whichever happens to be first and
+ * silently reports a surface named after the open project. Every panel tour below is therefore
+ * scoped to the dock root (`#editor-panel-dock`), and at <= 699 px to the dock INSIDE the open
+ * narrow drawer, so the keys mean what they say.
+ */
+const DOCK_TAB_SELECTOR = '#editor-panel-dock [role="tablist"] [role="tab"]';
+const NARROW_SHEET_TRIGGER = '[data-narrow-panel-sheet-trigger="true"]';
+const NARROW_SHEET_OPEN = '[data-narrow-panel-sheet="open"]';
+
+/**
+ * At <= 699 px (`AppShell.tsx:1525-1733`) the dock lives in `NarrowPanelDockSheet`, which is
+ * `pointer-events-none invisible` until the "Open Inspector drawer" trigger
+ * (`AppShell.tsx:1752-1786`) opens it. Before UX9 the tour clicked its tabs anyway and recorded
+ * four `click-failed` panels at `phone375`: the phone's whole inspector was uncensused.
+ */
+async function openNarrowPanelSheet(page) {
+  const trigger = page.locator(NARROW_SHEET_TRIGGER).first();
+  if (!(await trigger.count())) return null;
+  await trigger.click({ timeout: 5_000 });
+  await page.waitForSelector(NARROW_SHEET_OPEN, { timeout: 10_000 });
+  await settle(page);
+  return page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) };
+  }, NARROW_SHEET_OPEN);
+}
+
+/** Closes the drawer and ASSERTS it is closed: the rest of the tour must not measure through it. */
+async function closeNarrowPanelSheet(page) {
+  const close = page.getByRole('button', { name: /^Close .+ drawer$/ }).first();
+  if (await close.count()) {
+    await close.click({ timeout: 5_000 }).catch(() => {});
+    await page.waitForTimeout(400);
+  }
+  if (await page.locator(NARROW_SHEET_OPEN).count()) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+  await settle(page);
+  return (await page.locator(NARROW_SHEET_OPEN).count()) === 0;
+}
+
+/** Tours the dock's panel tabs, scoped to `scope` (the open drawer, or the document). */
+async function tourDockPanels(page, probe, prefix, scope = '') {
+  const panels = {};
+  for (const tab of await page.locator(`${scope}${DOCK_TAB_SELECTOR}`).all()) {
+    const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
+    const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
+    try {
+      await tab.click({ timeout: 2_000 });
+      await settle(page);
+      panels[short] = await probe(`${prefix}-${short}`);
+    } catch {
+      panels[short] = 'click-failed';
+    }
+  }
+  return panels;
+}
+
 async function settle(page) {
   await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); }));
   await page.waitForTimeout(250);
@@ -627,17 +705,11 @@ async function runContext(browser, key, config, report) {
     return { w: Math.round(r.width), h: Math.round(r.height), scrollWidth: bar.scrollWidth, clientWidth: bar.clientWidth, overflows: bar.scrollWidth > bar.clientWidth + 1 };
   });
 
-  R.editor.panels = {};
-  for (const tab of await page.locator('[role="tablist"] [role="tab"]').all()) {
-    const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
-    const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
-    try {
-      await tab.click({ timeout: 2_000 });
-      await settle(page);
-      R.editor.panels[short] = await probe(`panel-${short}`);
-    } catch {
-      R.editor.panels[short] = 'click-failed';
-    }
+  const sheetGeometry = await openNarrowPanelSheet(page);
+  if (sheetGeometry) R.editor.narrowPanelSheet = { sheet: sheetGeometry };
+  R.editor.panels = await tourDockPanels(page, probe, 'panel', sheetGeometry ? `${NARROW_SHEET_OPEN} ` : '');
+  if (sheetGeometry) {
+    R.editor.narrowPanelSheet.closed = await closeNarrowPanelSheet(page);
   }
 
   if (spec.viewport.width >= 1024) {
@@ -704,18 +776,7 @@ async function runContext(browser, key, config, report) {
         const rr = rail.getBoundingClientRect();
         return { buttons: buttons.length, belowFold: buttons.filter((b) => b.getBoundingClientRect().bottom > rr.bottom + 1).length, scrollHeight: rail.scrollHeight, clientHeight: rail.clientHeight };
       });
-      R.editor.proPanels = {};
-      for (const tab of await page.locator('[role="tablist"] [role="tab"]').all()) {
-        const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
-        const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
-        try {
-          await tab.click({ timeout: 2_000 });
-          await settle(page);
-          R.editor.proPanels[short] = await probe(`pro-panel-${short}`);
-        } catch {
-          R.editor.proPanels[short] = 'click-failed';
-        }
-      }
+      R.editor.proPanels = await tourDockPanels(page, probe, 'pro-panel');
       R.editor.proMenus = await tourMenus(page, `${key}-pro`, snap);
       R.editor.proTools = {};
       for (const tool of ['Brush tool', 'Text tool', 'Crop tool', 'Gradient tool', 'Marquee tool', 'Free Transform tool']) {
@@ -1015,6 +1076,12 @@ function compare(baseline, current) {
       if (worse.length) say(regressions, key, `${name}: ${worse.join(' | ')}`);
       if (better.length) say(improvements, key, `${name}: ${better.join(' | ')}`);
     }
+    // A surface the baseline holds but this run never produced is not "no differences": a tour
+    // that stops reaching a surface loses its counters silently, which is how a scoping change
+    // can look clean while it deletes coverage.
+    for (const name of Object.keys(baseContext.surfaces)) {
+      if (!(name in currentContext.surfaces)) say(warnings, key, `${name}: in the baseline, not produced by this run`);
+    }
     if (standing.length) {
       const pairs = [...new Set(standing)].sort().join(', ');
       say(warnings, key, `standing overlap debt on ${standing.length.toString()} surfaces: ${pairs} (docs/agents/ui-census.md § Standing debt)`);
@@ -1052,9 +1119,49 @@ function printGroup(title, entries) {
 
 // ── Main ────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * G5 — the Linux baseline without a Linux machine. CI's build-and-test job runs the census and
+ * uploads its `report.json`; this reduces that artifact to a baseline offline, taking the
+ * platform and the commit from the report rather than from the machine running the flag. Two
+ * refusals keep it honest: a report that does not carry every context would write a partial
+ * baseline that reads as a clean bill of health, and writing this platform's own committed
+ * baseline from an untoured report would launder a stale darwin run back over itself.
+ */
+function baselineFromReport(options) {
+  const reportPath = resolve(process.cwd(), options.fromReport);
+  const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+  const platform = report.platform;
+  if (typeof platform !== 'string' || !platform) {
+    throw new Error(`${reportPath} carries no "platform"; it was produced by a census older than UX9.`);
+  }
+  const missing = Object.keys(CONTEXTS).filter((key) => !report.contexts?.[key]);
+  if (missing.length) {
+    throw new Error(`${reportPath} is missing context(s) ${missing.join(', ')}: a baseline must come from a full five-context tour, not a --contexts subset.`);
+  }
+  const canonical = resolve(ROOT, `scripts/ui-census.baseline.${platform}.json`);
+  const target = options.outBaseline ? resolve(process.cwd(), options.outBaseline) : canonical;
+  if (target === resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`)) {
+    throw new Error(`Refusing to write ${target} from a report: it is this machine's own committed baseline, and nothing was toured. Run the tour with --update instead.`);
+  }
+  const baseline = toBaseline(report, report.commit ?? 'unknown');
+  baseline.platform = platform;
+  writeFileSync(target, `${JSON.stringify(baseline, null, 2)}\n`);
+  console.log(`UI census: wrote ${target} from ${reportPath} (platform ${platform}, commit ${String(baseline.commit).slice(0, 12)}, ${Object.keys(baseline.contexts).length.toString()} contexts). No tour was run.`);
+  return 0;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) { console.log(HELP); return 0; }
+  if (options.fromReport) {
+    try {
+      return baselineFromReport(options);
+    } catch (error) {
+      // A refusal is a message, not a stack: this flag is run by hand from a CI artifact.
+      console.error(`UI census: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  }
 
   const outDir = resolve(ROOT, options.out);
   mkdirSync(resolve(outDir, 'shots'), { recursive: true });
