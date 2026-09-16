@@ -23,6 +23,7 @@ import { Blend, Check, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-reac
 
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
+// Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
@@ -435,13 +436,6 @@ import {
 
 // ── 1. First-use surface boundaries ──────────────────────────────────────────
 
-// The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
-// `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
-// composite-decode preview pipeline the grid never needs, so it defers behind its
-// own first-use chunk — reached only when the user opens Cull from a project.
-// This dialog and its evaluator are intentionally reached only by the explicit
-// View command + primary click. A type-only result import above keeps all of
-// the inspector's perceptual-analysis code out of the boot-critical path.
 // The bundled segmentation runtime is large and strictly local. This first-use
 // host owns candidate preparation/review; Canvas only supplies a narrow
 // composite capture and publishes the accepted ordinary selection.
@@ -1070,9 +1064,8 @@ export interface OverlayLiveSignature {
  * PERF/F10 — the overlay's idle repaint fence.
  *
  * The overlay rAF loop clears and repaints the whole DPR-scaled 2D canvas on
- * every frame. On a 1512x874 pane at dpr 2 that is 5,285,952 device pixels per
- * frame — a measured ~0.30 ms of GPU fill each time, ~18 ms per second at 60 Hz —
- * on an editor nobody is touching. It is also the ONLY surface that keeps an
+ * every frame — a measured ~0.30 ms of GPU fill each time, ~18 ms per second at
+ * 60 Hz, on an editor nobody is touching. It is also the ONLY surface that keeps an
  * idle page compositing at all: the sibling WebGL loop already gates on
  * `dirtyRef`, and an idle editor runs no CSS animations.
  *
@@ -1183,17 +1176,12 @@ export function rectMeasurementPlacement(
  * always had; in peek they lift by exactly the strip's real height rather than
  * by a hard-coded guess.
  *
- * The name itself, and the bottom-right corner's four seats, moved to
- * `overlay/canvasCornerSeats.ts` on 2026-09-15 so the corner is arithmetic in
- * one module instead of prose in four files. It is re-exported here because
- * this module's export is the one other files and a scanner have always named.
- *
- * The selection HUD's own inset followed on 2026-09-16. It was an inline
- * `style` here — one tier, 3.5 rem — and an inline style cannot carry a media
- * query, so on a coarse pointer the HUD's bottom sat 10 px inside the taller
- * view bar. `SELECTION_HUD_BOTTOM_INSET_CLASS` is the same arithmetic in both
- * tiers, declared beside the bar height it is derived from; the name below is
- * kept because this file's contract pin has always named it.
+ * Both names are declared in `overlay/canvasCornerSeats.ts`, beside the bar
+ * height they are derived from, and re-exported here because this module's
+ * exports are the ones other files and a scanner name.
+ * `SELECTION_HUD_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
+ * because an inline style cannot carry the coarse-pointer media query the
+ * taller view bar needs.
  */
 export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
@@ -1224,14 +1212,11 @@ export interface LayerPickerMenuProps {
  * other menu in this app uses rather than from bare `role="menu"` markup. That
  * is what supplies the interaction the roles promise — focus enters the menu on
  * open, a roving `tabindex` moves between items, Arrow/Home/End and typeahead
- * navigate, Escape dismisses, and focus returns to the opener on close. An
- * earlier version declared the roles and implemented none of it, which left a
- * keyboard user with a menu that behaved unlike every neighbouring one.
+ * navigate, Escape dismisses, and focus returns to the opener on close.
  *
  * The anchor is a zero-area element parked at the pointer point inside the
  * canvas workspace; Radix's popper positions the portaled content against it
- * and keeps it on screen, replacing the hand-rolled edge clamp this popup used
- * to carry. Because the roles are now real, the canvas keymap's existing
+ * and keeps it on screen. Because the roles are real, the canvas keymap's existing
  * `[role="menu"]` boundary (`isEditableTarget`, `src/lib/shell/keymap.ts`)
  * fences the whole menu off from the canvas key bindings — no arrow key here
  * can reach the Move-tool nudge, and no bare letter can switch tools.
@@ -1511,15 +1496,11 @@ export function CanvasView() {
   const transientDocumentPreviewRef = useRef<TransientDocumentPreview | null>(null);
   /**
    * CR7 Cut 0 — the GPU-side half of the lease above, and the *only* record of
-   * what this view installed on the bridge speculatively.
-   *
-   * The Document lease can show an effect on a layer that already exists. It
-   * cannot show a layer the ResourceManager has never seen, or a mask whose
-   * bytes live only in a reviewed selection — the compositor resolves both
-   * through the bridge, so a preview `Document` claiming `hasMask: true` would
-   * render with no mask at all. This ref is the plane that fills that gap, and
-   * `installed` is the id list a release is allowed to touch: never a
-   * committed layer's, never a stranger's, never more than it created.
+   * what this view installed on the bridge speculatively. Why the plane exists
+   * at all is stated on `previewTransientResources` in
+   * `CanvasActionsContext.tsx`; `installed` is the id list a release is allowed
+   * to touch: never a committed layer's, never a stranger's, never more than it
+   * created.
    */
   const transientResourcePlaneRef = useRef<{
     ownerToken: string;
@@ -1533,8 +1514,9 @@ export function CanvasView() {
    * CR3 — the single canvas-edge overlay occupant, and the record of which
    * speculative frame the compositor has actually presented.
    *
-   * The host is a rectangle, not authority: registering it cannot display a
-   * document, approve anything, or reach an executor. The presented-frame
+   * Registering the host grants nothing: it cannot display a document, approve
+   * anything, or reach an executor. It is an empty, pointer-transparent
+   * rectangle and its measured geometry. The presented-frame
    * record is separate and is the one thing a caller may treat as proof that
    * the pixels it derived are the pixels on screen — which is why a new lease
    * mints a new frozen `lease` object rather than reusing one.
@@ -1630,7 +1612,8 @@ export function CanvasView() {
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const putRecentAsset = useLibraryStore((state) => state.putRecentAsset);
   // The immersive cull lightbox mounts as a full-bleed sibling of the hub when a
-  // project requests it (see CullModeLazy). Non-null ⇒ overlay is open.
+  // project requests it (the dynamic import of `@/ui/projects/CullMode` below).
+  // Non-null ⇒ overlay is open.
   const cullRequest = useLibraryStore((state) => state.cullRequest);
   // Drives the IMP8 Project Hub — the full-bleed landing surface rendered as a
   // sibling of the always-mounted canvas. `document === null ⇒ hubOpen === true`
@@ -2391,12 +2374,10 @@ export function CanvasView() {
     }
 
     const state = useEditorStore.getState();
-    // A human-owned view of different pixels outranks a speculative frame:
-    // claiming "the exact proposal" over a History scrub or a Before/After
-    // comparison would be a lie about what is on screen.
-    // CR4 takes its row in this matrix rather than inventing a second one: a
-    // run-checkpoint comparison that is on screen is a human-owned view of
-    // different pixels, exactly like a History scrub or a Before/After split.
+    // A History scrub, a Before/After comparison or an on-screen run checkpoint
+    // (CR4) is a human-owned view of different pixels, so a speculative frame
+    // yields to it: labelling those pixels "the exact proposal" would be wrong
+    // about what the canvas is showing.
     if (historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek
       || transientComparisonCheckpointShowingRef.current) {
       return { code: 'occupied' };
@@ -2436,15 +2417,15 @@ export function CanvasView() {
 
   /**
    * CR7 Cut 0 — installs the GPU entries one speculative frame needs, or
-   * refuses. Callable only between a successful `previewTransientDocument`
-   * show and its matching clear, against that exact lease.
+   * refuses. The contract — callable only between a `previewTransientDocument`
+   * show and its clear against that exact lease, never a store write, never an
+   * id the committed document names, never outliving its lease — is stated on
+   * `previewTransientResources` in `CanvasActionsContext.tsx`.
    *
-   * The three non-negotiable properties are all enforced here rather than
-   * described: it never touches the store (no `set`, no command, no History,
-   * no checkpoint, no receipt — only the bridge and the ref above); it never
-   * installs against an id the committed document names (refused by
-   * `planTransientResources`, before the first bridge call); and it never
-   * outlives its lease (exactly one plane, cleared by CR1's own clear path).
+   * Here it is enforced rather than described: this body reaches the bridge and
+   * the ref above and nothing else, `planTransientResources` refuses a
+   * committed id before the first bridge call, and CR1's own clear path
+   * releases the one plane.
    */
   const previewTransientResources = useCallback((
     request: TransientResourcePlaneRequestV1 | TransientResourcePlaneReleaseRequestV1,
@@ -2619,26 +2600,11 @@ export function CanvasView() {
   }, []);
 
   /**
-   * CR3 — the agent-agnostic canvas-edge overlay host.
-   *
-   * One occupant at a time, keyed by `{ owner, lease }` exactly as the
-   * speculative slot above is. A second registration is REFUSED rather than
-   * allowed to replace the first: two overlays fighting over the image is a
-   * worse failure than one caller being told to wait.
-   *
-   * This grants nothing. The host is an always-empty `pointer-events-none`
-   * element and a rectangle; whether anything may be *shown* on the canvas is
-   * the separate, exclusive concern of `previewTransientDocument`.
-   */
-  /**
-   * CR6 — the transient marks layer (`.codex/cr6-marks-on-the-photo.md` §3.11).
-   *
-   * Deliberately NON-EXCLUSIVE, and deliberately not a second speculative
-   * source: a presentation shows bounded rectangles and pins over the frame
-   * that is already committed, so it never competes with
-   * `previewTransientDocument` and never refuses because that slot is busy.
-   * The lease exists for one reason — a late cleanup must not be able to erase
-   * a newer presentation — so a clear needs BOTH tokens.
+   * CR6 — presents bounded marks over the committed photo, or clears them. The
+   * contract — non-exclusive, never a second speculative source, powerless — is
+   * stated on `presentTransientCanvasMarks` in `CanvasActionsContext.tsx`
+   * (`.codex/cr6-marks-on-the-photo.md` §3.11). The lease exists so a late
+   * cleanup cannot erase a newer presentation: a clear needs BOTH tokens.
    */
   const presentTransientCanvasMarks = useCallback((
     request: TransientCanvasMarksRequestV1,
@@ -2657,6 +2623,14 @@ export function CanvasView() {
     return Object.freeze({ code: 'presented' as const, leaseToken });
   }, []);
 
+  /**
+   * CR3 — claims the one canvas-edge overlay host and reports its measured
+   * geometry. The contract — `{ owner, lease }` keying, refusal rather than
+   * replacement (two overlays fighting over the image is a worse failure than
+   * one caller being told to wait), idempotent release, and a registration
+   * that grants nothing — is stated on `registerCanvasEdgeOverlay` in
+   * `CanvasActionsContext.tsx`.
+   */
   const registerCanvasEdgeOverlay = useCallback((
     request: CanvasEdgeOverlayRegistrationRequestV1,
   ): CanvasEdgeOverlayRegistrationResultV1 => {
@@ -5564,7 +5538,7 @@ export function CanvasView() {
   /*
    * ── CR8 Cut B: the editor coach's one additive seam ──────────────────────
    *
-   * Everything below is inputs. The coach itself — the evidence cache, the
+   * Everything below is input to the coach. The coach itself — the evidence cache, the
    * evaluator edge, the correction compiler, the copy, the commit — lives under
    * `editor-coach-lazy/` and is fetched from a committed editor edit.
    *
@@ -5749,7 +5723,7 @@ export function CanvasView() {
       });
     },
     /*
-     * The offer half's two ports, refused at the seam.
+     * The Guard's two offer-side callbacks. Both refuse.
      *
      * Staging a candidate means showing a speculative document through cr1's
      * ONE canvas slot, which is `{ owner, lease }`-keyed: the Guard holds no
@@ -5887,12 +5861,7 @@ export function CanvasView() {
     metrics: AgentCheckpointDiffBaselineStoreV1;
     image: AgentCheckpointDiffBaselineStoreV1;
     imageModule: typeof import('@/lib/automation/agent/agentCheckpointDiffImage');
-    /**
-     * CR8 §3.8: mints a baseline store nobody else holds. `capture` bumps a
-     * store-wide generation, so a caller that needs its own one-use capability
-     * to survive a concurrent Agent Run capture needs its own STORE, not just
-     * its own capability object.
-     */
+    /** CR8 §3.8: a baseline store nobody else holds, per the generation rule above. */
     createPrivate: () => AgentCheckpointDiffBaselineStoreV1;
   } | null> | null>(null);
   const resolveAgentCheckpointDiffStores = useCallback(() => agentCheckpointDiffStoresRef.current ??= Promise.all([
@@ -5934,19 +5903,15 @@ export function CanvasView() {
   }, [resolveAgentCheckpointDiffStores, resolveAgentInspectionSampleModule]);
 
   /*
-   * CR8 §3.8 — the privately owned checkpoint baseline.
+   * CR8 §3.8 — the privately owned checkpoint baseline. The contract — an
+   * opaque, unforgeable, one-use handle over a store minted for one capture, so
+   * a concurrent capture cannot invalidate it and a concurrent diff cannot
+   * consume it — is stated on `capturePrivateCheckpointBaseline` in
+   * `CanvasActionsContext.tsx`.
    *
-   * `checkpointDiff` above keeps ONE CanvasView-scoped capability ref, and an
-   * Agent Run observation consumes it. A durable Jobs target that also wants a
-   * ΔE receipt cannot borrow it without stealing a live run's baseline, so this
-   * seam gives each caller a store of its own: `createPrivate()` per capture,
-   * held in a WeakMap keyed by an unforgeable frozen token. A concurrent
-   * capture elsewhere cannot bump this store's generation, and a concurrent
-   * diff cannot reach this capability.
-   *
-   * One-use is enforced on the way in, before anything is read back: the entry
-   * is deleted whether or not a diff is produced, so a token can never be
-   * replayed onto a second target.
+   * Here: `createPrivate()` mints that store, the WeakMap is keyed by the
+   * token's identity, and the entry is deleted on the way in, before anything
+   * is read back, so one-use holds even when no diff is produced.
    */
   const privateCheckpointBaselinesRef = useRef(new WeakMap<object, Readonly<{
     store: AgentCheckpointDiffBaselineStoreV1;
@@ -7257,42 +7222,23 @@ export function CanvasView() {
   }, [commitLayerTileCommand, showToast]);
 
   /**
-   * Runs one whole-layer CPU filter (GR1 Lane H).
+   * Runs one whole-layer CPU filter in a Worker; this function owns only what must stay on this
+   * thread — the GPU readback, the identity and live-raster fences, and the checked transaction.
    *
-   * ── WHAT CHANGED, AND WHY THE FENCES MOVED ────────────────────────────────────────────────────
+   * Three yields exist, each followed by a full re-fence: `deferHeavyWork` (two animation frames,
+   * so the spinner paints, with the readback inside its synchronous callback after the first
+   * fence), `host.run` (the worker round trip), and nothing after — the publication fence and
+   * `commitWholeLayerPixelOpTransaction` are one synchronous run with no await between them.
    *
-   * The kernel used to run **on this thread**, inside `deferHeavyWork`'s synchronous callback, at
-   * a size budgeted for roughly 2e8 loop iterations. For as long as it ran the browser could not
-   * animate the busy spinner, deliver a keystroke, or honour a Stop. It now runs in a Worker and
-   * this function owns only the parts that must stay here: the GPU readback, the identity and
-   * live-raster fences, and the checked transaction.
-   *
-   * Three yields now exist where there was one, and each is followed by a full re-fence:
-   *
-   *   1. `deferHeavyWork` — two animation frames, so the spinner paints. The readback happens
-   *      inside its synchronous callback, after the first fence, exactly as before.
-   *   2. `host.run` — the worker round trip. This is the seconds-long one.
-   *   3. nothing after. The publication fence and `commitWholeLayerPixelOpTransaction` are one
-   *      synchronous run of instructions with no await between them.
-   *
-   * ── WHY A DOCUMENT/REVISION CHECK IS NOT ENOUGH ───────────────────────────────────────────────
-   *
-   * `commitCompletedResourceCommand`'s resource-only commit explicitly cannot use the store's
-   * exact-predecessor check, because the GPU has already been mutated by the time it runs. So a
-   * stale worker result is NOT rejected downstream — the fence has to stop the upload from
-   * happening at all. Two things make that possible:
-   *
-   *   - the **exact document object** is retained locally and compared by identity, not by
-   *     `{id, revision}`, so an A→B→A tab switch that produces a structurally equal document
-   *     cannot revive this job; and
-   *   - `hasActiveRasterEditSession` is consulted, because a paint/clone/liquify gesture writes
-   *     GPU coverage immediately and only publishes to history on gesture completion. Those pixels
-   *     changed with **no revision bump**, so a revision check alone would let a worker result
-   *     computed from the pre-stroke layer overwrite the stroke. This is the same predicate the
-   *     reviewed Regional Blur path uses, for the same reason.
-   *
-   * The worker's `generation` is the third arm: cancelling anything terminates the thread and
-   * invalidates every identity minted before it, so a reply that races the terminate is dropped.
+   * A document/revision check is NOT enough. `commitCompletedResourceCommand`'s resource-only
+   * commit cannot use the store's exact-predecessor check, because the GPU has already been
+   * mutated by the time it runs, so a stale worker result is not rejected downstream — the fence
+   * must stop the upload happening at all. Hence the exact document OBJECT, compared by identity
+   * rather than `{id, revision}`, so an A→B→A switch producing a structurally equal document
+   * cannot revive this job; plus `hasActiveRasterEditSession`, because a paint/clone/liquify
+   * gesture writes GPU coverage with no revision bump and only publishes on gesture completion
+   * (the same predicate the reviewed Regional Blur path uses). The worker's `generation` is the
+   * third arm: a cancel terminates the thread and invalidates every identity minted before it.
    */
   const runWholeLayerPixelOp = useCallback(
     async (
@@ -8301,13 +8247,10 @@ export function CanvasView() {
     CR6c / north-star § 11.39 — the ring's second door: the Lasso's own
     `Circle Region` tool option.
 
-    cr7c shipped the mode, the gesture, the staging rule and the copy with only
-    one way in — an agent composer's settled noun — and left the tool-options
-    toggle for a lane that owns the option's five files. The toggle is a mode,
-    so the arming is a derivation rather than a second piece of state: the ring
-    is armed while a caller has asked for one OR while the person has the Lasso
-    set to `Circle Region`. There is still exactly one armed flag, one staging
-    branch, and one acceptance.
+    The toggle is a mode, so the arming is a derivation rather than a second
+    piece of state: the ring is armed while a caller has asked for one OR while
+    the person has the Lasso set to `Circle Region`. There is exactly one armed
+    flag, one staging branch, and one acceptance.
   */
   const circleItToolMode = toolOptions.lassoMode === 'ring-assist';
   const circleItToolRingRef = useRef(0);
@@ -8362,12 +8305,11 @@ export function CanvasView() {
   /**
    * One bounded readback, summarised into the two scopes CR7 reasons about.
    *
-   * This is the production consumer of `agentSelectionInspectionPair.ts`, which
-   * cr7's Cut 1 lane landed without one. It is resolved by dynamic import for
-   * the reason the comment at the head of this file gives for its two
-   * neighbours: `src/ui/canvas/agent/` is agent-run traffic and must stay out
-   * of the precached entry. An unavailable module reads as an absent seam and
-   * the caller gets `null` — which its own preflight then refuses.
+   * The production consumer of `agentSelectionInspectionPair.ts`, resolved by
+   * dynamic import for the reason the comment at the head of this file gives
+   * for its two neighbours: `src/ui/canvas/agent/` is agent-run traffic and
+   * must stay out of the precached entry. An unavailable module reads as an
+   * absent seam and the caller gets `null` — which its own preflight refuses.
    *
    * The complement arm is why the pair exists: "is there a subject here" is not
    * answerable from the selected side alone, and a noun offered over a document
