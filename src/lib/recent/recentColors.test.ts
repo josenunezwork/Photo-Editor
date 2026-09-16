@@ -36,7 +36,7 @@ describe('recentColorsEmptyState', () => {
     });
     expect(recentColorsCountMeta(12)).toEqual({
       label: '12/12',
-      tooltip: 'Recent colors full; new picks replace the oldest session colors.',
+      tooltip: 'Recent colors full; new picks replace the oldest session colors',
     });
     expect(recentColorsCountMeta(Number.NaN)).toEqual({
       label: '0/12',

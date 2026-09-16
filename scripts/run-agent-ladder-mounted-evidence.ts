@@ -9,7 +9,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parseMountedEvidenceArtifactV1 } from './agent-run-mounted-evidence';
 
-export const MOUNTED_EVIDENCE_OUTPUT = '/tmp/gimpshop-agent-mounted-evidence-v1.json';
 const SPEC = 'tests/e2e/agent-run-evidence-ladder.browser.spec.ts';
 type Launch = (command: string, args: readonly string[], options: { readonly env: NodeJS.ProcessEnv; readonly shell: false; readonly stdio: 'inherit' }) => ChildProcess;
 type Snapshot = () => Promise<Readonly<{ sourceDigest: string; specDigest: string }>>;

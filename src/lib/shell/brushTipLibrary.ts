@@ -92,9 +92,28 @@ export async function decodeBrushTipPngFile(file: File, id: string, name: string
   }
 }
 
+// The shipped CSP is `connect-src 'self'` (STANDALONE_CONNECT_SOURCES in
+// src/lib/security/cspPolicy.ts), and connect-src governs `fetch()` of a `data:`
+// URL too — so fetching our own stored data URL is refused in every built
+// artifact while working in dev, where Vite injects no policy. Decode the base64
+// in-document instead, the idiom the repo already uses in
+// src/lib/automation/recipe/sourceImage.ts.
+function blobFromBrushTipDataUrl(dataUrl: string): Blob {
+  const commaIndex = dataUrl.indexOf(',');
+  if (commaIndex < 0) throw new Error('This browser could not decode the brush tip image.');
+  let binary = '';
+  try {
+    binary = atob(dataUrl.slice(commaIndex + 1).replace(/\s+/g, ''));
+  } catch {
+    throw new Error('This browser could not decode the brush tip image.');
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: 'image/png' });
+}
+
 export async function decodeStoredBrushTip(stored: StoredBrushTip): Promise<BrushTip> {
-  const response = await fetch(stored.dataUrl);
-  const bitmap = await createImageBitmap(await response.blob());
+  const bitmap = await createImageBitmap(blobFromBrushTipDataUrl(stored.dataUrl));
   try {
     return tipFromCanvas(canvasForBitmap(bitmap), stored.id, stored.name);
   } finally {

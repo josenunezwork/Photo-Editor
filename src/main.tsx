@@ -40,12 +40,16 @@ if (import.meta.env.PROD && hostedAccessEnabled) {
   if ('serviceWorker' in navigator) {
     void navigator.serviceWorker.getRegistrations().then((registrations) => (
       Promise.all(registrations.map((registration) => registration.unregister()))
-    ));
+    )).catch(() => {
+      /* retiring an older offline build is best-effort; a hosted lease never depends on it */
+    });
   }
   if ('caches' in window) {
     void window.caches.keys().then((keys) => (
       Promise.all(keys.filter((key) => key.startsWith('gimpshop-')).map((key) => window.caches.delete(key)))
-    ));
+    )).catch(() => {
+      /* retiring an older offline build is best-effort; a hosted lease never depends on it */
+    });
   }
 }
 

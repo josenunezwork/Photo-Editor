@@ -12,6 +12,12 @@ verify_jwt = true
 [functions.delete-account]
 verify_jwt = true
 
+# The one function that spends a server-side provider credential. It also
+# authenticates in application code (requireUser), so this is the platform-level
+# gate its siblings all declare, kept as defense in depth.
+[functions.agent-provider-turn]
+verify_jwt = true
+
 # Stripe authenticates this endpoint with its signed raw request body. The
 # function verifies STRIPE_WEBHOOK_SECRET and rejects test/live-mode mismatch.
 [functions.stripe-webhook]

@@ -67,7 +67,7 @@ export function recentColorsCountMeta(colorCount: number): RecentColorsCountMeta
   if (remaining <= 0) {
     return {
       label,
-      tooltip: 'Recent colors full; new picks replace the oldest session colors.',
+      tooltip: 'Recent colors full; new picks replace the oldest session colors',
     };
   }
 
