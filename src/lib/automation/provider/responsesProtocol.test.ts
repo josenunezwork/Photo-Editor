@@ -644,7 +644,7 @@ describe('OpenAI Responses protocol', () => {
     const input = openAiAutomationUserInput('Make the current image warmer', {
       detail: 'low',
       imageUrl: 'data:image/png;base64,abc123',
-      label: '640x480 canvas snapshot',
+      label: '640 × 480 canvas snapshot',
     });
 
     expect(input).toEqual({
@@ -1690,10 +1690,10 @@ describe('OpenAI Responses protocol', () => {
         validationOk: null,
       },
     ]);
-    expect(openAiAutomationRunSummaryText(result)).toContain('gimpshop_invoke_tool -> run-recipe-json');
+    expect(openAiAutomationRunSummaryText(result)).toContain('gimpshop_invoke_tool → run-recipe-json');
     expect(openAiAutomationRunSummaryText(result)).toContain('Apply photo action: Denoise');
     expect(openAiAutomationRunSummaryText(result)).toContain('Mutation proofs: 1/1 applied');
-    expect(openAiAutomationRunSummaryText(result)).toContain('Proof: applied; steps ran 1/1; document OpenAI source.png; mutation verified; revision 1 -> 2');
+    expect(openAiAutomationRunSummaryText(result)).toContain('Proof: applied; steps ran 1/1; document OpenAI source.png; mutation verified; revision 1 → 2');
   });
 
   it('retains default multi-round behavior after an OpenAI-generated recipe', async () => {

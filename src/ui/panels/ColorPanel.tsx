@@ -63,6 +63,7 @@ import {
 } from '@/lib/shell/toolbarColors';
 import { ConfirmDialog, IconButton, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { gridText } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
@@ -724,7 +725,7 @@ export const ColorPanel = memo(ColorPanelBody);
 // ── 3. Pinned Picker Readouts ─────────────────────────────────────────────────
 
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? 'Point sample' : sampleSize.toString() + 'x' + sampleSize.toString() + ' average';
+  return sampleSize === 1 ? 'Point sample' : gridText(sampleSize) + ' average';
 }
 
 function pickerSourceLabel(source: PickedColorReadout['source']): string {

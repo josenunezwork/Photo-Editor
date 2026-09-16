@@ -20,6 +20,7 @@ import {
   filterDocumentsByCull,
   type DocumentCullFilter,
 } from './browserModel';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * The notes counter appears only once the user is within this many characters of
@@ -257,9 +258,7 @@ export function cullTooltip(cull: DocumentCullFilter, shownCount: number): strin
   if (cull === 'all') {
     return 'Cull this project keyboard-first';
   }
-  return shownCount === 1
-    ? 'Cull the 1 document shown, keyboard-first'
-    : `Cull the ${shownCount.toString()} documents shown, keyboard-first`;
+  return `Cull the ${countNoun(shownCount, 'document')} shown, keyboard-first`;
 }
 
 /**

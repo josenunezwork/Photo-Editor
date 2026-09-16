@@ -1,4 +1,5 @@
 import type { Selection, SelectionBounds } from '@/model/Selection';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type SelectionHudAction = 'copy' | 'deselect' | 'fit' | 'invert';
 
@@ -37,7 +38,7 @@ export function selectionHudSummary(
   feather: number,
   dimensions?: SelectionCanvasDimensions,
 ): string {
-  const size = bounds.w.toString() + ' x ' + bounds.h.toString() + ' px';
+  const size = dimensionText(bounds.w, bounds.h);
   // `box`, because the figure is the bounding box's share of the canvas, not the
   // selection's. For anything that is not a rectangle — a wand pick, a lasso, a
   // Color Range or Subject result — the two differ by a lot, and the weighted
@@ -64,8 +65,8 @@ export function selectionStatusCopyText(selection: Selection | null | undefined)
 
   return [
     'Selection: active',
-    'Canvas: ' + selection.width.toString() + ' x ' + selection.height.toString() + ' px',
-    'Bounds: x ' + bounds.x.toString() + ', y ' + bounds.y.toString() + ', ' + bounds.w.toString() + ' x ' + bounds.h.toString() + ' px',
+    'Canvas: ' + dimensionText(selection.width, selection.height),
+    'Bounds: x ' + bounds.x.toString() + ', y ' + bounds.y.toString() + ', ' + dimensionText(bounds.w, bounds.h),
     'Feather: ' + (selection.feather > 0 ? Math.round(selection.feather).toString() + ' px' : 'none'),
     'Coverage: ' + compactNumber(coverage) + ' px weighted (' + compactNumber(coveragePercent) + '%)',
   ].join('\n');

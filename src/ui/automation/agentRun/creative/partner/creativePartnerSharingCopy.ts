@@ -1,4 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { countNoun } from '@/lib/shell/copyFormat';
 export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   title: 'Review Model Sharing', send: 'Send Reviewed Request', cancel: 'Cancel', sending: 'Sending reviewed request…',
   detail: 'The model can prepare and check editable drafts within this agreement. Keep applies a draft.',
@@ -15,7 +16,8 @@ export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   recipient: (provider: string, model: string) => `${provider === 'openai' ? 'OpenAI' : 'Gemini'} · ${model}`,
   imageLimits: (edge: number, bytes: number) => `Each shared image is at most ${edge} pixels per edge and ${bytes.toLocaleString()} bytes.`,
   image: (width: number, height: number, bytes: number) => `${width} × ${height} · ${bytes.toLocaleString()} bytes`,
-  remaining: (requests: number, attempts: number) => `${requests} requests and ${attempts} model draft attempts remain in this agreement.`,
+  remaining: (requests: number, attempts: number) =>
+    `${countNoun(requests, 'request')} and ${countNoun(attempts, 'model draft attempt')} remain in this agreement.`,
   context: 'Selected project context is included only through the text shown here.',
 });
 export const CREATIVE_PARTNER_OPERATION_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = Object.freeze({

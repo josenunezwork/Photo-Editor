@@ -126,6 +126,7 @@ import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type L
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { countNoun } from '@/lib/shell/copyFormat';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — Agent Run, export, and palette code stay lazy while preload failures remain recoverable.
@@ -364,8 +365,8 @@ const pickerPaletteOptions = [
   { id: 'source-merged', title: 'Color Picker: Source Merged', options: { pickerSampleMerged: true } },
   { id: 'source-layer', title: 'Color Picker: Source Layer', options: { pickerSampleMerged: false } },
   { id: 'sample-point', title: 'Color Picker: Point Sample', options: { pickerSampleSize: 1 } },
-  { id: 'sample-3x3', title: 'Color Picker: 3x3 Average', options: { pickerSampleSize: 3 } },
-  { id: 'sample-5x5', title: 'Color Picker: 5x5 Average', options: { pickerSampleSize: 5 } },
+  { id: 'sample-3x3', title: 'Color Picker: 3×3 Average', options: { pickerSampleSize: 3 } },
+  { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
 ] as const;
 
 function projectFileNameDraft(documentName: string): string {
@@ -909,7 +910,7 @@ export function MenuBar() {
     return {
       ...summary,
       body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
-        + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
+        + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
         + '? This can be undone from History.',
       confirmLabel: 'Delete Layers',
       title: 'Delete Selected Layers',

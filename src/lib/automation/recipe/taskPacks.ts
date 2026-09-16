@@ -2,6 +2,7 @@ import { isRecord } from '@/lib/guards';
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
 import { bindAutomationRecipeParameters } from './recipeVariables';
 import type { AutomationDesignerLoopTaskPack, AutomationRecipeParameter, AutomationRecipeVariables, AutomationTaskPackCommand, AutomationTaskPackDocument } from './recipeTypes';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type AutomationTaskPackOutputFormat = 'command' | 'json' | 'markdown';
 
@@ -371,7 +372,7 @@ export function automationTaskPackHandoffMarkdown(handoff: AutomationTaskPackAge
     '- Recipe id: ' + summary.recipeId,
     '- Loop: ' + summary.loop,
     '- Command: ' + summary.command,
-    '- Canvas: ' + summary.document.width.toString() + 'x' + summary.document.height.toString() + ' (' + summary.document.name + ')',
+    '- Canvas: ' + dimensionText(summary.document.width, summary.document.height, '') + ' (' + summary.document.name + ')',
     '- Variants: ' + summary.variantCount.toString(),
     '- Parameters: ' + (summary.parameterIds.length > 0 ? summary.parameterIds.join(', ') : 'none'),
     '',

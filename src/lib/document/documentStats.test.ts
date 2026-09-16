@@ -274,17 +274,17 @@ describe('documentTopbarStatusMeta', () => {
 
   it('summarizes dirty saved projects with dimensions, dpi, and zoom', () => {
     expect(documentTopbarStatusMeta(makeDoc([]), true, 'Test.gimpshop', 1.25)).toEqual({
-      ariaLabel: 'Document Test, Unsaved changes, 100 x 100 px, 72 dpi, zoom 125%',
+      ariaLabel: 'Document Test, Unsaved changes, 100 × 100 px, 72 dpi, zoom 125%',
       label: 'Test* @ 125%',
-      tooltip: 'Test - Unsaved changes - 100 x 100 px - 72 dpi - zoom 125%',
+      tooltip: 'Test - Unsaved changes - 100 × 100 px - 72 dpi - zoom 125%',
     });
   });
 
   it('summarizes clean opened images without inventing project status', () => {
     expect(documentTopbarStatusMeta(makeDoc([]), false, null, 0.5)).toEqual({
-      ariaLabel: 'Document Test, No unsaved changes, 100 x 100 px, 72 dpi, zoom 50%',
+      ariaLabel: 'Document Test, No unsaved changes, 100 × 100 px, 72 dpi, zoom 50%',
       label: 'Test @ 50%',
-      tooltip: 'Test - No unsaved changes - 100 x 100 px - 72 dpi - zoom 50%',
+      tooltip: 'Test - No unsaved changes - 100 × 100 px - 72 dpi - zoom 50%',
     });
   });
 
@@ -308,7 +308,7 @@ describe('documentStatusCopyText', () => {
       [
         'Document: Test',
         'Status: Unsaved changes',
-        'Size: 100 x 100 px @ 72 dpi',
+        'Size: 100 × 100 px @ 72 dpi',
         'Zoom: 150%',
         'Structure: 2 layers · 1 group · all visible · 1 mask · 1 effect',
         'Memory: 1.3 KB',

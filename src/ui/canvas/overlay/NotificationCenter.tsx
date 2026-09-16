@@ -9,6 +9,7 @@ import { IconButton, Tooltip } from '@/ui/primitives';
 import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /*
   CR1 — the notification bell owns its own bottom-right corner, separately from
@@ -208,7 +209,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
-              aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + errorCount.toString() + ' errors' : '')}
+              aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '')}
               className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}

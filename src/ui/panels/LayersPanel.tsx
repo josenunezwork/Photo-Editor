@@ -79,6 +79,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -1077,7 +1078,7 @@ export function LayersPanel() {
     return {
       ...summary,
       body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
-        + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
+        + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
         + '?' + (clippingReleaseNote ? ' ' + clippingReleaseNote : '')
         + ' This can be undone from History.',
       clippingReleaseNote,
@@ -1715,7 +1716,7 @@ export function LayersPanel() {
           <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">
             {activeLayer
               ? selectionCount > 1
-                ? selectionCount.toString() + ' layers selected · ' + activeLayer.name + ' active'
+                ? countNoun(selectionCount, 'layer') + ' selected · ' + activeLayer.name + ' active'
                 : activeLayer.name
               : 'No layer selected'}
           </span>

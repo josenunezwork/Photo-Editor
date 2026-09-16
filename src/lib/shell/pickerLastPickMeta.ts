@@ -1,4 +1,5 @@
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
+import { gridText } from './copyFormat';
 
 export interface PickerLastPickMeta {
   ariaLabel: string;
@@ -24,11 +25,11 @@ function pickerTargetLowerGuideLabel(target: PickedColorReadout['target']): stri
 }
 
 function pickerSampleSizeGuideLabel(size: PickedColorReadout['sampleSize']): string {
-  return size === 1 ? 'Point sample' : size.toString() + 'x' + size.toString() + ' average';
+  return size === 1 ? 'Point sample' : gridText(size) + ' average';
 }
 
 function pickerSampleSizeCompactLabel(size: PickedColorReadout['sampleSize']): string {
-  return size === 1 ? 'Point' : size.toString() + 'x' + size.toString();
+  return size === 1 ? 'Point' : gridText(size);
 }
 
 /** A tiny eager Menu Bar seam; the broader tool-status catalog stays lazy. */

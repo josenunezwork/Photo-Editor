@@ -22,7 +22,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'grow',
       radius: 12,
       selectionBounds: bounds,
-    })).toBe('80 x 40 px at x 12, y 10 -> 100 x 64 px at x 0, y 0 · Grow 12 px');
+    })).toBe('80 × 40 px at x 12, y 10 → 100 × 64 px at x 0, y 0 · Grow 12 px');
   });
 
   it('summarizes shrink bounds and possible empty output', () => {
@@ -32,7 +32,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'shrink',
       radius: 6,
       selectionBounds: bounds,
-    })).toBe('80 x 40 px at x 12, y 10 -> 68 x 28 px at x 18, y 16 · Shrink 6 px');
+    })).toBe('80 × 40 px at x 12, y 10 → 68 × 28 px at x 18, y 16 · Shrink 6 px');
 
     expect(selectionAdjustSummary({
       documentHeight: 100,
@@ -40,7 +40,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'shrink',
       radius: 24,
       selectionBounds: bounds,
-    })).toBe('80 x 40 px at x 12, y 10 -> may empty selection · Shrink 24 px');
+    })).toBe('80 × 40 px at x 12, y 10 → may empty selection · Shrink 24 px');
   });
 
   it('labels feather and border as outer bounds guides', () => {
@@ -50,7 +50,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'feather',
       radius: 10.4,
       selectionBounds: bounds,
-    })).toBe('80 x 40 px at x 12, y 10 -> outer guide 100 x 60 px at x 2, y 0 · Feather 10 px');
+    })).toBe('80 × 40 px at x 12, y 10 → outer guide 100 × 60 px at x 2, y 0 · Feather 10 px');
 
     expect(selectionAdjustSummary({
       documentHeight: 100,
@@ -58,7 +58,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'border',
       radius: 8,
       selectionBounds: bounds,
-    })).toBe('80 x 40 px at x 12, y 10 -> outer guide 96 x 56 px at x 4, y 2 · Border 8 px');
+    })).toBe('80 × 40 px at x 12, y 10 → outer guide 96 × 56 px at x 4, y 2 · Border 8 px');
   });
 
   it('summarizes zero-radius adjustments as unchanged', () => {
@@ -68,6 +68,6 @@ describe('selectionAdjustSummary', () => {
       kind: 'grow',
       radius: 0,
       selectionBounds: bounds,
-    })).toBe('80 x 40 px at x 12, y 10 -> unchanged · Grow 0 px');
+    })).toBe('80 × 40 px at x 12, y 10 → unchanged · Grow 0 px');
   });
 });

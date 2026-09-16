@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export interface ArchiveResultItem {
   title: string;
   reason: string;
@@ -20,5 +22,5 @@ export function archiveResultSummary(includedCount: number, excluded: ArchiveRes
 }
 
 export function archiveCountLabel(count: number, noun: string): string {
-  return `${count.toString()} ${noun}${count === 1 ? '' : 's'}`;
+  return countNoun(count, noun);
 }

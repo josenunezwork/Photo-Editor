@@ -424,7 +424,7 @@ describe('overlay labels and coverage', () => {
     expect(pickerSourceShortLabel('merged')).toBe('Merged');
     expect(pickerSourceShortLabel('layer')).toBe('Layer');
     expect(pickerSampleSizeShortLabel(1)).toBe('Point');
-    expect(pickerSampleSizeShortLabel(5)).toBe('5x5');
+    expect(pickerSampleSizeShortLabel(5)).toBe('5×5');
   });
 
   it('maps document selection coverage back onto target source pixels as grayscale RGBA', () => {

@@ -8,6 +8,7 @@
 
 import { clampNumber } from '@/lib/mathUtils';
 import type { Viewport } from '@/model/EditorValueTypes';
+import { dimensionText } from './copyFormat';
 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
@@ -269,8 +270,8 @@ export function navigatorViewSummary(
   const visible = navigatorVisibleDocumentRect(documentWidth, documentHeight, canvasWidth, canvasHeight, viewport);
   const zoomPercent = Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? Math.round(viewport.zoom * 100) : 100;
   const zoomLabel = zoomPercent.toString() + '%';
-  const documentLabel = documentWidth.toString() + ' x ' + documentHeight.toString() + ' px';
-  const visibleLabel = 'View ' + visible.w.toString() + ' x ' + visible.h.toString() + ' px';
+  const documentLabel = dimensionText(documentWidth, documentHeight);
+  const visibleLabel = 'View ' + dimensionText(visible.w, visible.h);
   const coverageLabel = navigatorCoverageLabel(visible.w * visible.h, documentWidth * documentHeight);
   const positionLabel = 'x ' + visible.x.toString() + '-' + (visible.x + visible.w).toString() +
     ', y ' + visible.y.toString() + '-' + (visible.y + visible.h).toString();
@@ -317,7 +318,7 @@ export function navigatorViewCopyPayload(
       'Navigator view summary',
       ...(documentName ? ['Document: ' + documentName] : []),
       'Document size: ' + summary.documentLabel,
-      'Canvas viewport: ' + Math.max(0, Math.round(canvasWidth)).toString() + ' x ' + Math.max(0, Math.round(canvasHeight)).toString() + ' px',
+      'Canvas viewport: ' + dimensionText(Math.max(0, Math.round(canvasWidth)), Math.max(0, Math.round(canvasHeight))),
       'Zoom: ' + summary.zoomLabel,
       'Visible document: ' + summary.visibleLabel.replace(/^View /, ''),
       'Visible coverage: ' + summary.coverageLabel,

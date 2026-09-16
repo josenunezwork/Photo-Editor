@@ -43,7 +43,7 @@ function attachment(overrides: Partial<AgentBriefAttachmentV1> = {}): AgentBrief
     sourceByteLength: 128,
     decodedByteLength: 640 * 480 * 4,
     digest: '0'.repeat(64),
-    factsText: 'size=640x480 | palette=[#0 #102030 coverageBp=10000]',
+    factsText: 'size=640 × 480 | palette=[#0 #102030 coverageBp=10000]',
     summaryText: 'landscape; medium contrast; cool-leaning; muted colour',
     previewUrl: null,
     ownsPreviewUrl: false,
@@ -61,7 +61,7 @@ describe('Agent brief attachment descriptions', () => {
     );
     expect(description).toBe(
       'Style reference 2\n' +
-        'size=640x480 | palette=[#0 #102030 coverageBp=10000]\n' +
+        'size=640 × 480 | palette=[#0 #102030 coverageBp=10000]\n' +
         'Operator caption: Keep the quiet blue shadows.',
     );
     expect(description).not.toMatch(/portrait|library-|\/Users\//u);

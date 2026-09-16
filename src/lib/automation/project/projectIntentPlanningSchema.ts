@@ -3,6 +3,7 @@ import {
   PROJECT_INTENT_REPLAYABLE_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,
   PROJECT_INTENT_REPLAYABLE_RECIPE_LIMITS,
 } from './projectIntentPlan';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 const MAX_ACTIONS = 16;
 const MAX_GAPS = 16;
@@ -169,8 +170,8 @@ function schemaMatches(value: unknown, schema: JsonSchema, path: string): string
     }
   } else if (schema.type === 'array') {
     if (!Array.isArray(value)) return [...errors, `${path} must be an array.`];
-    if (schema.minItems !== undefined && value.length < schema.minItems) errors.push(`${path} must contain at least ${schema.minItems} items.`);
-    if (schema.maxItems !== undefined && value.length > schema.maxItems) errors.push(`${path} must contain at most ${schema.maxItems} items.`);
+    if (schema.minItems !== undefined && value.length < schema.minItems) errors.push(`${path} must contain at least ${countNoun(schema.minItems, 'item')}.`);
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) errors.push(`${path} must contain at most ${countNoun(schema.maxItems, 'item')}.`);
     if (schema.items) value.forEach((entry, index) => errors.push(...schemaMatches(entry, schema.items!, `${path}[${index}]`)));
   } else if (schema.type === 'string') {
     if (typeof value !== 'string') return [...errors, `${path} must be a string.`];

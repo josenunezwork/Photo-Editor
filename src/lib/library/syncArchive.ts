@@ -28,6 +28,7 @@ import {
 import { readOpenRasterPngInfo } from '@/lib/project/openRaster';
 
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 /**
  * Per-object cloud storage cap: the Supabase Storage bucket's `file_size_limit`.
@@ -257,7 +258,7 @@ function checkedSelectionWorkingSet(width: number, height: number): number {
 
   if (!Number.isSafeInteger(workingBytes) || workingBytes > MAX_SYNC_SELECTION_WORKING_BYTES) {
     throw new Error(
-      `Selection asset dimensions (${width.toString()}x${height.toString()}) require ${formatBytes(workingBytes)} `
+      `Selection asset dimensions (${dimensionText(width, height, '')}) require ${formatBytes(workingBytes)} `
       + `of decoded selection memory. Maximum supported is ${formatBytes(MAX_SYNC_SELECTION_WORKING_BYTES)}.`,
     );
   }

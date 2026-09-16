@@ -65,11 +65,11 @@ describe('exportFileNamePreview', () => {
 
 describe('exportTargetSizeText', () => {
   it('formats scaled export dimensions', () => {
-    expect(exportTargetSizeText(1600, 1000, 0.5)).toBe('800 x 500 px');
+    expect(exportTargetSizeText(1600, 1000, 0.5)).toBe('800 × 500 px');
   });
 
   it('rounds dimensions and clamps tiny scaled output to at least one pixel', () => {
-    expect(exportTargetSizeText(3, 3, 0.2)).toBe('1 x 1 px');
+    expect(exportTargetSizeText(3, 3, 0.2)).toBe('1 × 1 px');
   });
 
   it('falls back when there is no document size', () => {
@@ -91,7 +91,7 @@ describe('exportSummary', () => {
       alphaText: 'Keeps transparency',
       encodingText: 'PNG lossless',
       scaleText: 'Native size',
-      sizeText: '1600 x 1000 px',
+      sizeText: '1600 × 1000 px',
     });
   });
 
@@ -107,7 +107,7 @@ describe('exportSummary', () => {
       alphaText: 'Alpha flattens to black',
       encodingText: 'JPEG 72%',
       scaleText: '50% scale',
-      sizeText: '800 x 500 px',
+      sizeText: '800 × 500 px',
     });
   });
 
@@ -123,7 +123,7 @@ describe('exportSummary', () => {
       alphaText: 'Keeps transparency',
       encodingText: 'AVIF 60%',
       scaleText: '200% scale',
-      sizeText: '1200 x 800 px',
+      sizeText: '1200 × 800 px',
     });
   });
 
@@ -139,7 +139,7 @@ describe('exportSummary', () => {
       alphaText: 'Keeps transparency',
       encodingText: 'TIFF lossless',
       scaleText: 'Native size',
-      sizeText: '600 x 400 px',
+      sizeText: '600 × 400 px',
     });
   });
 
@@ -155,7 +155,7 @@ describe('exportSummary', () => {
       alphaText: 'Alpha flattens to white',
       encodingText: 'BMP lossless',
       scaleText: 'Native size',
-      sizeText: '600 x 400 px',
+      sizeText: '600 × 400 px',
     });
   });
 
@@ -171,7 +171,7 @@ describe('exportSummary', () => {
       alphaText: 'Keeps transparency',
       encodingText: 'PDF lossless',
       scaleText: 'Native size',
-      sizeText: '600 x 400 px',
+      sizeText: '600 × 400 px',
     });
   });
 
@@ -198,7 +198,7 @@ describe('exportSummary', () => {
       alphaText: 'Alpha flattens to white',
       encodingText: 'WebP 92%',
       scaleText: 'Native size',
-      sizeText: '600 x 400 px',
+      sizeText: '600 × 400 px',
     });
   });
 });

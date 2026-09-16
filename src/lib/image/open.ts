@@ -7,6 +7,7 @@ import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorPr
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -425,5 +426,5 @@ function fitWithinTextureLimit(
 }
 
 function imageResizeWarning(name: string, originalWidth: number, originalHeight: number, width: number, height: number): string {
-  return `${name} was resized from ${originalWidth} x ${originalHeight}px to ${width} x ${height}px to fit the GPU texture limit.`;
+  return `${name} was resized from ${dimensionText(originalWidth, originalHeight)} to ${dimensionText(width, height)} to fit the GPU texture limit.`;
 }

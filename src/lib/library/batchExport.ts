@@ -13,6 +13,7 @@
  */
 
 import type { LibraryDocumentRef } from './types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 const PNG_EXTENSION = '.png';
 
@@ -119,16 +120,16 @@ export function summarizeProjectExport(summary: BatchExportSummary): string {
   if (summary.failed.length === 0) {
     return summary.total === 1
       ? 'Exported 1 document.'
-      : `Exported all ${summary.total.toString()} documents.`;
+      : `Exported all ${countNoun(summary.total, 'document')}.`;
   }
 
   if (summary.succeeded === 0) {
     return summary.total === 1
       ? 'Could not export the document.'
-      : `Could not export any of the ${summary.total.toString()} documents.`;
+      : `Could not export any of the ${countNoun(summary.total, 'document')}.`;
   }
 
-  return `Exported ${summary.succeeded.toString()} of ${summary.total.toString()} documents. `
+  return `Exported ${summary.succeeded.toString()} of ${countNoun(summary.total, 'document')}. `
     + `${summary.failed.length.toString()} could not be exported.`;
 }
 

@@ -229,7 +229,7 @@ function ownedCoverage(data: Uint8Array): Uint8Array {
   return data.byteOffset === 0 && retainedBufferBytes(data) === data.byteLength ? data : data.slice();
 }
 
-/** Human-readable coverage line for the dialog list ("1024 x 768 · RLE · 12 KB"). */
+/** Human-readable coverage line for the dialog list ("1024 × 768 · RLE · 12 KB"). */
 export function savedSelectionSummary(record: SavedSelection): string {
   const kilobytes = Math.max(1, Math.round(record.data.byteLength / 1024));
   return record.bounds.w.toString()

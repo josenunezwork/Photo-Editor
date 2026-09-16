@@ -480,7 +480,7 @@ describe('ToolOptionsBar accessible names', () => {
     });
 
     expectPillSentence(/^Color picker intent: Click samples into Foreground swatch /);
-    expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3x3 average at x 4, y 5');
+    expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3×3 average at x 4, y 5');
   });
 
   it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {

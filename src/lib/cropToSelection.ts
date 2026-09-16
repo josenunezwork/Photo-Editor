@@ -1,6 +1,7 @@
 import { clampNumber } from '@/lib/mathUtils';
 import type { Document } from '@/model/Document';
 import type { SelectionBounds } from '@/model/Selection';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export interface CropToSelectionSummary {
   body: string;
@@ -16,11 +17,11 @@ export interface CropToSelectionSummary {
 }
 
 function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
+  return countNoun(count, singular, plural);
 }
 
 function dimensionLabel(width: number, height: number): string {
-  return width.toString() + ' x ' + height.toString() + ' px';
+  return dimensionText(width, height);
 }
 
 function clampSelectionBounds(bounds: SelectionBounds, document: Document): SelectionBounds {

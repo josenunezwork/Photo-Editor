@@ -46,12 +46,41 @@
  *     and fails AA; until this rule the table asserted its own ratios and
  *     never asked a component which pair it renders. See
  *     `elevatedProseViolations`.
+ * 14. A dimension is spelled `W × H`, never with an ASCII `x` between the two
+ *     numbers. The tree carried 31 ASCII sites against 38 Unicode ones, and both
+ *     spellings inside one file 400 lines apart, so every author had a coin flip
+ *     to lose. `src/lib/shell/copyFormat.ts` holds the one formatter.
+ * 15. A before-and-after, and a menu path, use `→` and never `->`.
+ * 16. A computed count is never followed by a bare plural noun. "1 groups, 1
+ *     text layers" shipped in the Layers panel's status ariaLabel, four lines
+ *     from that same file's correct helper. `countNoun` is the helper; the noun
+ *     list is the population the tree actually renders.
+ *
+ * Rules 14 and 16 carry a two-way ratchet of their own (rule 15 needs none: it
+ * landed at zero). What those record are identifiers — cache keys, a GL program
+ * name, mask digests, search aliases — not copy.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Violations, Rules and Comment Blanking   — The two shapes every rule produces, the Rule interface, and the comment blanking a skipComments rule reads through.
+//   2. Token and Palette Vocabulary             — What tailwind.config.js can and cannot compile: bare var() tokens, palette hues, and the two patterns built from them.
+//   3. The Line Rules and the Copy Backlog      — Rules 1-6, 8, 9 and 14-16 as data, plus COPY_SPLIT_BACKLOG, the two-way ratchet rules 14-16 share.
+//   4. Class Text Expansion                     — Resolving a className expression back to the literal text Tailwind will see, which every AST rule below needs.
+//   5. Rule 7: Semantic Action Fills            — Raw accent and danger fills that carry label text, resolved through the expander rather than guessed from the line.
+//   6. Rule 10: Dead Colour Utilities           — Colour utilities naming a colour the theme never declares, which Tailwind compiles to nothing at all.
+//   7. Rule 11: Prohibited Naming Hosts         — Accessible names on roleless intrinsics, where ARIA 1.2 makes the browser discard the name outright.
+//   8. Rule 12: Tooltips Over Disabled Children — Refusal sentences handed to a tooltip nothing can open, with the per-site signal-set exemption.
+//   9. Rule 13: Prose on an Elevated Surface    — Text tokens the contrast table marks inadmissible on bg-panel-raised, and rule 13's own backlog ratchet.
+//  10. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
+// Search for "── N." to jump. Readers that parse this file as text: check-ui-contract.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Violations, Rules and Comment Blanking ────────────────────────────────
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
 const SRC = join(ROOT, 'src');
@@ -76,6 +105,12 @@ export interface Rule {
    * explains. A comment emits no CSS, so skipping them costs nothing.
    */
   skipComments?: boolean;
+  /**
+   * This rule's own per-file backlog: an EXACT expected count per file, checked
+   * both ways. Only rules 14-16 carry one. It is per rule and not shared, so
+   * "rule 15 is clean" stays a true statement when rule 15 runs alone.
+   */
+  backlog?: Readonly<Record<string, number>>;
 }
 
 const SEMANTIC_ACTION_RULE =
@@ -128,6 +163,46 @@ export function blankBlockComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '));
 }
 
+/**
+ * Blank the tail of every `//` comment, preserving line numbers and columns.
+ *
+ * `COMMENT_LINE` only skips a line that STARTS as a comment, and
+ * `blankBlockComments` only handles `/* … *\/`. That left the trailing comment —
+ * `'edge-detect': spatial(() => 2), // 3x3 Sobel` — visible to every
+ * `skipComments` rule, and the trailing comment is exactly where an author
+ * explains a spelling in the very notation the rule bans.
+ *
+ * It tracks quotes so a `//` inside a string (a URL, a path) is left alone. A
+ * template literal that opens on this line and closes on a later one leaves the
+ * scanner "inside a string" to end of line, which blanks nothing — the safe
+ * direction: a missed comment costs a false positive nobody sees, while blanking
+ * live code would hide a real violation.
+ */
+export function blankLineComments(source: string): string {
+  return source
+    .split('\n')
+    .map((line) => {
+      let quote: string | null = null;
+      for (let i = 0; i < line.length; i += 1) {
+        const character = line[i];
+        if (quote !== null) {
+          if (character === '\\') { i += 1; continue; }
+          if (character === quote) quote = null;
+          continue;
+        }
+        if (character === "'" || character === '"' || character === '`') { quote = character; continue; }
+        if (character === '/' && line[i + 1] === '/') return line.slice(0, i) + ' '.repeat(line.length - i);
+      }
+      return line;
+    })
+    .join('\n');
+}
+
+/** Everything a `skipComments` rule must not read: both comment forms, blanked in place. */
+export function blankComments(source: string): string {
+  return blankLineComments(blankBlockComments(source));
+}
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
@@ -139,6 +214,8 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
+
+// ── 2. Token and Palette Vocabulary ──────────────────────────────────────────
 
 /**
  * Every colour in `tailwind.config.js` whose value is a bare `var(--token)`.
@@ -267,7 +344,130 @@ export function tokenAlphaModifierRule(configSource: string): Rule {
   };
 }
 
+// ── 3. The Line Rules and the Copy Backlog ───────────────────────────────────
+
 const TSX_ONLY = ['.ts', '.tsx'] as const;
+
+/**
+ * Rule 14 — an ASCII `x` standing between two numbers, where `×` belongs.
+ *
+ * Four shapes, and the exclusions are the whole design:
+ *
+ * - `' x '` as its own literal, the `a + ' x ' + b` concatenation idiom.
+ * - `+ 'x' +` with a `+` on BOTH sides. One side is not enough: the tree's one
+ *   correct ASCII `x` is `'-' + scaleText + 'x'` at `src/lib/export/workspace.ts`,
+ *   a FILENAME suffix (`-2x`), and it has no trailing `+`. That is why this rule
+ *   needs no file exemption to spare it.
+ * - `}x${` and `}x9`, the template-literal forms.
+ * - a bare `9x9`, which must not be preceded by a word character, a `$` or a `-`.
+ *   The `-` is what keeps command ids (`editor.tool-options.picker.sample-3x3`)
+ *   and asset filenames (`selfie_multiclass_256x256.tflite`) out: an id is a
+ *   contract every stored recipe references, and renaming one to satisfy a copy
+ *   rule would break them. `(?!0x)` keeps hex literals out for the same reason.
+ *
+ * A bare `'x'` never fires: it is an axis key (`['x', 'y']`) far more often than
+ * it is a separator, and the two-sided `+` form catches the separator anyway.
+ */
+export const DIMENSION_SEPARATOR_RULE =
+  'a dimension is `W × H`, not `W x H`. Use dimensionText (or gridText for an N×N sample grid) '
+  + 'from @/lib/shell/copyFormat. An ASCII `x` between numbers is a filename, never copy.';
+
+export const DIMENSION_SEPARATOR_PATTERN =
+  /['"] x ['"]|\+\s*['"]x['"]\s*\+|\}\s*x\s*\$\{|\}\s*x\s*\d|(?<![\w$-])(?!0x)\d+\s*x\s*(?:\d|\$\{)/;
+
+/**
+ * Rule 15 — the ASCII arrow.
+ *
+ * `->` is not an operator in TypeScript, so a plain line match needs no
+ * string-literal guard and still covers JSX text, where a string-only rule would
+ * miss `<p>before -> after</p>`. The one exclusion is `-->`: `openRaster.ts`
+ * scans for the XML comment terminator, which is a parser token, not prose.
+ */
+export const ASCII_ARROW_RULE =
+  'a before-and-after and a menu path use `→`, not `->`. Use arrowText from @/lib/shell/copyFormat.';
+
+export const ASCII_ARROW_PATTERN = /(?<!-)->/;
+
+/**
+ * Rule 16 — a computed count followed by a bare plural noun.
+ *
+ * The population is the plural nouns this tree renders after a count. Two
+ * decisions narrow it:
+ *
+ * - The count must be COMPUTED — `${…}` or `.toString() + '`. A literal digit in
+ *   a fixed sentence ("Up to 6 requests", "A design council seats 1 to 5 roles")
+ *   is correct English that can never become 1, and flagging it would have made
+ *   this rule mostly false positives.
+ * - `stops` is deliberately NOT in the list. An exposure stop is a unit of
+ *   measure that takes fractional values (`0.5 stops`), so it is not a countable
+ *   noun and `countNoun`, which floors, would render it wrong.
+ *
+ * Its known limit, stated because the header promises no false POSITIVES and
+ * says nothing about false negatives: it sees the BARE noun only. `+ ' nested
+ * layers'` and `${n} reviewed steps` are just as naive and do not fire. Those
+ * are a review rule, exactly as the header says of every judgment this file
+ * declines to encode.
+ */
+const COUNTED_NOUNS = [
+  'groups', 'layers', 'files', 'documents', 'steps', 'errors', 'commands', 'styles', 'turns',
+  'edits', 'photos', 'targets', 'items', 'matches', 'projects', 'images', 'exports', 'methods',
+  'recipes', 'attachments', 'roles', 'settings', 'families', 'tools', 'views', 'requests',
+  'effects', 'fonts',
+] as const;
+
+export const BARE_PLURAL_RULE =
+  'a count is followed by a bare plural noun, which reads "1 layers" at one. Use countNoun from '
+  + '@/lib/shell/copyFormat; pass the plural explicitly when the noun does not take + s.';
+
+export const BARE_PLURAL_PATTERN = new RegExp(
+  String.raw`(?:\$\{[^}\n]+\}|\.toString\(\)\s*\+\s*')\s?(?:` + COUNTED_NOUNS.join('|') + String.raw`)(?![-\w])`,
+);
+
+/**
+ * The copy rules' backlogs, measured 2026-09-15 on the tree that cleared the sweep.
+ *
+ * Same two-way shape as `PROSE_ON_RAISED_BACKLOG`: a file that rises fails, a
+ * file that drops below its number fails ("lower this to N"), and a file absent
+ * from the map must be at zero. So they can only ratchet down.
+ *
+ * One map PER RULE rather than one shared map, so a single rule can be run and
+ * reported on by itself; a shared map made every rule look dirty whenever it ran
+ * without its siblings. Rule 15 has no map at all: the arrow sweep reached zero.
+ *
+ * Every entry is a string that is NOT copy and cannot be converted:
+ *
+ * - `fboPool.ts`, `executor.ts` — a framebuffer-pool key, a layer-cache key and
+ *   a GL program name. Putting a Unicode glyph in a map key to satisfy a copy
+ *   rule buys nothing and reads as a mistake.
+ * - `agentSelectionScopedAdjustmentPlan.ts`, `assignmentFixtures.ts` — the
+ *   `a8:W x H:…` mask digest and its fixture. That digest is a wire contract
+ *   compared across a run; changing its bytes would invalidate every approval.
+ * - `aiTreatmentCompanion.ts`, `aiTreatmentPlanChanges.ts` — a dimensions map key
+ *   and a Set key used to ask whether every selected document is one size.
+ * - `Document.ts`, `layerStyleMeta.ts` — search-alias term lists. They push BOTH
+ *   `N effect` and `N effects` on purpose, so either query finds the layer, and
+ *   nothing renders them. `countNoun` would collapse them to one and break
+ *   search for the other.
+ * - `commandAliases.ts` — the same, for the other split. The two picker titles
+ *   now read `3×3` and `5×5`, and no keyboard can type `×`, so the ASCII
+ *   spellings have to stay in the never-rendered search VALUES or the commands
+ *   become unfindable. This is the one place where the old spelling is the
+ *   point.
+ */
+export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
+  'src/engine/gl/fboPool.ts': 1,
+  'src/engine/ops/executor.ts': 2,
+  'src/lib/automation/agent/creativePartner/assignmentFixtures.ts': 1,
+  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
+  'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
+  'src/lib/command/commandAliases.ts': 3,
+  'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts': 1,
+};
+
+export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
+  'src/lib/layer/layerStyleMeta.ts': 1,
+  'src/model/Document.ts': 2,
+};
 
 export function buildRules(configSource: string): Rule[] {
   return [
@@ -284,6 +484,30 @@ export function buildRules(configSource: string): Rule[] {
       rule: 'label/title strings must use the Unicode ellipsis (…), not three ASCII dots',
       pattern: /\b(?:label|title):\s*['"][^'"\n]*\.\.\.[^'"\n]*['"]/,
       extensions: TSX_ONLY,
+    },
+    // 14, 15, 16 — the three copy splits SHAPE1 closed. All three skip comments:
+    // the place a banned spelling is most likely to appear in prose is the
+    // comment explaining why it is banned, and several already do.
+    {
+      rule: DIMENSION_SEPARATOR_RULE,
+      pattern: DIMENSION_SEPARATOR_PATTERN,
+      extensions: TSX_ONLY,
+      skipComments: true,
+      backlog: DIMENSION_SPLIT_BACKLOG,
+    },
+    {
+      // No backlog: the arrow sweep reached zero, so every hit is a defect.
+      rule: ASCII_ARROW_RULE,
+      pattern: ASCII_ARROW_PATTERN,
+      extensions: TSX_ONLY,
+      skipComments: true,
+    },
+    {
+      rule: BARE_PLURAL_RULE,
+      pattern: BARE_PLURAL_PATTERN,
+      extensions: TSX_ONLY,
+      skipComments: true,
+      backlog: PLURAL_SPLIT_BACKLOG,
     },
     // 3 — product-name misspellings inside string literals.
     {
@@ -349,6 +573,8 @@ interface ClassBinding {
   name: string;
   scope: ts.Node;
 }
+
+// ── 4. Class Text Expansion ──────────────────────────────────────────────────
 
 /**
  * Expand a `className` expression into every class string it can reach.
@@ -458,6 +684,8 @@ export function createClassTextExpander(sourceFile: ts.SourceFile): (node: ts.No
   return expandedClassText;
 }
 
+// ── 5. Rule 7: Semantic Action Fills ────────────────────────────────────────
+
 export function semanticActionFillViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
@@ -550,6 +778,8 @@ export function semanticActionFillViolations(
 
   return violations;
 }
+
+// ── 6. Rule 10: Dead Colour Utilities ───────────────────────────────────────
 
 /**
  * Colour names that resolve no matter which family they are written under,
@@ -723,6 +953,8 @@ export function deadColorUtilityViolations(
   return violations;
 }
 
+// ── 7. Rule 11: Prohibited Naming Hosts ─────────────────────────────────────
+
 /**
  * Intrinsics ARIA 1.2 maps to `role=generic`, where naming is PROHIBITED.
  *
@@ -837,6 +1069,8 @@ export function prohibitedNamingHostViolations(
   return violations;
 }
 
+
+// ── 8. Rule 12: Tooltips Over Disabled Children ─────────────────────────────
 
 export const TOOLTIP_OVER_DISABLED_RULE =
   'a disabled native button dispatches no pointer events and takes no focus, so Radix never '
@@ -997,6 +1231,8 @@ export function tooltipOverDisabledViolations(
   return violations;
 }
 
+
+// ── 9. Rule 13: Prose on an Elevated Surface ────────────────────────────────
 
 export const ELEVATED_PROSE_RULE =
   'this text token is not admissible for prose on bg-panel-raised. The contrast table in '
@@ -1167,6 +1403,8 @@ export function elevatedProseViolations(
   return violations;
 }
 
+// ── 10. Collection and Entrypoint ────────────────────────────────────────────
+
 /**
  * The AST rules, as data so the summary line cannot misreport them.
  *
@@ -1214,24 +1452,59 @@ export function collectViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
   const violations: Violation[] = [];
+  // Hits of a backlogged rule, held back until every file has been read: a
+  // backlog is an exact count per file, so it cannot be decided line by line.
+  const backlogged = new Map<Rule, Map<string, Violation[]>>();
+  for (const rule of rules) if (rule.backlog) backlogged.set(rule, new Map());
+
   for (const { file, source } of files) {
     const extension = file.slice(file.lastIndexOf('.'));
-    // Scan a copy with block-comment interiors blanked, so `skipComments` rules
+    // Scan a copy with both comment forms blanked, so `skipComments` rules
     // cannot fire on prose. Line numbers and offsets are preserved, and the
     // ORIGINAL text is still used for the excerpt so a real violation reports
     // what the author actually wrote.
-    const scannable = blankBlockComments(source).split('\n');
+    const scannable = blankComments(source).split('\n');
+    for (const [rule, found] of backlogged) {
+      if (rule.extensions.includes(extension)) found.set(file, []);
+    }
     source.split('\n').forEach((text, i) => {
       const scanned = scannable[i] ?? text;
       for (const rule of rules) {
         if (!rule.extensions.includes(extension)) continue;
         if (rule.skipComments && COMMENT_LINE.test(text)) continue;
         if (rule.pattern.test(rule.skipComments ? scanned : text)) {
-          violations.push({ file, line: i + 1, rule: rule.rule, excerpt: text.trim().slice(0, 120) });
+          const violation = { file, line: i + 1, rule: rule.rule, excerpt: text.trim().slice(0, 120) };
+          const found = backlogged.get(rule);
+          if (found) found.get(file)?.push(violation);
+          else violations.push(violation);
         }
       }
     });
   }
+
+  for (const [rule, found] of backlogged) {
+    const backlog = rule.backlog ?? {};
+    for (const [file, hits] of found) {
+      const allowed = backlog[file] ?? 0;
+      if (hits.length > allowed) violations.push(...hits.slice(allowed));
+    }
+
+    // The ratchet's other direction, exactly as rule 13 does it: a file that has
+    // dropped below its recorded number must lower it in the same commit, so the
+    // map can never drift into a list of stale excuses.
+    for (const [file, allowed] of Object.entries(backlog)) {
+      const seen = found.get(file)?.length;
+      if (seen === undefined || seen >= allowed) continue;
+      violations.push({
+        file,
+        line: 1,
+        rule: `this rule's backlog records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
+          + `Lower that entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
+        excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
+      });
+    }
+  }
+
   return violations;
 }
 

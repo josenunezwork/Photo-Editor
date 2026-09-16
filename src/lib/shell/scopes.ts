@@ -1,3 +1,5 @@
+import { dimensionText } from './copyFormat';
+
 // Video-scope synthesis: turn a composited RGBA8 (sRGB, display-referred) image
 // sample into the broadcast/colorist scopes editors rely on — a luma waveform,
 // an RGB parade, and a vectorscope. Everything here is a pure function over a
@@ -99,7 +101,7 @@ function createImage(width: number, height: number): ScopeImage {
 function dimensionLabel(width: number, height: number): string {
   const safeWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
   const safeHeight = Number.isFinite(height) ? Math.max(0, Math.floor(height)) : 0;
-  return safeWidth.toString() + ' x ' + safeHeight.toString();
+  return dimensionText(safeWidth, safeHeight, '');
 }
 
 function emitTrace(

@@ -154,6 +154,7 @@ import {
   type InspectorDisclosureProps,
 } from './properties/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
+import { countNoun } from '@/lib/shell/copyFormat';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
@@ -1348,7 +1349,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           id="layer-effects"
           onOpenChange={(open) => setInspectorDisclosureOpen('layer-effects', open)}
           open={inspectorDisclosures['layer-effects']}
-          summary={(activeLayer.styles?.length ?? 0).toString() + ' styles'}
+          summary={countNoun(activeLayer.styles?.length ?? 0, 'style')}
           title="Layer Styles"
         >
           <LayerStylesSection layer={activeLayer} />
@@ -2640,7 +2641,7 @@ function TextEditorSection({
         id="text-styles"
         onOpenChange={onTextStylesOpenChange}
         open={textStylesOpen}
-        summary={totalTextStylePresetCount.toString() + ' styles'}
+        summary={countNoun(totalTextStylePresetCount, 'style')}
         title="Type styles"
       >
         <div className="px-3 pb-3">

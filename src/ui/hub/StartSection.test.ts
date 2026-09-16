@@ -146,6 +146,6 @@ describe('StartSection', () => {
     const pro = renderStart(props({ experienceMode: 'pro' }));
     expect(pro.container.querySelector('#empty-start-more-options')?.className).not.toContain('hidden');
     expect(screen.getByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 x 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
   });
 });

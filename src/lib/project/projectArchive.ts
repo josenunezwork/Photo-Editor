@@ -51,6 +51,7 @@ import type {
   LibraryProject,
   ProjectColorTag,
 } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 const ARCHIVE_FORMAT = 'gimpshop-project';
 const ARCHIVE_VERSION = 1;
@@ -65,7 +66,7 @@ export const MAX_PROJECT_ARCHIVE_DOCUMENTS = 512;
 class ProjectArchiveDocumentLimitError extends Error {
   constructor(count: number) {
     super(
-      `This .gimpshoproj manifest declares ${count.toString()} documents, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit.`,
+      `This .gimpshoproj manifest declares ${countNoun(count, 'document')}, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit.`,
     );
     this.name = 'ProjectArchiveDocumentLimitError';
   }

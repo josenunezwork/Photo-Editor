@@ -61,7 +61,7 @@ describe('layerStackSummaryPayload', () => {
     expect(payload.text).toBe([
       'Layer stack summary',
       'Document: Campaign poster.gimpshop',
-      'Canvas: 1600 x 1000 px',
+      'Canvas: 1600 × 1000 px',
       'Total layers: 4',
       'Visible layers: 3',
       'Hidden layers: 1',
@@ -180,7 +180,7 @@ describe('layerStackStatusMeta', () => {
 
     const meta = layerStackStatusMeta(document.layers);
 
-    expect(meta.ariaLabel).toBe('Layer stack status: 4/5 visible, 1 hidden, 1 groups, 1 text layers');
+    expect(meta.ariaLabel).toBe('Layer stack status: 4/5 visible, 1 hidden, 1 group, 1 text layer');
     expect(meta.chips).toEqual([
       { id: 'visible', label: 'Visible', tooltip: '4 visible layers out of 5 layers.', value: '4/5' },
       { id: 'hidden', label: 'Hidden', tooltip: '1 hidden layer.', value: '1' },

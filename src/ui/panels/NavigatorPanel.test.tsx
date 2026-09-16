@@ -182,7 +182,7 @@ describe('NavigatorPanel', () => {
     render(<NavigatorPanel />);
 
     const minimap = screen.getByRole('application', {
-      name: /^Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px\./,
+      name: /^Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px\./,
     });
     expect(minimap).not.toBeNull();
     expect(captureCompositeSample).toHaveBeenCalledWith(240);
@@ -203,8 +203,8 @@ describe('NavigatorPanel', () => {
     // The readout is plain text, never a live region: its labels are recomputed from `viewport`
     // on every pan and zoom frame, so role="status" announced a stream instead of a result.
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.getByText('1600 x 1000 px')).not.toBeNull();
-    expect(screen.getByText('View 400 x 250 px')).not.toBeNull();
+    expect(screen.getByText('1600 × 1000 px')).not.toBeNull();
+    expect(screen.getByText('View 400 × 250 px')).not.toBeNull();
     expect(screen.getByText('6.3% visible')).not.toBeNull();
     expect(screen.getByText('x 100-500, y 50-300')).not.toBeNull();
 
@@ -213,7 +213,7 @@ describe('NavigatorPanel', () => {
     const zoomReadout = screen.getByText('200%');
     expect(zoomReadout.getAttribute('aria-hidden')).toBe('true');
     expect(zoomReadout.parentElement?.textContent).toContain(
-      'Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px',
+      'Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px',
     );
     expect(
       window.document.body.querySelectorAll(
@@ -313,7 +313,7 @@ describe('NavigatorPanel', () => {
     expect(minimap.className).toContain('max-w-[240px]');
     expect(minimap.className).toContain('h-auto');
 
-    // Rendered narrower than the 240 x 150 logical box: recenter() normalises through the
+    // Rendered narrower than the 240 × 150 logical box: recenter() normalises through the
     // measured bounds, so the document point under the pointer is unchanged.
     vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue({
       bottom: 125,
@@ -383,10 +383,10 @@ describe('NavigatorPanel', () => {
     await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
       'Navigator view summary',
       'Document: Campaign poster',
-      'Document size: 1600 x 1000 px',
-      'Canvas viewport: 800 x 500 px',
+      'Document size: 1600 × 1000 px',
+      'Canvas viewport: 800 × 500 px',
       'Zoom: 200%',
-      'Visible document: 400 x 250 px',
+      'Visible document: 400 × 250 px',
       'Visible coverage: 6.3% visible',
       'Visible range: x 100-500, y 50-300',
       'Visible origin: x 100, y 50',

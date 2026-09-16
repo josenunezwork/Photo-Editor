@@ -1,3 +1,5 @@
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+
 export const MAX_PROJECT_DIMENSION = 16_384;
 export const MAX_IMAGE_DATA_DIMENSION = 32_767;
 export const MAX_RGBA8_BUFFER_BYTES = 512 * 1024 * 1024;
@@ -47,9 +49,7 @@ export function checkedRgba8BufferByteLength(width: number, height: number, labe
     throw new Error(
       label
         + ' dimensions ('
-        + width
-        + 'x'
-        + height
+        + dimensionText(width, height, '')
         + ') require '
         + formatBytes(bytes)
         + ' of RGBA memory. Maximum supported is '
@@ -79,9 +79,7 @@ export function checkedRgba16BufferByteLength(width: number, height: number, lab
     throw new Error(
       label
         + ' dimensions ('
-        + width
-        + 'x'
-        + height
+        + dimensionText(width, height, '')
         + ') require '
         + formatBytes(bytes)
         + ' of 16-bit RGBA memory. Maximum supported is '
@@ -117,7 +115,7 @@ function sizeText(width: number | null, height: number | null): string {
     return 'Unknown size';
   }
 
-  return roundedWidth.toString() + ' x ' + roundedHeight.toString() + ' px';
+  return dimensionText(roundedWidth, roundedHeight);
 }
 
 function deltaText(source: number | null, target: number | null, axis: 'H' | 'W'): string | null {
@@ -175,7 +173,7 @@ export function canvasResizeSummary({
   const deltaPart = unchanged ? 'No change' : measuredDelta;
 
   return [
-    sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),
+    arrowText(sizeText(sourceWidth, sourceHeight), sizeText(width, height)),
     deltaPart,
     'Anchor ' + ANCHOR_LABELS[anchor],
   ].join(' · ');
@@ -196,10 +194,10 @@ export function imageScaleSummary({
 }): string {
   const widthScale = percentText(width, sourceWidth);
   const heightScale = percentText(height, sourceHeight);
-  const scalePart = widthScale && heightScale ? widthScale + ' x ' + heightScale : 'Scale unknown';
+  const scalePart = widthScale && heightScale ? dimensionText(widthScale, heightScale, '') : 'Scale unknown';
 
   return [
-    sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),
+    arrowText(sizeText(sourceWidth, sourceHeight), sizeText(width, height)),
     scalePart,
     aspectLocked ? 'Locked ratio' : 'Free ratio',
   ].join(' · ');

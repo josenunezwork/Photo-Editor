@@ -7,6 +7,7 @@
  */
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_TARGET_CRITERIA_V1_MAX_PREDICATES = 12;
 /** Maximum number of resolved/frozen targets. A project may contain more local documents. */
@@ -622,7 +623,7 @@ export function resolveProjectTargetCriteriaV1(
     ordered.length > PROJECT_TARGET_CRITERIA_V1_MAX_CANDIDATES
   ) {
     throw new RangeError(
-      `Local rules matched ${ordered.length} images, exceeding the ${PROJECT_TARGET_CRITERIA_V1_MAX_CANDIDATES}-target Batch Treatment cap. Narrow the local rules or set Maximum matches to ${PROJECT_TARGET_CRITERIA_V1_MAX_CANDIDATES} or fewer before continuing.`,
+      `Local rules matched ${countNoun(ordered.length, 'image')}, exceeding the ${PROJECT_TARGET_CRITERIA_V1_MAX_CANDIDATES}-target Batch Treatment cap. Narrow the local rules or set Maximum matches to ${PROJECT_TARGET_CRITERIA_V1_MAX_CANDIDATES} or fewer before continuing.`,
     );
   }
   const selected =

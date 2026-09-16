@@ -18,6 +18,7 @@
  */
 
 import type { CarveImage } from '@/lib/seamCarving';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /** A single-channel float image plane. Values are unconstrained (Laplacian levels are signed). */
 export interface FloatPlane {
@@ -332,7 +333,7 @@ export function assertMergeInputs(images: readonly CarveImage[]): void {
   if (images.length < MERGE_MIN_INPUTS || images.length > MERGE_MAX_INPUTS) {
     throw new MergeInputError(
       'A multi-image merge needs between ' + MERGE_MIN_INPUTS.toString()
-      + ' and ' + MERGE_MAX_INPUTS.toString() + ' images; got ' + images.length.toString() + '.',
+      + ' and ' + countNoun(MERGE_MAX_INPUTS, 'image') + '; got ' + images.length.toString() + '.',
     );
   }
 

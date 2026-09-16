@@ -163,7 +163,7 @@ export function assertValidRawTextureSnapshot(
     throw new Error(
       'Raw texture snapshot data length does not match '
         + snapshot.width.toString()
-        + 'x'
+        + ' × '
         + snapshot.height.toString()
         + ' RGBA storage.',
     );

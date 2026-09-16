@@ -2,6 +2,7 @@ import { getLayerChildren, getLayerDepth, flattenLayerTreeTopDown, type Document
 import { activeLayerOf, type Layer } from '@/model/Layer';
 
 import { layerRowMetaText, layerTypeLabel } from './layerMeta';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export interface LayerStackSummaryPayload {
   layerCount: number;
@@ -69,7 +70,7 @@ export function layerStackSummaryPayload(document: Document, options: LayerStack
     text: [
       'Layer stack summary',
       'Document: ' + document.name,
-      'Canvas: ' + document.width.toString() + ' x ' + document.height.toString() + ' px',
+      'Canvas: ' + dimensionText(document.width, document.height),
       'Total layers: ' + document.layers.length.toString(),
       'Visible layers: ' + stats.visibleCount.toString(),
       'Hidden layers: ' + stats.hiddenCount.toString(),
@@ -119,8 +120,8 @@ export function layerStackStatusMeta(layers: readonly Layer[]): LayerStackStatus
   return {
     ariaLabel: 'Layer stack status: ' + visibleValue + ' visible, ' +
       stats.hiddenCount.toString() + ' hidden, ' +
-      stats.groupCount.toString() + ' groups, ' +
-      stats.textCount.toString() + ' text layers',
+      countNoun(stats.groupCount, 'group') + ', ' +
+      countNoun(stats.textCount, 'text layer'),
     chips: [
       {
         id: 'visible',
@@ -209,8 +210,7 @@ function layerStackStats(layers: readonly Layer[]): {
 }
 
 function layerCountText(count: number, singular: string): string {
-  const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
-  return safeCount.toString() + ' ' + (safeCount === 1 ? singular : singular + 's');
+  return countNoun(count, singular);
 }
 
 function layerStackSummarySuccessMessage(layerCount: number, scopedRowCount?: number): string {

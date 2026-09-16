@@ -210,19 +210,19 @@ describe('layerPanelFilterDisclosureMeta', () => {
 describe('newLayerSetupSummary', () => {
   it('summarizes a named transparent raster layer at document size', () => {
     expect(newLayerSetupSummary('Retouch', 'transparent', 1600, 1000)).toBe(
-      'Retouch · Raster layer · 1600 x 1000 px · Transparent pixels',
+      'Retouch · Raster layer · 1600 × 1000 px · Transparent pixels',
     );
   });
 
   it('uses an automatic-name label when the entered name is blank', () => {
     expect(newLayerSetupSummary('   ', 'white', 12.6, 0.4)).toBe(
-      'Automatic name · Raster layer · 13 x 1 px · White pixels',
+      'Automatic name · Raster layer · 13 × 1 px · White pixels',
     );
   });
 
   it('labels foreground and background fill choices clearly', () => {
     expect(newLayerSetupSummary('Paint', 'foreground', 320, 240)).toBe(
-      'Paint · Raster layer · 320 x 240 px · Foreground color',
+      'Paint · Raster layer · 320 × 240 px · Foreground color',
     );
     expect(newLayerSetupSummary('Plate', 'background', null, null)).toBe(
       'Plate · Raster layer · Document size · Background color',
@@ -233,7 +233,7 @@ describe('newLayerSetupSummary', () => {
 describe('newGroupSetupSummary', () => {
   it('summarizes the group layer that will be created', () => {
     expect(newGroupSetupSummary('Retouch group', 1600, 1000)).toBe(
-      'Retouch group · Group layer · Empty stack container · Pass-through default · 1600 x 1000 px',
+      'Retouch group · Group layer · Empty stack container · Pass-through default · 1600 × 1000 px',
     );
   });
 
@@ -280,7 +280,7 @@ describe('renameLayerSetupSummary', () => {
     const layer = createRasterLayer({ height: 100, name: 'Retouch', width: 100 });
 
     expect(renameLayerSetupSummary(layer, 'Cleanup')).toBe(
-      'Retouch -> Cleanup · Raster layer · Rename only',
+      'Retouch → Cleanup · Raster layer · Rename only',
     );
   });
 
@@ -301,7 +301,7 @@ describe('renameLayerSetupSummary', () => {
     placed.smartObject = createSmartObjectContent('hero.psd');
 
     expect(renameLayerSetupSummary(placed, 'Hero')).toBe(
-      'Placed art -> Hero · Smart Object layer · Rename only',
+      'Placed art → Hero · Smart Object layer · Rename only',
     );
   });
 
@@ -311,7 +311,7 @@ describe('renameLayerSetupSummary', () => {
     headline.text = createTextContent(800, 600);
 
     expect(renameLayerSetupSummary(headline, 'Title')).toBe(
-      'Headline -> Title · Text layer · Rename only',
+      'Headline → Title · Text layer · Rename only',
     );
   });
 });
@@ -605,7 +605,7 @@ describe('activeLayerStatusCopyText', () => {
         'Layer: Headline',
         'Type: Text layer',
         'State: Hidden, Locked',
-        'Size: 800 x 600 px',
+        'Size: 800 × 600 px',
         'Position: x 12, y 56',
         'Rotation: 7 deg',
         'Opacity: 42%',
@@ -649,7 +649,7 @@ describe('smart object layer naming', () => {
         'Layer: Placed art',
         'Type: Smart Object layer',
         'State: Visible, Unlocked',
-        'Size: 800 x 600 px',
+        'Size: 800 × 600 px',
         'Position: x 0, y 0',
         'Rotation: 0 deg',
         'Opacity: 100%',

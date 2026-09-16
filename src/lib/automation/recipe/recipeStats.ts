@@ -6,6 +6,7 @@
  */
 
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe, type AutomationRecipeStats, type AutomationRecipeStep } from './recipeTypes';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 export function automationRecipeStats(recipe: Pick<AutomationRecipe, 'parameters' | 'steps'>): AutomationRecipeStats {
   let exportStepCount = 0;
@@ -60,7 +61,7 @@ export function automationRecipeStepLabel(step: AutomationRecipeStep): string {
   }
 
   if (step.type === 'resize-canvas') {
-    return 'Resize canvas: ' + step.width.toString() + 'x' + step.height.toString();
+    return 'Resize canvas: ' + dimensionText(step.width, step.height, '');
   }
 
   if (step.type === 'fit-to-window') {

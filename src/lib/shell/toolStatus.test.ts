@@ -262,13 +262,13 @@ describe('picker toggle metadata', () => {
       },
       {
         ariaLabel: '3 by 3 average color sample',
-        label: '3x3',
+        label: '3×3',
         tooltip: 'Average a 3 by 3 pixel area around the pointer.',
         value: '3',
       },
       {
         ariaLabel: '5 by 5 average color sample',
-        label: '5x5',
+        label: '5×5',
         tooltip: 'Average a 5 by 5 pixel area around the pointer.',
         value: '5',
       },
@@ -878,7 +878,7 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: false,
       pickerSampleSize: 5,
       pickerTarget: 'background',
-    })).toBe('Click samples Background swatch · Alt samples Foreground swatch · Active layer · 5x5 average');
+    })).toBe('Click samples Background swatch · Alt samples Foreground swatch · Active layer · 5×5 average');
   });
 });
 
@@ -918,14 +918,14 @@ describe('pickerIntentMeta', () => {
         label: 'FG',
         target: 'foreground',
       },
-      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; Alt-click samples into Foreground swatch #ABCDEF; using active layer and 5x5 average.',
+      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; Alt-click samples into Foreground swatch #ABCDEF; using active layer and 5×5 average.',
       primary: {
         color: '#123456',
         gesture: 'Click',
         label: 'BG',
         target: 'background',
       },
-      tooltip: 'Click updates Background swatch (#123456); Alt-click updates Foreground swatch (#ABCDEF) using active layer and 5x5 average.',
+      tooltip: 'Click updates Background swatch (#123456); Alt-click updates Foreground swatch (#ABCDEF) using active layer and 5×5 average.',
     });
   });
 });
@@ -957,18 +957,18 @@ describe('pickerLastPickMeta', () => {
       x: 42,
       y: 17,
     })).toEqual({
-      ariaLabel: 'Last color picker sample: #AABBCC into Background swatch from active layer using 5x5 average at x 42, y 17',
+      ariaLabel: 'Last color picker sample: #AABBCC into Background swatch from active layer using 5×5 average at x 42, y 17',
       color: '#AABBCC',
       copyAriaLabel: 'Copy last picked color #AABBCC to clipboard',
       copyTooltip: 'Copy #AABBCC to clipboard',
-      detail: 'BG · Layer · 5x5 · x 42, y 17',
+      detail: 'BG · Layer · 5×5 · x 42, y 17',
       label: 'Last #AABBCC',
       oppositeAriaLabel: 'Send last picked color #AABBCC to the foreground swatch',
       oppositeTarget: 'foreground',
       oppositeTooltip: 'Send #AABBCC to the foreground swatch',
       saveAriaLabel: 'Save last picked color #AABBCC to the saved palette',
       saveTooltip: 'Save #AABBCC to the saved palette',
-      tooltip: 'Last pick: #AABBCC - BG · Layer · 5x5 · x 42, y 17',
+      tooltip: 'Last pick: #AABBCC - BG · Layer · 5×5 · x 42, y 17',
     });
   });
 
@@ -1235,7 +1235,7 @@ describe('geometryToolGuideText', () => {
       rotation: Math.PI / 8,
       size: { h: 480, w: 640 },
       type: 'raster',
-    })).toBe('Move · Raster layer · Retouch · x 12, y -4 · 640 x 480 px');
+    })).toBe('Move · Raster layer · Retouch · x 12, y -4 · 640 × 480 px');
   });
 
   it('summarizes editable transform geometry with rotation', () => {
@@ -1246,7 +1246,7 @@ describe('geometryToolGuideText', () => {
       rotation: Math.PI / 6,
       size: { h: 200, w: 300 },
       type: 'raster',
-    })).toBe('Transform · Raster layer · Hero · x 10, y 20 · 300 x 200 px · Angle 30 deg');
+    })).toBe('Transform · Raster layer · Hero · x 10, y 20 · 300 × 200 px · Angle 30 deg');
   });
 
   it('explains disabled geometry targets', () => {
@@ -1288,8 +1288,8 @@ describe('geometryToolGuideText', () => {
       type: 'raster',
     } as const;
 
-    expect(geometryToolGuideText('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 x 480 px');
-    expect(geometryToolGuideText('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 x 480 px · Angle 22.5 deg');
+    expect(geometryToolGuideText('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px');
+    expect(geometryToolGuideText('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5 deg');
   });
 
   it('names a locked Smart Object without calling it raster', () => {

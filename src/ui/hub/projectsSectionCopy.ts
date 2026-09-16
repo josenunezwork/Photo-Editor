@@ -1,4 +1,5 @@
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECTS_SECTION_COPY = Object.freeze({
   showAll: 'Show All Projects',
@@ -42,8 +43,8 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
    */
   projectCountLabel: (shown: number, total: number, cloud: number): string => {
     const base = shown === total
-      ? total === 1 ? '1 project' : `${total.toString()} projects`
-      : `${shown.toString()} of ${total.toString()} projects`;
+      ? countNoun(total, 'project')
+      : `${shown.toString()} of ${countNoun(total, 'project')}`;
     return cloud > 0 ? `${base} · ${cloud.toString()} in cloud` : base;
   },
 });

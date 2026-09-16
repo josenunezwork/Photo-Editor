@@ -31,6 +31,7 @@
 import { isRecord } from '@/lib/guards';
 
 import type { LabMetricV1, LabScorecardV1 } from './labScorecard';
+import { arrowText } from '@/lib/shell/copyFormat';
 
 export const DESIGN_LAB_BASELINE_V1 = 'design-lab-baseline-v1' as const;
 
@@ -210,14 +211,14 @@ export function compareToLabBaselineV1(
   if (improvements.length > 0) {
     lines.push('IMPROVED');
     for (const entry of improvements) {
-      lines.push(`  ${entry.metric}: ${entry.baseline} -> ${entry.observed} (${entry.better} is better)`);
+      lines.push(`  ${entry.metric}: ${arrowText(String(entry.baseline), String(entry.observed))} (${entry.better} is better)`);
     }
   }
   if (regressions.length > 0) {
     lines.push('REGRESSED');
     for (const entry of regressions) {
       lines.push(
-        `  ${entry.metric}: ${entry.baseline} -> ${entry.observed}`
+        `  ${entry.metric}: ${arrowText(String(entry.baseline), String(entry.observed))}`
         + ` (${entry.better} is better, tolerance ${entry.tolerance})`
         + (entry.excused ? '  [accepted, with a written reason]' : '  [UNEXPLAINED]'),
       );

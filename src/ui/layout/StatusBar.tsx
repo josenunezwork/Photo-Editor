@@ -23,6 +23,7 @@ import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '
 import { Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 /**
  * The row has two kinds of label. Seven key/value readouts spell their key as
@@ -222,7 +223,7 @@ export function StatusBar() {
       <span className="min-w-0 flex-1 truncate text-secondary min-[768px]:min-w-[120px]">{document.name + (dirty ? '*' : '')}</span>
       <span className="shrink-0">State: <StatusValue className="text-secondary" meta={saveStatusMeta} /></span>
       <AutosaveProtectionIndicator />
-      <span className={statusBarFieldClass('document-size')}>{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
+      <span className={statusBarFieldClass('document-size')}>{dimensionText(document.width, document.height)}</span>
       <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>
       <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center'}><StatusValue meta={documentStructureMeta} /></span>
       <span className={statusBarFieldClass('memory')}>Mem: <StatusValue className="text-secondary" meta={memoryMeta} /></span>

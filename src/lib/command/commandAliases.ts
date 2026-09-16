@@ -325,8 +325,10 @@ const COMMAND_ALIASES: Record<string, string> = {
   'color picker: source merged': 'eyedropper picker merged composite visible all layers sample source',
   'color picker: source layer': 'eyedropper picker active layer sample source layer only',
   'color picker: point sample': 'eyedropper picker one pixel 1x1 point sample footprint',
-  'color picker: 3x3 average': 'eyedropper picker average area sample footprint three by three 3 by 3',
-  'color picker: 5x5 average': 'eyedropper picker average area sample footprint five by five 5 by 5',
+  // The ASCII `3x3` / `5x5` stay in the VALUES: the title is now spelled with `×`, and a
+  // keyboard cannot type that. Dropping them would make the two commands unsearchable.
+  'color picker: 3×3 average': 'eyedropper picker average area sample footprint three by three 3 by 3 3x3',
+  'color picker: 5×5 average': 'eyedropper picker average area sample footprint five by five 5 by 5 5x5',
   'copy last picked color': 'eyedropper picker sampled sample hex clipboard copy last color',
   'save last picked color': 'eyedropper picker sampled sample hex palette swatch save last color',
   'send last pick to opposite swatch': 'eyedropper picker sampled sample hex transfer send to fg bg foreground background opposite swatch',

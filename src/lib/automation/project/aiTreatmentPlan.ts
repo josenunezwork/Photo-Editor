@@ -10,6 +10,7 @@ import {
   serializeLookPresetSnapshotsCanonical,
   type LookPresetSnapshotV1,
 } from './lookPresetSnapshots';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AI_TREATMENT_PLAN_ARTIFACT_KIND = 'gimpshop-ai-treatment-plan' as const;
 /** v2 expands the immutable treatment grammar to witnessed text/canvas mutations. */
@@ -411,7 +412,7 @@ function validateRecipeTextBounds(recipe: unknown, errors: string[]): void {
     errors.push('recipeSnapshot.tags must contain at most ' + MAX_RECIPE_TAGS.toString() + ' non-empty strings of at most ' + MAX_RECIPE_TAG_CHARS.toString() + ' characters.');
   }
   if (!Array.isArray(recipe.steps) || recipe.steps.length > MAX_RECIPE_STEPS) {
-    errors.push('recipeSnapshot.steps must contain at most ' + MAX_RECIPE_STEPS.toString() + ' steps.');
+    errors.push('recipeSnapshot.steps must contain at most ' + countNoun(MAX_RECIPE_STEPS, 'step') + '.');
     return;
   }
   recipe.steps.forEach((step, index) => {

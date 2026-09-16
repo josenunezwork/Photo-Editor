@@ -25,6 +25,7 @@ import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy'
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
 const LOAD_ERROR_TITLE_ID = 'projects-load-error-title';
@@ -680,9 +681,7 @@ export function ProjectsSection() {
                           </div>
                           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-secondary">
                             <span>{remote.status === 'readable'
-                              ? (remote.documentCount === 1
-                                  ? '1 document'
-                                  : remote.documentCount.toString() + ' documents')
+                              ? countNoun(remote.documentCount, 'document')
                               : CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL}</span>
                             <span data-remote-project-badge="true">In cloud</span>
                           </div>

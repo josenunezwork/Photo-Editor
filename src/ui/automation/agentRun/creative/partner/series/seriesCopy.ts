@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const SERIES_COPY = {
   chooseSavedExample: 'Choose the Saved Example', project: 'Project', chooseProject: 'Choose a project', chooseExample: 'Choose a saved photo', openSeriesReview: 'Open Series Review',
   noProjects: 'Save photos to a local Library project before preparing a series.',
@@ -60,7 +62,7 @@ export function seriesCountCopy(total: number, selected: number, attention: numb
 }
 export const seriesKeepCopy = (count: number): string => `Keep These ${count} Drafts`;
 export const seriesBudgetCopy = (attempts: number, count: number, activeMs: number): string =>
-  `${attempts} local attempts used across ${count} targets · ${Math.floor(activeMs / 1000)} seconds of active preparation`;
+  `${countNoun(attempts, 'local attempt')} used across ${countNoun(count, 'target')} · ${Math.floor(activeMs / 1000)} seconds of active preparation`;
 export const seriesTargetLabel = (action: string, name: string): string => `${action}: “${name}”`;
 
 export const seriesGroupName = (index: number): string => `Lighting Group ${index + 1}`;

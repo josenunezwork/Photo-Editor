@@ -35,6 +35,7 @@ import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFallbackDialog';
 import { editableSnapshotDecision, pendingSnapshotMatches } from '@/ui/projects/projectSnapshotModel';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Notes preview shown in the row tooltip — first ~100 chars, whitespace-collapsed. */
 function notesPreview(notes: string): string {
@@ -436,9 +437,7 @@ export function ProjectPanel() {
                     ) : null}
                   </div>
                   <div className="numeric text-[10px] text-muted">
-                    {project.documents.length === 1
-                      ? '1 document'
-                      : project.documents.length.toString() + ' documents'}
+                    {countNoun(project.documents.length, 'document')}
                   </div>
                 </div>
                 <Tooltip content="Open in the Projects browser" side="left">

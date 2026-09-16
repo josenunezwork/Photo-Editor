@@ -66,6 +66,7 @@ import {
   type DesignCouncilPreviewDescriptorV2,
   type DesignCouncilPreviewDispositionV2,
 } from './designCouncilRevision';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export type DesignCouncilSectionIdV2 =
   | 'mandate' | 'brief' | 'kit' | 'references' | 'reply-schema'
@@ -189,7 +190,7 @@ function previewLines(
   disposition: DesignCouncilPreviewDispositionV2,
 ): readonly string[] {
   if (preview === null) return ['no preview was rendered for this candidate'];
-  const shape = `preview ${preview.digest} ${preview.width}x${preview.height} px, ${preview.byteLength} bytes`;
+  const shape = `preview ${preview.digest} ${dimensionText(preview.width, preview.height)}, ${preview.byteLength} bytes`;
   // Neither arm may tell the reviewer it saw the image, because no arm sends it.
   // Consent being granted is a fact about permission, not about transmission,
   // and conflating the two is how a harness ends up describing pixels nobody
@@ -256,7 +257,7 @@ export function buildDesignCouncilCritiqueRequestV2(input: Readonly<{
         ? 'evidenceMetric: must be null — nothing was measured on this candidate.'
         : `evidenceMetric: null, or one of ${metrics.join(', ')} measured on that same element or on the whole`
           + ' composition. A metric that was not measured there is refused.',
-      `At most ${DESIGN_COUNCIL_BUDGETS_V2.maxRevisionItems} items. No prose: this reply is addressed to element ids.`,
+      `At most ${countNoun(DESIGN_COUNCIL_BUDGETS_V2.maxRevisionItems, 'item')}. No prose: this reply is addressed to element ids.`,
     ]),
   ]);
 }

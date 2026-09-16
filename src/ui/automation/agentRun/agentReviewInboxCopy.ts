@@ -6,6 +6,8 @@
  * of what is actually waiting.
  */
 
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /**
  * The empty card, in the product's own words.
  *
@@ -34,5 +36,5 @@ export function agentReviewInboxCountAnnouncement(count: number): string {
 
   return count === 1
     ? '1 item is waiting on you.'
-    : `${count} items are waiting on you.`;
+    : `${countNoun(count, 'item')} are waiting on you.`;
 }

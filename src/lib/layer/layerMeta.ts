@@ -6,6 +6,7 @@ import {
 } from '@/engine/groupCompositing';
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -274,7 +275,7 @@ function roundedSizePart(width: number | null, height: number | null): string {
     return 'Document size';
   }
 
-  return Math.max(1, Math.round(width)).toString() + ' x ' + Math.max(1, Math.round(height)).toString() + ' px';
+  return dimensionText(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
 }
 
 function fillPart(fill: NewLayerSetupFill): string {
@@ -353,7 +354,7 @@ export function renameLayerSetupSummary(sourceLayer: (Pick<Layer, 'name'> & Laye
     ? 'Name required'
     : trimmed === sourceLayer.name
       ? 'Name unchanged'
-      : sourceLayer.name + ' -> ' + trimmed;
+      : arrowText(sourceLayer.name, trimmed);
 
   return [
     action,
@@ -387,7 +388,7 @@ function stylesText(layer: Pick<LayerMeta, 'styles'>): string | null {
     return 'styles off';
   }
 
-  return enabledCount === 1 ? '1 style' : enabledCount.toString() + ' styles';
+  return countNoun(enabledCount, 'style');
 }
 
 function groupChildCountText(count: number): string {
@@ -571,7 +572,7 @@ export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupCh
     'Layer: ' + layer.name,
     'Type: ' + layerTypeLabel(layer),
     'State: ' + (layer.visible ? 'Visible' : 'Hidden') + ', ' + (layer.locked ? 'Locked' : 'Unlocked'),
-    'Size: ' + layer.size.w.toString() + ' x ' + layer.size.h.toString() + ' px',
+    'Size: ' + dimensionText(layer.size.w, layer.size.h),
     'Position: x ' + Math.round(layer.offset.x).toString() + ', y ' + Math.round(layer.offset.y).toString(),
     'Rotation: ' + Math.round(layer.rotation).toString() + ' deg',
     'Opacity: ' + opacityPercent(layer.opacity),

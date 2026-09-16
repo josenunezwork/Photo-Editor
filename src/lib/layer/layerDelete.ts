@@ -1,6 +1,7 @@
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { clippedDependentsOfRemoval } from '@/model/LayerClipping';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface LayerDeleteSummary {
   body: string;
@@ -63,7 +64,7 @@ export function clippingReleaseNoteForRemoval(
     return 'The layer clipped to it, “' + (dependents[0]?.name ?? '') + '”, will lose its clipping base.';
   }
 
-  return 'The ' + dependents.length.toString() + ' layers clipped to it will lose their clipping base.';
+  return 'The ' + countNoun(dependents.length, 'layer') + ' clipped to it will lose their clipping base.';
 }
 
 export function layerDeleteSummary(document: Document | null, layerId: string | null): LayerDeleteSummary | null {

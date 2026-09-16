@@ -3,7 +3,7 @@ export const START_SECTION_COPY = Object.freeze({
   heading: 'Start Creating',
   body: 'Open a file from this device or make a new canvas.',
   quickCanvas: 'Quick Canvas',
-  quickCanvasSummary: '1600 x 1000 transparent',
+  quickCanvasSummary: '1600 × 1000 transparent',
   moreStartingOptions: 'More starting options',
   presetsAndSampleTours: 'Presets and sample tours',
   hide: 'Hide',

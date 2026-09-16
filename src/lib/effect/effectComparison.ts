@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { Layer, LayerStyle } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { hasOp } from '@/engine/ops/registry';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const DEFAULT_EFFECT_COMPARISON_SPLIT = 0.5;
 export const EFFECT_COMPARISON_ARROW_STEP = 0.01;
@@ -208,7 +209,7 @@ function groupHasEffectivelyVisibleContent(group: Layer, layers: ReadonlyMap<str
 }
 
 function pluralized(count: number, singular: string): string {
-  return count.toString() + ' ' + singular + (count === 1 ? '' : 's');
+  return countNoun(count, singular);
 }
 
 function comparisonCountLabel(effectCount: number, styleCount: number): string {

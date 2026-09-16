@@ -165,8 +165,8 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Color Picker: Source Merged', 'Tool Options', commandAliasKeywords('Color Picker: Source Merged')),
     makeCommand('Color Picker: Source Layer', 'Tool Options', commandAliasKeywords('Color Picker: Source Layer')),
     makeCommand('Color Picker: Point Sample', 'Tool Options', commandAliasKeywords('Color Picker: Point Sample')),
-    makeCommand('Color Picker: 3x3 Average', 'Tool Options', commandAliasKeywords('Color Picker: 3x3 Average')),
-    makeCommand('Color Picker: 5x5 Average', 'Tool Options', commandAliasKeywords('Color Picker: 5x5 Average')),
+    makeCommand('Color Picker: 3×3 Average', 'Tool Options', commandAliasKeywords('Color Picker: 3×3 Average')),
+    makeCommand('Color Picker: 5×5 Average', 'Tool Options', commandAliasKeywords('Color Picker: 5×5 Average')),
     makeCommand('Crop', 'Tools', commandAliasKeywords('Crop')),
     makeCommand('Copy Last Picked Color', 'Edit', commandAliasKeywords('Copy Last Picked Color')),
     makeCommand('Save Last Picked Color', 'Edit', commandAliasKeywords('Save Last Picked Color')),
@@ -245,7 +245,7 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('sample background')[0]).toBe('Color Picker: Sample Background');
     expect(titlesFor('picker merged')[0]).toBe('Color Picker: Source Merged');
     expect(titlesFor('active layer sample')[0]).toBe('Color Picker: Source Layer');
-    expect(titlesFor('5x5 average')[0]).toBe('Color Picker: 5x5 Average');
+    expect(titlesFor('5x5 average')[0]).toBe('Color Picker: 5×5 Average');
   });
 
   it('surfaces last-picked color commands by sampled-color intent', () => {

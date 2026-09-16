@@ -50,7 +50,7 @@ describe('Notification Center keyboard access and export', () => {
     const user = userEvent.setup();
     const retry = vi.fn();
     render(center([notification(retry)]));
-    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 errors' });
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
 
     await user.tab();
     expect(document.activeElement).toBe(bell);
@@ -77,7 +77,7 @@ describe('Notification Center keyboard access and export', () => {
     const user = userEvent.setup();
     const notice = notification();
     const view = render(center([notice]));
-    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 errors' });
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
     await user.tab();
     await user.keyboard(' ');
     const panelId = screen.getByRole('region', { name: 'Recent notifications' }).id;
@@ -138,7 +138,7 @@ describe('Notification Center keyboard access and export', () => {
       );
     }
     render(<PersistentErrorFixture />);
-    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 errors' });
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
     // Persistent toast actions precede the bell; enter through its keyboard activation.
     bell.focus();
     await user.keyboard('{Enter}');
@@ -146,14 +146,14 @@ describe('Notification Center keyboard access and export', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear notification history' }));
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('region', { name: 'Recent notifications' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Recent notifications, 1 total, 1 errors' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Recent notifications, 1 total, 1 error' })).toBeNull();
     expect(document.activeElement).toBe(document.getElementById('canvas-workspace'));
 
     // A real incoming notification requires no pointer event. An outside
     // click here would close the stale panel and conceal a missing reset.
     expect(addNotification).toBeDefined();
     act(() => addNotification!());
-    const nextBell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 errors' });
+    const nextBell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
     expect(nextBell.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('region', { name: 'Recent notifications' })).toBeNull();
   });

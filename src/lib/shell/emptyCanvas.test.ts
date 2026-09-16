@@ -76,16 +76,16 @@ describe('emptyCanvasSampleTourItems', () => {
 describe('emptyCanvasPresetMeta', () => {
   it('builds accessible preset copy from the same document setup summary as dialogs', () => {
     expect(emptyCanvasPresetMeta(hdPreset)).toEqual({
-      ariaLabel: 'Create HD canvas, 1920 x 1080 px · 72 DPI · Transparent background',
+      ariaLabel: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background',
       label: 'HD',
-      subtitle: '1920 x 1080',
-      tooltip: 'Create HD canvas - 1920 x 1080 px · 72 DPI · Transparent background',
+      subtitle: '1920 × 1080',
+      tooltip: 'Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background',
     });
   });
 
   it('honors custom dpi and fill choices', () => {
     expect(emptyCanvasPresetMeta(hdPreset, 300, 'white').tooltip).toBe(
-      'Create HD canvas - 1920 x 1080 px · 300 DPI · White background',
+      'Create HD canvas - 1920 × 1080 px · 300 DPI · White background',
     );
   });
 });

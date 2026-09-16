@@ -22,6 +22,7 @@ import {
   NON_CONFIG_ALPHA_UNSAFE_COLORS,
   bareVarColorTokens,
   blankBlockComments,
+  blankLineComments,
   buildRules,
   collectViolations,
   collectUiContractViolations,
@@ -922,5 +923,173 @@ describe('prose on an elevated surface (rule 13)', () => {
         'src/ui/NotInTheBacklog.tsx',
       )).toHaveLength(1);
     });
+  });
+});
+
+/**
+ * Rules 14-16 — the three copy splits SHAPE1 closed.
+ *
+ * Each rule is one line of regex and a page of exclusions, and the exclusions are
+ * the part worth testing: the tree is full of ASCII `x` that is NOT a dimension
+ * (axis keys, hex literals, command ids, asset filenames), `->` that is not an
+ * arrow (the XML comment terminator), and plural nouns that carry no count at all
+ * (Tailwind's `items-center`). A rule that fires on those would be deleted within
+ * a round, so these pin the silence as hard as the noise.
+ */
+const DIMENSION_RULE = ruleMatching('a dimension is `W × H`');
+const ARROW_RULE = ruleMatching('use `→`, not `->`');
+const PLURAL_RULE = ruleMatching('bare plural noun');
+
+describe('the dimension separator (rule 14)', () => {
+  it('fires on all four spellings of an ASCII dimension', () => {
+    expect(fires("const s = w.toString() + ' x ' + h.toString() + ' px';", DIMENSION_RULE)).toBe(true);
+    expect(fires("const s = size.toString() + 'x' + size.toString();", DIMENSION_RULE)).toBe(true);
+    expect(fires('const s = `${width}x${height}`;', DIMENSION_RULE)).toBe(true);
+    expect(fires("const s = '1600 x 1000 transparent';", DIMENSION_RULE)).toBe(true);
+    expect(fires("const s = '3x3';", DIMENSION_RULE)).toBe(true);
+  });
+
+  it('is silent on the bare axis key, which is what `x` almost always means here', () => {
+    expect(fires("const keys = ['x', 'y', 'width', 'height'];", DIMENSION_RULE)).toBe(false);
+    expect(fires("function axis(a: 'x' | 'y'): void {}", DIMENSION_RULE)).toBe(false);
+    expect(fires("const position = 'x ' + x.toString() + ', y ' + y.toString();", DIMENSION_RULE)).toBe(false);
+  });
+
+  it('spares the one correct ASCII x in the tree: a filename suffix', () => {
+    // src/lib/export/workspace.ts — `-2x`. No trailing `+`, so the two-sided
+    // concatenation shape does not reach it and no file exemption is needed.
+    expect(fires("return '-' + scaleText + 'x';", DIMENSION_RULE)).toBe(false);
+  });
+
+  it('spares hex literals, command ids and asset filenames', () => {
+    expect(fires('const mask = 0x8000;', DIMENSION_RULE)).toBe(false);
+    expect(fires('throw new Error(`Framebuffer incomplete: 0x${status.toString(16)}`);', DIMENSION_RULE)).toBe(false);
+    expect(fires("{ id: 'editor.tool-options.picker.sample-3x3' },", DIMENSION_RULE)).toBe(false);
+    expect(fires("import url from '@/assets/models/selfie_multiclass_256x256.tflite?url';", DIMENSION_RULE)).toBe(false);
+    expect(fires('export function laplacian3x3(plane: FloatPlane): FloatPlane {', DIMENSION_RULE)).toBe(false);
+  });
+
+  it('does not fire on the comment that explains it', () => {
+    expect(fires('  // the curve LUT is a separate 256x2 lookup texture', DIMENSION_RULE)).toBe(false);
+    expect(fires("'edge-detect': spatial(() => 2), // 3x3 Sobel", DIMENSION_RULE)).toBe(false);
+  });
+});
+
+describe('the ASCII arrow (rule 15)', () => {
+  it('fires inside a string and in JSX text, which a string-only rule would miss', () => {
+    expect(fires("return before + ' -> ' + after;", ARROW_RULE)).toBe(true);
+    expect(fires('<p>{`${a} -> ${b}`}</p>', ARROW_RULE)).toBe(true);
+    expect(fires('<p>before -> after</p>', ARROW_RULE)).toBe(true);
+  });
+
+  it('is silent on the XML comment terminator and on a fat arrow', () => {
+    // src/lib/project/openRaster.ts scans for `-->`; that is a parser token.
+    expect(fires("const close = xml.indexOf('-->', open + 4);", ARROW_RULE)).toBe(false);
+    expect(fires('const f = (a: number) => a + 1;', ARROW_RULE)).toBe(false);
+  });
+
+  it('does not fire on the comment that explains it', () => {
+    expect(fires('  boxBlurH(a, b, w, h, r); // a -> b', ARROW_RULE)).toBe(false);
+  });
+});
+
+describe('the bare plural after a count (rule 16)', () => {
+  it('fires on both computed forms', () => {
+    expect(fires('return `${stats.groupCount} groups`;', PLURAL_RULE)).toBe(true);
+    expect(fires("return count.toString() + ' layers';", PLURAL_RULE)).toBe(true);
+  });
+
+  it('is silent once the site goes through countNoun', () => {
+    expect(fires("return countNoun(stats.groupCount, 'group');", PLURAL_RULE)).toBe(false);
+    expect(fires("return countNoun(total, 'match', 'matches');", PLURAL_RULE)).toBe(false);
+  });
+
+  it('is silent on a Tailwind class, which is why the noun needs a hyphen guard', () => {
+    expect(fires('<div className="min-h-11 items-center gap-2 rounded" />', PLURAL_RULE)).toBe(false);
+    expect(fires('<div className="flex h-11 w-11 items-start" />', PLURAL_RULE)).toBe(false);
+  });
+
+  it('is silent on a literal count in a fixed sentence, which is correct English', () => {
+    expect(fires("limits: 'Up to 6 requests, 3 model draft attempts and 1 automatic revision.',", PLURAL_RULE)).toBe(false);
+    expect(fires("throw new TypeError('A design council seats 1 to 5 roles.');", PLURAL_RULE)).toBe(false);
+  });
+
+  it('leaves `stops` alone: an exposure stop is a unit, and takes fractions', () => {
+    expect(fires('return `Balance ${candidate.balanceMillistops / 1000} stops`;', PLURAL_RULE)).toBe(false);
+  });
+
+  it('does not fire on the alias lists, which carry a count but render nothing', () => {
+    // `Document.ts` and `layerStyleMeta.ts` push BOTH `N effect` and `N effects`
+    // so either query matches, and `commandAliases.ts` keeps the ASCII `3x3` for
+    // the same reason. All three are recorded in COPY_SPLIT_BACKLOG; this asserts
+    // the gate stays silent on them as they stand.
+    const aliasFiles = readShippingSources().filter(({ file }) => (
+      file === 'src/model/Document.ts'
+      || file === 'src/lib/layer/layerStyleMeta.ts'
+      || file === 'src/lib/command/commandAliases.ts'
+    ));
+    expect(aliasFiles).toHaveLength(3);
+    expect(collectViolations(buildRules(CONFIG_SOURCE), aliasFiles)).toEqual([]);
+  });
+});
+
+describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
+  it('gives each rule its own map, so a rule stays clean when it runs alone', () => {
+    // A shared map made every copy rule report its siblings' files as
+    // under-counted whenever it ran without them, which turned "rule 15 is
+    // clean" into a statement that depended on who else was in the room.
+    expect(DIMENSION_RULE.backlog).toBeDefined();
+    expect(PLURAL_RULE.backlog).toBeDefined();
+    expect(ARROW_RULE.backlog).toBeUndefined();
+    expect(collectViolations([ARROW_RULE], readShippingSources())).toEqual([]);
+  });
+
+  it('holds a file absent from the map at zero', () => {
+    expect(collectViolations([DIMENSION_RULE], [
+      { file: 'src/ui/NotInTheBacklog.tsx', source: "const s = w + ' x ' + h;" },
+    ])).toHaveLength(1);
+  });
+
+  it('allows exactly the recorded count in a backlogged file, and no more', () => {
+    const file = 'src/engine/gl/fboPool.ts'; // recorded at 1
+    expect(collectViolations([DIMENSION_RULE], [
+      { file, source: 'return `${width}x${height}`;' },
+    ])).toEqual([]);
+    expect(collectViolations([DIMENSION_RULE], [
+      { file, source: 'return `${width}x${height}`;\nreturn `${a}x${b}`;' },
+    ])).toHaveLength(1);
+  });
+
+  it('fails when a file drops BELOW its recorded count, so the map ratchets down', () => {
+    const violations = collectViolations([DIMENSION_RULE], [
+      { file: 'src/engine/gl/fboPool.ts', source: 'return `${width}-${height}`;' },
+    ]);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.rule).toContain('Lower that entry to 0');
+  });
+
+  it("does not let one rule's backlog silence another rule in the same file", () => {
+    // `Document.ts` is recorded for the plural rule only; an ASCII dimension
+    // appearing there must still fail.
+    expect(collectViolations([DIMENSION_RULE], [
+      { file: 'src/model/Document.ts', source: "const s = w + ' x ' + h;" },
+    ])).toHaveLength(1);
+  });
+});
+
+describe('blankLineComments', () => {
+  it('blanks a trailing comment without moving any column', () => {
+    const blanked = blankLineComments('const a = 1; // 3x3 Sobel');
+    expect(blanked).toBe('const a = 1;             ');
+    expect(blanked).toHaveLength('const a = 1; // 3x3 Sobel'.length);
+  });
+
+  it('leaves a `//` that lives inside a string alone', () => {
+    const source = "const url = 'https://example.com/a x b';";
+    expect(blankLineComments(source)).toBe(source);
+  });
+
+  it('preserves the line count', () => {
+    expect(blankLineComments('a; // x\nb; // y\nc;').split('\n')).toHaveLength(3);
   });
 });

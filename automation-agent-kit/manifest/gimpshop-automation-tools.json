@@ -5465,7 +5465,7 @@
       }
     }
   },
-  "generatedAt": "2026-09-03T06:55:56.053Z",
+  "generatedAt": "2026-09-16T02:45:33.051Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -6908,7 +6908,7 @@
         },
         {
           "type": "operator-note",
-          "note": "Use Select > Crop to Selection first when the product needs tighter framing."
+          "note": "Use Select → Crop to Selection first when the product needs tighter framing."
         },
         {
           "type": "export",

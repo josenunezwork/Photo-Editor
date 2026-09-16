@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   ariaLabel: 'Search projects, documents, and recents',
   placeholder: 'Search projects and recents…',
@@ -15,5 +17,5 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
    * Says the list was cut, by how much, and what to do about it.
    */
   truncated: (shown: number, total: number, query: string) =>
-    `Showing the top ${shown.toString()} of ${total.toString()} matches for “${query}”. Keep typing to narrow.`,
+    `Showing the top ${shown.toString()} of ${countNoun(total, 'match', 'matches')} for “${query}”. Keep typing to narrow.`,
 });

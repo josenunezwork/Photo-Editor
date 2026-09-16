@@ -55,7 +55,7 @@ describe('OpenAI browser automation runner', () => {
       context: {
         detail: 'low',
         imageUrl: 'data:image/png;base64,compositor',
-        label: '400x300 compositor snapshot',
+        label: '400 × 300 compositor snapshot',
       },
       error: null,
       source: 'compositor',
@@ -114,7 +114,7 @@ describe('OpenAI browser automation runner', () => {
       captureCanvasSnapshot: () => ({
         detail: 'low',
         imageUrl: 'data:image/png;base64,canvas',
-        label: '256x128 canvas snapshot',
+        label: '256 × 128 canvas snapshot',
       }),
       hasDocument: true,
       snapshotComposite: async () => {
@@ -126,7 +126,7 @@ describe('OpenAI browser automation runner', () => {
       context: {
         detail: 'low',
         imageUrl: 'data:image/png;base64,canvas',
-        label: '256x128 canvas snapshot',
+        label: '256 × 128 canvas snapshot',
       },
       error: 'Compositor unavailable',
       source: 'canvas',
@@ -143,7 +143,7 @@ describe('OpenAI browser automation runner', () => {
       captureCanvasSnapshot: () => ({
         detail: 'low',
         imageUrl: 'data:image/png;base64,canvas',
-        label: '128x128 canvas snapshot',
+        label: '128 × 128 canvas snapshot',
       }),
       createDocument,
       executeToolCall: async (toolCall) => {
@@ -167,7 +167,7 @@ describe('OpenAI browser automation runner', () => {
 
     expect(createDocument).toHaveBeenCalledTimes(1);
     expect(run.imageContextSource).toBe('compositor');
-    expect(run.imageContext?.label).toBe('128x128 compositor snapshot');
+    expect(run.imageContext?.label).toBe('128 × 128 compositor snapshot');
     expect(run.result).toMatchObject({
       imageContextIncluded: true,
       model: 'gpt-5-mini',
@@ -238,7 +238,7 @@ describe('OpenAI browser automation runner', () => {
       imageContext: {
         detail: 'low',
         imageUrl: 'data:image/png;base64,canvas',
-        label: '128x128 canvas snapshot',
+        label: '128 × 128 canvas snapshot',
       },
       imageContextError: null,
       imageContextSource: 'canvas',

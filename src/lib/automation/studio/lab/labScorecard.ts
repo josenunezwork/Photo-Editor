@@ -603,8 +603,8 @@ export function renderDesignLabScorecardV1(scorecard: LabScorecardV1): readonly 
   lines.push(`candidate source ${scorecard.sourceId} (${scorecard.provenance})`);
   lines.push(`cases           ${scorecard.caseCount} across ${scorecard.boardCount} boards`);
   lines.push(`scored          ${scorecard.scoredCount}`);
-  lines.push(`compile refused ${scorecard.compileRefusedCount}  ${scorecard.compileRefusalCodes.map(([code, count]) => `${code}x${count}`).join(' ') || '—'}`);
-  lines.push(`render refused  ${scorecard.renderRefusedCount}  ${scorecard.renderRefusalCodes.map(([code, count]) => `${code}x${count}`).join(' ') || '—'}`);
+  lines.push(`compile refused ${scorecard.compileRefusedCount}  ${scorecard.compileRefusalCodes.map(([code, count]) => `${code} ×${count}`).join(' ') || '—'}`);
+  lines.push(`render refused  ${scorecard.renderRefusedCount}  ${scorecard.renderRefusalCodes.map(([code, count]) => `${code} ×${count}`).join(' ') || '—'}`);
   lines.push(`grammar refused ${scorecard.unparsedCount}`);
   lines.push('');
   lines.push('EVALUATORS                measured  silent  findings   pass  advisory  concern  blocker   pass-rate');
