@@ -40,11 +40,11 @@ const THUMB_DOT_CLASS = 'pointer-events-none block h-3.5 w-3.5 rounded-full bord
 // fraction p rests with its centre at `track.left + p*trackW + w/2 - w*p`, and the Root's
 // pointer mapping does NOT undo that. Widening the thumb's box therefore MOVES the dot the user
 // aims at: measured in the browser, Exposure at its maximum sat at x 1332 with the old 14px
-// thumb and at 1327 with a 24px one, and a click on the dot's own centre set 6.8 instead of 8
-// (`levels-slider.editor-canary.spec.ts:140`). The box is the target, so the box takes the
-// width; the dot is the paint, so the dot gives that width back — (box - dot) * (p - 0.5) is
-// exactly the difference between the two rest positions. On a coarse pointer box and dot are
-// both 24, and the shift is 0.
+// thumb and at 1327 with a 24px one, and a click on the dot's own centre set 6.8 instead of 8.
+// The box is the target, so the box takes the width; the dot is the paint, so the dot gives
+// that width back — (box - dot) * (p - 0.5) is exactly the difference between the two rest
+// positions. On a coarse pointer box and dot are both 24, and the shift is 0.
+// `Slider.test.tsx` pins the resulting transform and both `--slider-dot-shift` values.
 function thumbDotShiftStyle(value: number, min: number, max: number): { transform: string } {
   const span = max - min;
   const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));

@@ -86,7 +86,7 @@ import {
 //   7. Responsive Workspace Controls      — Narrow Agent and panel-dock hooks, sheets, and resize controls share viewport policy.
 //   8. Dock Resize and Restore Controls   — Wide-layout dock affordances retain one keyboard and pointer interaction contract.
 //   9. Zen Mode Chrome                    — The final canvas-only escape surface remains local to the application frame.
-// Search for "── N." to jump. Readers that parse this file as text: none.
+// Search for "── N." to jump. Readers that parse this file as text: AppShell.test.tsx, and the eager-shell feature boundary contract in src/ui/automation/agentRun/look/.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
@@ -210,12 +210,6 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
   'data-agent-workspace-modal-layer';
 
 /**
- * Isolate every sibling branch around the active Agent sheet without ever
- * making an ancestor of the sheet inert. The ownership marker matters because
- * automation recovery has an independent inert boundary: cleanup removes only
- * attributes this scope added itself.
- */
-/**
  * CR1 — the one sheet snapshot AppShell owns. `insetPx` is the peek strip's
  * measured border-box block size, published as a CSS variable so every canvas
  * overlay that owns a bottom corner avoids the strip by its real height.
@@ -223,12 +217,6 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
 type AgentSheetModeState = Readonly<{ mode: AgentWorkspaceSheetMode; insetPx: number }>;
 const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as const, insetPx: 0 });
 
-/*
- * Off-screen until focused, then it slides into the top-left corner. The strip
- * that wraps the links owns the position, so this string carries only the look
- * and the reveal — repeating ~230 characters once per link would be bytes spent
- * on nothing.
- */
 /*
  * `pointer-events-auto` on the link, `pointer-events-none` on the row that holds it.
  *
@@ -241,9 +229,21 @@ const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as
  */
 const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
 
+/*
+ * Off-screen until focused, then it slides into the top-left corner. The strip
+ * that wraps the links owns the position, so this string carries only the look
+ * and the reveal — repeating ~230 characters once per link would be bytes spent
+ * on nothing.
+ */
 const SKIP_LINK_CLASS =
   'focus-ring pointer-events-auto -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
 
+/**
+ * Isolate every sibling branch around the active Agent sheet without ever
+ * making an ancestor of the sheet inert. The ownership marker matters because
+ * automation recovery has an independent inert boundary: cleanup removes only
+ * attributes this scope added itself.
+ */
 export function isolateAgentWorkspaceModalBackground(
   host: HTMLElement,
 ): () => void {
@@ -1870,15 +1870,15 @@ function PanelDockResizeHandle({
         aria-valuemin={PANEL_DOCK_MIN_WIDTH}
         aria-valuenow={panelWidth}
         className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
-        // Pre-existing, reproduced at IMP30 lane A: this handle owns
-        // ArrowLeft/ArrowRight/Home/End and calls `preventDefault`, which the
-        // canvas's window-level keydown honours (`event.defaultPrevented`,
-        // useCanvasInteraction.ts:4529). ArrowUp/ArrowDown are NOT handled here,
-        // so they fell through to the Move-tool nudge at :4720 — focusing this
-        // separator and pressing ArrowUp moved the active layer by a pixel
-        // (measured: y 0 -> -1). The boundary attribute is the general fix: it
-        // covers the keys this control does not handle, and keeps covering them
-        // if the key list here ever changes.
+        // This handle owns ArrowLeft/ArrowRight/Home/End and calls
+        // `preventDefault`, which the canvas's window-level keydown honours
+        // (the `event.defaultPrevented` guards in `useCanvasInteraction`'s
+        // global-key hook). ArrowUp/ArrowDown are NOT handled here, so without
+        // the boundary attribute below they reach the Move-tool nudge: focusing
+        // this separator and pressing ArrowUp moves the active layer by a pixel.
+        // The attribute is the general fix — it covers every key this control
+        // does not handle, and keeps covering them if the key list here ever
+        // changes.
         data-automation-workspace-host="true"
         onDoubleClick={() => updateWidth(PANEL_DOCK_DEFAULT_WIDTH)}
         onKeyDown={handleKeyDown}
