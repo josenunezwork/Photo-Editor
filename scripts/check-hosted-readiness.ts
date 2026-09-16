@@ -36,6 +36,22 @@ function jwtRole(value: string): string | null {
   }
 }
 
+/**
+ * The build-time scan over `VITE_` variables: the earliest, cheapest gate, and
+ * the only one that names the offending variable (the artifact-level
+ * KEY_SHAPED_LITERAL rule in scripts/inspect-client-privacy-dist.ts fires only
+ * after a build has already inlined the value). `sk_` (Stripe, underscore) and
+ * `sk-` (OpenAI, hyphen) are different prefixes, so the Stripe arm does not
+ * incidentally cover a provider key; the provider shapes mirror
+ * KEY_SHAPED_LITERAL's anchoring.
+ */
+export function exposesServerOnlySecret(name: string, value: string): boolean {
+  return /^(sk_(?:test|live)_|whsec_|sb_secret_)/.test(value)
+    || /^(?:sk-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{35})$/.test(value)
+    || jwtRole(value) === 'service_role'
+    || /service.?role/i.test(name);
+}
+
 function containsServiceRoleJwt(content: string): boolean {
   for (const match of content.matchAll(LEGACY_JWT_PATTERN)) {
     if (match[0] && jwtRole(match[0]) === 'service_role') return true;
@@ -439,8 +455,8 @@ function run(): void {
 
   for (const [name, value] of Object.entries(process.env)) {
     if (!name.startsWith('VITE_') || !value) continue;
-    if (/^(sk_(?:test|live)_|whsec_|sb_secret_)/.test(value) || jwtRole(value) === 'service_role' || /service.?role/i.test(name)) {
-      errors.push(`${name} appears to expose a server-only secret to the browser build.`);
+    if (exposesServerOnlySecret(name, value)) {
+      errors.push(`${name} appears to expose a server-only or provider secret to the browser build.`);
     }
   }
 

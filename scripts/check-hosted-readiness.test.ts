@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type Environment,
   containsRepositorySecret,
+  exposesServerOnlySecret,
   validateBrowserSupabaseKey,
   validateHostedProductionEnvironment,
 } from './check-hosted-readiness';
@@ -104,5 +105,29 @@ describe('repository secret scanning', () => {
     // A bare prefix without the required 20+ token body is not a live credential.
     expect(containsRepositorySecret(secretLike('sbp_', 'short'))).toBe(false);
     expect(containsRepositorySecret(legacyJwt('anon'))).toBe(false);
+  });
+});
+
+describe('browser-build environment secret scanning', () => {
+  // Assembled at runtime so this tracked test file is not itself a fixture the
+  // repository secret scanner would flag.
+  const openAiKey = `sk-${'A1b2C3d4E5f6G7h8J9k0L1m2'}`;
+  const googleKey = `AIza${'Sy'}${'B'.repeat(33)}`;
+
+  it('flags a provider key handed to the browser build', () => {
+    expect(exposesServerOnlySecret('VITE_X', openAiKey)).toBe(true);
+    expect(exposesServerOnlySecret('VITE_X', googleKey)).toBe(true);
+  });
+
+  it('keeps flagging the Stripe, Supabase, and service-role shapes', () => {
+    expect(exposesServerOnlySecret('VITE_X', `sk_test_${'A'.repeat(24)}`)).toBe(true);
+    expect(exposesServerOnlySecret('VITE_X', `whsec_${'A'.repeat(24)}`)).toBe(true);
+    expect(exposesServerOnlySecret('VITE_SERVICE_ROLE_HINT', 'ordinary')).toBe(true);
+  });
+
+  it('ignores short prefixes and ordinary configuration', () => {
+    expect(exposesServerOnlySecret('VITE_X', 'sk-abc')).toBe(false);
+    expect(exposesServerOnlySecret('VITE_X', 'AIza-too-short')).toBe(false);
+    expect(exposesServerOnlySecret('VITE_PRIVACY_URL', 'https://gimpshop.app/privacy')).toBe(false);
   });
 });
