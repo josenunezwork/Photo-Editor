@@ -1078,7 +1078,7 @@ describe('AppShell editor stage gutters', () => {
  */
 describe('AppShell optional Ask workspace load failure', () => {
   it('keeps the editor and its unsaved work usable when the optional Ask chunk never loads', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     setViewportWidth(720);
     const opener = document.createElement('button');
     opener.textContent = 'Open Ask';
@@ -1104,6 +1104,9 @@ describe('AppShell optional Ask workspace load failure', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
     expect(document.querySelector('#canvas-workspace')).not.toBeNull();
     opener.remove();
+    // Nothing else in this file restores mocks, so an unrestored spy would mute
+    // every console.error the eleven cases below raise.
+    consoleError.mockRestore();
   });
 });
 
