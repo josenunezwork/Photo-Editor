@@ -1246,7 +1246,7 @@ function drawFragment(ctx: CanvasRenderingContext2D, value: string, x: number, y
     return;
   }
 
-  const tracked = ctx as unknown as { letterSpacing?: string };
+  const tracked = ctx as { letterSpacing?: string };
 
   if (typeof tracked.letterSpacing === 'string') {
     const previous = tracked.letterSpacing;
@@ -1284,7 +1284,7 @@ function drawTextLine(
   // Modern canvas exposes native tracking.  It shapes and paints one run,
   // exactly like the source-size editor contract, rather than losing kerning
   // by issuing one fillText call per grapheme.
-  const tracked = ctx as unknown as { letterSpacing?: string };
+  const tracked = ctx as { letterSpacing?: string };
   if (typeof tracked.letterSpacing === 'string') {
     const previous = tracked.letterSpacing;
     tracked.letterSpacing = letterSpacing.toString() + 'px';
