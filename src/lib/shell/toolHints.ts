@@ -48,10 +48,10 @@ export interface ToolHintStatusMeta {
  *
  * Its begin handler returns `{ kind: 'handled' }` after applying one bounded
  * spot, so no paint session is created and continue/finish never run: after the
- * press point, dragging does nothing. The hint used to promise "Alt-click to set
- * the heal source, then drag to blend texture into pixels", which is a gesture
- * the tool does not have. This is the sentence `docs/manual/painting.md` already
- * publishes as the tool hint, quoted here verbatim so the two agree.
+ * press point, dragging does nothing. A hint promising a drag ("then drag to
+ * blend texture into pixels") describes a gesture the tool does not have. This
+ * is the sentence `docs/manual/painting.md` publishes as the tool hint, quoted
+ * here verbatim so the two agree.
  */
 export const HEAL_TOOL_HINT = `Click once to repair one bounded spot; ${CLONE_SOURCE_ROUTES_BRIEF} pins that spot’s source manually.`;
 

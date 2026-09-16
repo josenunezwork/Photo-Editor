@@ -122,11 +122,11 @@ export interface HubSearchPage {
  * Search project names, notes, and document titles, returning both the capped
  * page the hub renders and the uncapped match count.
  *
- * The count is the point: the hub's live region used to report `results.length`,
- * which after the slice *is* the cap — forty matching projects announced as "20
- * search results", with nothing saying the list had been cut. One scan produces
- * both answers so the rendered rows and the announced total cannot disagree, and
- * so a keystroke still walks the corpus exactly once.
+ * The uncapped count is the point. `results.length` after the slice *is* the cap,
+ * so a live region reading it announces forty matching projects as "20 search
+ * results" with nothing saying the list was cut. One scan produces both answers,
+ * so the rendered rows and the announced total cannot disagree and a keystroke
+ * still walks the corpus exactly once.
  */
 export function searchLibraryPage(
   projects: readonly LibraryProject[],

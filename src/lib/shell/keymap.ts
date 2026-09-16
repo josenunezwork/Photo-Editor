@@ -197,8 +197,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   {
     // The keys the canvas itself owns. None of them is a `SHORTCUTS` or
     // `TOOL_SHORTCUTS` record entry, so the one-directional invariant above
-    // cannot see them and the sheet published none of them: searching it for
-    // "pan", "space" or "escape" used to return nothing at all.
+    // cannot see them: listed here or not at all, and without them a search of
+    // the sheet for "pan", "space" or "escape" returns nothing.
     title: 'Canvas and Pointer',
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
@@ -240,9 +240,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Command Palette',
     // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
     // so the cheat sheet, the palette's footer strip and its key handler share one
-    // source of truth. These five keys used to exist only in that footer, where the
-    // sheet's search could not reach them. Chord text is spelled for the platform
-    // here, exactly as every SHORTCUTS entry is.
+    // source of truth: held only in that footer, these five keys are unreachable
+    // from the sheet's search. Chord text is spelled for the platform here,
+    // exactly as every SHORTCUTS entry is.
     rows: COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
       action: hint.action,
       shortcut: shortcutDisplayLabel(hint.shortcut),

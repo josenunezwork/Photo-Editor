@@ -8,12 +8,11 @@ import type { AutomationJobCoordinatorContextValue } from '@/automationRuntime/A
  * a `src/lib/automation` *value* — the type import above erases — so this module
  * can sit in the eager entry chunk while the provider that fills it does not.
  *
- * Why a channel at all, when React context already exists: the provider used to
- * wrap the entire application tree from `AppShell`, which is what forced its
+ * Why a channel at all, when React context already exists: the provider mounts
+ * inside the lazily-loaded `AutomationRoot`, as a sibling of the app rather than
+ * an ancestor of it, so consumers elsewhere in the tree cannot reach it through
+ * context alone. Wrapping the whole tree from `AppShell` instead would pull its
  * ~930 kB `src/lib/automation` graph into the entry chunk on every cold boot.
- * It now mounts inside the lazily-loaded `AutomationRoot`, as a sibling of the
- * app rather than an ancestor of it, so consumers elsewhere in the tree can no
- * longer reach it through context alone.
  *
  * Both paths are kept, with context taking precedence:
  * - **Context** serves anything rendered *inside* the provider — `AutomationBridge`,

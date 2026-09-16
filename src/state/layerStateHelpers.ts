@@ -66,9 +66,10 @@ export interface LayerMutationResult {
  * Open the destination group and every collapsed group above it.
  *
  * `flattenLayerTreeTopDown` renders no row for a collapsed group's children, so
- * a layer inserted into — or dropped onto — a closed folder used to vanish: it
- * became the active layer with no row to highlight or focus, and pressing Add
- * Layer again simply did it twice. Expanding here rides the caller's existing
+ * without this a layer inserted into — or dropped onto — a closed folder
+ * vanishes: it becomes the active layer with no row to highlight or focus, and
+ * pressing Add Layer again simply does it twice. Expanding here rides the
+ * caller's existing
  * `replaceLayers`, so the destination opens inside the same History entry as
  * the insert or the reorder; calling the store's collapse toggle instead would
  * mint a second “Toggle group” entry for a move the user made once.

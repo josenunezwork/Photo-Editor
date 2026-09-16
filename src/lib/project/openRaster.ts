@@ -547,11 +547,10 @@ export async function parseOpenRasterFile(file: File): Promise<ParsedOpenRaster>
 }
 
 /**
- * E4-6 — the toast used to reduce every warning to '2 fidelity warnings · 1
- * compatibility warning', which tells the user what the warnings were counted
- * as and never what any of them said. Lead with the most consequential
- * warning's own sentence and keep the count as the tail; the full list is
- * retained verbatim in Recent notifications.
+ * The toast leads with the most consequential warning's own sentence and keeps
+ * the count as the tail, for the reason `photoshop.ts` states at its own
+ * `WARNING_SUMMARY_MAX_LENGTH`. The full list is retained verbatim in Recent
+ * notifications.
  */
 const WARNING_SUMMARY_MAX_LENGTH = 160;
 

@@ -238,12 +238,10 @@ export function createCriticEvidencePort(
  * metadata in a render. The name and presence checks intentionally read the
  * store when a recipe runs, so a memoized runtime always sees the active tab.
  *
- * The dependency list below is this memo's own closure and nothing else's.
- * `AutomationBridge` used to lean on it: the bridge captured `actions` without
- * declaring it, and only re-ran because `actions` happens to appear here and so
- * changed the returned runtime's identity. The bridge now declares every value
- * it captures, so changing this list can no longer freeze the bridge on a stale
- * `actions === null`.
+ * The dependency list below is this memo's own closure and nothing else's. No
+ * consumer may lean on it to re-run: `AutomationBridge` declares every value it
+ * captures for exactly that reason, so editing this list cannot freeze the
+ * bridge on a stale `actions === null`.
  */
 export function useAutomationRuntime(): AutomationRuntime {
   const actions = useCanvasActions();

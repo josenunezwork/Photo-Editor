@@ -241,18 +241,17 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP13 Lane B: the 105 kB recipe catalog is menu-action data, fenced out of
   // the entry chunk and out of the whole boot set.
   //
-  // Corrected 2026-09-11, because the rationale this comment used to give was
-  // stale and flattering. It said the catalog is "loaded on demand inside
-  // MenuBar's callbacks", which reads as "a visitor who never opens that menu
-  // never fetches it". That is not what ships. `assets/AutomationRoot-*.js`
-  // carries a top-level `import{…}from"./recipe-catalog-*.js"` — a real static
-  // edge, not a callback — and AutomationRoot is rendered unconditionally by
-  // the first render pass (AppShell.tsx:642). So the catalog's 20.08 kB gzip is
-  // startup-resident on every cold load, through the one door these prefixes do
-  // not watch. The prefixes below are still correct and still load-bearing:
-  // they keep the catalog out of ENTRY and out of BOOT, which is what a source
-  // prefix can do. They were never able to keep it out of the cold load, and
-  // the fix is at the mount site, not here. See STARTUP_RESIDENT_DYNAMIC_ROOTS.
+  // What these prefixes do NOT do, stated because it is easy to read into them:
+  // the catalog is not "loaded on demand inside MenuBar's callbacks", so a
+  // visitor who never opens that menu still fetches it.
+  // `assets/AutomationRoot-*.js` carries a top-level
+  // `import{…}from"./recipe-catalog-*.js"` — a real static edge, not a callback
+  // — and `AutomationRoot` is rendered unconditionally by the first render pass,
+  // so the catalog's 20.08 kB gzip is startup-resident on every cold load,
+  // through the one door a source prefix cannot watch. The prefixes below are
+  // still load-bearing: they keep the catalog out of ENTRY and out of BOOT,
+  // which is what a source prefix can do. Moving it off the cold load is a fix
+  // at the mount site, not here. See STARTUP_RESIDENT_DYNAMIC_ROOTS.
   //
   // The catalog is fenced module by module rather than by one file-level prefix,
   // because it is thirteen modules named for what they hold and not the single

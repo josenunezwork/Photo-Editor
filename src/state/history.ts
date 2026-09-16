@@ -307,8 +307,7 @@ export function undoCommand(history: HistoryState): { history: HistoryState; com
 }
 
 /**
- * Redo can trim the far end of the undo stack, and those commands used to be
- * dropped on the floor — a documented dispose-contract gap. They are returned
+ * Redo can trim the far end of the undo stack. Those commands are returned
  * rather than disposed here, for the same reason `planPushCommand` separates
  * the two phases: a resource disposer can free a GPU snapshot and then throw,
  * so it must never run while the old timeline is still publicly reachable. The

@@ -284,10 +284,10 @@ function subpathHasExtent(points: readonly Readonly<{ x: number; y: number }>[])
  * question `pathEnclosedArea` answers. That function abs-es the shoelace sum
  * once per subpath, so opposite-winding lobes WITHIN one subpath cancel before
  * the abs: the closed bowtie (0,0)->(100,0)->(0,100)->(100,100) measures zero
- * area and used to report "no interior", while `fill(path, 'nonzero')` — the
- * very call this gate protects — paints both of its lobes. Inside/outside
- * alignment therefore degraded silently to centred on a shape the renderer
- * plainly fills, and a Pen-tool path reaches this case easily.
+ * area and reports "no interior", while `fill(path, 'nonzero')` — the very call
+ * this gate protects — paints both of its lobes. Asking the wrong one degrades
+ * inside/outside alignment silently to centred on a shape the renderer plainly
+ * fills, and a Pen-tool path reaches this case easily.
  *
  * The extent test is deliberately conservative for a self-intersecting path: it
  * asks whether the subpath spans two dimensions, not what the winding number
@@ -613,12 +613,12 @@ function createRenderCanvas(width: number, height: number): HTMLCanvasElement | 
  * A scratch surface for outside-aligned strokes, created at most once per
  * render and cleared between shapes.
  *
- * It used to be allocated inside `paintAlignedStroke`, which runs once per
- * shape: a multi-shape sidecar with N outside-stroked shapes allocated N
- * full-document canvases, sequentially, on every vector edit. On a 6000x4000
- * document that is ~96 MB of backing store each. The Properties panel says
- * outright that its controls "edit the first shape only", so multi-shape
- * content is expected rather than exotic.
+ * Deliberately not allocated inside `paintAlignedStroke`, which runs once per
+ * shape: a multi-shape sidecar with N outside-stroked shapes would allocate N
+ * full-document canvases, sequentially, on every vector edit — ~96 MB of backing
+ * store each on a 6000x4000 document. The Properties panel says outright that
+ * its controls "edit the first shape only", so multi-shape content is expected
+ * rather than exotic.
  *
  * Returns null when no scratch surface can be had at all, which the caller
  * reports upward as a centred stroke rather than a missing one.

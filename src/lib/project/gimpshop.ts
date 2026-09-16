@@ -1291,9 +1291,9 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
  * repeated loads are stable and untrusted manifest values gain no authority.
  */
 function migrateLegacyGradientMapParams(params: Record<string, AdjustmentParamValue>, nodeId: string): Record<string, AdjustmentParamValue> {
-  // Gradient Map used to carry a source-RGB `mix` scalar. The shipped op now
-  // has exact map semantics, so discard that retired local field during every
-  // load while retaining the durable authored ramp.
+  // A pre-ramp Gradient Map carries a source-RGB `mix` scalar the shipped op's
+  // exact map semantics have no use for: discard that retired local field on
+  // every load while retaining the durable authored ramp.
   const { mix: _retiredMix, ...withoutRetiredMix } = params;
   if (withoutRetiredMix.gradient && typeof withoutRetiredMix.gradient === 'object' && !Array.isArray(withoutRetiredMix.gradient)) return withoutRetiredMix;
   const shadow = typeof withoutRetiredMix.shadow === 'string' ? withoutRetiredMix.shadow : null;

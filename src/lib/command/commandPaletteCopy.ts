@@ -11,9 +11,9 @@ export interface CommandPaletteShortcutHint {
   footer: string;
   /**
    * Spelled with the literal token `Cmd`; `shortcutDisplayLabel` rewrites it to
-   * `Ctrl` off macOS at render time. Never a platform glyph — the footer used to
-   * show `⌥S` and `⌘/Ctrl+Home/End` to every viewer, including the Windows and
-   * Linux users whose keyboards spell those `Alt+S` and `Ctrl+Home`.
+   * `Ctrl` off macOS at render time. Never a platform glyph: a literal `⌥S` or
+   * `⌘/Ctrl+Home/End` here reaches every viewer, including the Windows and Linux
+   * users whose keyboards spell those `Alt+S` and `Ctrl+Home`.
    */
   shortcut: string;
 }

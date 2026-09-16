@@ -3,11 +3,12 @@ import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/auto
 /**
  * Parameter descriptors and defaults for the whole-layer photo actions (IMP32).
  *
- * WHY THIS FILE EXISTS. Every photo action used to run with its parameters closed over in the
- * registry literal: no dialog, no preview, no way to dial one back except "duplicate the layer and
- * use layer opacity". For a filter whose whole value is a judgement — non-local means at `h = 32` is
- * a decision about how much texture you are willing to lose — that is the software making the
- * aesthetic call and declining to say what it was.
+ * WHY THIS FILE EXISTS. Without a descriptor a photo action runs with its parameters closed over
+ * in the registry literal: no dialog, no preview, no way to dial one back except "duplicate the
+ * layer and use layer opacity". For a filter whose whole value is a judgement — non-local means at
+ * `h = 32` is a decision about how much texture you are willing to lose — that is the software
+ * making the aesthetic call and declining to say what it was. The round that ended it is
+ * `.codex/imp32-photo-action-parameters.md`.
  *
  * WHY IT REUSES `EditorCommandParamSpec`. The four kinds in that union (`number` / `boolean` /
  * `enum` / `color`) already cover every parameter here, the validator is written and tested, and it

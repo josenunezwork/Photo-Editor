@@ -115,8 +115,8 @@ export type { AutomationLibraryDocumentSummary, AutomationLibraryProjectSummary 
 
 /**
  * Additive lifecycle facts on the command catalog. The bridge installs long
- * before `MenuBar` registers the palette, so an empty `commands` array used to
- * be indistinguishable from "this document genuinely has no commands".
+ * before `MenuBar` registers the palette, so without these an empty `commands`
+ * array is indistinguishable from "this document genuinely has no commands".
  *
  * `surfaceScope` reports which product surface the registered list describes.
  * It does **not** change what is listed: the Project Hub deliberately keeps the
@@ -932,12 +932,12 @@ const DETACHED_BRIDGE_MESSAGE = 'The GIMPshop automation bridge is not installed
 /**
  * The one object ever assigned to `window.gimpshopAutomation`.
  *
- * Installation used to be part of the same effect that built the
- * implementation, so every dependency change deleted the global, tore down the
- * manifest `<script>`, and removed/re-added the ready attribute — a readiness
- * race for anything polling the attribute or holding the API object. The facade
- * has a stable identity for the lifetime of the mounted component; the
- * implementation behind it is swapped instead.
+ * Installation is deliberately NOT part of the effect that builds the
+ * implementation. If it were, every dependency change would delete the global,
+ * tear down the manifest `<script>` and remove/re-add the ready attribute — a
+ * readiness race for anything polling the attribute or holding the API object.
+ * The facade has a stable identity for the lifetime of the mounted component;
+ * the implementation behind it is swapped instead.
  *
  * Annotating the literal as `GimpshopAutomationApi` makes this table
  * exhaustively checked: a new API method that is not delegated here — or a
@@ -1012,9 +1012,9 @@ export function AutomationBridge() {
 
   // Rebuild the implementation whenever any captured value changes. The
   // dependency array is `AutomationBridgeDependencies` field-for-field, so
-  // nothing can be captured-but-undeclared: `actions` used to be covered only
-  // because `useAutomationRuntime`'s own memo happened to list it, and
-  // `submitProjectBatch` was not covered at all — a latent stale closure.
+  // nothing can be captured-but-undeclared. Relying on a value re-running
+  // because another hook's memo happens to list it is a latent stale closure,
+  // not coverage.
   useEffect(() => {
     const instance = createAutomationBridgeInstance({
       actions,

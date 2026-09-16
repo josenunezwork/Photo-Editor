@@ -82,15 +82,15 @@ const DIRECT_SELECT_ACTION = 'Edit anchors';
 /**
  * The one brush-size range, shared by the `[`/`]` keys and the Size slider.
  *
- * The two used to disagree: the keyboard clamped to 1–512 while the single Size
- * control was built 1–256. Holding `]` — advertised in the hint for every
- * basic-paint and effect-brush tool — walked the store past the slider's end in
- * 10 px steps, so the bar showed a slider pinned at its maximum beside a readout
- * printing a number outside its own range, and one ArrowDown on that readout
- * clamped to 256 and silently halved the brush. 512 is the shared value because
- * it takes no reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine
- * accepts it. This module already supplies the slider's meta, and both callers
- * import from here.
+ * The two must not disagree. Give the keyboard a wider clamp than the Size
+ * control and holding `]` — advertised in the hint for every basic-paint and
+ * effect-brush tool — walks the store past the slider's end in 10 px steps: the
+ * bar then shows a slider pinned at its maximum beside a readout printing a
+ * number outside its own range, and one ArrowDown on that readout clamps and
+ * silently halves the brush. 512 is the shared value because it takes no
+ * reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine accepts it.
+ * This module already supplies the slider's meta, and both callers import from
+ * here.
  */
 export const BRUSH_SIZE_MIN = 1;
 export const BRUSH_SIZE_MAX = 512;
@@ -1350,7 +1350,7 @@ export function textToolGuideText(options: TextToolOptions): string {
  * The geometry pill's own text (UX9 G10).
  *
  * The pill is `max-w-[360px] truncate`, and the layer name sits in the MIDDLE of this sentence,
- * so a 20+ character name used to push `x N, y N · W × H` — the whole reason the pill exists —
+ * so an unbounded 20+ character name pushes `x N, y N · W × H` — the whole reason the pill exists —
  * past the clip. Only the name segment is bounded here; the geometry stays whole, and
  * `geometryToolGuideTooltip` carries the untruncated sentence.
  */

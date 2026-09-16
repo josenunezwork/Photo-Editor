@@ -556,10 +556,10 @@ const NARROW_SHEET_TRIGGER = '[data-narrow-panel-sheet-trigger="true"]';
 const NARROW_SHEET_OPEN = '[data-narrow-panel-sheet="open"]';
 
 /**
- * At <= 699 px (`AppShell.tsx:1525-1733`) the dock lives in `NarrowPanelDockSheet`, which is
- * `pointer-events-none invisible` until the "Open Inspector drawer" trigger
- * (`AppShell.tsx:1752-1786`) opens it. Before UX9 the tour clicked its tabs anyway and recorded
- * four `click-failed` panels at `phone375`: the phone's whole inspector was uncensused.
+ * At <= 699 px the dock lives in `NarrowPanelDockSheet` (`AppShell.tsx`), which is
+ * `pointer-events-none invisible` until its "Open Inspector drawer" trigger opens it. A tour that
+ * clicks the dock's tabs without opening the sheet first records four `click-failed` panels at
+ * `phone375` and leaves the phone's whole inspector uncensused.
  */
 async function openNarrowPanelSheet(page) {
   const trigger = page.locator(NARROW_SHEET_TRIGGER).first();

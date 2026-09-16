@@ -143,14 +143,11 @@ const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
  * `border-color: #e5e7eb`, which is a near-white hairline on the dark chrome
  * and invisible on the light one.
  *
- * The tree carried 20 of them (11 `border-control-border`, 9
- * `border-border-control`) against 48 correct sites, because the config key
- * used to be spelled `control-border` while the CSS custom property was
- * `--border-control`, and every author had a 50/50 chance of writing the one
- * the config did not emit. Renaming the key to `control` made the majority
- * spelling the real one; this rule is what keeps the other two from coming
- * back. Rule 10 would also catch them, but only as "not a colour" — this one
- * names the repair.
+ * Both misspellings are reachable by an author who reads the CSS custom property
+ * (`--border-control`) rather than the config key, which is why the tree carried
+ * 20 of them against 48 correct sites before the key was renamed to `control`.
+ * Rule 10 would also catch them, but only as "not a colour" — this one names the
+ * repair.
  */
 export const DEAD_CONTROL_BORDER_RULE =
   'the field-border token is spelled `border-control`. `border-control-border` and '
