@@ -4,6 +4,7 @@ import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
   PANEL_DOCK_DEFAULT_WIDTH,
+  PANEL_DOCK_PANEL_LABELS,
   type EssentialPanelDockPanelId,
   visiblePanelDockPanelIds,
   type PanelDockPanelId,
@@ -47,18 +48,7 @@ export interface WorkspaceResetSummary {
   title: string;
 }
 
-const PANEL_LABELS: Record<WorkspacePanelId, string> = {
-  layers: 'Layers',
-  properties: 'Inspector',
-  history: 'History',
-  color: 'Color',
-  scopes: 'Scopes',
-  navigator: 'Navigator',
-  channels: 'Channels',
-  project: 'Project',
-};
-
-const PANEL_ORDER = Object.keys(PANEL_LABELS) as WorkspacePanelId[];
+const PANEL_ORDER = Object.keys(PANEL_DOCK_PANEL_LABELS) as WorkspacePanelId[];
 
 function formatList(items: string[]): string {
   if (items.length === 0) {
@@ -90,13 +80,13 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     : PANEL_ORDER
       .filter((panel) => visiblePanels.has(panel))
       .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
-      .map((panel) => PANEL_LABELS[panel]);
+      .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const expandedPanelLabels = isEssentials
     ? []
     : PANEL_ORDER
       .filter((panel) => visiblePanels.has(panel))
       .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
-      .map((panel) => PANEL_LABELS[panel]);
+      .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;
   const restoresPanelWidth = state.panelWidth !== PANEL_DOCK_DEFAULT_WIDTH;
   const restoresRulers = !state.showRulers;

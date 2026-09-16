@@ -1,6 +1,7 @@
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   PANEL_DOCK_DEFAULT_WIDTH,
+  PANEL_DOCK_PANEL_LABELS,
   essentialPanelDockPanelLabel,
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
@@ -31,18 +32,7 @@ export interface WorkspaceSummaryPayload {
   text: string;
 }
 
-const PANEL_LABELS: Record<PanelDockPanelId, string> = {
-  layers: 'Layers',
-  properties: 'Inspector',
-  history: 'History',
-  color: 'Color',
-  scopes: 'Scopes',
-  navigator: 'Navigator',
-  channels: 'Channels',
-  project: 'Project',
-};
-
-const PANEL_ORDER = Object.keys(PANEL_LABELS) as PanelDockPanelId[];
+const PANEL_ORDER = Object.keys(PANEL_DOCK_PANEL_LABELS) as PanelDockPanelId[];
 
 function visibilityLabel(visible: boolean): string {
   return visible ? 'Shown' : 'Hidden';
@@ -109,11 +99,11 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
   const expandedPanels = PANEL_ORDER
     .filter((panel) => visiblePanels.has(panel))
     .filter((panel) => !input.collapsedPanels[panel])
-    .map((panel) => PANEL_LABELS[panel]);
+    .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const collapsedPanels = PANEL_ORDER
     .filter((panel) => visiblePanels.has(panel))
     .filter((panel) => input.collapsedPanels[panel])
-    .map((panel) => PANEL_LABELS[panel]);
+    .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const focusedPanel = input.showPanels && expandedPanels.length === 1 ? expandedPanels[0] : null;
 
   const panelStateLines = input.experienceMode === 'essentials'
