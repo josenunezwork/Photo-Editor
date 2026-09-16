@@ -411,6 +411,10 @@ copy constants or template functions; they never quote the sentence.
 - **Delete vs Remove** — **Delete** destroys data (a project, a stored snapshot's bytes); **Remove**
   detaches without destroying (drops a document reference, clears a flag). Keep the two words honest.
 - **Product name** — the product is **"GIMPshop Web"** (exact casing) wherever it is named.
+- **Dimensions** — dimensions are `W × H px` through `dimensionText`; sample grids are `N×N` through
+  `gridText`; an ASCII `x` between numbers is a filename, never copy.
+- **Arrows** — before-and-after and menu paths use `→` through `arrowText`; never `->` or `>`.
+- **Counts** — counts go through `countNoun`; a bare plural after a number is a defect.
 
 ## Conventions
 - TypeScript strict; no `any` in committed code (use precise types/`unknown`+narrowing).

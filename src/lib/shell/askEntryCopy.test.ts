@@ -7,11 +7,13 @@ import { ASK_ENTRY_COPY, commandSearchDescription } from './askEntryCopy';
 
 /*
  * R59: an Agent-disabled build (`GIMPSHOP_AGENT_RUNS=0`) has no Ask entry —
- * `ProjectHub.tsx:440`, `MenuBar.tsx:3259` and `AutomationPanel.tsx:121` all
- * gate theirs on `__AGENT_RUNS__` — so the command palette's accessible
- * description must not tell the reader to describe a change in Ask.
+ * `ProjectHub.tsx:486`, `MenuBar.tsx:2025` (`openAgentRunWorkspace`) and
+ * `AutomationPanel.tsx:122` all gate theirs on `__AGENT_RUNS__` — so the command
+ * palette's accessible description must not tell the reader to describe a change
+ * in Ask. Those three numbers drift every time the files move; `grep -rn
+ * '__AGENT_RUNS__' src/ui` is the durable way to find them.
  *
- * `__AGENT_RUNS__` is a Vite `define` (`vite.config.ts:784`), replaced textually
+ * `__AGENT_RUNS__` is a Vite `define` (`vite.config.ts:917`), replaced textually
  * at transform time and pinned to `true` for Vitest (`vitest.config.ts:13`), so
  * it cannot be flipped at runtime. Both build flags are exercised through the
  * copy selector, and the source assertion below pins the one call site that
