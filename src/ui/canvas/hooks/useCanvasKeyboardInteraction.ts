@@ -1,0 +1,71 @@
+/**
+ * The global keyboard and paste listeners of the canvas gesture surface, as a
+ * leaf module (SHAPE2 lane B, ADR 0068 §4.4). It reads nothing but its `ports`
+ * argument, so the space-pan latch and the paste route can be reasoned about —
+ * and changed — without owning the gesture coordinator.
+ */
+import { useEffect } from 'react';
+
+import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
+import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
+
+export interface CanvasKeyboardInteractionPorts {
+  readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
+  readonly isEditableTarget: (target: EventTarget | null) => boolean;
+  readonly getViewState: () => Readonly<{
+    compareEffectsEnabled: boolean;
+    compareEffectsPeek: boolean;
+    effectSoloTarget: unknown;
+    document: unknown;
+  }>;
+  readonly spacePressedRef: { current: boolean };
+  readonly setSpacePanning: (active: boolean) => void;
+  readonly openImage: (file: File, mode: 'open' | 'place') => Promise<void>;
+  readonly showError: (error: unknown) => void;
+}
+
+/** Owns the global keyboard/paste part of canvas interaction lifecycle. */
+export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPorts): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)) return;
+      const state = ports.getViewState();
+      if (
+        effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
+        || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
+        || ports.isEditableTarget(event.target)
+      ) return;
+      if (event.code === 'Space') {
+        ports.spacePressedRef.current = true;
+        ports.setSpacePanning(true);
+        event.preventDefault();
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        ports.spacePressedRef.current = false;
+        ports.setSpacePanning(false);
+      }
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      const file = Array.from(clipboard.files).find((candidate) => candidate.type.startsWith('image/'))
+        ?? Array.from(clipboard.items)
+          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+          .map((item) => item.getAsFile())
+          .find((candidate): candidate is File => candidate !== null);
+      if (!file) return;
+      event.preventDefault();
+      ports.openImage(file, ports.getViewState().document ? 'place' : 'open').catch(ports.showError);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [ports]);
+}

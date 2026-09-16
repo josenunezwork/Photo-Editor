@@ -4,8 +4,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-  type Dispatch,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent,
@@ -20,8 +18,6 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
-import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
-import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
@@ -29,17 +25,11 @@ import {
 } from '@/lib/shell/guides';
 import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
-import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import {
   documentToSourcePoint,
-  layerContainsDocumentPoint,
-  layerHasVisibleAncestry,
-  nearestLayerGroup,
-  sourceSelectionToDocument,
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
 } from '@/lib/layer/layerTransform';
-import { textToSelection } from '@/lib/text/textSelection';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
 import {
@@ -55,9 +45,9 @@ import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import type { AspectRatioPreset, CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
-import { getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
-import type { Guide, GuideOrientation } from '@/model/Guide';
+import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
+import { updateLayer, type Document as EditorDocument } from '@/model/Document';
+import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
@@ -85,7 +75,6 @@ import {
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
-  type StrokeDirtyRect,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
@@ -96,7 +85,6 @@ import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
-import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import {
   computeWandSelection,
   createWandPreviewScheduler,
@@ -141,7 +129,6 @@ import {
   snappedRotation,
   transformCorners,
   type LocalPoint,
-  type RectDragKind,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
 import {
@@ -169,6 +156,33 @@ import {
   type RegionTileHistoryPlan,
   type TileCaptureRect,
 } from '@/ui/canvas/pixelOps/regionTileHistory';
+import {
+  SPOT_HEAL_MAX_REGION_PIXELS,
+  brushTipStampOptions,
+  cloneFramePixels,
+  clonePixelsFromStroke,
+  coverageEffectForTool,
+  coverageFlushFingerprint,
+  healPixelsFromStroke,
+  spotHealLayerIsEligible,
+} from '@/ui/canvas/pixelOps/strokeSamples';
+import {
+  aspectRatioPresetValue,
+  guideCoordinate,
+  joinMagneticSegments,
+  layerSelectionToDocument,
+  layersAtDocumentPoint,
+  lockedTextLayerAtDocumentPoint,
+  magneticSegmentEndsClose,
+  moveTargetLayer,
+  moveTargetOffsets,
+  nearestGuideAtPoint,
+  textLayerAtDocumentPoint,
+  updateMovedLayerOffsets,
+} from './gestureGeometry';
+import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
+import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
+import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -176,15 +190,10 @@ import type {
   ConvolveSession,
   GuideDragSession,
   InlineTextEditState,
-  LayerPickerState,
   LiquifySession,
   MagneticLassoInteraction,
-  MoveSession,
-  PanState,
   PenDraftAnchor,
   PenInteraction,
-  PinchGesture,
-  StrokeSession,
   SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
@@ -193,18 +202,23 @@ import type {
 //   1. Shared gesture policies         — Constants, pressure normalization, refusal gates, and brush defaults precede raster side effects.
 //   2. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
 //   3. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
-//   4. Input sub-hooks and contracts    — Global input, coordinate caching, state refs, and public ports keep frame-hot identities stable.
-//   5. Tool geometry and pixel helpers  — Selection, livewire, healing, hit-test, move, and guide helpers bound per-tool math and work limits.
+//   4. Interaction contracts            — Ports, the ring seam, the result surface, and the re-export of the three input sub-hooks.
+//   5. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
 //   6. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
-// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, nudgeListenerPhase.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, useCanvasInteraction.pressure.test.ts, sessionMachineWiring.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, nudgeListenerPhase.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, transformTouchExits.test.ts, useCanvasInteraction.pressure.test.ts, useCanvasInteraction.circleIt.test.ts, wandPreviewReadbackCache.test.ts, sessionMachineWiring.test.ts, ../manualDocumentGeometryHistory.test.ts, ../pixelOps/pickerSample.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts, @/lib/shell/toolHints.test.ts.
+// 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
+// useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
+// useCanvasInteractionState.ts (the last re-exported here under the name CanvasView imports);
+// §5's pure helpers are gestureGeometry.ts and ../pixelOps/strokeSamples.ts, both with direct
+// tests. A chmod-000 probe of this file failed 40 suites — 38 are real readers (13 repo-wide
+// walkers, 12 text readers named above plus this list's own additions, 11 importers) — so run the
+// probe, not grep, before moving anything else out.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Shared gesture policies ───────────────────────────────────────────────
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 const RULER_TOP_HEIGHT = 24;
-/** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
-const MAGNETIC_CLOSE_RADIUS = 4;
 const RULER_LEFT_WIDTH = 28;
 /** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
 const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
@@ -992,301 +1006,7 @@ const liquifySessionMachine = createLayerSessionMachine<
   planFinish: () => ({ kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan: { status: 'unavailable' }, options: undefined }),
 });
 
-// ── 4. Input sub-hooks and contracts ─────────────────────────────────────────
-
-export interface CanvasKeyboardInteractionPorts {
-  readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
-  readonly isEditableTarget: (target: EventTarget | null) => boolean;
-  readonly getViewState: () => Readonly<{
-    compareEffectsEnabled: boolean;
-    compareEffectsPeek: boolean;
-    effectSoloTarget: unknown;
-    document: unknown;
-  }>;
-  readonly spacePressedRef: { current: boolean };
-  readonly setSpacePanning: (active: boolean) => void;
-  readonly openImage: (file: File, mode: 'open' | 'place') => Promise<void>;
-  readonly showError: (error: unknown) => void;
-}
-
-/** Owns the global keyboard/paste part of canvas interaction lifecycle. */
-export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPorts): void {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)) return;
-      const state = ports.getViewState();
-      if (
-        effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
-        || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
-        || ports.isEditableTarget(event.target)
-      ) return;
-      if (event.code === 'Space') {
-        ports.spacePressedRef.current = true;
-        ports.setSpacePanning(true);
-        event.preventDefault();
-      }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') {
-        ports.spacePressedRef.current = false;
-        ports.setSpacePanning(false);
-      }
-    };
-    const onPaste = (event: ClipboardEvent) => {
-      const clipboard = event.clipboardData;
-      if (!clipboard) return;
-      const file = Array.from(clipboard.files).find((candidate) => candidate.type.startsWith('image/'))
-        ?? Array.from(clipboard.items)
-          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-          .map((item) => item.getAsFile())
-          .find((candidate): candidate is File => candidate !== null);
-      if (!file) return;
-      event.preventDefault();
-      ports.openImage(file, ports.getViewState().document ? 'place' : 'open').catch(ports.showError);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('paste', onPaste);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('paste', onPaste);
-    };
-  }, [ports]);
-}
-
-export interface CanvasPointerCoordinatePorts {
-  readonly container: { current: HTMLElement | null };
-  readonly documentSize: Readonly<{ width: number; height: number }> | null;
-  readonly viewport: Readonly<{ panX: number; panY: number; zoom: number }>;
-  readonly lastCursor: { current: CursorPosition | null };
-  readonly brushCursor: { current: LocalPoint | null };
-  readonly setCursor: (cursor: CursorPosition | null) => void;
-}
-
-/** Keeps coordinate conversion and cursor publication together. */
-export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts): Readonly<{
-  getLocalPoint: (clientX: number, clientY: number) => LocalPoint;
-  screenToDocument: (point: LocalPoint) => LocalPoint;
-  updateCursor: (point: LocalPoint) => void;
-}> {
-  // `getLocalPoint` runs on every pointermove (often several times per event
-  // once cursor publication and tool handlers are counted), and each call used
-  // to force a layout read. The container's origin is cached instead, with
-  // three independent invalidations so it can never be meaningfully stale:
-  //  - a ResizeObserver on the container itself (panel dock, zen mode, window
-  //    chrome — every layout change that moves the canvas resizes its host),
-  //  - window `resize` and capture-phase `scroll` (an ancestor scrolling moves
-  //    the container without resizing it),
-  //  - a one-frame expiry, so the cache is a per-frame coalescer and nothing
-  //    more; anything the first two miss self-corrects on the next frame.
-  const containerOriginRef = useRef<{ left: number; top: number } | null>(null);
-  const observedContainerRef = useRef<HTMLElement | null>(null);
-  const containerObserverRef = useRef<ResizeObserver | null>(null);
-  const originExpiryFrameRef = useRef<number | null>(null);
-
-  const invalidateContainerOrigin = useCallback(() => {
-    containerOriginRef.current = null;
-
-    if (originExpiryFrameRef.current !== null) {
-      cancelAnimationFrame(originExpiryFrameRef.current);
-      originExpiryFrameRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    window.addEventListener('resize', invalidateContainerOrigin);
-    window.addEventListener('scroll', invalidateContainerOrigin, true);
-
-    return () => {
-      window.removeEventListener('resize', invalidateContainerOrigin);
-      window.removeEventListener('scroll', invalidateContainerOrigin, true);
-      containerObserverRef.current?.disconnect();
-      containerObserverRef.current = null;
-      observedContainerRef.current = null;
-      invalidateContainerOrigin();
-    };
-  }, [invalidateContainerOrigin]);
-
-  const containerOrigin = useCallback((): { left: number; top: number } | null => {
-    const container = ports.container.current;
-
-    if (!container) {
-      invalidateContainerOrigin();
-      return null;
-    }
-
-    if (observedContainerRef.current !== container) {
-      containerObserverRef.current?.disconnect();
-      containerObserverRef.current = typeof ResizeObserver === 'function'
-        ? new ResizeObserver(invalidateContainerOrigin)
-        : null;
-      containerObserverRef.current?.observe(container);
-      observedContainerRef.current = container;
-      invalidateContainerOrigin();
-    }
-
-    const cached = containerOriginRef.current;
-
-    if (cached) {
-      return cached;
-    }
-
-    const rect = container.getBoundingClientRect();
-    const origin = { left: rect.left, top: rect.top };
-    containerOriginRef.current = origin;
-    originExpiryFrameRef.current = requestAnimationFrame(() => {
-      originExpiryFrameRef.current = null;
-      containerOriginRef.current = null;
-    });
-
-    return origin;
-  }, [invalidateContainerOrigin, ports]);
-
-  const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
-    const origin = containerOrigin();
-    return origin ? { x: clientX - origin.left, y: clientY - origin.top } : { x: 0, y: 0 };
-  }, [containerOrigin]);
-
-  const screenToDocument = useCallback((point: LocalPoint): LocalPoint => ({
-    x: (point.x - ports.viewport.panX) / ports.viewport.zoom,
-    y: (point.y - ports.viewport.panY) / ports.viewport.zoom,
-  }), [ports]);
-
-  const updateCursor = useCallback((point: LocalPoint) => {
-    ports.brushCursor.current = point;
-    const documentSize = ports.documentSize;
-    if (!documentSize) {
-      if (ports.lastCursor.current !== null) {
-        ports.lastCursor.current = null;
-        ports.setCursor(null);
-      }
-      return;
-    }
-    const docPoint = screenToDocument(point);
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= documentSize.width || docPoint.y >= documentSize.height) {
-      if (ports.lastCursor.current !== null) {
-        ports.lastCursor.current = null;
-        ports.setCursor(null);
-      }
-      return;
-    }
-    const next = { x: Math.floor(docPoint.x), y: Math.floor(docPoint.y) };
-    if (!ports.lastCursor.current || ports.lastCursor.current.x !== next.x || ports.lastCursor.current.y !== next.y) {
-      ports.lastCursor.current = next;
-      ports.setCursor(next);
-    }
-  }, [ports, screenToDocument]);
-
-  return { getLocalPoint, screenToDocument, updateCursor };
-}
-
-export interface CanvasInteractionState {
-  readonly interaction: CanvasInteraction;
-  readonly setInteraction: Dispatch<SetStateAction<CanvasInteraction>>;
-  readonly guideDraft: GuideDragSession | null;
-  readonly setGuideDraft: Dispatch<SetStateAction<GuideDragSession | null>>;
-  readonly selectedGuideId: string | null;
-  readonly setSelectedGuideId: Dispatch<SetStateAction<string | null>>;
-  readonly isPanning: boolean;
-  readonly setIsPanning: Dispatch<SetStateAction<boolean>>;
-  readonly spacePanning: boolean;
-  readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
-  readonly cropHoverTarget: RectDragKind | null;
-  readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
-  readonly layerPicker: LayerPickerState | null;
-  readonly setLayerPicker: Dispatch<SetStateAction<LayerPickerState | null>>;
-  readonly interactionRef: MutableRefObject<CanvasInteraction>;
-  readonly panRef: MutableRefObject<PanState | null>;
-  readonly pinchRef: MutableRefObject<PinchGesture | null>;
-  readonly touchPointersRef: MutableRefObject<Map<number, LocalPoint>>;
-  readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
-  readonly strokeRef: MutableRefObject<StrokeSession | null>;
-  readonly quickMaskStrokeRef: MutableRefObject<QuickMaskStrokeSession | null>;
-  readonly cloneRef: MutableRefObject<CloneSession | null>;
-  readonly convolveRef: MutableRefObject<ConvolveSession | null>;
-  readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
-  readonly liquifyRef: MutableRefObject<LiquifySession | null>;
-  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
-  readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
-  readonly moveRef: MutableRefObject<MoveSession | null>;
-  readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
-  readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
-  readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
-  readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
-  readonly spacePressedRef: MutableRefObject<boolean>;
-  readonly wandPreviewSelection: Selection | null;
-  readonly setWandPreviewSelection: Dispatch<SetStateAction<Selection | null>>;
-}
-
-export function useCanvasInteractionState(): CanvasInteractionState {
-  const interactionRef = useRef<CanvasInteraction>(null);
-  const panRef = useRef<PanState | null>(null);
-  const pinchRef = useRef<PinchGesture | null>(null);
-  const touchPointersRef = useRef(new Map<number, LocalPoint>());
-  const touchGesturePointerIdsRef = useRef(new Set<number>());
-  const strokeRef = useRef<StrokeSession | null>(null);
-  const quickMaskStrokeRef = useRef<QuickMaskStrokeSession | null>(null);
-  const cloneRef = useRef<CloneSession | null>(null);
-  const convolveRef = useRef<ConvolveSession | null>(null);
-  const smudgeRef = useRef<SmudgeSession | null>(null);
-  const liquifyRef = useRef<LiquifySession | null>(null);
-  const cloneSourceRef = useRef<LocalPoint | null>(null);
-  const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
-  const moveRef = useRef<MoveSession | null>(null);
-  const guideDragRef = useRef<GuideDragSession | null>(null);
-  const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
-  const brushCursorRef = useRef<LocalPoint | null>(null);
-  const lastCursorRef = useRef<CursorPosition | null>(null);
-  const spacePressedRef = useRef(false);
-  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
-  const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
-  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  const [isPanning, setIsPanning] = useState(false);
-  const [spacePanning, setSpacePanning] = useState(false);
-  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
-  const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
-  const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);
-  interactionRef.current = interaction;
-
-  return {
-    brushCursorRef,
-    cloneAlignedOffsetRef,
-    cloneRef,
-    convolveRef,
-    cloneSourceRef,
-    commitCropRef,
-    cropHoverTarget,
-    guideDraft,
-    guideDragRef,
-    interaction,
-    interactionRef,
-    isPanning,
-    lastCursorRef,
-    layerPicker,
-    liquifyRef,
-    moveRef,
-    panRef,
-    pinchRef,
-    quickMaskStrokeRef,
-    selectedGuideId,
-    setCropHoverTarget,
-    setGuideDraft,
-    setInteraction,
-    setIsPanning,
-    setLayerPicker,
-    setSelectedGuideId,
-    setSpacePanning,
-    setWandPreviewSelection,
-    spacePanning,
-    spacePressedRef,
-    smudgeRef,
-    strokeRef,
-    touchGesturePointerIdsRef,
-    touchPointersRef,
-    wandPreviewSelection,
-  };
-}
+// ── 4. Interaction contracts ─────────────────────────────────────────────────
 
 export interface CanvasInteractionPorts {
   readonly state: CanvasInteractionState;
@@ -1402,7 +1122,16 @@ interface CachedWandPreview {
   readonly selection: Selection;
 }
 
-// ── 5. Tool geometry and pixel helpers ───────────────────────────────────────
+/**
+ * The three input sub-hooks are leaf modules (SHAPE2 lane B): the keyboard and
+ * paste listeners, the coordinate cache, and the ref belt. `useCanvasInteractionState`
+ * and its type are re-exported here under the names `CanvasView.tsx` has always
+ * imported from this file, so the coordinator stays the one import site for the
+ * whole interaction surface.
+ */
+export { useCanvasInteractionState, type CanvasInteractionState };
+
+// ── 5. Tool session types ────────────────────────────────────────────────────
 
 /**
  * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
@@ -1434,445 +1163,11 @@ interface MagneticPathResult {
   readonly path: PointShape[];
 }
 
-function magneticSegmentEndsClose(a: PointShape | undefined, b: PointShape | undefined): boolean {
-  return Boolean(a && b && Math.hypot(a.x - b.x, a.y - b.y) <= MAGNETIC_CLOSE_RADIUS);
-}
-
-/** Drops the duplicate joint vertices where consecutive traced segments meet. */
-function joinMagneticSegments(segments: readonly PointShape[][]): PointShape[] {
-  const joined: PointShape[] = [];
-
-  for (const segment of segments) {
-    for (const point of segment) {
-      const previous = joined[joined.length - 1];
-
-      if (previous && previous.x === point.x && previous.y === point.y) {
-        continue;
-      }
-
-      joined.push(point);
-    }
-  }
-
-  return joined;
-}
-
-function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorState['toolOptions']): PaintCoverageEffect | undefined {
-  if (tool === 'dodgeBurn') {
-    const signedExposure = options.dodgeBurnExposure / 100 * (options.dodgeBurnMode === 'burn' ? -1 : 1);
-    return { type: 'dodge-burn', exposure: signedExposure, range: options.dodgeBurnRange };
-  }
-  if (tool === 'sponge') {
-    return { type: 'sponge', mode: options.spongeMode, rate: options.spongeRate / 100 };
-  }
-  return undefined;
-}
-
-function coverageFlushFingerprint(
-  target: DrawableTarget,
-  erase: boolean,
-  blendMode: BlendMode,
-  foreground: string,
-  opacity: number,
-  effect: PaintCoverageEffect | undefined,
-  channelTarget: EditorState['channelTarget'],
-): string {
-  // A regional upload is correct only while it is replaying the same paint
-  // operation against the pristine backup. Mid-gesture option changes retain
-  // the live behaviour of restyling the complete accumulated coverage.
-  return JSON.stringify({
-    target: { id: target.layer.id, kind: target.kind, width: target.width, height: target.height },
-    erase,
-    blendMode,
-    foreground,
-    opacity,
-    effect: effect ?? null,
-    channelTarget,
-  });
-}
-
 interface BrushFlushState {
   readonly fingerprint: string;
   readonly document: EditorDocument | null;
   readonly bridge: LayerResourceBridge | null;
 }
-
-function brushTipStampOptions(tool: EditorState['activeTool'], options: EditorState['toolOptions']): Pick<BrushOptions, 'tip' | 'tipAngle' | 'tipFollowDirection'> {
-  if (tool !== 'brush' && tool !== 'eraser') return { tip: null, tipAngle: 0, tipFollowDirection: false };
-  const id = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
-  const decoded = id ? useEditorStore.getState().decodedBrushTips[id] : undefined;
-  const tip = id ? getStarterBrushTips().find((entry) => entry.id === id) ?? decoded ?? null : null;
-  return {
-    tip,
-    tipAngle: tool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle,
-    tipFollowDirection: tool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection,
-  };
-}
-
-/**
- * Map a stroke-buffer pixel to its integer source-buffer sample coordinate using
- * the clone/heal sample offset. Returns null when the sample lands outside the
- * source buffer.
- */
-function strokeToSourceSample(
-  x: number,
-  y: number,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-  sourceWidth: number,
-  sourceHeight: number,
-): { sx: number; sy: number } | null {
-  const sourcePoint = sampleSpace === 'document' && layerGeometry
-    ? (() => {
-        const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
-        return {
-          x: destinationPoint.x + sampleOffset.x,
-          y: destinationPoint.y + sampleOffset.y,
-        };
-      })()
-    : { x: x + sampleOffset.x, y: y + sampleOffset.y };
-  const sx = Math.floor(sourcePoint.x);
-  const sy = Math.floor(sourcePoint.y);
-
-  if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
-    return null;
-  }
-
-  return { sx, sy };
-}
-
-/**
- * Coverage-scaled source sample for a stroke.
- *
- * With no `rect` this visits and allocates the whole drawable — `stroke.width *
- * stroke.height * 4` bytes, 64 MiB on a 4096² layer — which is what
- * {@link healPixelsFromStroke} needs, because its membrane solve indexes the
- * result with the full `stroke.width` stride.
- *
- * With a `rect` it visits only that rectangle and returns a tightly packed
- * `rect.w * rect.h * 4` buffer, ready to hand to `applyImageRegion` without a
- * second packing copy. `out`, when given, must be exactly that length; it is
- * zeroed first, because pixels the stroke does not cover must read as
- * transparent and a reused buffer still holds the previous frame's rect.
- */
-function clonePixelsFromStroke(
-  stroke: BrushStroke,
-  source: ExportPixelBuffer,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer' = 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
-  rect: StrokeDirtyRect | null = null,
-  out: Uint8Array | null = null,
-): Uint8Array {
-  const originX = rect?.x ?? 0;
-  const originY = rect?.y ?? 0;
-  const width = rect?.w ?? stroke.width;
-  const height = rect?.h ?? stroke.height;
-  const data = out ?? new Uint8Array(width * height * 4);
-  // A fresh allocation is already zero; a reused one still holds the previous
-  // frame's rect, at a different origin and stride.
-  out?.fill(0);
-
-  for (let row = 0; row < height; row += 1) {
-    const y = originY + row;
-
-    for (let column = 0; column < width; column += 1) {
-      const x = originX + column;
-      const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
-
-      if (coverage <= 0) {
-        continue;
-      }
-
-      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-
-      if (!sample) {
-        continue;
-      }
-
-      const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-      const targetOffset = (row * width + column) * 4;
-      data[targetOffset] = source.data[sourceOffset] ?? 0;
-      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
-      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
-      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
-    }
-  }
-
-  return data;
-}
-
-/**
- * One frame's rect-packed clone sample, reusing the session's buffer.
- *
- * The stroke's dirty rect only ever grows, so the buffer is grown and never
- * shrunk; the returned view is exactly `rect.w * rect.h * 4` bytes, which
- * `applyImageRegionToDrawable` requires exactly and silently refuses otherwise.
- */
-function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): Uint8Array {
-  const bytes = rect.w * rect.h * 4;
-  const buffer = session.frameBuffer && session.frameBuffer.length >= bytes
-    ? session.frameBuffer
-    : new Uint8Array(bytes);
-  session.frameBuffer = buffer;
-  return clonePixelsFromStroke(
-    session.stroke,
-    session.sourcePixels,
-    session.sampleOffset,
-    session.sampleSpace,
-    session.layerGeometry,
-    rect,
-    buffer.length === bytes ? buffer : buffer.subarray(0, bytes),
-  );
-}
-
-/** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
-const HEAL_SOLVE_CAP = 320;
-/** Maximum bounded readback/search working set for one Spot Heal dab. */
-const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
-/** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
-const HEAL_BOUNDARY_MARGIN = 6;
-
-/**
- * Gradient-domain healing brush: like {@link clonePixelsFromStroke} but the RGB
- * of the covered pixels is reconstructed so that source *texture* is kept while
- * the *tone* blends into the destination (the pre-stroke layer content) at the
- * stroke boundary — a seamless repair. Alpha stays coverage-scaled source alpha,
- * so compositing matches the clone path exactly. The Poisson solve runs on the
- * covered bounding rect plus a small boundary margin, capped in resolution.
- */
-function healPixelsFromStroke(
-  stroke: BrushStroke,
-  source: ExportPixelBuffer,
-  destination: ExportPixelBuffer,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-): Uint8Array {
-  // Baseline: covered pixels carry raw source RGB + coverage-scaled source alpha.
-  const output = clonePixelsFromStroke(stroke, source, sampleOffset, sampleSpace, layerGeometry);
-
-  const covered = strokeDirtyRect(stroke);
-  // Destination must line up with the stroke buffer (both are active-layer source space).
-  if (!covered || destination.width !== stroke.width || destination.height !== stroke.height) {
-    return output;
-  }
-
-  // Expand the covered rect by a boundary ring so the membrane has fixed
-  // destination-tone pixels to blend toward.
-  const px0 = Math.max(0, covered.x - HEAL_BOUNDARY_MARGIN);
-  const py0 = Math.max(0, covered.y - HEAL_BOUNDARY_MARGIN);
-  const px1 = Math.min(stroke.width, covered.x + covered.w + HEAL_BOUNDARY_MARGIN);
-  const py1 = Math.min(stroke.height, covered.y + covered.h + HEAL_BOUNDARY_MARGIN);
-  const patchW = px1 - px0;
-  const patchH = py1 - py0;
-  if (patchW < 3 || patchH < 3) {
-    return output;
-  }
-
-  const srcPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const dstPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const holeMask = new Uint8Array(patchW * patchH);
-
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const dstOffset = (ly * destination.width + lx) * 4;
-      const dr = destination.data[dstOffset] ?? 0;
-      const dg = destination.data[dstOffset + 1] ?? 0;
-      const db = destination.data[dstOffset + 2] ?? 0;
-      const da = destination.data[dstOffset + 3] ?? 0;
-      dstPatch[di] = dr;
-      dstPatch[di + 1] = dg;
-      dstPatch[di + 2] = db;
-      dstPatch[di + 3] = da;
-
-      // Source sampled at every patch pixel (ignoring coverage) so the boundary
-      // ring has real source values. Where the source is out of bounds, fall
-      // back to the destination so the correction there is neutral (diff 0).
-      const sample = strokeToSourceSample(lx, ly, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-      if (sample) {
-        const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-        srcPatch[di] = source.data[sourceOffset] ?? 0;
-        srcPatch[di + 1] = source.data[sourceOffset + 1] ?? 0;
-        srcPatch[di + 2] = source.data[sourceOffset + 2] ?? 0;
-        srcPatch[di + 3] = source.data[sourceOffset + 3] ?? 0;
-      } else {
-        srcPatch[di] = dr;
-        srcPatch[di + 1] = dg;
-        srcPatch[di + 2] = db;
-        srcPatch[di + 3] = da;
-      }
-
-      if ((stroke.coverage[ly * stroke.width + lx] ?? 0) > 0) {
-        holeMask[y * patchW + x] = 1;
-      }
-    }
-  }
-
-  const healed = healRegion(srcPatch, dstPatch, holeMask, patchW, patchH, { cap: HEAL_SOLVE_CAP });
-
-  // Write the healed RGB back into the covered output pixels; keep the
-  // coverage-scaled alpha computed by the clone baseline.
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      if (!holeMask[y * patchW + x]) {
-        continue;
-      }
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const oi = (ly * stroke.width + lx) * 4;
-      // Only override where the clone baseline actually placed a source sample.
-      if ((output[oi + 3] ?? 0) === 0) {
-        continue;
-      }
-      output[oi] = healed[di] ?? output[oi];
-      output[oi + 1] = healed[di + 1] ?? output[oi + 1];
-      output[oi + 2] = healed[di + 2] ?? output[oi + 2];
-    }
-  }
-
-  return output;
-}
-
-/** Spot Heal admits only translation-only rasters. A scaled, rotated, or
- * perspective layer needs a document-to-source resampling contract first. */
-function spotHealLayerIsEligible(layer: Layer): boolean {
-  return layer.type === 'raster'
-    && !layer.locked
-    && !layer.quad
-    && layer.rotation === 0
-    && layer.size.w === layer.sourceSize.w
-    && layer.size.h === layer.sourceSize.h;
-}
-
-
-function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
-  if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
-  const localPoint = documentToSourcePoint(layer, point);
-  // Bounded text is an editable box, not merely its currently painted glyph
-  // alpha. A user must be able to enter an empty line or whitespace inside the
-  // declared box without hunting for an ink pixel. Legacy point text retains
-  // the narrower painted-bounds hit target below.
-  if (layer.text.boxWidth && layer.text.boxHeight
-    && localPoint.x >= layer.text.x
-    && localPoint.y >= layer.text.y
-    && localPoint.x <= layer.text.x + layer.text.boxWidth
-    && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
-  const sourceSize = layerSourceSize(layer);
-  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-  if (selectionValue(selection, localPoint.x, localPoint.y) > 0.02) return true;
-  const bounds = selection.bounds;
-  const padding = Math.max(4, layer.text.fontSize * 0.15);
-  return Boolean(
-    bounds
-    && localPoint.x >= bounds.x - padding
-    && localPoint.y >= bounds.y - padding
-    && localPoint.x <= bounds.x + bounds.w + padding
-    && localPoint.y <= bounds.y + bounds.h + padding,
-  );
-}
-
-function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
-  const matches: Layer[] = [];
-  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
-    const layer = document.layers[index];
-    if (
-      !layer
-      || layer.type !== 'raster'
-      || !layerHasVisibleAncestry(document, layer)
-      || !layerContainsDocumentPoint(layer, point)
-      || (layer.text && !textLayerContainsDocumentPoint(layer, point))
-    ) continue;
-    matches.push(layer);
-  }
-  return matches;
-}
-
-function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
-}
-
-/**
- * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
- * that no edit can open. It is consulted only when the editable lookup found
- * nothing, so a locked headline over an editable caption still opens the
- * caption exactly as before.
- */
-function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
-}
-
-function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
-  if (mode === 'off') return activeLayerOf(document);
-  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
-  return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
-}
-
-function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
-  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
-  const offsets: Record<string, LocalPoint> = {};
-  for (const layer of document.layers) {
-    if (ids.has(layer.id)) offsets[layer.id] = { ...layer.offset };
-  }
-  return offsets;
-}
-
-function updateMovedLayerOffsets(
-  document: EditorDocument,
-  offsets: Record<string, LocalPoint>,
-  dx: number,
-  dy: number,
-): EditorDocument {
-  if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
-  return replaceLayers(
-    document,
-    // `offsets` was captured from this same document, so `layer.quad` here is the
-    // drag-start quad and translating it by the same delta keeps a warped layer
-    // under the pointer (ADR 0012: translation commutes with the homography).
-    document.layers.map((layer) => {
-      const offset = offsets[layer.id];
-      if (!offset) return layer;
-      const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
-      return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
-    }),
-    document.activeLayerId,
-  );
-}
-
-function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
-  if (aspectRatio === '1:1') return 1;
-  if (aspectRatio === '4:3') return 4 / 3;
-  if (aspectRatio === '3:2') return 3 / 2;
-  if (aspectRatio === '16:9') return 16 / 9;
-  return null;
-}
-
-function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
-  return orientation === 'vertical' ? point.x : point.y;
-}
-
-function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint, zoom: number): Guide | null {
-  let nearest: Guide | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const guide of guides) {
-    const distance = Math.abs(guide.position - guideCoordinate(point, guide.orientation)) * zoom;
-    if (distance <= DEFAULT_GUIDE_SNAP_THRESHOLD_PX && distance < nearestDistance) {
-      nearest = guide;
-      nearestDistance = distance;
-    }
-  }
-  return nearest;
-}
-
-function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
-  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
-}
-
 // ── 6. Gesture transaction coordinator ───────────────────────────────────────
 
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {

@@ -1,0 +1,145 @@
+/**
+ * The canvas gesture surface's ref belt and React state, as a leaf module
+ * (SHAPE2 lane B, ADR 0068 §4.4). Every ref and every state pair is declared
+ * here and handed to the coordinator through one object, so the declaration
+ * order that the gesture transaction depends on lives in one readable place.
+ * `useCanvasInteraction.ts` re-exports this hook and its type under the names
+ * `CanvasView.tsx` has always imported.
+ */
+import {
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react';
+
+import type { CursorPosition } from '@/model/EditorValueTypes';
+import type { Selection } from '@/model/Selection';
+import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
+import {
+  clampRectToDocument,
+  type LocalPoint,
+  type RectDragKind,
+} from '@/ui/canvas/geometry/rectTransform';
+
+import type {
+  CanvasInteraction,
+  CloneSession,
+  ConvolveSession,
+  GuideDragSession,
+  LayerPickerState,
+  LiquifySession,
+  MoveSession,
+  PanState,
+  PinchGesture,
+  SmudgeSession,
+  StrokeSession,
+} from './interactionTypes';
+
+export interface CanvasInteractionState {
+  readonly interaction: CanvasInteraction;
+  readonly setInteraction: Dispatch<SetStateAction<CanvasInteraction>>;
+  readonly guideDraft: GuideDragSession | null;
+  readonly setGuideDraft: Dispatch<SetStateAction<GuideDragSession | null>>;
+  readonly selectedGuideId: string | null;
+  readonly setSelectedGuideId: Dispatch<SetStateAction<string | null>>;
+  readonly isPanning: boolean;
+  readonly setIsPanning: Dispatch<SetStateAction<boolean>>;
+  readonly spacePanning: boolean;
+  readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
+  readonly cropHoverTarget: RectDragKind | null;
+  readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
+  readonly layerPicker: LayerPickerState | null;
+  readonly setLayerPicker: Dispatch<SetStateAction<LayerPickerState | null>>;
+  readonly interactionRef: MutableRefObject<CanvasInteraction>;
+  readonly panRef: MutableRefObject<PanState | null>;
+  readonly pinchRef: MutableRefObject<PinchGesture | null>;
+  readonly touchPointersRef: MutableRefObject<Map<number, LocalPoint>>;
+  readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
+  readonly strokeRef: MutableRefObject<StrokeSession | null>;
+  readonly quickMaskStrokeRef: MutableRefObject<QuickMaskStrokeSession | null>;
+  readonly cloneRef: MutableRefObject<CloneSession | null>;
+  readonly convolveRef: MutableRefObject<ConvolveSession | null>;
+  readonly smudgeRef: MutableRefObject<SmudgeSession | null>;
+  readonly liquifyRef: MutableRefObject<LiquifySession | null>;
+  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
+  readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
+  readonly moveRef: MutableRefObject<MoveSession | null>;
+  readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
+  readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
+  readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
+  readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
+  readonly spacePressedRef: MutableRefObject<boolean>;
+  readonly wandPreviewSelection: Selection | null;
+  readonly setWandPreviewSelection: Dispatch<SetStateAction<Selection | null>>;
+}
+
+export function useCanvasInteractionState(): CanvasInteractionState {
+  const interactionRef = useRef<CanvasInteraction>(null);
+  const panRef = useRef<PanState | null>(null);
+  const pinchRef = useRef<PinchGesture | null>(null);
+  const touchPointersRef = useRef(new Map<number, LocalPoint>());
+  const touchGesturePointerIdsRef = useRef(new Set<number>());
+  const strokeRef = useRef<StrokeSession | null>(null);
+  const quickMaskStrokeRef = useRef<QuickMaskStrokeSession | null>(null);
+  const cloneRef = useRef<CloneSession | null>(null);
+  const convolveRef = useRef<ConvolveSession | null>(null);
+  const smudgeRef = useRef<SmudgeSession | null>(null);
+  const liquifyRef = useRef<LiquifySession | null>(null);
+  const cloneSourceRef = useRef<LocalPoint | null>(null);
+  const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
+  const moveRef = useRef<MoveSession | null>(null);
+  const guideDragRef = useRef<GuideDragSession | null>(null);
+  const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
+  const brushCursorRef = useRef<LocalPoint | null>(null);
+  const lastCursorRef = useRef<CursorPosition | null>(null);
+  const spacePressedRef = useRef(false);
+  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
+  const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
+  const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
+  const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);
+  interactionRef.current = interaction;
+
+  return {
+    brushCursorRef,
+    cloneAlignedOffsetRef,
+    cloneRef,
+    convolveRef,
+    cloneSourceRef,
+    commitCropRef,
+    cropHoverTarget,
+    guideDraft,
+    guideDragRef,
+    interaction,
+    interactionRef,
+    isPanning,
+    lastCursorRef,
+    layerPicker,
+    liquifyRef,
+    moveRef,
+    panRef,
+    pinchRef,
+    quickMaskStrokeRef,
+    selectedGuideId,
+    setCropHoverTarget,
+    setGuideDraft,
+    setInteraction,
+    setIsPanning,
+    setLayerPicker,
+    setSelectedGuideId,
+    setSpacePanning,
+    setWandPreviewSelection,
+    spacePanning,
+    spacePressedRef,
+    smudgeRef,
+    strokeRef,
+    touchGesturePointerIdsRef,
+    touchPointersRef,
+    wandPreviewSelection,
+  };
+}

@@ -193,6 +193,67 @@ improvement is deduplicating the session-machine template in place, not relocati
 extraction is priced high (regression precedent, 4 scanner rewrites, no jsdom net) for near-zero
 payoff (lint already clean here; coverage cannot improve — jsdom can't drive the gestures).
 
+> **Addendum (2026-09-16, SHAPE2 lane B).** Two of that verdict's three premises held and one did
+> not. §5's pure helpers and §4's three input sub-hooks left this file under §4; the coordinator
+> core, the seven tool machines and the dispatch chain did not move, and the honest improvement
+> named above — deduplicating the session-machine template — remains the open margin.
+>
+> **What moved.** `src/ui/canvas/pixelOps/strokeSamples.ts` holds `coverageEffectForTool`,
+> `coverageFlushFingerprint`, `brushTipStampOptions`, `strokeToSourceSample`,
+> `clonePixelsFromStroke`, `cloneFramePixels`, `healPixelsFromStroke` with `HEAL_SOLVE_CAP`,
+> `SPOT_HEAL_MAX_REGION_PIXELS` and `HEAL_BOUNDARY_MARGIN`, and `spotHealLayerIsEligible`.
+> `src/ui/canvas/hooks/gestureGeometry.ts` holds the magnetic joins, the text and layer hit tests,
+> the Move target and offsets, the crop aspect presets, the guide lookups and the selection
+> projection, with `MAGNETIC_CLOSE_RADIUS` — a §1 constant with exactly one reader, which travelled
+> rather than being imported back, because a leaf that imports its coordinator is a boot-time
+> cycle (SHAPE1's lesson). The three sub-hooks are `useCanvasKeyboardInteraction.ts`,
+> `useCanvasPointerCoordinates.ts` and `useCanvasInteractionState.ts`, each with its port
+> interface; `useCanvasInteraction.ts` re-exports `useCanvasInteractionState` and
+> `CanvasInteractionState` under the names `CanvasView.tsx` imports, so no importer changed.
+> `pointerPressure`, `liveContentPaintRefusalCopy`, `cloneSourceRefusalCopy`,
+> `isProtectedLayerRasterMutationTool` and `circleItRingGestureFinishedV1` stayed.
+>
+> **The ports measurement (§4.1), which is why this was admissible.** The three sub-hooks read
+> **0** identifiers from the enclosing module beyond their own `ports` argument and their imports —
+> `useCanvasPointerCoordinates` owns all four of its refs and `useCanvasInteractionState` declares
+> all nineteen refs and eight state pairs itself. §5 is module scope with no hook call at all: its
+> only outward reads were the `EditorState` type alias (**1**, redeclared in the leaf in the
+> repository's usual idiom) and `MAGNETIC_CLOSE_RADIUS` (**1**, moved). Nothing here was over
+> budget, and nothing was priced-and-declined.
+>
+> **The reader set was found empirically (§4.2).** `chmod 000` plus the whole unit corpus failed
+> **40** suites; **38** are real readers — 13 repo-wide walkers, 14 named-path text readers, 11
+> importers — where `docs:source-pins` names 14. (The other two fail the same way on a readable
+> tree: `scripts/ai-treatment-run.test.ts` and `scripts/run-agent-ladder-mounted-evidence.test.ts`,
+> the pair SHAPE1 recorded. Check both before counting.) Exactly **one** was class B:
+> `sessionMachineWiring.test.ts` sliced two helper bodies out of this file and anchored the Liquify
+> machine's end on `export interface CanvasKeyboardInteractionPorts`. It was rewritten first, in
+> two directions, and its fail-closed 520-line machine budget still measures the same **515** lines
+> it measured before the move, because the replacement anchor sits at the same offset after §3.
+> `spotHealBoundedWiring.test.ts` — the scanner that exists to keep this exact healing code bounded
+> — pins the coordinator's CALL pattern, not the helper, and passed unedited, as did the other
+> eleven text readers.
+>
+> **The premise that was wrong.** "Coverage cannot improve — jsdom can't drive the gestures" was a
+> property of the helpers' *address*, not of the code. `strokeSamples.test.ts` and
+> `gestureGeometry.test.ts` now cover, directly and for the first time, what the gradient-domain
+> repair promises (a flat covered region takes the destination tone exactly; the hot pixel keeps
+> its source contrast exactly; the boundary ring the margin adds is read; a patch too small for a
+> membrane falls back to the clone sample; a patch past the solve cap still returns an exact-size,
+> coverage-exact buffer), the Spot Heal eligibility gate's five refusals, the guide lookup's
+> nearest/tie/radius/zoom behaviour, the hit test's order and its hidden, locked and non-raster
+> handling, and the Move capture's subtree and its non-aliasing copy. Nine mutations, nine red
+> lines. One gap is recorded rather than claimed: the wide case exercises the capped solve branch
+> but does not pin `HEAL_SOLVE_CAP`'s value, because a flat source's capped and uncapped solves
+> agree.
+>
+> **The win** (§4.5, never a line count): a clone, heal, guide or magnetic-lasso lane edits a leaf
+> module and a test beside it, instead of the gesture coordinator that 36 distinct rounds had to
+> own in sixty days — and the maths those lanes change now fails a test when they get it wrong.
+> §4.4's hook-call-sequence diff is **empty**: all 104 `use*()` calls of `useCanvasInteraction`, in
+> the same order, nothing added or removed, because the three sub-hooks were already separate
+> functions.
+
 ### `src/ui/automation/AiTreatmentWorkspace.tsx` — better big (and NOT frozen legacy)
 A live, curated, policy-frozen shipping surface whose separable half was already amputated
 (`aiTreatmentWorkspaceModel.ts`, with a destination-side scanner keeping it React-free). Held by

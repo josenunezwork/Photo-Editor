@@ -17,6 +17,17 @@ const source = readFileSync(
   'utf8',
 );
 
+/**
+ * Clone's pixel helpers are module scope and left the coordinator for
+ * `pixelOps/strokeSamples.ts` (SHAPE2 lane B); the machine's own wiring above
+ * still calls them, so the call sites are read from `source` and only the
+ * helper bodies are read here.
+ */
+const strokeSamplesSource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'pixelOps', 'strokeSamples.ts'),
+  'utf8',
+);
+
 type MachineName = 'Clone' | 'Convolve' | 'Smudge' | 'Liquify';
 
 const machineBoundaries: Readonly<Record<MachineName, string>> = {
@@ -30,7 +41,10 @@ const machineDefinitionBoundaries: Readonly<Record<MachineName, string>> = {
   Clone: 'const convolveSessionMachine',
   Convolve: 'const smudgeSessionMachine',
   Smudge: 'const liquifySessionMachine',
-  Liquify: 'export interface CanvasKeyboardInteractionPorts',
+  // §4's three input sub-hooks became leaf modules (SHAPE2 lane B), so the
+  // first declaration after the last machine is now the coordinator's own
+  // ports contract.
+  Liquify: 'export interface CanvasInteractionPorts',
 };
 
 function sliceRequired(haystack: string, start: string, end: string): string {
@@ -367,10 +381,10 @@ describe('raster session-machine behavior wiring', () => {
     // exactly rect.w * rect.h * 4 bytes (any other length is refused, silently,
     // by the compositor), and is zeroed on reuse — the packed layout's origin
     // and stride move with the rect, so last frame's bytes are another pixel's.
-    const buffer = sliceRequired(source, 'function cloneFramePixels', 'const HEAL_SOLVE_CAP');
+    const buffer = sliceRequired(strokeSamplesSource, 'function cloneFramePixels', 'const HEAL_SOLVE_CAP');
     expect(buffer).toContain('session.frameBuffer.length >= bytes');
     expect(buffer).toContain('buffer.length === bytes ? buffer : buffer.subarray(0, bytes)');
-    expect(sliceRequired(source, 'function clonePixelsFromStroke', 'function cloneFramePixels')).toContain('out?.fill(0)');
+    expect(sliceRequired(strokeSamplesSource, 'function clonePixelsFromStroke', 'function cloneFramePixels')).toContain('out?.fill(0)');
     // Clone's motion phase must go through the frame helper, not re-inline a
     // restore plus a whole-drawable apply beside it.
     expect(machineDefinitionRegion('Clone')).toContain('applyCloneFrame(ports, session, target)');
