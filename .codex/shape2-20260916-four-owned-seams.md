@@ -383,4 +383,35 @@ surface is byte-identical, and the ADR addenda are the record.
 
 ## Outcome
 
-_(root writes this at closeout)_
+**Landed on `main` 2026-09-16.** Gated source `26e76785` (the four lane merges plus root's closeout
+docs), Node 24.20.0, every lane worktree retired, run detached with no other suite live: `npm run
+verify` exit 0; serial Vitest **18,940 passed, 32 skipped, 1,497 files**; default Playwright **175
+passed**; Agent Run Playwright **253 passed**; UI census PASS against the committed darwin baseline
+(no counter rose); bundle gate exit 0 — entry 207.28 / 340, boot 541.30 / 700, install-precached
+1110.73 / 1126, Agent Run on-demand 629.72 / 642, non-Agent on-demand 346.27 / 351 kB gzip. Against
+UX9's Node 24 base (206.48 / 539.88 / 1108.66 / 629.01 / 346.13): entry +0.80, **boot +1.42**,
+install-precached +2.07, Agent Run +0.71, non-Agent +0.14 kB. The boot growth is the price of the
+seams themselves — port literals, destructurings, dependency arrays, two slice factories, nine
+re-exports — larger than the lanes' Node 26 readings summed (+0.45) and recorded here rather than
+explained away; it is 0.26 % of boot and no fence moved.
+
+What the round bought, in the form ADR 0068 §4.5 requires: an export or layer-stack lane owns
+`useCompositeExport.ts` or `useLayerMergeActions.ts` instead of CanvasView; a clone, heal, guide or
+magnetic-lasso lane edits a leaf under `pixelOps/` or `hooks/` instead of the gesture coordinator, and
+the pure helpers have direct tests for the first time; a layer-styles or placement lane owns a slice
+beside its panel instead of the store, with the store's public surface pinned by a fixture; and ADR
+0068 §2 now carries a measured price for every AgentRunWorkspace seam (23–52 residual ports) so no
+future round re-derives them. Lines were never the goal and are not reported as one.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, the shipped-artifact
+and agentic browser suites, and live provider or hosted services — a refactor round with byte-identical
+copy is the round least likely to need them, and they remain outside this gate. Carried forward:
+inline text is the cheapest remaining CanvasView seam once its five shared refs have one owner
+(lane A); `useDocumentIO` carries ~28 ports, the pre-§4 shape (lane A); the session-machine
+template dedup is still the honest next improvement in useCanvasInteraction (lane B); the instant
+window's twelve exclusively-owned refs are the only near-self-contained seam material in
+AgentRunWorkspace (lane C); `duplicateLayerStyle` and `cropLayerToBounds` need a narrow port on
+`executeCommand`, which is an authority change and an ADR (lane D); `docs/ARCHITECTURE.md:472`'s
+description of `agentRun/run/` was refreshed by root, and the ADR's "policy document" line citations
+into AgentRunWorkspace have drifted (the comment audit that ran alongside this round, TRIM1, records
+the count).
