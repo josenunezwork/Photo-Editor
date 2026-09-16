@@ -1077,7 +1077,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/canvas/`: eager `CanvasView`, canvas actions context, optional-surface loader, and transient-document lifecycle;
   these are the entry seams that own the WebGL host, browser input, and renderer lifetime.
 - `src/ui/canvas/hooks/` and `src/ui/canvas/geometry/`: canvas interaction/document I/O coordinators and local transform geometry.
-- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates.
+- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates — including the bottom-right view bar (`CanvasViewBar.tsx`), the corner's four seat insets (`canvasCornerSeats.ts`, one declaration with a strictly-increasing test), and the contextual strip's mount (`ContextualActionBarMount.tsx`).
 - `src/ui/canvas/pixelOps/`: canvas-scoped pixel helpers plus checked whole-layer, bounded-region, and reviewed spatial transactions;
   the implementation-heavy whole-image algorithms remain separately routed under `src/lib/pixelOps/`.
 - `src/ui/canvas/snapshot/`: bounded composite capture, snapshot encoding/hydration, recent-capture tokens, and export-region reads.
@@ -1281,7 +1281,9 @@ and exposes row-aligned pointer/touch pin controls in a sibling column plus an a
 `src/lib/shell/contextualActionBar.ts` derives presentation metadata and one deterministic visibility decision from that
 same suggestion array. The bar is eligible only for an Essentials document with suggestions, outside Zen mode,
 the command center, Crop, and Transform. `ContextualActionBar.tsx` never registers or clones a command: it preserves
-the resolver's canonical command objects and caps the surface at three items. MenuBar's tested execution adapter
+the resolver's canonical command objects and caps the surface at three items. `ContextualActionBarMount.tsx`
+(SHAPE1, 2026-09-15) owns the strip's collapsed state, its persistence write-through and the portal mount, so
+MenuBar hands over only what the catalog knows: the suggestions, the command count and the visibility decision. MenuBar's tested execution adapter
 records the same recent-command id before synchronously invoking `command.run()`. Synchronous invocation preserves
 browser user activation for clipboard-backed actions. `AppShell.tsx` owns a pointer-transparent portal target over
 the grid so the bar can account for toolbar and dock width without moving or shrinking the WebGL canvas. At narrow

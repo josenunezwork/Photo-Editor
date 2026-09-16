@@ -236,7 +236,7 @@ export async function canvasArtifact(
   // That crop is also what makes the settle loop below terminate at all: the
   // canvas's bottom-right corner is a four-seat stack of floating chrome
   // (view bar 0.75rem, notification bell 3.5rem fine, Jobs launcher 6.5rem
-  // fine, contextual strip above it — CanvasView.tsx's corner-ownership note),
+  // fine, contextual strip above it — `src/ui/canvas/overlay/canvasCornerSeats.ts`),
   // and its right-anchored, fractionally positioned icons are rasterised at
   // alternating sub-pixel phases almost every frame, so a whole-canvas hash
   // only matched when two captures happened to land on the same phase (UX8
