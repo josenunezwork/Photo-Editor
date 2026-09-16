@@ -80,8 +80,10 @@ deferred-seams list; still priced above value.
 > at module scope cannot import it back without a boot-time cycle.
 >
 > **The reader set was found empirically, not by grep** (§4.2). `chmod 000` plus the whole unit
-> corpus failed **52 files**: 45 read this file as text and 7 import it (two unrelated
-> browser-dependent script suites failed for their own reasons, both at the base commit too). Grep
+> corpus failed **52 files**: 45 read this file as text and 7 import it. (Two browser-driven
+> script suites also failed, neither with an `EACCES`: `scripts/ai-treatment-run.test.ts` fails the
+> same way on a readable tree, and `scripts/run-agent-ladder-mounted-evidence.test.ts` passes in
+> isolation — a corpus-load flake. Check both before counting a probe's failures.) Grep
 > had named two readers of the bar, and those two were indeed the only ones pinning bar text —
 > but the same probe found a third pin the bar's move did not touch and the seats' move did:
 > `overlay/NotificationCenter.test.tsx`, which pinned the bell's seat as a source line. All three
