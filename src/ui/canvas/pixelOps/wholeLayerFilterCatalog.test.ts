@@ -11,6 +11,12 @@ import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
  */
 describe('the whole-layer filter tables agree', () => {
   it('carries exactly the registry key set, in the same order', () => {
+    // Two empty tables are equal, and `it.each(Object.keys(...))` over an empty
+    // table produces zero cases: without a floor this file and the `it.each`
+    // suites in wholeLayerFilterResolvedParams.test.ts and
+    // src/lib/wholeLayerFilterParams.test.ts all go green having proven nothing.
+    // Greater-or-equal, so adding a filter does not redden the build.
+    expect(Object.keys(WHOLE_LAYER_FILTER_CATALOG).length).toBeGreaterThanOrEqual(22);
     expect(Object.keys(WHOLE_LAYER_FILTER_CATALOG)).toEqual(Object.keys(WHOLE_LAYER_FILTERS));
   });
 
