@@ -527,7 +527,7 @@ separate evidence.
 | `npm run test:parallel` | Run the complete unit corpus with two fresh source workers and exclusive process-boundary tests on a qualified runtime ([limits and qualification](./tests/runner/README.md)) |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
-| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all six Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
+| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
 | `npm run ui:census` | Tour the UI at five viewports and fail if a layout, contrast, naming or overlap count rose against the committed baseline ([method](./docs/agents/ui-census.md); `npm run ui:census:update` rewrites the baseline) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
