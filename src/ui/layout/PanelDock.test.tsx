@@ -455,5 +455,9 @@ describe('Essentials focus dock chrome', () => {
     const essentialsDock = document.querySelector('#editor-panel-dock');
     expect(essentialsDock?.getAttribute('tabindex')).toBe('-1');
     expect(essentialsDock?.getAttribute('data-essential-focus-dock')).toBe('true');
+    // `<aside>` is the `complementary` landmark: an unnamed one is an anonymous
+    // row in a screen reader's landmark list, so it carries the same kind of
+    // name as the Pro dock it replaces.
+    expect(screen.getByRole('complementary', { name: 'Essentials workspace panel dock' })).toBeTruthy();
   });
 });
