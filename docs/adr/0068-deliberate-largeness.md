@@ -274,6 +274,23 @@ path only.
 > 51-line settings projection prices at 23, because it is a props object over the whole run. Nothing
 > was extracted as a hook, and the margin in this entry is unchanged: region-mount trimming only.
 >
+> *OAS M2 — the region pause seam (2026-09-16, ADR 0088).* The first seam in this file added
+> under §4.6 rather than measured after the fact. Component scope is `:766–13240`; the seam is the
+> pause's state (`:1192–1217`), its Library opener (`:9090–9133`) and its mount (`:12726–12754`).
+>
+> | Seam | Range (lines) | Identifiers read | refs | setters | Owned | **Residual ports** |
+> | --- | --- | --- | --- | --- | --- | --- |
+> | Region pause (ADR 0088 M2) | `:1192–1217`, `:9090–9133`, `:12726–12754` (100) | 8 | 0 | 1 | 0 | **8** (0 refs, 1 setter) |
+>
+> The ports are `actions`, `addTimeline`, `currentDocument`, `goal`, `handoffBusy`,
+> `handoffProjectId`, `libraryProjects`, `setHandoffBusy` — the Library handoff's existing inputs
+> and nothing from the run's counters, grant, limits or provider state. That is the measurement
+> behind ADR 0088's invariant 2: the pause has no port through which it could spend a turn, a
+> request, an observation or a mutation attempt. Measured again over the two former `unsupported`
+> terminals as well, the number is **13** — but those two branches are the workspace's own run
+> controllers, which the pause is called *from* and which would not move with it; the 8 above is
+> the price of the seam, and the 13 is recorded here so the next lane need not re-derive it.
+>
 > *What did move, under §4.4.* The eleven module-scope types are now
 > `agentRun/workspace/types.ts` (beside `PendingProposalReview`, which this file already imported
 > from there) and `agentRun/run/agentRunAutopilotTask.ts`; the two pure functions are
