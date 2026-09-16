@@ -433,9 +433,9 @@ non-Agent and WASM budgets remain unchanged. Evidence:
 .codex/cp-execution-ledger.md § final gate and closeout.
 ```
 
-## 4. `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` — 201 → 220 → 232 → 240 → 348 → 351 kB
+## 4. `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` — 201 → 220 → 232 → 240 → 348 → 351 → 356 kB
 
-Current argument (351 kB, orchestrator 2026-09-05, Canvas Reply wave 1): in the gate, above the
+Current argument (356 kB, owner 2026-09-16, FIX1 lane BUNDLE's attribution): in the gate, above the
 constant. What the aggregate *is* — a fence on optional editor surfaces rather than a per-feature
 exemption, with every first-use root named explicitly — also stays in the gate.
 
@@ -695,3 +695,15 @@ the first of those does not have to move — and it does not relax §5.2: a lane
 measuring above 2 kB on the shared parts of this aggregate still stops and
 escalates. The fence having room is not permission.
 ```
+
+### 348 → 351 kB (2026-09-05, Canvas Reply wave 1, orchestrator; superseded 2026-09-16)
+
+The eviction lane sized 348 as ceil(345.42 + 2.5): the measured aggregate after the two
+install-precache evictions plus a 2.5 kB margin for chunk-hash churn. In the same wave
+cr7c's Cut 2 (the ring assist on the segmentation root) charged +2.58 kB — above its own
+≤ 1.8 kB estimate and the 2 kB per-lane clause, reported and accepted — and consumed that
+margin exactly: the stacked wave measured 348.01. So the constant is set once more from the
+measured stack, by the same rule (N = ceil(348.01 + 2.5) = 351): headroom-neutral, sized
+for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
+Prior values (201 -> 220 -> 232 -> 240 -> 348) and their arguments, including the two
+install-precache relocations that produced them: docs/plan/18-bundle-fence-history.md § 4.

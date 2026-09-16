@@ -40,7 +40,7 @@ The current on-demand JavaScript gzip limits are:
 
 | Artifact | Agent family | Non-Agent aggregate |
 |---|---:|---:|
-| `standalone` / `hosted` | **642 kB** | **351 kB** |
+| `standalone` / `hosted` | **642 kB** | **356 kB** |
 | `agentic` | **668 kB** | **357 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from

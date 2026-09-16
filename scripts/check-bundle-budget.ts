@@ -170,16 +170,26 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
 // against the same fence. Raw decoder bytes retain their stricter dedicated
 // WASM gate.
 //
-// ── NON_AGENT_ON_DEMAND, 348 -> 351 kB. Orchestrator, 2026-09-05 (Canvas Reply Wave 1, north-star §11.39). ──
+// ── NON_AGENT_ON_DEMAND, 351 -> 356 kB. Owner, 2026-09-16 (FIX1 lane BUNDLE's attribution, below). ──
 //
-// The eviction lane sized 348 as ceil(345.42 + 2.5): the measured aggregate after the two
-// install-precache evictions plus a 2.5 kB margin for chunk-hash churn. In the same wave
-// cr7c's Cut 2 (the ring assist on the segmentation root) charged +2.58 kB — above its own
-// ≤ 1.8 kB estimate and the 2 kB per-lane clause, reported and accepted — and consumed that
-// margin exactly: the stacked wave measured 348.01. So the constant is set once more from the
-// measured stack, by the same rule (N = ceil(348.01 + 2.5) = 351): headroom-neutral, sized
-// for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
-// Prior values (201 -> 220 -> 232 -> 240 -> 348) and their arguments, including the two
+// Measured 346.23 kB on the Node 24 gate at 9fe658e5: 4.77 kB of headroom, the tightest of the
+// five fences. What the bytes buy the user: 132.74 kB is the LiteRT runtime's two JavaScript
+// loaders (the on-device segmentation model's only entry, SIMD and compat variants so the feature
+// works on both browser floors); 94.14 kB is the three project-automation workspaces a user
+// reaches from Jobs; 42.47 kB is Creative Studio's canvas artifact host and council; 12.80 kB is
+// the whole-layer CPU filter Worker (the 22 Image > Filters kernels); the remaining ~64 kB is
+// eleven first-use surfaces none of which exceeds 12 kB. Why they cannot be evicted: every byte
+// is already behind a reviewed first-use root — none is fetched on a cold load, and the
+// install-precache fence proves it — so the only direction left is back INTO install precache,
+// which has 15 kB and would make a cold first use of these features mandatory for every visitor;
+// the four reduction classes the attribution below measured are unavailable, and splitting
+// inside the aggregate relocates bytes without shrinking them (bundle-audit § 3). By this
+// constant's own rule (N = ceil(measured + 2.5) for hash churn) the measurement yields 349: the
+// constant was not under-sized; the aggregate grew into it. 356 = 346.23 + 2.5 churn + ~7 kB of
+// working room, about one editor-coach-sized root — the headroom the 2026-09-05 reprice had when
+// it landed. Nothing here relaxes bundle-audit § 5.2: a lane measuring above 2 kB on the shared
+// parts of this aggregate still stops and escalates, and the fence having room is not permission.
+// Prior values (201 -> 220 -> 232 -> 240 -> 348 -> 351) and their arguments, including the two
 // install-precache relocations that produced them: docs/plan/18-bundle-fence-history.md § 4.
 //
 // ── Attribution, FIX1 lane BUNDLE, 2026-09-16 (Node 24.20.0 gate, base 9fe658e5). ──
@@ -215,11 +225,13 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
 //
 // So the headroom stands at 4.77 kB and the reprice justification is the owner's to take, not
 // this constant's to absorb.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 351 * KB;
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 356 * KB;
 // A169's unchanged Agentic baseline measured 353.56 kB, already above the
 // common 351 kB fence. RF1 snapshot 085f72fb measured 354.24 kB (+0.68 kB).
 // The same owner-authorized reprice uses ceil(354.24 + 2.5) = 357, preserving
-// the established churn margin. Standalone and hosted retain 351 kB.
+// the established churn margin. Standalone and hosted are 356 kB since 2026-09-16; the
+// Agentic aggregate was not re-measured for that reprice and keeps 357 — the next lane that
+// measures it above 354.5 kB reprices it by the same rule rather than leaning on this one.
 export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 357 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries

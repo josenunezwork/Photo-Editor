@@ -709,7 +709,7 @@ describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
       onDemandGzipBytes: 642 * KB,
-      nonAgentOnDemandGzipBytes: 351 * KB,
+      nonAgentOnDemandGzipBytes: 356 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
     expect(optionalAggregateBudgetForMode('hosted')).toEqual(expected);
@@ -721,7 +721,7 @@ describe('optionalAggregateBudgetForMode', () => {
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
         onDemandGzipBytes: 642 * KB,
-        nonAgentOnDemandGzipBytes: 351 * KB,
+        nonAgentOnDemandGzipBytes: 356 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
         onDemandGzipBytes: 668 * KB,
@@ -1067,7 +1067,11 @@ describe('evaluatePrecacheManifest', () => {
     // move — no precache eviction ever buys boot a byte. The full argument,
     // including the honest cold-offline cost and the five rejected
     // alternatives, is written on the constant itself.
-    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(351 * KB);
+    // Repriced 351 -> 356 kB on 2026-09-16 (owner decision, FIX1): measured 346.23 with 4.77 kB
+    // of headroom and no provable reduction left in the aggregate; 356 restores the working
+    // room the 2026-09-05 reprice had. The argument is on the constant; docs/plan/18 § 4 holds
+    // every superseded one.
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(356 * KB);
     expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(357 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
