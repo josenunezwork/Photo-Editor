@@ -32,6 +32,7 @@ export type AgentAutopilotProofRuleV1 = 'task' | 'each-mutation' | 'marked-regio
 export const AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1 = 'proof-rule-forbids-model-proof' as const;
 export type AgentAutopilotProofRuleRefusalV1 = typeof AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1;
 
+const AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1: ReadonlySet<string> = new Set<AgentAutopilotProofRuleV1>(['task', 'each-mutation']);
 const AGENT_AUTOPILOT_PROOF_RULES_V1: ReadonlySet<string> = new Set<AgentAutopilotProofRuleV1>(['task', 'each-mutation', 'marked-region', 'checked-local']);
 
 export interface AgentAutopilotDocumentFenceV1 {
@@ -182,10 +183,23 @@ export function revokeAgentAutopilotTaskGrantV1(grant: unknown): void {
   if (state) grants.set(grant, Object.freeze({ ...state, revoked: true }));
 }
 
+/**
+ * ADR 0088 invariant 1: under `marked-region` and `checked-local` the authority
+ * to mutate is minted by a human gesture on an exact preview, so the model's
+ * exact-call proof is refused outright rather than narrowed. Returns null only
+ * for a live grant whose rung admits a model-derived proof; anything else —
+ * including an object that is not a grant — reads as the refusal.
+ */
+export function agentAutopilotCallProofRefusalV1(grant: unknown): AgentAutopilotProofRuleRefusalV1 | null {
+  const state = typeof grant === 'object' && grant !== null ? grants.get(grant) : undefined;
+  return state !== undefined && AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1.has(state.input.proofRule) ? null : AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1;
+}
+
 export function deriveAgentAutopilotCallProofV1(grant: unknown, input: AgentAutopilotCallProofInputV1): AgentAutopilotCallProofV1 | null {
   if (typeof grant !== 'object' || grant === null) return null;
   const state = grants.get(grant); const domain = classifyAgentAutopilotCallDomainV1(input.toolCall);
   if (!state || !domain || !validProofIdentity(input) || !grantUsable(state, input)) return null;
+  if (agentAutopilotCallProofRefusalV1(grant) !== null) return null;
   const canonical = domain.canonicalCall;
   const reservation = `${input.actionId}:${input.actionDigest}:${input.basedOnObservationDigest}:${canonical}`;
   if (state.reservedProofs.has(reservation)) return null;

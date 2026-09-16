@@ -7,6 +7,8 @@ import {
   consumeAgentAutopilotVisualObservationV1,
   createAgentAutopilotTaskGrantV1,
   deriveAgentAutopilotCallProofV1,
+  agentAutopilotCallProofRefusalV1,
+  AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1,
   revokeAgentAutopilotTaskGrantV1,
   reserveAgentAutopilotProviderRequestV1,
   reserveAgentAutopilotProviderTurnV1,
@@ -59,6 +61,20 @@ describe('Agent Autopilot task grants', () => {
     expect(createAgentAutopilotTaskGrantV1(undeclared as typeof base)).toBeNull();
     expect(createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'each-mutation' })).not.toBeNull();
     expect(createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'everything' as unknown as typeof base.proofRule })).toBeNull();
+  });
+
+  it('refuses the model an exact-call proof under the marked-region and checked-local rungs', () => {
+    for (const proofRule of ['marked-region', 'checked-local'] as const) {
+      const grant = createAgentAutopilotTaskGrantV1({ ...base, proofRule })!;
+      expect(grant).not.toBeNull();
+      expect(agentAutopilotCallProofRefusalV1(grant)).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
+      expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
+      expect(agentAutopilotTaskGrantBudgetV1(grant, 101)).toMatchObject({ active: true, remainingMutations: 8 });
+    }
+    const watch = createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'each-mutation' })!;
+    expect(agentAutopilotCallProofRefusalV1(watch)).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(watch, proofInput)).not.toBeNull();
+    expect(agentAutopilotCallProofRefusalV1({})).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
   });
 
   it('rejects backward clocks, mutable policy, and aliased source output', () => {

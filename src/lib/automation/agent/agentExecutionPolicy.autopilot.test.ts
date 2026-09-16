@@ -5,6 +5,8 @@ import {
   type AgentExecutionPolicyOptions,
 } from './agentExecutionPolicy';
 import {
+  AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1,
+  agentAutopilotCallProofRefusalV1,
   createAgentAutopilotTaskGrantV1,
   deriveAgentAutopilotCallProofV1,
 } from './trust/agentAutopilotTaskGrant';
@@ -232,5 +234,44 @@ describe('Autopilot intrinsic policy fences', () => {
       code: 'layer_mask_goal_unproven',
       disposition: 'rejected',
     });
+  });
+
+  /**
+   * ADR 0088 invariant 1 at the policy boundary: a region or steps grant mints
+   * no exact-call proof, so the call the `task` rung runs unattended is the
+   * ordinary unproven call here — the human gesture, not the model, is the
+   * authority under those rungs.
+   */
+  it('leaves the model unproven under the marked-region and checked-local rungs', () => {
+    const call = {
+      name: 'gimpshop.manage_effect',
+      arguments: {
+        action: 'add',
+        layer: 'layer-1',
+        op: 'gaussian-blur',
+        params: { stdDevX: 2, stdDevY: 2 },
+        target: 'layer',
+      },
+    } as const;
+    for (const proofRule of ['marked-region', 'checked-local'] as const) {
+      const goal = 'Make a safe edit.';
+      const policySnapshot = Object.freeze({ mode: 'autopilot' });
+      const context = {
+        actionDigest: 'action-digest-rung', actionId: 'action-rung', basedOnObservationDigest: 'observation-digest-rung',
+        executionEpoch: 1, initialGoal: goal, nowMs: 10, operationPolicySnapshot: policySnapshot,
+        outputDocument: { generation: 1, id: 'document-1', revision: 4 }, outputDocumentObject: {},
+        proofRule, providerRecipient: 'configured-provider', runId: 'autopilot-run', runSource: 'gemini',
+        sourceDocument: null, sourceDocumentObject: null,
+      } as const;
+      const grant = createAgentAutopilotTaskGrantV1(context);
+      expect(grant).not.toBeNull();
+      expect(agentAutopilotCallProofRefusalV1(grant)).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
+      expect(deriveAgentAutopilotCallProofV1(grant, { ...context, toolCall: call })).toBeNull();
+      const currentStatus = status();
+      expect(classifyAgentExecutionCall(call, {
+        activeLayerHandle: 'layer-1', basedOnStatus: currentStatus, goal, status: currentStatus,
+        autopilotCallProof: null, autopilotCallProofContext: context,
+      })).toMatchObject({ disposition: 'rejected' });
+    }
   });
 });
