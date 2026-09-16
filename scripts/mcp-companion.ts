@@ -7,15 +7,13 @@
  * enqueues; a human then loads the command into the visible Agent Command inbox
  * in the browser tab and runs it through the unchanged browser gates.
  *
- * Like `local-ai-companion-plugin.ts`, this module is loaded by Vite's config
- * before the `@` alias resolver exists. The binding constraint is therefore the
- * **alias**, not the import kind: a relative runtime import is fine as long as the
- * imported module and its whole transitive graph avoid `@/` too. `../src/lib/guards`
- * qualifies — it is a leaf with zero imports — which is why the record guard here is
- * shared rather than a 26th local copy. `@/lib/automation/guards` does NOT qualify,
- * because it reaches its base tier through the alias. Every runtime bound, tool, and
- * parser is still injected by the
- * plugin from `server.ssrLoadModule`, so no cap is maintained twice.
+ * Like `local-ai-companion-plugin.ts`, this module is loaded by Vite's config before the `@` alias
+ * resolver exists. The binding constraint is therefore the **alias**, not the import kind: a
+ * relative runtime import is fine as long as the imported module and its whole transitive graph
+ * avoid `@/` too. `../src/lib/guards` qualifies — it is a leaf with zero imports — which is why the
+ * record guard here is shared rather than a 26th local copy. `@/lib/automation/guards` does NOT
+ * qualify, because it reaches its base tier through the alias. What the plugin injects instead, and
+ * why: `McpCompanionModulesV1` below.
  *
  * No npm dependency is used. The protocol subset is:
  * `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `ping`.

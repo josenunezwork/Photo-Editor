@@ -558,21 +558,12 @@ export function agentProviderOnDemandChunkRoot(name: string): string | null {
  * references.
  *
  * Why this root exists at all. Vite does not build Workers through
- * `build.rollupOptions`. `bundleWorkerEntry` runs its own Rollup pass and takes
- * its file names from `config.worker.rollupOptions.output`, defaulting all
- * three kinds to `<assetsDir>/[name]-[hash]…` — verified in the installed Vite
- * 6.4.3 at `node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js`, in
- * `bundleWorkerEntry`'s `bundle.generate({ entryFileNames, chunkFileNames,
- * assetFileNames, ...workerConfig })` call, where the repo's worker output
- * config is spread OVER those defaults. Nothing in `emittedChunkFileName` is
- * consulted for a worker, so every reserved root in this file was invisible to
- * worker output. Measured with a throwaway probe on 2026-09-11: a Worker
- * importing the whole-layer CPU kernels emitted 14.30 kB gzip of them into
- * `dist/assets/`, install-precache went 1108.70 → 1123.01 kB, precache URLs
- * 89 → 90, and the bundle gate still printed OK — because `assets/` is the one
- * root it expects Rollup output in. That is precisely the mandatory install
- * cost for optional heavy code that the AGENTS.md heavy-optional-code
- * guardrail forbids.
+ * `build.rollupOptions`, and nothing in `emittedChunkFileName` is consulted for
+ * one, so without this root every reservation in this file is invisible to
+ * worker output and a worker's heavy imports land in the install-precached
+ * `assets/` while every byte fence stays green. The Vite internals, and the
+ * measurement, are in the guard that enforces it —
+ * `evaluateWorkerOutputRouting` in `scripts/check-bundle-budget.ts`.
  *
  * Why a NEW root rather than reusing `whole-layer-filters-lazy/`. Reuse was the
  * first option assessed, and it fails on three counts:
