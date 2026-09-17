@@ -181,15 +181,34 @@ test('lease expiry locks without disposing pixels, then retry restores the same 
   await seedHostedSession(page);
   let claims = 0;
   let recoveryRequested = false;
+  // The short lease is served by the HEARTBEAT the test asks for after the first
+  // capture, not by the startup claim. CI run 35208424979's trace: the claim is
+  // fulfilled at 1.95 s, the sample-open click holds the main thread from 4.98 s
+  // to 26.02 s (21.04 s, SwiftShader's first composite), and an 8 s lease dated
+  // from the claim had expired at ~10 s — so the `hosted-before-expiry` capture
+  // at 26.85 s photographed the lock screen ("Workspace access needs attention"
+  // resolved in 0.01 s at 27.18 s) while `hosted-after-retry` photographed the
+  // picture: every pixel differed. Both `getStatus` viewports were identical
+  // (zoom 0.515, pan 56/123), so the retry restored the same fit; only the
+  // first capture was late. The lease now starts on quiet ground: the startup
+  // claim is long, and once the picture is captured the gate's own
+  // visibility-return handler (`src/ui/hosted/HostedAccessGateImpl.tsx`) sends
+  // a heartbeat whose grant carries the 8 s expiry that the expiry timer then
+  // enforces — the same "expired before it could be renewed" path as before.
+  let shortLeaseArmed = false;
   await page.route(`${SUPABASE_ORIGIN}/functions/v1/access-session`, async (route) => {
     const request = route.request().postDataJSON() as { action?: unknown };
     if (request.action === 'claim') {
       claims += 1;
       // Supabase can publish an auth generation while the first startup claim
-      // is in flight. Keep every startup-generation response short so an
+      // is in flight. Keep every startup-generation response long so an
       // aborted first request cannot accidentally turn the replacement claim
-      // into the long recovery lease this test has not requested yet.
-      await fulfillJson(route, accessGrant(recoveryRequested ? 90_000 : 8_000));
+      // into a lease that expires under the document open.
+      await fulfillJson(route, accessGrant(90_000));
+      return;
+    }
+    if (request.action === 'heartbeat' && shortLeaseArmed && !recoveryRequested) {
+      await fulfillJson(route, accessGrant(8_000));
       return;
     }
     await fulfillJson(route, { released: true, requestId: 'hosted-release-request' });
@@ -197,11 +216,20 @@ test('lease expiry locks without disposing pixels, then retry restores the same 
   await page.goto('/');
   await expect(page.locator('#canvas-workspace')).toBeVisible();
   await openLayeredSample(page);
-  // The same quiet ground before both captures: the picture has presented.
+  // The same quiet ground before both captures: the gate still holds the
+  // workspace (named here so a late lease fails by name, not by pixels) and
+  // the picture has presented.
+  await expect
+    .poll(() => page.locator('#canvas-workspace').evaluate((element) => (
+      element.closest('[inert]') === null && element.closest('[aria-hidden="true"]') === null
+    )), { message: 'the hosted gate still holds the workspace before the first capture' })
+    .toBe(true);
   await expectCanvasPresented(page);
   const before = await canvasArtifact(page, testInfo, 'hosted-before-expiry');
   const beforeStatus = await getStatus(page);
 
+  shortLeaseArmed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('heading', { name: 'Workspace access needs attention' })).toBeVisible({ timeout: 12_000 });
   await expect(mainCanvas(page)).toBeAttached();
   expect(await getStatus(page)).toEqual(beforeStatus);
