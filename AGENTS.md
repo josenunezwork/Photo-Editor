@@ -492,7 +492,7 @@ are exempt from it. Comments some tests read as text, `SECTION MAP` banners,
 
 **While working — after each coherent change and before each commit:**
 ```
-npm run verify:quick   # typecheck + cached lint + the unit tests for your uncommitted changes
+npm run verify:quick   # typecheck (app + scripts) + cached lint + the unit tests for your uncommitted changes
 ```
 `verify:quick` is the per-commit gate and takes seconds on a warm tree. `test:fast` runs only the
 tests Vitest can attribute to uncommitted changes, so a red result is your change; it is not
