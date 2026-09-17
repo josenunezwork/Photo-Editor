@@ -103,6 +103,20 @@ export function mainCanvas(page: Page): Locator {
 
 /** Bounds every condition-wait helper below. A timeout, never a delay. */
 const SETTLE_TIMEOUT_MS = 10_000;
+/**
+ * Ceiling for the layered sample's open phase (the click through the store
+ * publish and the editor chrome chunk). The default 10 s expect timeout is
+ * sized on hardware GL: CI run 35170593916 (Linux, two cores, Playwright's
+ * `--enable-unsafe-swiftshader` software WebGL2) failed 34 of its 35 browser
+ * canaries at exactly this gate — `layerCount` read 0 for the whole window, or
+ * the poll's own evaluate never returned inside it, because the five
+ * 1600 x 1000 canvas-2D paints plus the first 7-layer effect-stack composite
+ * saturate the main thread there for longer than 10 s (one sibling, on the
+ * same runner, got through under the ceiling). The assertion is unchanged; the
+ * wait is sized to the slowest supported machine, as `settleRender` says: a
+ * slow machine waits longer instead of racing a fixed delay.
+ */
+const DOCUMENT_OPEN_TIMEOUT_MS = 60_000;
 
 /**
  * Waits for the page to actually be visually settled, rather than sleeping a
@@ -186,8 +200,12 @@ export async function openLayeredSample(page: Page): Promise<void> {
   // measurably slowed every serial agent spec (~2 min per file run).
   await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await page.getByRole('button', { name: 'Open the layered sample document' }).click();
-  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(7);
-  await expect.poll(async () => (await getStatus(page)).structure.maskCount).toBe(1);
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount, { timeout: DOCUMENT_OPEN_TIMEOUT_MS })
+    .toBe(7);
+  await expect
+    .poll(async () => (await getStatus(page)).structure.maskCount, { timeout: DOCUMENT_OPEN_TIMEOUT_MS })
+    .toBe(1);
   // U4: the document is open by here, but the editor CHROME is not. The tool
   // options bar, tool rail, tab strip, panel dock and status bar all arrive in
   // ONE lazy chunk behind `Suspense fallback={null}` in `src/ui/layout/AppShell.tsx`,
@@ -203,7 +221,7 @@ export async function openLayeredSample(page: Page): Promise<void> {
   await expect(
     page.locator('[data-document-state="ready"]').first(),
     'the editor chrome chunk has resolved',
-  ).toBeVisible();
+  ).toBeVisible({ timeout: DOCUMENT_OPEN_TIMEOUT_MS });
   await settleRender(page);
 }
 
