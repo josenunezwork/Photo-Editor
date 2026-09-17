@@ -438,7 +438,12 @@ export function AgentRunIntakeRegion({
     presses it is still in the same run they were composing.
   */
   const focusRunSourceSeat = () => {
-    const radio = runSourceSeatRef.current?.querySelector<HTMLInputElement>(
+    const seat = runSourceSeatRef.current;
+    // The selector lives inside its own disclosure, closed by default. A
+    // control a person cannot see cannot take focus, so open the disclosure
+    // that holds it first — the same gesture a person would make.
+    for (const details of seat?.querySelectorAll('details') ?? []) details.open = true;
+    const radio = seat?.querySelector<HTMLInputElement>(
       'input[type="radio"]:not(:disabled)',
     );
     radio?.focus({ preventScroll: true });
