@@ -1,0 +1,716 @@
+import {
+  type ProjectManifest,
+  PNG_SIGNATURE,
+  GPU_PHASE_TIMEOUT_MS,
+  wandBandsPsdPixels,
+  tonalBrushPsdPixels,
+  overlayInkPixels,
+  documentPointOnScreen,
+  documentCornerOnScreen,
+} from './editor-canary-fixtures';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+import { writePsdUint8Array, type Psd } from 'ag-psd';
+import { strFromU8, unzipSync } from 'fflate';
+
+import {
+  canvasArtifact,
+  collectBrowserErrors,
+  expectCanvasArtifactsEqual,
+  getStatus,
+  mainCanvas,
+  openFreshEditor,
+  openLayeredSample,
+  settleRender,
+  sha256,
+} from './helpers';
+
+test('wand hover preview stays presentation-only and real click keeps the selection behavior', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const pixels = wandBandsPsdPixels(40, 32);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Wand bands' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('wand-preview-bands.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('wand-preview-bands');
+  await settleRender(page);
+
+  await page.keyboard.press('w');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('wand');
+  const workspace = page.locator('#canvas-workspace');
+  const showPreview = page.getByRole('radio', { name: 'Show magic wand tolerance preview' });
+  const hidePreview = page.getByRole('radio', { name: 'Hide magic wand tolerance preview' });
+  const hardEdges = page.getByRole('radio', { name: 'Use hard magic wand selection edge' });
+  const threshold = page.getByRole('slider', { name: 'Magic wand threshold value' });
+  await expect(showPreview).toBeChecked();
+  await hardEdges.click();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+
+  let seed = await documentPointOnScreen(page, 3, 16);
+  const before = await getStatus(page);
+  expect(before.selection).toBeNull();
+  expect(before.history.undoCount).toBe(0);
+
+  // CDP-backed mouse input exercises the actual pointermove path; no event is
+  // dispatched through page.evaluate or element.dispatchEvent.
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,8,32');
+  await expect.poll(() => overlayInkPixels(page)).toBeGreaterThan(0);
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  await hidePreview.click();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.mouse.move(seed.x + 4, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  await showPreview.click();
+  await page.mouse.move(seed.x + 8, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await page.keyboard.press('Escape');
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+
+  // Real scrub input changes 15 -> 25 while pointer-leave keeps the overlay
+  // hidden. Returning to the same seed reveals the recomputed wider region.
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  const thresholdBox = await threshold.boundingBox();
+  if (!thresholdBox) throw new Error('Magic wand threshold scrubber bounds are unavailable.');
+  await page.mouse.move(thresholdBox.x + thresholdBox.width / 2, thresholdBox.y + thresholdBox.height / 2);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.mouse.down();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,8,32');
+  await page.mouse.move(
+    thresholdBox.x + thresholdBox.width / 2 + 40,
+    thresholdBox.y + thresholdBox.height / 2,
+    { steps: 8 },
+  );
+  await expect(threshold).toHaveAttribute('aria-valuenow', '25');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,16,32');
+  expect((await getStatus(page)).selection).toBeNull();
+  expect((await getStatus(page)).history.undoCount).toBe(0);
+  await page.mouse.up();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+
+  seed = await documentPointOnScreen(page, 3, 16);
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,16,32');
+
+  await page.getByRole('radio', { name: 'Select all matching pixels' }).click();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  seed = await documentPointOnScreen(page, 3, 16);
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,32,32');
+
+  // A captured Space-pan cannot retain the pre-pan preview outside the canvas.
+  await page.keyboard.down('Space');
+  await page.mouse.down();
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.mouse.move(seed.x + 20, seed.y + 10);
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+
+  await page.keyboard.press('b');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+  await page.keyboard.press('w');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('wand');
+
+  seed = await documentPointOnScreen(page, 3, 16);
+  await page.mouse.move(seed.x, seed.y);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'true');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  const after = await getStatus(page);
+  expect(after.selection?.bounds).toEqual({ x: 0, y: 0, w: 32, h: 32 });
+  expect(after.selection).toMatchObject({ feather: 0, height: 32, width: 40 });
+  expect(after.history.undoCount).toBe(1);
+  await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
+browserErrors.assertClean();
+});
+
+test('bounded inline text keeps document-box geometry while its live draft auto-fits', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    module.useEditorStore.getState().newDocument(320, 180, 'transparent');
+    module.useEditorStore.getState().setHubOpen(false);
+    module.useEditorStore.getState().addTextLayer({ content: 'Short', position: { x: 24, y: 32 }, boxWidth: 120, boxHeight: 34, overflow: 'auto-fit', fontSize: 30 });
+  });
+  await settleRender(page);
+  const origin = await documentCornerOnScreen(page, 24, 32);
+  await page.mouse.dblclick(origin.x + 2, origin.y + 2);
+  const editor = page.locator('[data-inline-text-editor="true"] textarea');
+  await expect(editor).toBeVisible();
+  const before = await editor.evaluate((node) => {
+    const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]');
+    if (!preview) throw new Error('The inline text layout preview is missing.');
+    return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() };
+  });
+  await editor.press('ControlOrMeta+A');
+  const selected = await editor.evaluate((node) => ({
+    start: (node as HTMLTextAreaElement).selectionStart,
+    end: (node as HTMLTextAreaElement).selectionEnd,
+    value: (node as HTMLTextAreaElement).value,
+  }));
+  expect(selected).toEqual({ start: 0, end: 'Short'.length, value: 'Short' });
+  // Select-all intentionally hides the caret behind the custom selection.
+  // Collapse it through the real textarea key path before inspecting the
+  // visual caret, then select again for the replacement draft below.
+  await editor.press('ArrowRight');
+  await expect(page.locator('[data-inline-text-caret="true"]')).toBeVisible();
+  const collapsedCaret = await page.locator('[data-inline-text-caret="true"]').boundingBox();
+  await editor.press('ControlOrMeta+A');
+  const draft = 'A substantially longer live draft that must auto-fit inside this exact bounded title box';
+  await page.keyboard.type(draft);
+  await expect(editor).toHaveValue(draft);
+  const after = await editor.evaluate((node) => {
+    const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]');
+    if (!preview) throw new Error('The inline text layout preview is missing.');
+    return {
+      font: Number.parseFloat(getComputedStyle(preview).fontSize),
+      caret: node.parentElement?.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect(),
+    };
+  });
+  expect(before.parent?.width).toBeCloseTo((await documentCornerOnScreen(page, 144, 32)).x - origin.x, 0);
+  expect(before.editor!.height).toBeCloseTo((await documentCornerOnScreen(page, 24, 66)).y - origin.y, 0);
+  expect(before.preview.width).toBeCloseTo(before.editor!.width, 0);
+  expect(before.preview.height).toBeCloseTo(before.editor!.height, 0);
+  expect(before.parent?.left).toBeCloseTo(origin.x, 0);
+  expect(before.parent?.top).toBeCloseTo(origin.y, 0);
+  expect(collapsedCaret?.height).toBeGreaterThan(0);
+  expect(after.font).toBeLessThan(before.font);
+  expect(after.caret?.height).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Commit' }).click();
+  await settleRender(page);
+  await expect(page.locator('[data-inline-text-layout-preview="true"]')).toHaveCount(0);
+  const committed = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const textModule = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('@/lib/text/text');
+    const layer = module.useEditorStore.getState().document?.layers.find((candidate) => candidate.text);
+    if (!layer?.text) return null;
+    const pixels = textModule.renderTextToPixels(layer.text, layer.sourceSize.w, layer.sourceSize.h);
+    let minX = layer.sourceSize.w;
+    let minY = layer.sourceSize.h;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < layer.sourceSize.h; y += 1) for (let x = 0; x < layer.sourceSize.w; x += 1) {
+      if (pixels[(y * layer.sourceSize.w + x) * 4 + 3] > 0) {
+        minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      }
+    }
+    return { text: layer.text, sourceSize: layer.sourceSize, size: layer.size, rasterBounds: { minX, minY, maxX, maxY } };
+  });
+  expect(committed?.text.content).toBe(draft);
+  expect(committed?.text).toMatchObject({ boxWidth: 120, boxHeight: 34, overflow: 'auto-fit', x: 24, y: 32 });
+  expect(committed?.sourceSize).toEqual({ w: 320, h: 180 });
+  expect(committed?.size).toEqual({ w: 320, h: 180 });
+  expect(committed?.rasterBounds).toEqual(expect.objectContaining({ minX: expect.any(Number), minY: expect.any(Number) }));
+  expect(committed!.rasterBounds.minX).toBeGreaterThanOrEqual(24);
+  expect(committed!.rasterBounds.minY).toBeGreaterThanOrEqual(32);
+  expect(committed!.rasterBounds.maxX).toBeLessThan(24 + 120);
+  expect(committed!.rasterBounds.maxY).toBeLessThan(32 + 34);
+  browserErrors.assertClean();
+});
+
+test('the mounted crop command intersects layout frames and history restores the exact frame set', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const store = module.useEditorStore.getState();
+    store.newDocument(100, 50, 'transparent');
+    store.setHubOpen(false);
+    store.setLayoutFrames([
+      { id: 'partial', name: 'Partial', x: 10, y: 5, width: 45, height: 30, columns: 3, gutter: 3, margin: { top: 2, right: 4, bottom: 2, left: 4 }, safeArea: { top: 3, right: 3, bottom: 3, left: 3 }, visible: true },
+      { id: 'outside', name: 'Outside', x: 70, y: 5, width: 20, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+    ]);
+  });
+  const cropTool = page.getByRole('button', { name: 'Crop tool, shortcut C' });
+  await expect(cropTool).toBeVisible();
+  await cropTool.click();
+  await expect(page.getByLabel('Crop aspect ratio')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Open documents' })).toBeVisible();
+  await settleRender(page);
+  const start = await documentCornerOnScreen(page, 20, 0);
+  const end = await documentCornerOnScreen(page, 60, 45);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Apply crop' })).toBeVisible();
+  await page.getByRole('button', { name: 'Apply crop' }).click();
+  await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 40, height: 45 }));
+  const cropped = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    return module.useEditorStore.getState().document?.layoutFrames;
+  });
+  expect(cropped).toEqual([expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 35, height: 30 })]);
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 100, height: 50 }));
+  const undone = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    return module.useEditorStore.getState().document?.layoutFrames;
+  });
+  expect(undone).toEqual([
+    expect.objectContaining({ id: 'partial', x: 10, y: 5, width: 45, height: 30 }),
+    expect.objectContaining({ id: 'outside', x: 70, y: 5, width: 20, height: 20 }),
+  ]);
+  await page.keyboard.press('Meta+Shift+z');
+  await expect.poll(() => getStatus(page).then((status) => status.document)).toEqual(expect.objectContaining({ width: 40, height: 45 }));
+  const redone = await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    return module.useEditorStore.getState().document?.layoutFrames;
+  });
+  expect(redone).toEqual([expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 35, height: 30 })]);
+  browserErrors.assertClean();
+});
+
+test('tonal and effect brushes dispatch from real shortcuts, change pixels, and undo exactly', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const pixels = tonalBrushPsdPixels(96, 48);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Tonal brush bands' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('tonal-brush-bands.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('tonal-brush-bands');
+
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('marquee');
+  const selectionStart = await documentPointOnScreen(page, 8, 6);
+  const selectionEnd = await documentPointOnScreen(page, 88, 42);
+  await page.mouse.move(selectionStart.x, selectionStart.y);
+  await page.mouse.down();
+  await page.mouse.move(selectionEnd.x, selectionEnd.y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+
+  const tools = [
+    { rateLabel: 'Dodge and burn exposure', shortcut: 'o', tool: 'dodgeBurn' },
+    { rateLabel: 'Sponge rate', shortcut: 'Shift+o', tool: 'sponge' },
+    { rateLabel: 'Blur and sharpen rate', shortcut: 'Shift+u', tool: 'blurSharpen' },
+    { rateLabel: 'Smudge rate', shortcut: 'u', tool: 'smudge' },
+  ] as const;
+  const start = await documentPointOnScreen(page, 20, 24);
+  const end = await documentPointOnScreen(page, 76, 24);
+
+  for (const { rateLabel, shortcut, tool } of tools) {
+    await page.mouse.move(2, 2);
+    await settleRender(page);
+    const before = await canvasArtifact(page, testInfo, tool + '-before');
+    const undoBefore = (await getStatus(page)).history.undoCount;
+    await page.keyboard.press(shortcut);
+    await expect.poll(async () => (await getStatus(page)).activeTool).toBe(tool);
+    const size = page.getByRole('slider', { exact: true, name: 'Brush size' });
+    await size.focus();
+    await page.keyboard.press('End');
+    const rate = page.getByRole('slider', { exact: true, name: rateLabel });
+    await rate.focus();
+    await page.keyboard.press('End');
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 12 });
+    await page.mouse.up();
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+    await page.mouse.move(2, 2);
+    await settleRender(page);
+    const after = await canvasArtifact(page, testInfo, tool + '-after');
+    expect(after.hash, tool + ' should change rendered pixels').not.toBe(before.hash);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+    await settleRender(page);
+    const undone = await canvasArtifact(page, testInfo, tool + '-undone');
+    expectCanvasArtifactsEqual(undone, before);
+  }
+
+  browserErrors.assertClean();
+});
+
+test('transform corner and edge drags warp a layer non-destructively and undo exactly', async ({ page }, testInfo) => {
+  // Regression spec for an IMP47-found data-loss defect (real-input only —
+  // unit suites cannot see it): a quad drag published per-frame previews
+  // through the store, then committed with the stale DRAG-START document as
+  // `pushCompletedCommand`'s expected predecessor, so the fence silently
+  // dropped the command — the warp stuck with NO history entry and Undo
+  // could not revert it. Fixed by exact preview-object lineage in
+  // `useCanvasInteraction.ts` (the drag-start document is republished as the
+  // live predecessor immediately before the commit); the store-level fence
+  // semantics are pinned in editorStore.previewCommitPredecessor.test.ts.
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // A controlled fixture: one 96x48 layer at the origin, so its four transform
+  // handles sit at exactly (0,0), (96,0), (96,48), and (0,48) in document space.
+  const pixels = tonalBrushPsdPixels(96, 48);
+  const psd: Psd = {
+    children: [{ imageData: pixels, name: 'Perspective bands' }],
+    height: pixels.height,
+    imageData: pixels,
+    width: pixels.width,
+  };
+  const psdPath = testInfo.outputPath('perspective-bands.psd');
+  await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('perspective-bands');
+
+  // The tiny fixture opens beyond 1300% zoom, which shrinks the corner hit
+  // radius (9 screen px ÷ zoom) below a document pixel. Wait for the real
+  // workspace measurement before Actual Size: invoking it against the initial
+  // 52×38 placeholder would center the fixture at a negative pan and make the
+  // top-left handle miss the canvas entirely.
+  await expect.poll(async () => {
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    return Boolean(box && box.width > 96 && box.height > 48);
+  }).toBe(true);
+  await page.evaluate(async () => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { runEditorCommand: (input: { id: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.runEditorCommand({ id: 'editor.view.actual-size' });
+  });
+  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(1);
+
+  // Free Transform moved to the command chord (Cmd/Ctrl+T) when the Text tool
+  // took the bare `t` shortcut; the keymap accepts either primary modifier.
+  await page.keyboard.press('Control+t');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+
+  // The perspective status row renders in the Properties panel, which the
+  // Essentials focus dock only shows while its Inspector tab is selected —
+  // and inside its collapsed "Position & transform" disclosure.
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
+  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
+    await positionSection.click();
+  const perspectiveRow = page.getByText('Perspective active — drag the corners on canvas to adjust');
+  await expect(perspectiveRow).toHaveCount(0);
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, 'perspective-before');
+  const undoBefore = (await getStatus(page)).history.undoCount;
+
+  // Real CDP drag of the top-left corner handle inward: perspective, not scale.
+  const topLeft = await documentCornerOnScreen(page, 0, 0);
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  expect(workspaceBox && topLeft.x >= workspaceBox.x && topLeft.y >= workspaceBox.y).toBeTruthy();
+  const warpTarget = await documentCornerOnScreen(page, 26, 10);
+  await page.mouse.move(topLeft.x, topLeft.y);
+  await page.mouse.down();
+  await page.mouse.move(warpTarget.x, warpTarget.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const warped = await canvasArtifact(page, testInfo, 'perspective-after');
+  expect(warped.hash, 'a corner drag should change rendered pixels').not.toBe(before.hash);
+  await expect(perspectiveRow).toHaveCount(1);
+
+  // Skew: the top edge midpoint slides along its own direction.
+  const edgeStart = await documentCornerOnScreen(page, 61, 5);
+  const edgeEnd = await documentCornerOnScreen(page, 81, 5);
+  await page.mouse.move(edgeStart.x, edgeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  const skewed = await canvasArtifact(page, testInfo, 'perspective-skewed');
+  expect(skewed.hash, 'an edge drag should change rendered pixels again').not.toBe(warped.hash);
+
+  // Both edits are non-destructive: two Undos restore the original frame exactly.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'perspective-undone-once'), warped);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'perspective-undone'), before);
+  await expect(perspectiveRow).toHaveCount(0);
+
+  browserErrors.assertClean();
+});
+
+test('a masked Screen warp preserves the isolated backdrop across Reset and Undo', async ({ page }, testInfo) => {
+  // Regression for a GPU sampler-state leak found while closing the quad
+  // history defect. Texture.setFilter binds unit 0; changing a linked mask
+  // between NEAREST and LINEAR after the backdrop was bound made the Screen
+  // shader sample the opaque mask as uBase, turning this isolated group black.
+  // Five masked-Screen captures through SwiftShader: CI run 35181774551 cut this
+  // journey at 132 s on the two-core runner.
+  test.slow();
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await settleRender(page);
+  await page.evaluate(async () => {
+    const api = (window as Window & {
+      gimpshopAutomation?: { runEditorCommand: (input: { id: string }) => Promise<unknown> };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.runEditorCommand({ id: 'editor.view.fit-on-screen' });
+  });
+  await settleRender(page);
+
+  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await positionSection.getAttribute('aria-expanded')) !== 'true')
+    await positionSection.click();
+
+  const name = 'Screen light blooms';
+  await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name, exact: true }).click();
+  await page.getByRole('button', { name: /^Free Transform tool/ }).click();
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+
+  expect((await getStatus(page)).activeLayer).toMatchObject({
+    blendMode: 'screen',
+    effectCount: 1,
+    hasMask: true,
+    name,
+  });
+  const before = await canvasArtifact(page, testInfo, name + '-before');
+  const undoBefore = (await getStatus(page)).history.undoCount;
+  const from = await documentCornerOnScreen(page, 0, 0);
+  const to = await documentCornerOnScreen(page, 150, 90);
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  expect(
+    workspaceBox
+      && from.x >= workspaceBox.x
+      && from.x <= workspaceBox.x + workspaceBox.width
+      && from.y >= workspaceBox.y
+      && from.y <= workspaceBox.y + workspaceBox.height,
+    name + ' transform handle must be pointable inside the workspace',
+  ).toBeTruthy();
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  // This topology case asserts the committed warp; the corner/edge case above
+  // retains interpolated gestures. One captured move avoids unused preview renders.
+  await page.mouse.move(to.x, to.y);
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await page.mouse.move(2, 2);
+  await settleRender(page);
+  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warped'), before);
+
+  await page.getByRole('button', { name: 'Reset layer transform' }).first().click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 2);
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-reset'), before);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore + 1);
+  await settleRender(page);
+  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(1);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-reset-undone'), before);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(undoBefore);
+  await settleRender(page);
+  await expect(page.getByText('Perspective active — drag the corners on canvas to adjust')).toHaveCount(0);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, name + '-warp-undone'), before);
+
+  browserErrors.assertClean();
+});
+
+test('sample, comparison, mode toggle, and project roundtrip preserve the rendered document', async ({ page }, testInfo) => {
+  // Two document opens and five captures: CI run 35181774551 reached the
+  // reopen at ~110 s on the two-core runner and was cut at 133 s.
+  test.slow();
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+
+  const blank = await canvasArtifact(page, testInfo, 'empty-editor');
+  await openLayeredSample(page);
+
+  const status = await getStatus(page);
+  expect(status.document).toMatchObject({ name: 'Layered sample project', width: 1600, height: 1000 });
+  expect(status.structure).toMatchObject({ layerCount: 7, maskCount: 1 });
+  expect(status.structure.effectCount).toBeGreaterThan(0);
+
+  const canonical = await canvasArtifact(page, testInfo, 'sample-after');
+  expect(canonical.hash).not.toBe(blank.hash);
+
+  await page.getByRole('button', { name: 'Compare effects' }).click();
+  await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-effect-comparison-active', 'true');
+  await settleRender(page);
+  const comparison = await canvasArtifact(page, testInfo, 'sample-before-after-comparison');
+  expect(comparison.hash).not.toBe(canonical.hash);
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-effect-comparison-active', 'false');
+  await settleRender(page);
+  const comparisonClosed = await canvasArtifact(page, testInfo, 'sample-comparison-closed');
+  expectCanvasArtifactsEqual(comparisonClosed, canonical);
+
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
+  await settleRender(page);
+  const proMode = await canvasArtifact(page, testInfo, 'sample-pro-mode');
+  expectCanvasArtifactsEqual(proMode, canonical);
+
+  await page.keyboard.press('Control+a');
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const download = await downloadPromise;
+  const projectPath = testInfo.outputPath('layered-sample.gimpshop');
+  await download.saveAs(projectPath);
+  const archive = new Uint8Array(await readFile(projectPath));
+  const files = unzipSync(archive);
+  const manifestBytes = files['manifest.json'];
+  expect(manifestBytes).toBeDefined();
+  const manifest = JSON.parse(strFromU8(manifestBytes)) as ProjectManifest;
+  const rasterAssets = manifest.layers.flatMap((layer) => layer.rasterAsset ? [layer.rasterAsset] : []);
+  const maskAssets = manifest.layers.flatMap((layer) => layer.maskAsset ? [layer.maskAsset] : []);
+  const selectionAsset = manifest.document.selection?.asset;
+
+  expect(rasterAssets).toHaveLength(5);
+  expect(maskAssets).toHaveLength(1);
+  expect(selectionAsset).toBe('selection.png');
+  expect(manifest.document.selection).toMatchObject({ width: 1600, height: 1000, feather: 0 });
+
+  for (const path of [...rasterAssets, ...maskAssets, selectionAsset ?? '']) {
+    const bytes = files[path];
+    expect(bytes, path + ' should be present in the project archive').toBeDefined();
+    expect(bytes.subarray(0, PNG_SIGNATURE.length), path + ' should be a PNG').toEqual(PNG_SIGNATURE);
+  }
+
+  await page.locator('input[type="file"][accept*=".gimpshop"]').setInputFiles(projectPath);
+  // The reopen is a second document-open phase: five raster decodes and the
+  // first composite, under the same ceiling class as `openLayeredSample`.
+  await expect(page.getByText('Opened ' + basename(projectPath), { exact: true }))
+    .toBeVisible({ timeout: GPU_PHASE_TIMEOUT_MS });
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  await settleRender(page);
+  const reopened = await canvasArtifact(page, testInfo, 'sample-project-reopened');
+  expectCanvasArtifactsEqual(reopened, canonical, { maxChangedPixelRatio: 0.005, maxChannelDelta: 3 });
+  expect(await mainCanvas(page).getAttribute('data-effect-comparison-active')).toBe('false');
+
+  await testInfo.attach('artifact-hashes.json', {
+    body: Buffer.from(JSON.stringify({
+      archive: sha256(archive),
+      beforeEffects: comparison.hash,
+      empty: blank.hash,
+      reopened: reopened.hash,
+      sample: canonical.hash,
+    }, null, 2) + '\n'),
+    contentType: 'application/json',
+  });
+  browserErrors.assertClean();
+});
+
+test('lens correction resamples the layer from real menu and slider input, and resets exactly', async ({ page }, testInfo) => {
+  // Four captures and a resampling shader's first compile through SwiftShader:
+  // CI run 35181774551 cut this journey at the Main slider, 132 s in.
+  test.slow();
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  const layers = page.getByRole('treegrid', { name: 'Layers' });
+  await layers.getByRole('row', { name: 'Hero glass card', exact: true }).click();
+  await settleRender(page);
+
+  const effectCountBefore = (await getStatus(page)).structure.effectCount;
+  const before = await canvasArtifact(page, testInfo, 'lens-correction-before');
+
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  // Filter groups the op registry one submenu per category; Lens Correction
+  // lives under Distort. The leaf is scoped through the submenu's own menu so a
+  // same-named row elsewhere in the tree cannot satisfy the click.
+  await page.getByRole('menuitem', { name: 'Distort', exact: true }).click();
+  await page.getByRole('menu', { name: 'Distort' }).getByRole('menuitem', { name: 'Lens Correction', exact: true }).click();
+  await expect
+    .poll(async () => (await getStatus(page)).structure.effectCount)
+    .toBe(effectCountBefore + 1);
+  await settleRender(page);
+
+  // Every parameter defaults to zero, and the shader short-circuits that case to a
+  // straight copy rather than a same-grid resample — so simply adding the op must not
+  // move a single pixel.
+  expectCanvasArtifactsEqual(
+    await canvasArtifact(page, testInfo, 'lens-correction-identity'),
+    before,
+  );
+
+  // The Essentials focus dock keeps one panel visible at a time, and the
+  // effect's controls live in the Inspector tab — the canvas menu added the
+  // effect, but its sliders are not on screen until that tab is selected.
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
+
+  // Crank Main to its maximum. A subtle setting viewed below 100% zoom minifies into
+  // plausible-looking noise; an extreme is the only reading a screenshot can trust.
+  const main = page.getByRole('slider', { name: 'Main', exact: true });
+  await main.focus();
+  await main.press('End');
+  await expect(main).toHaveAttribute('aria-valuenow', '100');
+  await settleRender(page);
+
+  const distorted = await canvasArtifact(page, testInfo, 'lens-correction-extreme');
+  expect({ width: distorted.width, height: distorted.height })
+    .toEqual({ width: before.width, height: before.height });
+
+  let changedPixels = 0;
+  for (let offset = 0; offset < distorted.pixels.length; offset += 4) {
+    const moved = Math.max(
+      Math.abs((distorted.pixels[offset] ?? 0) - (before.pixels[offset] ?? 0)),
+      Math.abs((distorted.pixels[offset + 1] ?? 0) - (before.pixels[offset + 1] ?? 0)),
+      Math.abs((distorted.pixels[offset + 2] ?? 0) - (before.pixels[offset + 2] ?? 0)),
+      Math.abs((distorted.pixels[offset + 3] ?? 0) - (before.pixels[offset + 3] ?? 0)),
+    );
+
+    if (moved > 8) {
+      changedPixels += 1;
+    }
+  }
+
+  const totalPixels = distorted.pixels.length / 4;
+  expect(changedPixels / totalPixels, 'lens correction must visibly move pixels at main = 100')
+    .toBeGreaterThan(0.02);
+
+  await page.getByRole('button', { name: 'Reset Lens Correction to defaults' }).click();
+  await expect(main).toHaveAttribute('aria-valuenow', '0');
+  await settleRender(page);
+
+  expectCanvasArtifactsEqual(
+    await canvasArtifact(page, testInfo, 'lens-correction-reset'),
+    before,
+  );
+
+  browserErrors.assertClean();
+});

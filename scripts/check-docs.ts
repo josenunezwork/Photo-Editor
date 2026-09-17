@@ -1070,7 +1070,15 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/imp61e-provider-cliffs.md': 10,
   '.codex/imp61f-proposal-identity-and-grammar.md': 8,
   '.codex/j1-response-plan.md': 8,
-  '.codex/north-star-ux-agent-improvements.md': 30,
+  // SPLIT (2026-09-17): `tests/e2e/editor-canary.spec.ts` became three
+  // `<topic>.editor-canary.spec.ts` shards (see ci.yml's browser matrix).
+  // Historical specs that cite the old file are not rewritten, so the four
+  // entries below carry one dangling citation each for it (north-star's one
+  // on top of its thirty).
+  '.codex/north-star-ux-agent-improvements.md': 31,
+  '.codex/rh1-consumer-audit/verify-docs-tests.md': 1,
+  '.codex/ux5-20260914-finish-what-you-start.md': 1,
+  '.codex/ux6-20260914-check-the-thing-itself.md': 1,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
