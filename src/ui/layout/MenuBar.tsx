@@ -134,7 +134,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 //   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
 //   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
 //   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
-// Search for "── N." to jump. Readers that parse this file as text: toolStatus.test.ts, MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts, MenuBar.experienceToggle.test.tsx.
+// Search for "── N." to jump. Readers that parse this file as text: @/lib/shell/toolStatus.test.ts, ../dialogs/MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts, MenuBar.experienceToggle.test.tsx.
 // A chmod-000 audit (SHAPE1 S-B, 2026-09-15) put the real reader set at 30 files; the rest are repo-wide walkers that survive any move. One of them forbids this file
 // from naming its own feature, so it is deliberately unnamed here: the agent-look feature boundary asserts that no eager shell file mentions it at all.
 // ─────────────────────────────────────────────────────────────────────────────

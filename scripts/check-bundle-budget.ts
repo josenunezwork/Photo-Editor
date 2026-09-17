@@ -20,7 +20,7 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 //   6. Report Contracts and Policy Evaluation — Bundle, WASM, and precache report shapes feed their pure evaluators.
 //   7. JavaScript Bundle Evaluation     — Byte budgets and source-shape checks produce one ordered diagnostic list.
 //   8. Distribution Readers and CLI     — Dist scanners, report readers, diagnostics, and process exit share filesystem context.
-// Search for "── N." to jump. Readers that parse this file as text: ui/layout/MenuBar.commandPaletteBoundary.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/layout/MenuBar.commandPaletteBoundary.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────

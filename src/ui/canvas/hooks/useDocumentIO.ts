@@ -106,7 +106,7 @@ import type {
 //   2. Editor Chrome Busy Bridge       — Tab transitions publish one synchronous inert-state signal to the surrounding shell.
 //   3. Document Lifecycle Closure      — Loading, tabs, transient edits, persistence, and export share ordered transition refs.
 //   4. Public Document IO Facade       — Pickers, drops, Recents, Library snapshots, and replacement bind the lifecycle to UI actions.
-// Search for "── N." to jump. Readers that parse this file as text: canvas/documentByteAdmissionWiring.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: ../documentByteAdmissionWiring.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
