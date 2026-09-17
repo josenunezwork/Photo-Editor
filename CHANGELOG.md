@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Linux browser canaries — CI7 (2026-09-17)
 
+- The UX7 toast-geometry canary now waits for the editor chrome as a DOM signal and spends animation frames only on the two that must agree, so the measurement finishes on a software-GL runner where sixty frames cost more than the test's ceiling (CI run 35194179133); its assertions are unchanged.
+- The hosted lease-retry canary now proves the WebGL canvas has presented the picture (a non-flat centre crop) before each of its two captures, so a cleared drawing buffer that has merely stopped changing is no longer photographed and compared; the pixel tolerance is unchanged.
 - Sized the browser canaries' software-GL ceilings from CI run 35181774551 (test.slow() and named phase ceilings on eight editor and UX7 canaries) and gave the CR8 clipping corpus a measured speed probe that skips each family by name, with its number, on a runner that cannot finish 130 trials, printing the guarded count.
 - The home-library reload canary now waits for the dirty quick canvas's recovery checkpoint and discards it after the reload, and the hosted lease-retry canary captures the picture only after the access gate has released the workspace, so both journeys reach the same state on a two-core Linux runner as on the Mac.
 
