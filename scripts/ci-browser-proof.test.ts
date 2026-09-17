@@ -253,10 +253,13 @@ const yaml = requireNode('js-yaml') as { load: (source: string) => {
   jobs: Record<string, WorkflowJobConfig>;
 } };
 const workflow = yaml.load(readFileSync('.github/workflows/ci.yml', 'utf8'));
-// CI10: the digest-pinned loader runs once in the `setup` job; every browser
-// matrix reads its decision through `needs.setup.outputs.browser-run`, and the
+// CI10: the digest-pinned loader runs once in the `setup` job, and the
 // `verdict` job — display name `build-and-test`, the one this helper and branch
-// protection look for — carries the two BROWSER_STEPS as pass-through steps.
+// protection look for — carries the two BROWSER_STEPS by name. CI11: no job in
+// ci.yml runs a browser suite any more (both matrices live in nightly.yml), so
+// those two steps are skipped on every run — a skipped step is never
+// `completed`/`success`, which is what keeps a per-push run from ever reading
+// as browser proof to this helper.
 const setupSteps = workflow.jobs.setup.steps;
 const verdict = workflow.jobs.verdict;
 const loader = setupSteps.find(step => step.id === 'browser-proof')!.with!.script!;
@@ -319,13 +322,13 @@ describe('workflow integration and authenticated loader', () => {
     expect(workflow.permissions).toEqual({ contents: 'read', actions: 'read' });
     expect(workflow.concurrency.group).toBe('ci-${{ github.event_name }}-${{ github.ref }}');
     expect(setupSteps[0].with?.['fetch-depth']).toBe(0);
-    // The reuse decision gates both browser matrices, and the verdict job carries the two step
-    // names the helper's BROWSER_STEPS look for, skipped exactly when the matrices were.
-    const reuseGate = "needs.setup.outputs.browser-run != 'false'";
-    for (const job of ['browser', 'agent-run']) {
-      expect(workflow.jobs[job].if).toBe(reuseGate);
-      expect(workflow.jobs[job].needs).toContain('setup');
+    // No per-push job runs a browser suite (CI11), and the verdict job carries the two step
+    // names the helper's BROWSER_STEPS look for, skipped on every run.
+    for (const job of Object.values(workflow.jobs)) {
+      for (const step of job.steps) expect(step.run ?? '').not.toMatch(/npm run test:e2e/);
     }
+    expect(workflow.jobs).not.toHaveProperty('browser');
+    expect(workflow.jobs).not.toHaveProperty('agent-run');
     expect(verdict.name).toBe('build-and-test');
     expect(verdict.if).toBe('always()');
     expect([...verdict.needs!].sort()).toEqual(
@@ -334,11 +337,19 @@ describe('workflow integration and authenticated loader', () => {
     for (const name of BROWSER_STEPS) {
       const named = verdict.steps.filter(step => step.name === name);
       expect(named).toHaveLength(1);
-      expect(named[0].if).toBe(reuseGate);
+      expect(named[0].if).toBe('${{ false }}');
     }
+    // The two browser matrices live in the nightly workflow with the checks that left the
+    // per-push workflow in CI10; nothing there is gated on the reuse decision.
+    const nightly = yaml.load(readFileSync('.github/workflows/nightly.yml', 'utf8'));
+    expect(nightly.on).toHaveProperty('schedule');
+    expect(nightly.on).toHaveProperty('workflow_dispatch');
+    expect(Object.keys(nightly.jobs).sort()).toEqual(['agent-run', 'artifacts', 'browser', 'ui-census', 'unit-coverage']);
+    expect(nightly.jobs.browser.steps.some(step => step.run?.startsWith('npm run test:e2e -- '))).toBe(true);
+    expect(nightly.jobs['agent-run'].steps.some(step => step.run?.startsWith('npm run test:e2e:agent-run -- '))).toBe(true);
+    for (const job of Object.values(nightly.jobs)) expect(job.if ?? '').not.toContain('browser-run');
     // Browser provisioning is unconditional in every job that runs a browser, and precedes its run.
-    for (const job of ['unit', 'browser', 'agent-run']) {
-      const steps = workflow.jobs[job].steps;
+    for (const steps of [workflow.jobs.unit.steps, nightly.jobs.browser.steps, nightly.jobs['agent-run'].steps]) {
       const runIndex = steps.findIndex(step => step.run?.startsWith('npm run test'));
       expect(runIndex).toBeGreaterThan(-1);
       for (const name of ['Cache Playwright browsers', 'Install browser canary (cached)', 'Install browser canary']) {
@@ -350,11 +361,6 @@ describe('workflow integration and authenticated loader', () => {
     expect(verdict.steps.find(step => step.name === 'Record actual browser step outcomes')?.if).toBe('always()');
     expect(yaml.load(readFileSync('.github/workflows/deploy.yml', 'utf8')).jobs).toHaveProperty('deploy');
     expect(yaml.load(readFileSync('.github/workflows/deploy-static.yml', 'utf8')).jobs).toHaveProperty('deploy');
-    // The checks that left the per-push workflow in CI10 live in the nightly one.
-    const nightly = yaml.load(readFileSync('.github/workflows/nightly.yml', 'utf8'));
-    expect(nightly.on).toHaveProperty('schedule');
-    expect(nightly.on).toHaveProperty('workflow_dispatch');
-    expect(Object.keys(nightly.jobs).sort()).toEqual(['artifacts', 'ui-census', 'unit-coverage']);
   });
 
   it('loads the digest-authenticated helper through Node TypeScript stripping and a data URL', async () => {

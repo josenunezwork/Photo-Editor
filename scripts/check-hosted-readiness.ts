@@ -406,8 +406,10 @@ function run(): void {
   }
 
   // The per-push workflow decides a merge; since CI10 the nightly workflow carries the
-  // whole-corpus coverage run and the production-build qualification. A gate may live in
-  // either file, but the ones that must precede every merge are required in ci.yml itself.
+  // whole-corpus coverage run and the production-build qualification, and since CI11 the
+  // browser suites (the Mac's `npm run gate` runs them before every landing). A gate may
+  // live in either file, but the ones that must precede every merge are required in ci.yml
+  // itself.
   const ciWorkflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
   const nightlyWorkflow = readFileSync(resolve(root, '.github/workflows/nightly.yml'), 'utf8');
   for (const requiredGate of [
@@ -415,7 +417,6 @@ function run(): void {
     'npm run docs:check',
     'npm run hosted:check',
     'npm run hosted:functions:verify',
-    'npm run test:e2e',
     'supabase test db',
     'npm run hosted:test:capacity',
   ]) {
@@ -423,8 +424,10 @@ function run(): void {
       errors.push(`CI is missing a production release gate: ${requiredGate}`);
     }
   }
-  if (!ciWorkflow.includes('npm run test:coverage') && !nightlyWorkflow.includes('npm run test:coverage')) {
-    errors.push('CI is missing a production release gate: npm run test:coverage');
+  for (const nightlyGate of ['npm run test:coverage', 'npm run test:e2e']) {
+    if (!ciWorkflow.includes(nightlyGate) && !nightlyWorkflow.includes(nightlyGate)) {
+      errors.push(`CI is missing a production release gate: ${nightlyGate}`);
+    }
   }
 
   // The production-build gate may be satisfied either by an explicit build step or by the

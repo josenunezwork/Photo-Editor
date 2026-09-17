@@ -36,10 +36,11 @@ describe('the agentic artifact gate in CI', () => {
   });
 
   it('runs it unconditionally, like the shipped-standalone qualification', () => {
-    // The two dev-server suites in ci.yml carry `if: needs.setup.outputs.browser-run != 'false'`
-    // so a prose push can reuse recent proof. An artifact suite must not: a prose push still
-    // ships these bytes, and the reuse helper (`scripts/ci-browser-proof.ts`, digest-pinned in
-    // ci.yml) only ever accounts for the two dev-server steps.
+    // The two dev-server suites carried `if: needs.setup.outputs.browser-run != 'false'` in
+    // ci.yml so a prose push could reuse recent proof (since CI11 they run beside this one in
+    // nightly.yml). An artifact suite must never be gated that way: a prose push still ships
+    // these bytes, and the reuse helper (`scripts/ci-browser-proof.ts`, digest-pinned in ci.yml)
+    // only ever accounts for the two dev-server steps.
     const stepStart = CI.lastIndexOf('- name:', CI.indexOf(AGENTIC_SUITE_STEP));
     const step = CI.slice(stepStart, CI.indexOf(AGENTIC_SUITE_STEP) + AGENTIC_SUITE_STEP.length);
     expect(stepStart).toBeGreaterThan(-1);

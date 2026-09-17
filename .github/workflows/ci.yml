@@ -17,7 +17,7 @@ permissions:
 
 # Only the newest commit on a ref/event deserves a full CI run. A superseding push
 # cancels the in-flight run for the same ref — reclaiming the Docker-heavy
-# hosted-database job and the browser shards instead of burning them on an
+# hosted-database job and the unit shards instead of burning them on an
 # already-stale SHA. Event isolation prevents a manual proof run from canceling
 # the automatic push deployment gate. Pushes can still cancel pushes: the proof
 # decision compares the full proven-ancestor..candidate delta, so a prose push
@@ -35,6 +35,20 @@ concurrency:
 # inspections, feature stats, the bundle budget — moved to nightly.yml. Every
 # step this workflow carried before CI10 still exists in one of the two files.
 #
+# CI11 (2026-09-17): the browser matrices left this file too. On the two-core
+# software-GL runner the default Playwright suite and the Agent Run suite are
+# 4–6× slower than on the Mac, their remaining reds were runner timing states,
+# and the browser proof of every landing is the Mac's `npm run gate`
+# (`scripts/gate.mjs`: `test:e2e` and `test:e2e:agent-run` on the frozen tree
+# before the merge). Per push, Linux now runs only what it proves fast and
+# deterministically — the static checks, the six unit shards, the hosted
+# database — and the two browser suites run nightly and on demand in
+# nightly.yml (`workflow_dispatch` input `suite`), with every lane, artifact
+# name and diagnostics upload they had here. Recorded critical path of the jobs
+# that stay (run 35242012258): static 3.1 min, unit shards 3.6–9.6 min,
+# hosted-database 4.3 min — a verdict in about ten minutes, bounded by the
+# slowest unit shard.
+#
 # Runner size: every job below runs on ubuntu-latest (2 vCPU, software WebGL).
 # The commented alternative is a 4-core larger runner; the owner enables it in
 # the repository settings and swaps the label here. Expected effect: the unit
@@ -46,11 +60,22 @@ concurrency:
 #   # runs-on: ubuntu-latest-4-cores   # 4 vCPU / 16 GB, ~⅓ faster per shard
 
 jobs:
-  # Decides once, for every browser job, whether recent explicit browser proof
-  # covers this prose push, and primes the Playwright browser cache so the shard
-  # jobs below restore it instead of each downloading Chromium on a lockfile
-  # change. Everything else installs its own `npm ci` (7–9 s from the npm cache
-  # on every recorded run — cheaper than restoring a 600 MB node_modules).
+  # Records once whether recent explicit browser proof covers this prose push,
+  # and primes the Playwright browser cache so the unit shards below restore it
+  # instead of each downloading Chromium on a lockfile change. Everything else
+  # installs its own `npm ci` (7–9 s from the npm cache on every recorded run —
+  # cheaper than restoring a 600 MB node_modules).
+  #
+  # CI11: the decision gates nothing in this file any more — no job here runs a
+  # browser suite. It is kept, byte-for-byte, for two reasons: the helper it
+  # loads (`scripts/ci-browser-proof.ts`) is digest-pinned below and its loader
+  # tests exercise this exact script; and the answer is a truthful record —
+  # the delta from any pre-CI11 run includes this file (never prose-only), and
+  # no run since carries a green browser step, so the helper reports `run` on
+  # every push, which is exactly right: this workflow never again supplies
+  # browser proof. The helper cannot read the nightly workflow without changing
+  # its pinned bytes (it accepts only `push` runs of `ci.yml`), so the nightly
+  # run is not consulted here; see the `verdict` job for where each suite went.
   setup:
     runs-on: ubuntu-latest
     outputs:
@@ -299,173 +324,6 @@ jobs:
             .artifacts/vitest-report.json
             .artifacts/vitest-run.log
 
-  # The default Playwright suite (`playwright.config.ts`), one job per project
-  # and, for the desktop project, per shard. Recorded on the healthy Linux run
-  # (35208424979): chromium-desktop 47 min on one worker, chromium-narrow
-  # 4.3 min, chromium-hosted 0.9 min. Playwright shards whole files here — the
-  # server helper (`playwright.agent.servers.mjs`) refuses `--fully-parallel`,
-  # whose test-level shards could cut a file — and balances them by test count,
-  # not by time. The former `editor-canary.spec.ts` (25 tests, 18.9 of those
-  # 47 min, eight tests of 57–153 s) was the floor of this matrix; SPLIT
-  # (2026-09-17) cut it into three files of about 6.3 min each, partitioned by
-  # the per-test Linux seconds from that run with the three slowest tests
-  # (153 s, 130 s, 129 s) in different files:
-  #   session.editor-canary.spec.ts     6 tests  384.5 s
-  #   paint-warp.editor-canary.spec.ts  8 tests  373.8 s
-  #   vector-io.editor-canary.spec.ts  11 tests  378.7 s
-  # Each gets a lane by path; `--grep-invert` drops exactly those three from
-  # the sharded lanes (the pattern anchors on the path separator and names the
-  # three topics, so the other `*.editor-canary.spec.ts` files stay). Folding
-  # them into the pool instead was replayed against the recorded per-file times
-  # and loses: 5 shards → 18.8 min max, 6 → 15.8, 8 → 18.9 (a 380 s file lands
-  # next to `ux7-feel-finished`, 9.4 min, whichever way the count-balanced
-  # boundaries fall). The other 30 files (28 min) still split five ways:
-  # 3 shards → 15.0 min max, 4 → 14.2, 5 → 12.6. Each shard still runs its
-  # files serially on one worker, exactly as the config's CI rule says; only
-  # the split across runners changes. Skipped on a prose-only push whose
-  # browser proof the setup job reused.
-  #
-  # The floor of this matrix on ubuntu-latest is now the desktop-5 pool shard,
-  # 12.6 min of tests plus about a minute of install and server start. The
-  # remaining levers — the 4-core runner, or splitting `ux7-feel-finished` —
-  # are not this workflow's to pull.
-  browser:
-    needs: [setup]
-    if: needs.setup.outputs.browser-run != 'false'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: desktop-canary-session
-            args: "--project=chromium-desktop tests/e2e/session.editor-canary.spec.ts"
-          - name: desktop-canary-paint-warp
-            args: "--project=chromium-desktop tests/e2e/paint-warp.editor-canary.spec.ts"
-          - name: desktop-canary-vector-io
-            args: "--project=chromium-desktop tests/e2e/vector-io.editor-canary.spec.ts"
-          - name: desktop-1
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=1/5"
-          - name: desktop-2
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=2/5"
-          - name: desktop-3
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=3/5"
-          - name: desktop-4
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=4/5"
-          - name: desktop-5
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=5/5"
-          - name: narrow
-            args: "--project=chromium-narrow"
-          - name: hosted
-            args: "--project=chromium-hosted"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      - name: Browser canaries (${{ matrix.name }})
-        run: npm run test:e2e -- ${{ matrix.args }}
-
-      - name: Upload browser diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          if-no-files-found: ignore
-          name: browser-diagnostics-${{ matrix.name }}
-          # The owned diagnostic roots live beneath a hidden directory.
-          include-hidden-files: true
-          path: |
-            .artifacts/playwright-report
-            .artifacts/test-results
-
-  # The Agent Run suite (`playwright.agent.config.ts`): 255 tests in 38 files,
-  # never yet timed on Linux because the serial job failed before reaching it.
-  # Sized from the Mac's 6.8 min on three workers (≈ 20 worker-minutes) times the
-  # ≈ 1.7× Linux software-GL factor the default suite shows per test → ≈ 34 min
-  # on one worker. `agent-run.browser.spec.ts` alone holds 84 of the tests, so
-  # it gets the same treatment as editor-canary above: a lane by path, and the
-  # other 37 files (171 tests) in four file-level shards of 38–45 tests — about
-  # 11 min for the dedicated lane and 6 min per shard if the estimate holds,
-  # with room for it to be wrong by half. Skipped with the default suite on a
-  # reused prose push.
-  agent-run:
-    needs: [setup]
-    if: needs.setup.outputs.browser-run != 'false'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: agent-run-spec
-            args: "tests/e2e/agent-run.browser.spec.ts"
-          - name: rest-1
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=1/4"
-          - name: rest-2
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=2/4"
-          - name: rest-3
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=3/4"
-          - name: rest-4
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=4/4"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-
-      - name: Agent Run browser canary (${{ matrix.name }})
-        run: npm run test:e2e:agent-run -- ${{ matrix.args }}
-
-      - name: Upload Agent Run diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          if-no-files-found: ignore
-          name: agent-run-diagnostics-${{ matrix.name }}
-          include-hidden-files: true
-          path: .artifacts/test-results
-
   hosted-database:
     runs-on: ubuntu-latest
     steps:
@@ -512,14 +370,17 @@ jobs:
   # § Repository setup), and the digest-pinned proof helper loaded in `setup`
   # (`scripts/ci-browser-proof.ts`, byte-identical since CI10) looks for exactly
   # one job of that name whose steps `Browser canaries` and `Agent Run browser
-  # canary` completed with success. The two steps below carry those names and
-  # succeed only when every shard of the matching matrix succeeded; on a reused
-  # prose push they are skipped, so — as before CI10 — a reused run can never
-  # itself become proof. `if: always()` makes this job the place a failure is
-  # reported even when a matrix was cancelled or skipped.
+  # canary` completed with success. Since CI11 no job in this file runs either
+  # suite, so the two steps below that carry those names are skipped on every
+  # run (`if: ${{ false }}`): a skipped step is never `completed`/`success`, so
+  # the helper can never mistake a per-push run for browser proof. They stay,
+  # named, so the contract the helper reads is visible in the file it reads and
+  # so the outcome recorder below can say where each suite went. `if: always()`
+  # makes this job the place a failure is reported even when a job was
+  # cancelled.
   verdict:
     name: build-and-test
-    needs: [setup, static, unit, browser, agent-run, hosted-database]
+    needs: [setup, static, unit, hosted-database]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -527,47 +388,52 @@ jobs:
         uses: actions/github-script@v8
         env:
           NEEDS: ${{ toJSON(needs) }}
-          BROWSER_RUN: ${{ needs.setup.outputs.browser-run }}
         with:
           script: |
             const needs = JSON.parse(process.env.NEEDS);
-            const browserRun = process.env.BROWSER_RUN !== 'false';
             const failures = [];
             for (const [job, { result }] of Object.entries(needs)) {
-              const reusable = !browserRun && (job === 'browser' || job === 'agent-run');
-              if (result === 'success' || (result === 'skipped' && reusable)) continue;
+              if (result === 'success') continue;
               failures.push(`${job}: ${result}`);
             }
             core.info(`per-push-job-results=${JSON.stringify(Object.fromEntries(Object.entries(needs).map(([job, need]) => [job, need.result])))}`);
             if (failures.length) core.setFailed(`Not every per-push job passed: ${failures.join(', ')}`);
 
+      # CI11: the two BROWSER_STEPS names. Never run here — the suites they
+      # passed through live in nightly.yml (jobs `browser` and `agent-run`).
       - name: Browser canaries
-        if: needs.setup.outputs.browser-run != 'false'
-        run: test "${{ needs.browser.result }}" = success
+        if: ${{ false }}
+        run: echo "runs in nightly.yml (job browser) and in npm run gate on the Mac"
 
       - name: Agent Run browser canary
-        if: needs.setup.outputs.browser-run != 'false'
-        run: test "${{ needs.agent-run.result }}" = success
+        if: ${{ false }}
+        run: echo "runs in nightly.yml (job agent-run) and in npm run gate on the Mac"
 
+      # The record of where this push's browser proof stands. The decision and
+      # reason come from the pinned helper; every suite outcome is `nightly.yml`
+      # because none runs in this workflow (CI10 moved the two artifact suites,
+      # CI11 the two dev-server suites). The recorder does not read the nightly
+      # run: nightly runs on a schedule against whatever `main` is at 03:17 UTC,
+      # not against this SHA, and a cross-workflow lookup would need API calls
+      # the pinned helper does not make. The landing proof for THIS SHA is the
+      # Mac gate that preceded the merge.
       - name: Record actual browser step outcomes
         if: always()
         uses: actions/github-script@v8
         env:
           BROWSER_DECISION: ${{ needs.setup.outputs.browser-decision }}
           BROWSER_REASON: ${{ needs.setup.outputs.browser-reason }}
-          DEFAULT_BROWSER_OUTCOME: ${{ needs.browser.result }}
-          AGENT_BROWSER_OUTCOME: ${{ needs.agent-run.result }}
         with:
           script: |
             const outcomes = {
               decision: process.env.BROWSER_DECISION || 'unavailable',
               reason: process.env.BROWSER_REASON || 'decision-step-did-not-complete',
-              defaultBrowser: process.env.DEFAULT_BROWSER_OUTCOME || 'not-observed',
-              agentBrowser: process.env.AGENT_BROWSER_OUTCOME || 'not-observed',
+              defaultBrowser: 'nightly.yml',
+              agentBrowser: 'nightly.yml',
               shippedBrowser: 'nightly.yml',
               agenticBrowser: 'nightly.yml',
             };
             core.info(`browser-step-outcomes=${JSON.stringify(outcomes)}`);
             await core.summary.addHeading('Actual browser step outcomes')
-              .addRaw('Skipped means no fresh browser pass. Run-required is a decision, not a test result. The two artifact suites run in nightly.yml.\n\n')
+              .addRaw('No browser suite runs per push since CI11: the four suites run in nightly.yml and on demand, and the landing proof is the Mac gate (npm run gate). Run-required is a decision, not a test result.\n\n')
               .addCodeBlock(JSON.stringify(outcomes, null, 2), 'json').write();
