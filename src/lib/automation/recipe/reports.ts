@@ -245,7 +245,11 @@ export function redactOpenAiAutomationSecrets(value: string): string {
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-...redacted')
     .replace(/AIza[A-Za-z0-9_-]{8,}/g, 'AIza...redacted')
     .replace(/AQ\.[A-Za-z0-9_-]{8,}/g, 'AQ....redacted')
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer ...redacted');
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer ...redacted')
+    // The two header forms the live transports send: Anthropic's `x-api-key`
+    // and Gemini's `x-goog-api-key`; neither carries a Bearer prefix.
+    .replace(/(x-api-key\s*[:=]\s*)[^\s,;"']+/gi, '$1...redacted')
+    .replace(/(x-goog-api-key\s*[:=]\s*)[^\s,;"']+/gi, '$1...redacted');
 }
 
 export function openAiAutomationErrorLines(error: unknown, fallback: string): string[] {
