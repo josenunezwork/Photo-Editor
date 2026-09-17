@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The fast gate — FAST (2026-09-17)
+
+- One `npm run gate` now runs the whole landing proof — static gates and build, the complete unit corpus on the qualified parallel runner, both browser suites, the two-at-a-time UI census and the bundle budget — stopping at the first red and printing each step's time and a `GATE_RESULT` line; the five-minute `agent-run.browser.spec.ts` was split into three files so Playwright spreads it across workers, and the stale runner qualification that had been refusing `test:parallel` since DEP1/DEP2 was repinned after requalifying on Node 24 and 26.
+
 ### CI in parallel — CI10 (2026-09-17)
 
 - Split the 18.9-minute `tests/e2e/editor-canary.spec.ts` into three shard-sized `<topic>.editor-canary.spec.ts` files (session, paint-warp, vector-io; shared setup in `editor-canary-fixtures.ts`) and gave each its own CI lane, so the per-push browser matrix's floor fell from the 19-minute canary lane to the 12.6-minute desktop-5 pool shard.

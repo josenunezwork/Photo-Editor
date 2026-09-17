@@ -517,7 +517,7 @@ separate evidence.
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
-| `npm run gate` | The landing gate, fast version — the only gate: `verify`, `test:parallel` (the complete unit corpus), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget, in order, stopping at the first red; prints each step's wall time and `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`. About twelve minutes |
+| `npm run gate` | The landing gate, fast version — the only gate: `verify`, `test:parallel` (the complete unit corpus), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget, in order, stopping at the first red; prints each step's wall time and `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`. about fifteen minutes on a busy machine (twelve is the projection for a quiet one) |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |

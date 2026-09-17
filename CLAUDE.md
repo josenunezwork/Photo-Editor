@@ -83,7 +83,7 @@ hosted-readiness checks, then the production build), `test:parallel` (the comple
 corpus on the qualified fresh-worker runner — the same files and the same case count as the
 serial command), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget. It
 prints each step's wall time and ends with `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`;
-the whole proof takes about twelve minutes on the Mac. Nothing is skipped or weakened: a test
+the whole proof takes about fifteen minutes on a busy machine (twelve is the projection for a quiet one) on the Mac. Nothing is skipped or weakened: a test
 that passes serially and fails here is a finding to reproduce, not a reason to drop it
 ([baseline playbook](docs/agents/verify-baseline.md)). Confirm that `npm run dev` boots.
 Reproduce any failure alone and against the appropriate baseline before attributing it. See
