@@ -43,6 +43,20 @@ describe('AgentRunRegion', () => {
     );
   });
 
+  /*
+   * OAS M6 (root's review, finding 5) — the intake region hides its heading
+   * (the header one line above already titles the surface) but stays named,
+   * so `aria-labelledby` resolves and the summary is the first visible line.
+   */
+  it('keeps the region named when the heading is visually hidden', () => {
+    render(<AgentRunRegion headingHidden region="intake" summary="Say what you want." />);
+    const region = screen.getByRole('region', { name: 'Agent Run' });
+    const heading = screen.getByRole('heading', { level: 2, name: 'Agent Run' });
+    expect(heading.className).toContain('sr-only');
+    expect(region.getAttribute('aria-labelledby')).toBe(heading.id);
+    expect(screen.getByText('Say what you want.')).toBeTruthy();
+  });
+
   it('renders an explicit heading and a wrapping summary instead of the default label', () => {
     render(
       <AgentRunRegion

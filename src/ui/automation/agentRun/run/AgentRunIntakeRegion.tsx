@@ -453,6 +453,14 @@ export function AgentRunIntakeRegion({
   const instant = oneIntake?.instant ?? null;
   return (
     <AgentRunRegion
+      /*
+        OAS M6 (root's review, finding 5) — no visible heading: the header one
+        line above already titles the surface, and "Ask" named a second thing
+        beside the Creative Partner's "Try Ask". The region keeps its
+        accessible name (the surface's own, `agentWorkspaceRegionLabel`) so
+        `aria-labelledby` resolves and the summary is the first visible line.
+      */
+      headingHidden
       region="intake"
       summary={
         activeRunSource === 'local-planner'
@@ -787,11 +795,16 @@ export function AgentRunIntakeRegion({
                   : 'Prepare Exact Preview'}
             </button>
           ) : null}
+          {/*
+            OAS M6 (root's review, finding 4) — the exact-snapshot teaching
+            sentence is rung B's truth and renders under the reviewed seat
+            only; under Make It the Output line beside it says what happens.
+          */}
           <AgentRunPrepareGuidance
             describedElsewhere={!companionReady && activeRunSource === 'gemini'}
             reason={prepareReason}
             rendererRecoveryRequired={rendererRecoveryRequired}
-            teachingVisible={prepareTeachingVisible}
+            teachingVisible={prepareTeachingVisible && !oneIntakeTaskSeat}
           />
         </>
       ) : null}

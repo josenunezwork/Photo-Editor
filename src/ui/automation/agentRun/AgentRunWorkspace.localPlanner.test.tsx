@@ -1009,7 +1009,7 @@ describe('Agent Run local planner wiring', () => {
       planReview,
     );
     expect(
-      within(screen.getByRole('region', { name: 'Ask' })).queryByTestId(
+      within(screen.getByRole('region', { name: 'Agent Run' })).queryByTestId(
         'agent-run-plan-review',
       ),
     ).toBeNull();

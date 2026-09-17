@@ -141,7 +141,7 @@ describe('agent workspace park channel', () => {
 describe('agent workspace regions', () => {
   it('names exactly the three stacked regions', () => {
     expect([...AGENT_WORKSPACE_REGION_IDS]).toEqual(['intake', 'stream', 'decision']);
-    expect(agentWorkspaceRegionLabel('intake')).toBe('Ask');
+    expect(agentWorkspaceRegionLabel('intake')).toBe('Agent Run');
     expect(agentWorkspaceRegionLabel('stream')).toBe('Watch');
     expect(agentWorkspaceRegionLabel('decision')).toBe('Decide');
   });

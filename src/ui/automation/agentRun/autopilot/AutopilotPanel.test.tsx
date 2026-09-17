@@ -20,7 +20,7 @@ import {
 } from './autopilotCopy';
 
 const available = { providerLabel: 'Configured model', sourceDocumentName: 'Portrait', unavailableReason: null };
-const taskOutputLine = agentIntakeOutputLineV1('task', 'Portrait');
+const taskOutputLine = agentIntakeOutputLineV1({ entry: 'autopilot-task', pace: 'dont-stop', proofRule: 'task' }, 'Portrait');
 
 /*
  * OAS M4 (ADR 0088, decisions 7 and 16). This panel is no longer an intake:
@@ -62,9 +62,31 @@ describe('AutopilotPanel', () => {
   it('follows the rung in its Output line rather than always promising a copy', () => {
     // Decision 9: `each-mutation` is the reviewed run on the OPEN document,
     // and saying "a new editable copy" there would be a false promise.
-    render(panel({ outputLine: agentIntakeOutputLineV1('each-mutation', 'Portrait') }));
+    render(panel({ outputLine: agentIntakeOutputLineV1({ entry: 'reviewed-run', pace: 'review', proofRule: 'each-mutation' }, 'Portrait') }));
     expect(screen.getAllByText(/Portrait/u).length).toBeGreaterThan(0);
     expect(screen.queryByText(AUTOPILOT_COPY.outputFromDocument('Portrait'))).toBeNull();
+  });
+
+  /*
+   * OAS M6 (root's decision 18) — the Output line follows the position and
+   * the route: one sentence per way the press can go, each naming the
+   * document it touches and the tempo it keeps.
+   */
+  it('says which of the four things will happen, before the press', () => {
+    const task = agentIntakeOutputLineV1({ entry: 'autopilot-task', pace: 'dont-stop', proofRule: 'task' }, 'Portrait');
+    const instant = agentIntakeOutputLineV1({ entry: 'instant-run', pace: 'dont-stop', proofRule: 'task' }, 'Portrait');
+    const plan = agentIntakeOutputLineV1({ entry: 'reviewed-run', pace: 'plan', proofRule: 'each-mutation' }, 'Portrait');
+    const review = agentIntakeOutputLineV1({ entry: 'reviewed-run', pace: 'review', proofRule: 'each-mutation' }, 'Portrait');
+    expect(task).toBe(AUTOPILOT_COPY.outputFromDocument('Portrait'));
+    expect(instant).toMatch(/Up to 4 supported local edits .* “Portrait” itself .* restore point/u);
+    expect(plan).toMatch(/approve an ordered plan once; .* “Portrait” itself/u);
+    expect(review).toMatch(/Each edit is applied to “Portrait” itself, after you approve an exact preview/u);
+    // Four positions, four sentences: none of them stands in for another.
+    expect(new Set([task, instant, plan, review]).size).toBe(4);
+    // The document named is the one that changes: the reviewed and Instant
+    // positions never promise a copy, the task position never touches the open document.
+    for (const line of [instant, plan, review]) expect(line).not.toContain('copy');
+    expect(task).not.toContain('itself');
   });
 
   it('shows the host admission latch and provides a reachable Stop while work is factual', async () => {

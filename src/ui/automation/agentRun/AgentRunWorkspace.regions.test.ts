@@ -46,8 +46,10 @@ describe('agent column regions', () => {
       workspace.indexOf(mounts[2]),
     );
 
+    // The intake mount carries `headingHidden` ahead of `region` (OAS M6), so
+    // the pin allows props before the literal and still requires the literal.
     expect(sourceFor('agentRun/run/AgentRunIntakeRegion.tsx')).toMatch(
-      /<AgentRunRegion\s+region="intake"/u,
+      /<AgentRunRegion\b[^>]*\bregion="intake"/u,
     );
     expect(sourceFor('agentRun/run/AgentRunStreamRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="stream"/u,

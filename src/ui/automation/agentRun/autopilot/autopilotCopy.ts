@@ -12,7 +12,9 @@ import {
 import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-import type { AgentIntakeEntryV1 } from './agentIntakeProofRule';
+import { AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1 } from '@/lib/automation/agent/trust/agentInstantSession';
+
+import type { AgentIntakeEntryV1, AgentIntakePaceV1 } from './agentIntakeProofRule';
 
 export type AutopilotProviderRouteV1 =
   | 'companion'
@@ -176,34 +178,49 @@ export function agentIntakeBlockerV1(
   return null;
 }
 
-const AGENT_INTAKE_REVIEWED_OUTPUT_OPEN_DOCUMENT =
-  'Each edit is applied to the open document itself, after you approve an exact preview of it.';
+/** The document a reviewed position names: the open one, or “<name>” itself. */
+function openDocumentPhrase(sourceDocumentName: string | null): string {
+  return sourceDocumentName === null
+    ? 'the open document itself'
+    : `“${sourceDocumentName}” itself`;
+}
+
+/** What the one intake would do at the press, as the three facts the Output line reads. */
+export interface AgentIntakePositionV1 {
+  readonly proofRule: AgentAutopilotProofRuleV1;
+  readonly pace: AgentIntakePaceV1;
+  readonly entry: AgentIntakeEntryV1;
+}
 
 /**
- * OAS M4 (ADR 0088, root's decision 9) — the disclosure's Output line follows
- * the rung, because under two of the four rungs it describes a different
- * document.
+ * OAS M4 (ADR 0088, root's decision 9) / OAS M6 (decision 18) — the
+ * disclosure's Output line follows the position and the route, because it
+ * describes a different document and a different tempo under each.
  *
- * `task` is ADR 0087's invariant: the run works on a new editable copy and the
- * original stays protected, because nobody witnesses the run. `each-mutation`
- * is ADR 0004/0024's reviewed run, verbatim, and there the OPEN document is
- * the target — a person approves an exact preview of every mutation before it
- * is applied, which is the stronger witness the copy was standing in for.
- *
- * `marked-region` and `checked-local` mint through the same site `task` does
- * and are prepared the same way, so they say what `task` says; the words here
- * describe what the code does, not what a rung is named.
+ * `task` on the model route is ADR 0087's invariant: the run works on a new
+ * editable copy and the original stays protected, because nobody witnesses
+ * the run. `task` on the local route is ADR 0070's Instant: up to four
+ * supported local edits on the OPEN document, a Library restore point saved
+ * first. `each-mutation` is ADR 0004/0024's reviewed run, verbatim, on the
+ * open document — under "Review each edit" a person approves an exact preview
+ * of every mutation; under "Review the plan, then run" (ADR 0013) the plan is
+ * approved once and its listed reversible edits run, everything else still
+ * waiting. `marked-region` and `checked-local` mint through the same site
+ * `task` does and are prepared the same way, so they say what `task` says;
+ * the words here describe what the code does, not what a rung is named.
  */
 export function agentIntakeOutputLineV1(
-  proofRule: AgentAutopilotProofRuleV1,
+  position: AgentIntakePositionV1,
   sourceDocumentName: string | null,
 ): string {
-  if (proofRule !== 'each-mutation')
+  if (position.entry === 'instant-run')
+    return `Up to ${countNoun(AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1, 'supported local edit')} are applied to ${openDocumentPhrase(sourceDocumentName)} without pausing, after a Library restore point is saved.`;
+  if (position.proofRule !== 'each-mutation')
     return sourceDocumentName === null
       ? AUTOPILOT_COPY.outputNewCanvas
       : AUTOPILOT_COPY.outputFromDocument(sourceDocumentName);
-  return sourceDocumentName === null
-    ? AGENT_INTAKE_REVIEWED_OUTPUT_OPEN_DOCUMENT
-    : `Each edit is applied to “${sourceDocumentName}” itself, after you approve an exact preview of it.`;
+  if (position.pace === 'plan')
+    return `You approve an ordered plan once; its listed reversible edits are then applied to ${openDocumentPhrase(sourceDocumentName)}, and everything else still waits for you.`;
+  return `Each edit is applied to ${openDocumentPhrase(sourceDocumentName)}, after you approve an exact preview of it.`;
 }
 

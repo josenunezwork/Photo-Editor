@@ -12201,6 +12201,32 @@ export function AgentRunWorkspace({
 
   // ── 10. Settings projection ──
 
+  /*
+   * ── OAS M4 (ADR 0088, decisions 7-9 and 16) / OAS M6 (decision 18) ────────
+   *
+   * The rung this intake WOULD declare, the route it is on, and where the seat
+   * sends it. The rung is derived from render state here and from the refs at
+   * the press (`deriveIntakeProofRule`); both readings run the same pure
+   * function, so the label a person reads and the rule the grant is minted
+   * with cannot disagree. It is computed here, ahead of the settings
+   * projection, because the Run Settings & Privacy footer reads the entry too.
+   *
+   * The route, as one fact: cr4 Half A's PROVEN keyless seat is
+   * `instantAvailability !== null` (exact local-planner, no provider
+   * transport, the companion probe answered), and every other seat —
+   * including the frames in which the probe has not replied — is the model
+   * route. `agentIntakeEntryV1` derives `instant-run` from it and the rung;
+   * nothing chooses Instant separately.
+   */
+  const intakeProofRule = deriveAgentIntakeProofRuleV1({
+    pace: intakePace,
+    procedure: stepsAdmitted,
+    region: regionMarked,
+  });
+  const intakeRoute: AgentIntakeRouteV1 =
+    instantAvailability !== null ? 'local' : 'model';
+  const intakeEntry = agentIntakeEntryV1(intakeProofRule, intakeRoute);
+
   const authorityProfileLabel =
     authorityProfile === 'interactive-s'
       ? 'Interactive S'
@@ -12225,6 +12251,7 @@ export function AgentRunWorkspace({
       }
       documentId={currentDocument?.id}
       hasActiveLease={executionOwner !== null || Boolean(controllerRef.current)}
+      intakeEntry={intakeEntry}
       mutations={mutations}
       onAllowlistChange={handleAllowlistChange}
       onOpenProcedureSetup={openStepsFromIntake}
@@ -12847,17 +12874,6 @@ export function AgentRunWorkspace({
       procedure: stepsAdmittedRef.current,
       region: regionMarked,
     });
-  /*
-   * OAS M6 (decision 18) — the route, as one fact: cr4 Half A's PROVEN
-   * keyless seat is `instantAvailability !== null` (exact local-planner, no
-   * provider transport, the companion probe answered), and every other seat
-   * — including the frames in which the probe has not replied — is the model
-   * route. `agentIntakeEntryV1` derives `instant-run` from it and the rung;
-   * nothing chooses Instant separately.
-   */
-  const intakeRoute: AgentIntakeRouteV1 =
-    instantAvailability !== null ? 'local' : 'model';
-
   const makeIt = () => {
     const proofRule = deriveIntakeProofRule();
     const entry = agentIntakeEntryV1(proofRule, intakeRoute);
@@ -12961,22 +12977,11 @@ export function AgentRunWorkspace({
   /*
    * ── OAS M4 (ADR 0088, decisions 7-9 and 16) — the one intake's record ─────
    *
-   * The rung this intake WOULD declare, and everything the intake region
-   * needs to render itself for it. The rung is derived from render state
-   * here and from the refs at the press; both readings run the same pure
-   * function, so the label a person reads and the rule the grant is minted
-   * with cannot disagree.
-   *
-   * The blocker sentence replaces the five-way ternary that used to be
+   * Everything the intake region needs to render itself for the rung derived
+   * above. The blocker sentence replaces the five-way ternary that used to be
    * written inline in this prop: `agentIntakeBlockerV1` holds the order, and
    * the order is the whole of the message.
    */
-  const intakeProofRule = deriveAgentIntakeProofRuleV1({
-    pace: intakePace,
-    procedure: stepsAdmitted,
-    region: regionMarked,
-  });
-  const intakeEntry = agentIntakeEntryV1(intakeProofRule, intakeRoute);
   const intakeBlocker = agentIntakeBlockerV1({
     entry: intakeEntry,
     executionReady: executionAvailable,
@@ -13056,7 +13061,7 @@ export function AgentRunWorkspace({
         ? undefined
         : () => setStepsIntakeOpen(true),
     outputLine: agentIntakeOutputLineV1(
-      intakeProofRule,
+      { entry: intakeEntry, pace: intakePace, proofRule: intakeProofRule },
       currentDocument?.name ?? null,
     ),
     pace: intakePace,
