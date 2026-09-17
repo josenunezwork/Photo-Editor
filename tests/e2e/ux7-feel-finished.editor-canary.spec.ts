@@ -360,6 +360,10 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
   });
 
   test('the first toast is as wide as its sentence and sits clear of the picture', async ({ page }) => {
+    // The measurement below waits up to sixty animation frames, and on the
+    // two-core Linux runner each frame carries a SwiftShader composite of the
+    // freshly opened sample: CI run 35181774551 cut this journey at 121 s.
+    test.slow();
     const browserErrors = collectBrowserErrors(page);
     await openFreshEditor(page);
 
