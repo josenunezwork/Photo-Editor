@@ -33,6 +33,7 @@ organize related records and do not determine implementation status.
 | `cr<N>` | Canvas Reply program (the asking experience) | `docs/plan/13-…` |
 | `cc<N>` | Creative Continuity (selective correction, instruments, references and series) | `docs/plan/14-…` |
 | `cp<N>` | Creative Partner (Ask, involvement, context and draft-first series; CP00–CP19 execution packets) | `docs/plan/14-…` and `15-…` |
+| *(north star only)* | One Agent Surface (OAS M1–M5): the consent ladder becomes a declared proof rule on one Agent Run intake — no per-milestone specs; the north star's § Integration record is the spec | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) and `PLAN.md` |
 
 ## North-star program plans
 
@@ -51,7 +52,7 @@ organize related records and do not determine implementation status.
 | [`north-star-frontier-agency-plan.md`](north-star-frontier-agency-plan.md) | Frontier agency — implementation plan, milestones 1–7 |
 | [`north-star-frontier-agency.md`](north-star-frontier-agency.md) | North star — Frontier agency |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
-| [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; rungs 1–3 become pauses inside the Autopilot run (2026-09-16) |
+| [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |
 
 ## M — foundation milestones

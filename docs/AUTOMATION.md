@@ -1,6 +1,6 @@
 # Automation and LLM Tooling
 
-GIMPshop Web's automation layer is built around closed, locally validated contracts. Recipes describe repeatable editor work; Agent Run, reviewed procedures, and treatment lanes add separate review and execution rules. This reference explains those boundaries for contributors and integrators. It does not establish deployment status, provider availability, or a production-service guarantee; use [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md), the relevant ADR, and current configuration for those decisions.
+GIMPshop Web's automation layer is built around closed, locally validated contracts. Recipes describe repeatable editor work; Agent Run is one intake whose four consent rungs — a task, a reviewed run, a marked region, a step list — each carry their own review and execution rules ([ADR 0088](adr/0088-one-agent-surface.md)), and the AI Treatment lane adds its own. This reference explains those boundaries for contributors and integrators. It does not establish deployment status, provider availability, or a production-service guarantee; use [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md), the relevant ADR, and current configuration for those decisions.
 
 ## Designer Loops
 
@@ -379,7 +379,10 @@ appear in a receipt, its JSON, or its Markdown. It is not a durable job,
 provider attestation, billing record, or proof that a browser download
 persisted.
 
-**Reviewed Procedure** is the second tab in local-development **Agent Run**. A
+**Reviewed Procedure** is the steps pause of the **Agent Run** intake, opened by
+**Steps**; an admitted step list declares the `checked-local` proof rule
+([ADR 0088](adr/0088-one-agent-surface.md)), and the pause ships in every artifact
+under [ADR 0024](adr/0024-keyless-agent-run-ships.md). A
 person pastes or chooses one literal `agent-procedure-v1`, `agent-procedure-v2`,
 or `agent-procedure-v3` JSON file; local version dispatch chooses exactly that
 format and never upgrades or cross-binds one into another. The app normalizes
@@ -421,9 +424,9 @@ acknowledgement/witness is bound to the procedure digest, binding digest,
 revision, and next step; it cannot authorize a later or changed document. Native
 **Undo** and **Redo** remain the way to inspect or reverse a committed local edit.
 
-The Gemini and Reviewed Procedure tabs synchronously exclude one another: a
-procedure cannot start while a Gemini run owns execution, and Gemini cannot
-start while a procedure owns it. Procedure runs are in-tab only and do not
+A procedure and any other run synchronously exclude one another under one
+execution lease: a procedure cannot start while a run owns execution, and a run
+cannot start while a procedure owns it. Procedure runs are in-tab only and do not
 resume after reload. They send no companion POST or Gemini request and create no
 **Jobs**, Library/storage record, export, browser-automation work, provider
 call, Python, shell, filesystem, direct-store, PSD/import-export, or general
@@ -865,7 +868,7 @@ a human gesture only — no proposal, recipe, procedure, provider response, or a
 reach it.
 
 **Save a run as a Procedure.** An accepted run's edits export as a literal `agent-procedure-v3`
-document, ready to re-import into the Reviewed Procedure tab and run under its normal audit,
+document, ready to re-import through the intake's steps pause and run under its normal audit,
 binding, preview, and per-mutation review. Targets become symbolic roles — no layer id, name,
 index, or handle appears in the output — and scalar arguments are copied verbatim and revalidated
 before emission. The title comes from a closed local template: **the goal text is never exported**.
@@ -1002,9 +1005,9 @@ The output starters open only their matching human-owned handoff: **Export A Rev
 
 #### Direct Spatial Handoff
 
-Recognized spatial goals—including “remove all red logos or text from the background”—go directly to **Local Region Treatment** before the companion or consent. The app always captures the current editor state as a fresh Library snapshot, including for a document already linked to a project. For a selected project with Cloud backup already enabled, backup is attempted asynchronously after capture; neither capture nor the handoff claims that upload completed. A newly created review project stays local. At capture, the handoff stages the current edited workspace goal, never a goal retained from an earlier terminal run. The exact reviewed goal remains visible up to 2,000 characters. Only a normalized goal of at most 512 characters can prefill the optional region-suggestion query; longer goals show an explanation and are neither truncated nor sent as that query.
+Recognized spatial goals—including “remove all red logos or text from the background”—never reach the companion or consent: the run **pauses in place** into **Local Region Treatment**, hosted inside Agent Run as the region pause ([ADR 0088](adr/0088-one-agent-surface.md)). The run's identity, counters, and grant survive the pause, which spends no turn, request, observation, or mutation attempt; settling it resumes the run and cancelling it returns to the run with nothing settled. The pause captures the current editor state as a fresh Library snapshot, including for a document already linked to a project. For a selected project with Cloud backup already enabled, backup is attempted asynchronously after capture; neither capture nor the pause claims that upload completed. A newly created review project stays local. At capture, the pause stages the current edited workspace goal, never a goal retained from an earlier terminal run. The exact reviewed goal remains visible up to 2,000 characters. Only a normalized goal of at most 512 characters can prefill the optional region-suggestion query; longer goals show an explanation and are neither truncated nor sent as that query.
 
-The handoff transfers no region, mask, treatment, preview, consent, approval, provider output, or execution authority. Optional Gemini region rectangles are individually added as human drafts. The person selects **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**, then reviews and approves the exact local result; Gemini never selects the treatment or executes it. See [ADR 0004](adr/0004-agent-runs.md) for the architecture and recovery decision.
+The pause transfers no region, mask, treatment, preview, consent, approval, provider output, or execution authority. Optional Gemini region rectangles are individually added as human drafts. The person selects **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**, then reviews and approves the exact local result; Gemini never selects the treatment or executes it. See [ADR 0004](adr/0004-agent-runs.md) for the architecture and recovery decision.
 
 The dedicated `playwright.agent.config.ts` configuration (`npm run test:e2e:agent-run`) owns the keyless `chromium-agent-run` project. It starts a dedicated local-development server with Agent Run endpoints enabled and route-mocks the companion before page load; it never uses a key or sends a provider request. The primary Playwright configuration deliberately excludes these specs so the ordinary desktop projects never gain the development-only local-AI surface. Its parser-backed mounted checks cover reviewed proposals, exact preview/review pauses, layer authoring, portable looks, receipts, and closed refusals. Passing this suite proves the browser/UI, local protocol, and WebGL compositor paths exercised by those scenarios only. It does not prove live-provider behaviour, model quality, real pointer gestures listed as synthetic-input blind spots, browser-download persistence, deployment, availability, cost, or billing.
 

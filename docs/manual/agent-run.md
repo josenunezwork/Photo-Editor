@@ -5,15 +5,20 @@ an outcome in plain words; it proposes **one validated operation at a time**; yo
 proposal and each result. Nothing it proposes touches your document until you approve that specific
 step, and every change it makes is an ordinary editor command you can undo.
 
-**Autopilot** is the separate, explicitly selected one-prompt workflow. Its single **Make It**
-gesture starts a bounded task on a new editable output and lets the agent continue through supported
-steps without routine approval prompts. It does not change the reviewed workflow described in the
-rest of this chapter.
+There is one intake. You state the goal once, and what you put beside it — nothing, a slower
+**Pace**, a marked region, or a step list — declares which of four consent rungs the run is minted
+under. With the pace at **Don't stop**, the single **Make It** gesture starts a bounded task on a new
+editable output and lets the agent continue through supported steps without routine approval
+prompts. With the pace at **Review each edit**, the same seat reads **Prepare Exact Preview** and
+the reviewed workflow described in the rest of this chapter governs every edit. The rungs, the
+pace, and the pauses a run can take are described under
+[Make It](#make-it-one-prompt-four-consent-rungs).
 
 This chapter is the reference for the whole surface: the **Ask / Watch / Decide** regions of the
 dedicated Agent workspace, the **Ledger** drawer, consent, the trust dial, the difference between
 what the agent may *spend* and what it may *change*, keyless on-device planning versus provider
-runs, the keyboard path through a run, and [Autopilot](#autopilot-one-prompt-to-an-editable-result).
+runs, the keyboard path through a run, and [Make It](#make-it-one-prompt-four-consent-rungs) — the
+one intake and its four consent rungs.
 
 Agent Run has its own full-height workspace. Opening it keeps your current workspace mode, panel
 visibility, and dock layout unchanged.
@@ -54,18 +59,17 @@ There are four direct entry points, and all four do exactly one thing — open *
 | Where | What you click or type |
 | --- | --- |
 | Editor top bar | **Open Ask** (tooltip "Open Ask — Describe a change, then review the draft on your photo"). It is hidden while the Project Hub is open. |
-| Project Hub with no source document | **Open Ask**. Autopilot can start from this no-source entry and create its ordinary blank output canvas. |
+| Project Hub with no source document | **Open Ask**. A **Make It** task can start from this no-source entry and create its ordinary blank output canvas. |
 | Menu | **Window ▸ Panels ▸ Ask…** |
 | Command palette | `Cmd+K` (`Ctrl+K`), then search for **Ask** — *agent run* still matches it as a keyword. The command id is `editor.window.agent-run`. |
 
 Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md). Read that one
 unless you specifically need what is below.
 
-This specialized workspace is one explicit step further in. Ask's **Advanced Details** carries
-**End Ask & Open Agent Run** for the ordinary reviewed workflow and **End Ask & Open Autopilot**
-for the one-prompt workflow below. Either choice disposes the Ask session and does not carry its
-draft across, which is why the buttons refuse while a Keep is still settling ("Wait for this Keep
-to settle before ending Ask").
+This specialized workspace is one explicit step further in. Ask's **Advanced Details** carries one
+door, **End Ask & Open Agent Run**. It disposes the Ask session and does not carry its draft
+across, which is why the button refuses while a Keep is still settling ("Wait for this Keep to
+settle before ending Ask").
 
 There is a fifth, indirect route into Ask: the **Automation** panel keeps an **Open Ask** button
 ("Describe a change, then review the draft on your photo") so the surface stays findable from the
@@ -103,32 +107,70 @@ workspace back if it was open.
 
 ---
 
-## Autopilot: one prompt to an editable result
+## Make It: one prompt, four consent rungs
 
-Use Autopilot when you want the app to carry a bounded, supported editing task from one initial
+Every run starts from the same goal field. What you supply beside the goal declares the run's
+**proof rule** — the consent rung its task grant is minted under — before anything runs:
+
+| Rung | What you do at intake | Proof rule | What witnesses each edit |
+| --- | --- | --- | --- |
+| Task | State the goal and press **Make It** with the pace at **Don't stop** | `task` | A per-call exact-call proof; the run works on a new editable copy |
+| Watch | Set the pace to **Review each edit** | `each-mutation` | You approve an exact preview of every edit on the open document |
+| Region | Press **Mark a region**, then mark or accept a region | `marked-region` | A one-use mask capability minted by your marking, plus a byte-exact outside-the-mask check |
+| Steps | Press **Steps**, then paste or load a procedure | `checked-local` | A one-use activation minted by an exact local preview of the step list |
+
+A rung narrows what the model can reach; it never widens it. The model cannot reach the region or
+steps rungs at all — only your gesture, at intake or inside a pause, can. The rule is fixed when the
+grant is minted and travels with the run to its terminal result. The run's status block is titled
+**Autopilot**; that word names the task rung's status and outcome messages, not a separate workflow.
+
+### The pace
+
+**Pace** sits beside the goal field with two positions, **Don't stop** and **Review each edit**.
+It is a session-only intake control, not a trust setting: it is never written to the tighten-only
+trust memory and never changes the Session Review Policy dial. Under **Review each edit** the dial's
+current mode governs, verbatim, and the disclosure's output line reads "Each edit is applied to
+“*name*” itself, after you approve an exact preview of it."
+
+### Mark and Steps
+
+Two buttons under the goal field open a reviewed moment — a **pause** — before the run starts.
+**Mark a region** opens the region pause, the
+[Local Region Treatment](ai-and-automation.md#mark-regions-locally--local-region-treatment) lane
+hosted inside this run; once a region is marked the button reads **Region marked — change it** and
+the run will be minted `marked-region`. **Steps** opens the steps pause, where you paste or load a
+procedure exactly as [Reviewed procedures](reviewed-procedures.md) describes; a step list admitted
+there declares `checked-local`, and **Close Steps** returns you to the intake. A pause spends no
+turn, provider request, observation, or edit attempt, and it mints its own one-use capability beside
+the grant rather than widening the grant.
+
+### Start a task
+
+Use the task rung when you want the app to carry a bounded, supported editing task from one initial
 request to an editable result. It is useful for an outcome such as “Make this feel like a warm
 evening portrait” when you are comfortable with the selected model choosing conservative,
 schema-valid values and compatible observed targets. It is not a way to grant unrestricted access
 to the editor or your device.
 
-### Start one task
-
-1. Open **Ask** and choose **Advanced Details ▸ End Ask & Open Autopilot**.
-2. Enter the complete task in the Autopilot prompt. This is the only task wording it uses; it does
-   not pause for routine clarification questions.
-3. Read the inline disclosure, then choose **Make It**.
+1. Open **Ask** and choose **Advanced Details ▸ End Ask & Open Agent Run**.
+2. Enter the complete task in the goal field and leave the pace at **Don't stop**. This is the only
+   task wording the run uses; it does not pause for routine clarification questions.
+3. Read the inline disclosure, **What this authorizes**, then choose **Make It**.
 
 Before **Make It**, the disclosure names the source document or new canvas, selected route,
 provider and exact model. For a provider route, it also says that the submitted prompt,
 provider-safe document metadata, and bounded current/result previews are shared with that named
 recipient, and that provider charges may apply. The disclosure is part of the action: choosing a
-provider, entering a key, or opening Autopilot does not start a task.
+provider, entering a key, or opening Agent Run does not start a task.
 
-If no Autopilot provider is available, the intake says **None configured**. **Configure Model**
-opens the ordinary reviewed Agent Run settings; it does not start or continue an Autopilot task.
-Use the Autopilot header button to return to the one-prompt setup after configuring a route. When a
-human-selected provider route is available, its route label keeps the exact model visible rather
-than reducing it to a generic provider name.
+When the intake cannot start a run, one line under **Make It** says why — the first that applies,
+in this order: "Finishing the previous task…", "Local automation is not ready yet.", "Operation
+policy is unavailable. Reopen Agent Run and try again.", "The editable-output service is not ready
+yet.", and "Choose a configured model before starting Autopilot." With no provider the disclosure's
+model line reads **None configured**, and **Configure Model** moves you to the **Run source** seat
+in the same workspace; it does not start or continue a task. When a human-selected provider route
+is available, its route label keeps the exact model visible rather than reducing it to a generic
+provider name.
 
 The configured route and original source selected at **Make It** stay fixed until the task reaches
 its terminal result. Autopilot never adopts a later route setting, model, recipient, or source tab
@@ -142,7 +184,7 @@ ordinary 1600 × 1000 transparent canvas. The output has no source file handle, 
 Library link, project link, or Cloud backup destination.
 
 There is no **Prepare Exact Preview**, proposal approval, review-continuation, or final **Keep**
-step in this posture. The visible **Stop** control remains available throughout. Autopilot runs its
+step under the task rung. The visible **Stop** control remains available throughout. Autopilot runs its
 own fresh checks between supported steps and leaves the output available for ordinary manual edits
 and Undo when it settles.
 
@@ -196,7 +238,7 @@ Autopilot reports one factual outcome:
 | Unsupported | The requested work is outside the typed task boundary or the selected route cannot perform it. **Edit Request** retains the original prompt so you can revise it. |
 | Stopped | You stopped the task. An output remains only if it had already been safely created or committed. **Edit Request** retains the original prompt. |
 | Budget reached | A fixed allowance was spent; Autopilot does not continue, reset counters, or ask for a second approval. **Edit Request** retains the original prompt. |
-| Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. **Agent Run** in the header returns you to the reviewed workspace. |
+| Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. **View Output** is the only offer when an output was retained; with none, **Edit Request** retains the original prompt. |
 | Failed | A local or configured-route failure ended the task. It does not fall back to another provider or request credentials mid-run. **Edit Request** retains the original prompt. |
 
 If a task settles while native output publication is still resolving, its counts-only history waits
@@ -256,22 +298,21 @@ Above the regions sit three things that belong to the whole surface:
   it can be misleading. Check the **Run source** and recipient-labelled consent card; see
   [the current copy limitation](#google-gemini-transfer-details).
 
-### The two mode tabs
+### Pace, Mark, and Steps
 
-Below that is a tab pair, **Interactive Run** and **Reviewed Procedure**. Everything in this
-chapter describes the first tab. The tab names the mode, not a vendor: in the shipped keyless build
-an Interactive Run is planned entirely on-device by the local planner, and where a Gemini companion
-is configured the same mode runs against it. The **Run source** disclosure tells you which source is
-active. **Reviewed Procedure** is a separate workflow for human-imported `agent-procedure-v1`,
-`agent-procedure-v2`, or `agent-procedure-v3` JSON, and the two are mutually exclusive — whichever
-holds the shared execution lease disables the other, with the explanation "The other automation mode
-is unavailable while the current action holds the shared execution lease."
+Below that sit the intake's own controls: the **Pace** choice (**Don't stop** / **Review each
+edit**) and the **Mark a region** and **Steps** buttons, described under
+[Make It](#make-it-one-prompt-four-consent-rungs). Nothing here is a vendor choice: in the shipped
+keyless build a run is planned entirely on-device by the local planner, and where a Gemini
+companion is configured the same intake runs against it. The **Run source** disclosure tells you
+which source is active. A human-imported `agent-procedure-v1`, `agent-procedure-v2`, or
+`agent-procedure-v3` JSON enters through **Steps**, not through a workflow of its own.
 
-Picking a tab also picks an authority profile, and does it for you: **Interactive Run** selects
-**Interactive S**, **Reviewed Procedure** selects **Procedure M**, and the Reviewed Procedure
-workspace appears only under Procedure M. That switch is a profile change like any other, so it
-revokes any exact preview and consent you had ("You changed the profile, so the earlier preview and
-consent no longer apply."), and it is refused outright while a run or a procedure holds the lease.
+Only one automation holds the shared execution lease at a time: while a run, a pause, or an exact
+recovery holds it, the intake controls are locked until it finishes or is stopped. The authority
+profile is not picked here — it follows the rung declared at intake (see
+[Automation Authority](#automation-authority)) — so changing the pace, marking a region, or
+admitting a step list is part of stating the goal, not a mode switch.
 
 ---
 
@@ -656,7 +697,11 @@ the active authority profile and a live turn count).
 
 ### Automation Authority
 
-Three profiles, presented as a pressed-button group:
+Three profiles. The profile is not chosen here; it follows the rung declared at intake —
+**Interactive S** for a reviewed run (`each-mutation`), **Procedure M** for a step list
+(`checked-local`) — and the disclosure's summary reports which one is active. The task rung's
+allowance is the fixed limits table under [Make It](#fixed-limits-and-copy-admission), not a
+profile's meters:
 
 | Profile | Detail, as rendered |
 | --- | --- |
@@ -664,8 +709,8 @@ Three profiles, presented as a pressed-button group:
 | **Procedure M** | "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits" |
 | **Project L** | "Durable Batch Treatment · route to Jobs · no interactive mutation" |
 
-Everything in this chapter's Ask/Watch/Decide flow is **Interactive S**. Choosing **Project L**
-replaces the run surface with a notice: "Project L is a durable Jobs route. Interactive Gemini and
+Everything in this chapter's Ask/Watch/Decide flow is **Interactive S**. Under **Project L**, the
+durable Jobs route, the run surface is replaced with a notice: "Project L is a durable Jobs route. Interactive Gemini and
 Reviewed Procedure execution are unavailable here. Open Jobs to plan or monitor Batch Treatment."
 
 While a bounded action or exact recovery holds the execution lease, the profiles are frozen:
@@ -688,8 +733,9 @@ Three settings:
 
 - **Review Every Change** — the default. "Interactive S. Review each proposed mutation before the
   run continues."
-- **Review At Milestones** — available only where a verified Procedure M audit projection exists;
-  otherwise it explains why not and offers **Set Up Procedure M…**. Its baseline description is
+- **Review At Milestones** — available only where a verified Procedure M audit projection exists,
+  which means a step list admitted through **Steps**; otherwise it explains why not. Its baseline
+  description is
   "Procedure M only: up to four checked-local mutations between exact reviews."
 - **Review Destructive Only** — permanently disabled here: "Unavailable in this project."
 
@@ -917,8 +963,8 @@ Consent for a segment ends when any of these happens, and a fresh exact preview 
 - You change the run source.
 - You change the Session Review Policy ("You changed the review policy, so the earlier preview and
   consent no longer apply.").
-- You change the authority profile ("You changed the profile, so the earlier preview and consent no
-  longer apply.").
+- You change what the intake declares — the pace, a marked region, or an admitted step list — so
+  the run would be minted under a different rung.
 - You press **Stop**, or the run ends.
 - A fresh visual check is needed and neither a live plan-preview grant nor a live segment-preview
   grant covers it ("Checking the result means sending a fresh picture of the document. Prepare a new
@@ -1202,7 +1248,10 @@ fresh preview and consent to let it try a different approach."
 
 ### Undoing the whole run, or part of it
 
-Two controls sit at the bottom of Decide once a run has proven changes.
+Two controls sit at the bottom of Decide once a run has proven changes — on every run, a **Make
+It** task and a reviewed run alike, because a task's edits land in the same History. The checkpoint
+list and the newest-first **Keep** / **Undo** cards above them render for every run on the same
+terms.
 
 **Undo This Entire Run…** takes two presses. The confirmation names exactly what will happen:
 
@@ -1228,8 +1277,8 @@ Once a run has a terminal receipt, **Reuse This Run** can produce exact source-o
 JSON through **Copy Procedure JSON** or **Download Procedure JSON**. A fully finished, settled run
 also offers **Save to Skill Library** under a local lineage name you choose. Saving creates the next
 immutable device-only version and does not bind, preview, import, or run it. A separate **Review
-Saved Skill** gesture opens the verified durable source in Reviewed Procedure with empty role
-bindings; schedule acknowledgement, an exact preview, activation, and review are required again.
+Saved Skill** gesture opens the verified durable source in the steps pause of this workspace's
+intake, with empty role bindings; schedule acknowledgement, an exact preview, activation, and review are required again.
 Proven partial runs keep the portable JSON actions but cannot enter the Skill Library through this
 card. See [Reviewed Procedures](reviewed-procedures.md#how-do-i-record-a-procedure-from-a-run) for
 the source and refusal boundaries.
@@ -1263,16 +1312,20 @@ tag (ADR 0030).
 
 ### When a goal needs a region
 
-Some goals are recognised as spatial and are routed to a human-only workflow *before* any provider
-dispatch. Decide shows **Continue in Local Region Review**:
+Some goals are recognised as spatial. Such a goal never reaches a provider: the run **pauses in
+place** into the region pause — the same
+[Local Region Treatment](ai-and-automation.md#mark-regions-locally--local-region-treatment) lane
+that **Mark a region** opens before a run — and the workspace reports the run as paused while it
+is open. The pause states its authority plainly:
 
 > Region processing stays local. This workflow starts with no mask, treatment, approval, or
 > execution authority from Gemini.
 
-You pick a local project to capture the current editor state into, then **Capture & Open Local
-Review** (or **Create Project, Capture Current Snapshot & Open Local Review**). Agent Run may
-suggest an outline, but you redraw or explicitly accept it: "You mark the regions and choose the
-treatment — Agent Run does not."
+Agent Run may suggest an outline, but you redraw or explicitly accept it: "You mark the regions and
+choose the treatment — Agent Run does not." **Return to This Run** settles the pause and resumes
+the run; cancelling it returns you to the run with nothing settled. Either way the run's identity,
+counters, and grant survive: the pause spends no turn, provider request, observation, or edit
+attempt, and it narrows the grant rather than widening it.
 
 ---
 
@@ -1638,8 +1691,8 @@ unchanged and the same remedy: prepare a new exact preview.
   declaration for your review; it cannot encode, mint export authority, request a download, or choose
   a destination. Removing that request reports "You turned down the export request. Nothing was
   prepared and nothing was downloaded."
-- **No spatial authority.** Recognised region goals go to Local Region Review, where you mark the
-  regions and choose the treatment.
+- **No spatial authority.** Recognised region goals pause the run in place into the region pause,
+  where you mark the regions and choose the treatment.
 - **Colour and geometry limits.** Agent Run may choose only foreground, background, or last-picked
   for Color Range, or derive a selection from the observed active layer's bounds or text outline. No
   RGB value, pixel sample, coordinate, or region crosses the boundary.

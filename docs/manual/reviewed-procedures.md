@@ -22,7 +22,9 @@ The authoritative design records are
 
 ## Where reviewed procedures live
 
-Reviewed Procedure is a tab inside the **Agent Run** workspace.
+A reviewed procedure is the **Steps** rung of the one **Agent Run** intake. It has no workspace,
+tab, or authority profile of its own: you open the steps **pause** from the intake, admit a
+procedure there, and the run is minted under the `checked-local` proof rule ([ADR 0088](../adr/0088-one-agent-surface.md)).
 
 **To reach Agent Run**, first open Ask with any of:
 
@@ -33,48 +35,42 @@ Reviewed Procedure is a tab inside the **Agent Run** workspace.
   still matches it. The command is `editor.window.agent-run`, in the **Window**
   group.
 
-Then, in Ask, open **Advanced Details** and choose **End Ask & Open Agent Run**.
+Then, in Ask, open **Advanced Details** and choose **End Ask & Open Agent Run** — the one door.
 
 Agent Run has its own full-height workspace. Opening it does **not** switch you to
 the Pro workspace, and closing it does not switch you back — Essentials stays
 Essentials. (The separate **Automation** panel, with recipes and Jobs, genuinely
 is Pro-only; its menu entries say "in Pro Workspace" before you pick them.)
 
-**To reach the procedure surface** inside Agent Run, use the two-tab control
-labelled *Agent automation mode* near the top of the workspace and choose
-**Reviewed Procedure**. The other tab is **Interactive Run**. Arrow keys, `Home`, and
-`End` move between the two tabs.
+**To reach the procedure surface** inside Agent Run, press **Steps** under the goal field. The
+steps pause renders the import and admission surface described in this chapter in place, above
+the intake; **Run Settings & Privacy** and the **Ledger** drawer's run history remain available
+below. Everything from import to the runner's terminal proof happens inside the pause, and the
+pause settles the run only on that proof — never on a button. **Close Steps** is the pause's one
+host control.
 
-Two other routes select the same tab for you:
+Admitting a step list is what declares the rung. The intake then reports **Procedure M** under
+**Automation Authority** ("Runs locally · up to 16 edits · review after every edit by default;
+separately approved checked-local spans may include up to four edits"), and the Session Review
+Policy's **Review At Milestones** becomes available only where that admitted procedure carries a
+verified schedule; with no admitted procedure the dial explains why milestone review is
+unavailable.
 
-- **Run Settings & Privacy ▸ Automation Authority ▸ Procedure M**. Choosing this
-  authority profile switches the workspace to the Reviewed Procedure tab. Its
-  description reads: "Runs locally · up to 16 edits · review after every edit by
-  default; separately approved checked-local spans may include up to four edits".
-- The Session Review Trust Dial's **Set Up Procedure M…** button, which sits
-  under **Review At Milestones** for as long as no milestone schedule is
-  available. Choosing the **Review At Milestones** radio while no schedule
-  exists does the same thing: the dial reports why milestone review is
-  unavailable and sends you to the Reviewed Procedure tab.
-
-The Reviewed Procedure workspace renders above the **Ask / Watch / Decide**
-regions, which belong to the Interactive Run tab. While you are on the Reviewed
-Procedure tab those three regions are not shown; **Run Settings & Privacy** and
-the **Ledger** drawer's run history remain available below.
+A saved skill reaches the same pause: **Review Saved Skill** on a settled run's card and **Load
+for Fresh Reviewed Procedure** in the Skill Library each hand it an opaque, one-use locator.
 
 ### Only one automation can run at a time
 
-Interactive Run and Reviewed Procedure share a single synchronous execution lease.
-While one holds it the other tab is disabled, with the explanation: "The other
-automation mode is unavailable while the current action holds the shared
-execution lease." If you try to start a procedure while the other side holds the
-lease you get: **"Another reviewed automation run is active."**
+Every run and every pause shares a single synchronous execution lease. While a run holds it the
+steps pause cannot start a procedure, and while a procedure holds it the intake is locked until
+the procedure finishes or is stopped. If you try to start a procedure while a run holds the lease
+you get: **"Another reviewed automation run is active."**
 
 ## Availability
 
 | Thing | Where it works |
 | --- | --- |
-| The Agent Run workspace, including Reviewed Procedure | Any build, including a hosted static build. It is lazily fetched when you open it. It can be compiled out with `GIMPSHOP_AGENT_RUNS=0`. |
+| The Agent Run workspace, including the steps pause | Any build, including a hosted static build. It is lazily fetched when you open it. It can be compiled out with `GIMPSHOP_AGENT_RUNS=0`. |
 | Provider/companion requests (Gemini) | Local `vite serve` only, and only with `GIMPSHOP_LOCAL_AI=1`. Reviewed procedures never use this path in any build. |
 | Procedure execution | Requires the browser's Web Locks API in a secure context. Without it every run control is disabled and the workspace says: "Execution is unavailable until the editor enables local automation." |
 | Persistence of a run | None. Procedure state is in-tab only and does not survive a reload. |
@@ -84,7 +80,7 @@ Note that earlier revisions of `docs/CAPABILITY_MATRIX.md` (and the retired mono
 described Reviewed Procedure as local-development only. That predates
 [ADR 0024](../adr/0024-keyless-agent-run-ships.md), which ships the Agent Run UI
 in production builds. Reviewed Procedures remain provider-free in every artifact; the companion,
-hosted, and `agentic` BYO-key sources belong only to Interactive Run. The authority boundaries those
+hosted, and `agentic` BYO-key sources belong only to the task and reviewed-run rungs. The authority boundaries those
 documents describe are unchanged.
 
 Every reviewed procedure surface states its own limits in the UI:
@@ -126,7 +122,7 @@ run one step → review → continue**.
 
 ### 1. Import
 
-On the Reviewed Procedure tab, either:
+In the steps pause, either:
 
 - Paste JSON into the **Reviewed procedure JSON** field (its placeholder reads
   *Paste reviewed procedure JSON*) and choose **Review Imported Procedure**; or
@@ -466,7 +462,7 @@ bind a target, prepare a preview, or run anything.
 
 After a successful save, the exact name and version appear beside a separate
 **Review Saved Skill** button. That gesture sends only an opaque, one-use local
-locator to the always-mounted Reviewed Procedure workspace. The destination
+locator to the steps pause. The destination
 reloads the durable row, verifies its digest, and admits the source from scratch.
 It starts with empty role bindings and still requires any schedule
 acknowledgement, an exact preview, one-use activation, and human review.
@@ -506,12 +502,12 @@ Revise, a document change, a checked Undo, or recovery hydration.
 
 ## The Procedure Skill Library
 
-The **Procedure Skill Library** panel sits at the bottom of the Reviewed
-Procedure tab. It stores **V3 sources only**, in local IndexedDB. Its standing
+The **Procedure Skill Library** panel sits at the bottom of the steps pause.
+It stores **V3 sources only**, in local IndexedDB. Its standing
 description: "Versioned local V3 sources with bounded scalar parameters. No
 cloud, Jobs, provider, binding, preview, or execution authority is saved."
 
-The panel is present in every state of the tab — the import screen and all three
+The panel is present in every state of the pause — the import screen and all three
 admitted formats. Only the **save** half depends on the format: with a V3
 procedure admitted you get the slug field and **Save New Version**; on the import
 screen or with a V1 or V2 procedure admitted you get only the loader, above the
@@ -572,9 +568,9 @@ its roles, an image, a preview, document identity, binding, consent, or authorit
 static build says so in its place: "Offline/static build: local scalar editing
 and fresh review are available; Local Companion suggestions are not included.")
 Then the button **Load for Fresh Reviewed Procedure** issues a one-use, opaque, in-page
-handoff to the Reviewed Procedure tab. Only an opaque locator crosses that
+handoff to the steps pause. Only an opaque locator crosses that
 boundary — no procedure source, review state, role binding, preview, lease, or
-authority. The receiving tab reloads the stored row, rechecks its digest, and
+authority. The receiving pause reloads the stored row, rechecks its digest, and
 re-admits from scratch.
 
 If it fails: "The selected local procedure skill is missing, stale, invalid, or
@@ -618,14 +614,14 @@ can be captured for the same document object and revision.
 ### Detached-run recovery
 
 If a procedure run is left in an unresolved state, Agent Run shows a banner above
-both tabs:
+the intake:
 
 > **A previous Reviewed Procedure run needs exact recovery.**
 > Further Gemini and Procedure acquisition is blocked. Revert the exact native
 > History span, or inspect History if recovery becomes quarantined.
 
-with a **Revert Exact Native Edit** button. While this notice is up, neither
-automation mode can acquire the execution lease.
+with a **Revert Exact Native Edit** button. While this notice is up, nothing
+can acquire the execution lease.
 
 If the History witness drifted or a revert only partially applied, recovery is
 quarantined rather than retried:
@@ -646,10 +642,10 @@ These are the real failure states, with the app's own wording.
 automation execution gate needs the Web Locks API in a secure context. This is a
 browser/context limitation, not a setting inside the app.
 
-**The other tab is disabled.**
-"The other automation mode is unavailable while the current action holds the
-shared execution lease." Finish or stop the active side first. Attempting to
-start anyway gives "Another reviewed automation run is active."
+**The intake or the pause is locked.**
+Only one automation holds the shared execution lease at a time. Finish or stop
+the active one first. Attempting to start anyway gives "Another reviewed
+automation run is active."
 
 **Import is rejected.**
 "Procedure import was rejected: *code*." A `mutation-budget-exceeded` code means
@@ -721,7 +717,7 @@ an imported procedure, in any format, in any build:
 - Spatial authority of any kind: a procedure cannot select a region, name a
   coordinate, author a mask, choose a regional treatment, or execute a pixel
   operation. Those go through the human-owned **Local Region Treatment**
-  workflow instead.
+  lane — the same intake's region pause — instead.
 - Supplying its own layer handle. Opaque active-layer handles (V1) are resolved
   from a fresh local observation at each eligible step; role handles (V2/V3) are
   derived privately inside the closed mutation operation and are never handed to
@@ -742,7 +738,7 @@ mounted only while it is open. The bindings act on Agent Run's own controls:
 approving, `Alt+F` move focus to the reject-with-feedback field, `Alt+P` prepare
 or refresh the exact local preview, `Alt+S` stop the active run, and `Esc`
 return from an open **Compare Options** sheet. **There are no
-dedicated shortcuts for the Reviewed Procedure controls** — use `Tab` and
+dedicated shortcuts for the controls inside the steps pause** — use `Tab` and
 `Enter`. Every procedure control is a real button, checkbox, or select with a
 44-pixel minimum target, and the status lines are live regions that announce
 their own changes.

@@ -44,11 +44,11 @@ for current work. The tables below identify each document's purpose and audience
   [manual/ai-and-automation.md](manual/ai-and-automation.md).
 - To **describe a change in plain words and review the draft before keeping it**, read
   [manual/ask.md](manual/ask.md).
-- To use the **Ask / Watch / Decide Agent Run workspace**, read
-  [manual/agent-run.md](manual/agent-run.md).
+- To use the **Agent Run intake and its four consent rungs** — Make It, the pace, Mark, Steps —
+  read [manual/agent-run.md](manual/agent-run.md).
 
-The neighboring recipe and reviewed-procedure workflows have their own manual chapters:
-[manual/automation-recipes.md](manual/automation-recipes.md) and
+The recipe workflow has its own manual chapter, [manual/automation-recipes.md](manual/automation-recipes.md);
+the steps rung's import, binding, and review contract is
 [manual/reviewed-procedures.md](manual/reviewed-procedures.md).
 
 ## Which hosting document do I read?
