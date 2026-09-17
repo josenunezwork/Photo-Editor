@@ -81,17 +81,57 @@ export const STEPS_INTAKE_FIXTURES: ReadonlyArray<
 ]);
 
 /**
- * Admit one stored file exactly as `ReviewedProcedureWorkspace` does — unwrap
- * an envelope first and hand its `procedure` plus its `sourceDigest` to the
- * unchanged closed dispatcher — and reduce the answer to a comparable verdict.
+ * OAS M4 item 8(b) — the import fence, ON the replay path.
+ *
+ * M3's audit found the replay reproduced the shell's admission order but began
+ * one step too late: the shell refuses anything over 262,144 bytes BEFORE it
+ * unwraps or dispatches, and the replay never asked. So a fence change could
+ * not go red here, and a file the product refuses could still be "admitted" by
+ * the receipt that exists to say what the product does with stored files.
+ *
+ * The bound is the shell's own, pinned to the shell's source by
+ * `stepsIntakeReplay.test.ts` so raising it there without raising it here is a
+ * red test rather than a silent divergence.
+ */
+export const STEPS_INTAKE_MAX_IMPORT_BYTES_V1 = 262_144;
+
+/** A stored file the fence refuses: one byte over, and valid JSON otherwise. */
+export function stepsIntakeOverFenceFixtureV1(): string {
+  const padded = {
+    ...(JSON.parse(STEPS_INTAKE_FIXTURE_V3) as Record<string, unknown>),
+    title: 'V'.repeat(STEPS_INTAKE_MAX_IMPORT_BYTES_V1),
+  };
+  const json = JSON.stringify(padded);
+  /* c8 ignore next */
+  if (new TextEncoder().encode(json).byteLength <= STEPS_INTAKE_MAX_IMPORT_BYTES_V1)
+    throw new Error('the over-fence fixture no longer exceeds the fence');
+  return json;
+}
+
+/** The verdict for a file the fence refused, distinct from every admission. */
+export const STEPS_INTAKE_OVER_FENCE_VERDICT_V1 = Object.freeze({
+  status: 'refused',
+  code: 'import-limit-exceeded',
+});
+
+/**
+ * Admit one stored file exactly as `ReviewedProcedureWorkspace` does — refuse
+ * it outright when it is over the import fence, otherwise unwrap an envelope
+ * first and hand its `procedure` plus its `sourceDigest` to the unchanged
+ * closed dispatcher — and reduce the answer to a comparable verdict.
  *
  * This is the shell's admission order expressed as a value so it can be
  * replayed. The shell itself is not re-implemented: both the intake route and
  * the tab render the same `ReviewedProcedureWorkspace` module (proved by
  * `StepsPauseWorkspace.identity.test.ts`), so there is exactly one admission
- * path in production and this reproduces its two steps.
+ * path in production and this reproduces its three steps.
  */
 export async function stepsIntakeVerdictV1(json: string): Promise<string> {
+  if (
+    new TextEncoder().encode(json).byteLength >
+    STEPS_INTAKE_MAX_IMPORT_BYTES_V1
+  )
+    return sha256Text(JSON.stringify(STEPS_INTAKE_OVER_FENCE_VERDICT_V1));
   let admissionInput: unknown = json;
   let expectedDigest: string | undefined;
   try {

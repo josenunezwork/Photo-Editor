@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { admitAgentProcedureVersionedWorkspacePolicy } from '@/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy';
+import { sha256Text } from '@/lib/automation/core/index';
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,
@@ -12,6 +14,8 @@ import {
 import {
   STEPS_INTAKE_FIXTURES,
   STEPS_INTAKE_FIXTURE_V3,
+  STEPS_INTAKE_MAX_IMPORT_BYTES_V1,
+  stepsIntakeOverFenceFixtureV1,
   stepsIntakeVerdictV1,
 } from './stepsIntakeFixtures';
 
@@ -103,6 +107,65 @@ describe('the four-format fixture replay (ADR 0088 § Receipt)', () => {
     // And it is a real admission, not a refusal dressed as a stable digest.
     expect(verdict).not.toBe(await stepsIntakeVerdictV1('not a procedure'));
     expect(recording.canonicalJson).toContain('"agent-procedure-v3"');
+  });
+
+  it('refuses a stored file the product would refuse, at the product’s bound', async () => {
+    /*
+     * OAS M4 item 8(b), from M3's audit carry-forward. The replay reproduced
+     * the shell's admission order but began one step too late: the shell
+     * refuses anything over its import fence BEFORE it unwraps or dispatches,
+     * and the replay never asked. A receipt that exists to say what the
+     * product does with stored files has to include the answer "it refuses
+     * this one".
+     *
+     * The bound is pinned to the shell's own source, as code with its comments
+     * blanked, so raising it there without raising it here goes red rather
+     * than diverging in silence. `toContain` on a literal is deliberate: a
+     * `toBe` on a number recomputed from the same constant could not tell an
+     * import from a re-typed literal, which is the mistake M1 found with a
+     * mutation that stayed green.
+     */
+    const shell = source(
+      'src/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace.tsx',
+    )
+      .replace(/\/\*[\s\S]*?\*\//gu, ' ')
+      .replace(/(^|[^:])\/\/.*$/gmu, '$1');
+    expect(shell).toContain(
+      `const MAX_IMPORT_BYTES = ${STEPS_INTAKE_MAX_IMPORT_BYTES_V1.toLocaleString('en-US').replace(/,/gu, '_')};`,
+    );
+    const overFence = stepsIntakeOverFenceFixtureV1();
+    const refused = await stepsIntakeVerdictV1(overFence);
+    // A refusal, and not any admission: distinct from all four stored formats.
+    for (const fixture of STEPS_INTAKE_FIXTURES)
+      expect(refused).not.toBe(await stepsIntakeVerdictV1(fixture.json));
+    /*
+      The fence runs BEFORE the dispatcher, and says so. Handing the same bytes
+      straight to `admitAgentProcedureVersionedWorkspacePolicy` gets a
+      different answer — the dispatcher has its own reason for refusing a file
+      this large, and it is not the product's reason. A replay that skipped the
+      fence would return the dispatcher's verdict here, so this is the
+      assertion that fails when the fence leaves the replay path.
+    */
+    const dispatcherOnly = await admitAgentProcedureVersionedWorkspacePolicy(
+      overFence,
+      undefined,
+    );
+    expect(dispatcherOnly.status).not.toBe('admitted');
+    expect(refused).not.toBe(
+      await sha256Text(
+        JSON.stringify({
+          status: dispatcherOnly.status,
+          code: 'code' in dispatcherOnly ? dispatcherOnly.code : undefined,
+        }),
+      ),
+    );
+    // And the same file one byte under the fence is admitted, so the refusal
+    // is the FENCE's doing and not the fixture's shape.
+    const underFence = JSON.stringify({
+      ...(JSON.parse(STEPS_INTAKE_FIXTURE_V3) as Record<string, unknown>),
+      title: 'V',
+    });
+    expect(await stepsIntakeVerdictV1(underFence)).not.toBe(refused);
   });
 
   it('is sensitive to one byte of one stored fixture', async () => {
