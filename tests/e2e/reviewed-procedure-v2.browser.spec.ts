@@ -119,7 +119,10 @@ async function openProcedureV2(
   // modal sheet below that — and `_options.narrow` stays inert: the caller's
   // viewport, not this helper, selects the presentation.
   const workspace = await openLegacyAgentRunWorkspace(page);
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  // OAS M4c (ADR 0088, ruling 5c): the Procedure tab is gone; a step list is
+  // opened from the prompt, on the same admission shell the tab mounted.
+  await workspace.locator('[data-agent-intake-affordance="steps"]').click();
+  await expect(workspace.getByTestId('agent-run-steps-pause')).toBeVisible();
   const procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await expect(procedure).toBeVisible();
   await procedure.getByRole('textbox', { name: 'Reviewed procedure JSON' }).fill(procedureV2Json());
@@ -187,9 +190,8 @@ test('V2 binds duplicate local layer roles explicitly and remains provider-free 
   await reference.selectOption('candidate-4');
   await expect(confirm).toBeEnabled();
 
-  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-  await workspace.getByRole('tab', { name: 'Interactive Run' }).click();
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  // OAS M4c (ruling 5c): there is no tab to switch away from and back; the
+  // steps host stays mounted on the one surface, so the bindings simply hold.
   await expect(source).toHaveValue('candidate-1');
   await expect(reference).toHaveValue('candidate-4');
   await confirm.click();

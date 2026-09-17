@@ -53,7 +53,10 @@ async function openReviewedProcedure(page: Page): Promise<MountedProcedureSessio
   // that entry Ask. The specialized legacy workspace is reached from Ask's
   // `Advanced Details` disclosure through its explicit exit.
   const workspace = await openLegacyAgentRunWorkspace(page);
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  // OAS M4c (ADR 0088, ruling 5c): the Procedure tab is gone; a step list is
+  // opened from the prompt, on the same admission shell the tab mounted.
+  await workspace.locator('[data-agent-intake-affordance="steps"]').click();
+  await expect(workspace.getByTestId('agent-run-steps-pause')).toBeVisible();
   const procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await procedure.getByRole('textbox', { name: 'Reviewed procedure JSON' }).fill(JSON.stringify({
     version: 'agent-procedure-v3', title: 'Mounted visibility proof', policy: { review: 'after-every-mutation', assertionFailure: 'stop-for-review' },
