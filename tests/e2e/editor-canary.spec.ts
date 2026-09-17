@@ -391,7 +391,7 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
     if (!preview) throw new Error('The inline text layout preview is missing.');
     return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() };
   });
-  await editor.press('Meta+A');
+  await editor.press('ControlOrMeta+A');
   const selected = await editor.evaluate((node) => ({
     start: (node as HTMLTextAreaElement).selectionStart,
     end: (node as HTMLTextAreaElement).selectionEnd,
@@ -404,7 +404,7 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   await editor.press('ArrowRight');
   await expect(page.locator('[data-inline-text-caret="true"]')).toBeVisible();
   const collapsedCaret = await page.locator('[data-inline-text-caret="true"]').boundingBox();
-  await editor.press('Meta+A');
+  await editor.press('ControlOrMeta+A');
   const draft = 'A substantially longer live draft that must auto-fit inside this exact bounded title box';
   await page.keyboard.type(draft);
   await expect(editor).toHaveValue(draft);

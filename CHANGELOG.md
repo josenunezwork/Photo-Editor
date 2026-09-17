@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Carry-forwards and the pause receipts (2026-09-16)
 
+- The Linux browser canaries no longer fail at the layered-sample open: `openLayeredSample` waits under a named 60 s ceiling sized for the runner's two-core SwiftShader WebGL2 with its assertions unchanged, the inline-text canary uses the portable select-all chord, and `docs/agents/e2e-discipline.md` records the runner's capabilities and the `ControlOrMeta` rule.
 - Added browser proof that a cancelled region pause and a steps pause spend none of an Autopilot run's budget: the settlement row's turns, provider requests, mutation attempts and proven successes are unchanged by either pause, and the companion route receives zero turn requests while a step list is reviewed (`tests/e2e/autopilot-pauses.agent-run.browser.spec.ts`).
 - The capacity harness (`supabase/tests/concurrent_capacity.mjs`) accepts an IPv6-only local stack: `[::1]`, the form a parsed URL presents, is in the local-host allowlist.
 - `docs/GLOSSARY.md` § Mechanical vocabulary defines Fuse and Burndown.
