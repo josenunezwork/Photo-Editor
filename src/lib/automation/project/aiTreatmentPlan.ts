@@ -11,6 +11,7 @@ import {
   type LookPresetSnapshotV1,
 } from './lookPresetSnapshots';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export const AI_TREATMENT_PLAN_ARTIFACT_KIND = 'gimpshop-ai-treatment-plan' as const;
 /** v2 expands the immutable treatment grammar to witnessed text/canvas mutations. */
@@ -317,14 +318,6 @@ function canonicalJson(value: unknown): string {
 }
 
 /** Browser-safe deterministic (non-cryptographic) FNV-1a fingerprint. */
-function fnv1a64(value: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= BigInt(value.charCodeAt(index));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
-}
 
 function fingerprintPayload(artifact: AiTreatmentPlanArtifactUnsigned): Record<string, unknown> {
   return {

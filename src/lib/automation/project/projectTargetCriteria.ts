@@ -8,6 +8,7 @@
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export const PROJECT_TARGET_CRITERIA_V1_MAX_PREDICATES = 12;
 /** Maximum number of resolved/frozen targets. A project may contain more local documents. */
@@ -399,15 +400,6 @@ export function canonicalProjectTargetCriteriaV1Json(value: unknown): string {
     predicates: criteria.predicates,
     take: criteria.take,
   });
-}
-
-function fnv1a64(source: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < source.length; index += 1) {
-    hash ^= BigInt(source.charCodeAt(index));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
 }
 
 /** Deterministic correlation aid only; it is not authority, approval, or authentication. */

@@ -2,6 +2,7 @@ import { assertLookPresetSnapshotCoverage, type LookPresetSnapshotV1 } from './l
 import { type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export const PROJECT_INTENT_PLAN_V1_KIND = 'gimpshop-project-intent-plan' as const;
 export const PROJECT_INTENT_PLAN_V1_VERSION = 1 as const;
@@ -471,12 +472,6 @@ function canonicalJson(value: unknown): string {
 
 function encodedCanonicalBytes(value: unknown): number {
   return new TextEncoder().encode(canonicalJson(value)).byteLength;
-}
-
-function fnv1a64(source: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < source.length; index += 1) { hash ^= BigInt(source.charCodeAt(index)); hash = BigInt.asUintN(64, hash * 0x100000001b3n); }
-  return hash.toString(16).padStart(16, '0');
 }
 
 function unsignedPlan(plan: Omit<ProjectIntentPlanV1, 'planFingerprint'>): Omit<ProjectIntentPlanV1, 'planFingerprint'> { return plan; }

@@ -6,6 +6,7 @@ import {
 import { validateAiTreatmentV3DetachedRecipe } from './aiTreatmentPlan';
 import { assertAutomationMetadataSafe } from './jobs/types';
 import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export const PROJECT_INTENT_TREATMENT_HANDOFF_V1_KIND = 'gimpshop-project-intent-treatment-handoff' as const;
 export const PROJECT_INTENT_TREATMENT_HANDOFF_V1_VERSION = 1 as const;
@@ -57,15 +58,6 @@ function canonicalJson(value: unknown): string {
     return '{' + Object.keys(record).sort().map((key) => JSON.stringify(key) + ':' + canonicalJson(record[key])).join(',') + '}';
   }
   return JSON.stringify(value);
-}
-
-function fnv1a64(value: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= BigInt(value.charCodeAt(index));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
 }
 
 function isCanonicalUtcIso(value: unknown): value is string {
