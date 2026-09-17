@@ -10,6 +10,7 @@ import {
   APPROVED_WASM_ARTIFACTS,
   AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS,
   AGENT_ON_DEMAND_JS_ROOTS,
+  AGENT_SATELLITE_SOURCE_PREFIXES,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
   BOOT_FORBIDDEN_SOURCE_PREFIXES,
   BOOT_GZIP_BUDGET_BYTES,
@@ -44,7 +45,9 @@ import {
   parseStaticImportSpecifiers,
   evaluateWasmBudget,
   findUnmeasuredJavaScriptOutputs,
+  formatAgentSatelliteLines,
   isRawDecoderWasmPath,
+  summarizeAgentSatelliteAttribution,
   type PrecachePolicy,
   type SourcePathPin,
   type WasmBudget,
@@ -239,6 +242,57 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
     ),
   };
 }
+
+describe('summarizeAgentSatelliteAttribution', () => {
+  const [regions, steps] = AGENT_SATELLITE_SOURCE_PREFIXES;
+
+  it('attributes a fixture sourcemap to the right satellite, pro rata by source', () => {
+    const report = cleanReport({
+      onDemandChunkGzipBytes: {
+        'agent-lazy': { 'agentRunWorkspace-abc.js': 1000, 'stepsPause-def.js': 300, 'unmapped-ghi.js': 50 },
+        'agent-learn-lazy': { 'provenance-jkl.js': 200 },
+        'agent-look-lazy': {},
+      },
+      allChunkSources: {
+        // Four sources, one under regions/: a quarter of 1000.
+        'agent-lazy/agentRunWorkspace-abc.js': [
+          'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
+          `${regions}LocalRegionCleanupWorkspace.tsx`,
+          'src/ui/automation/agentRun/hooks/useRegionPause.ts',
+          'node_modules/react/index.js',
+        ],
+        // Every source under steps/: all 300.
+        'agent-lazy/stepsPause-def.js': [
+          `${steps}ReviewedProcedureWorkspace.tsx`,
+          `${steps}ReviewedProcedureWorkspaceV3.tsx`,
+        ],
+        'agent-lazy/unmapped-ghi.js': null,
+        // Half under steps/: 100.
+        'agent-learn-lazy/provenance-jkl.js': [
+          `${steps}ProcedureProvenanceCard.tsx`,
+          'src/lib/automation/procedure/agentProcedureProvenanceV1.ts',
+        ],
+      },
+    });
+    expect(summarizeAgentSatelliteAttribution(report)).toEqual([
+      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 250, [steps]: 300 } },
+      { root: 'agent-learn-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 100 } },
+      { root: 'agent-look-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+    ]);
+    expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([
+      '  agent-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.25 kB, autopilot/steps/ 0.30 kB',
+      '  agent-learn-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.00 kB, autopilot/steps/ 0.10 kB',
+    ]);
+  });
+
+  it('prints no satellite line for a root that holds no satellite bytes', () => {
+    const report = cleanReport({
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'a-abc.js': 400 } },
+      allChunkSources: { 'agent-lazy/a-abc.js': ['src/ui/automation/agentRun/AgentRunWorkspace.tsx'] },
+    });
+    expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([]);
+  });
+});
 
 describe('evaluateBundleBudget', () => {
   it('passes when the entry, boot set, precached, and on-demand sets are under budget', () => {
