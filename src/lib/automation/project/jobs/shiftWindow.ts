@@ -136,12 +136,6 @@ export function endAgentShiftV1(): AgentShiftSnapshotV1 | null {
   return publish({ ...snapshot, state: 'closed', reason: 'operator' });
 }
 
-/** Explicitly restore the ordinary, no-shift queue behavior in this tab. */
-export function clearAgentShiftV1(): void {
-  recordedOutcomes.clear();
-  publish(null);
-}
-
 export function readAgentShiftVerdictV1(now: number): AgentShiftVerdictV1 {
   const current = closeIfNeeded(assertNow(now));
   return current?.state === 'closed'
