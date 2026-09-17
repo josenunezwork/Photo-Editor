@@ -187,6 +187,15 @@ export interface GoalComposerProps {
    */
   readonly paceLocked?: boolean;
   /**
+   * OAS M6 (decision 18) — while an Instant window is live the pace IS the
+   * exit (ADR 0070 decision 6: the exit stays reachable for as long as the
+   * window does), so the lock the live run puts on this composer must not
+   * reach it. With this set, "Don't stop" and "Review each edit" stay live
+   * and only "Review the plan, then run" is inert: arming ADR 0013 mid-run is
+   * the one change a live run may not take.
+   */
+  readonly paceExitOnly?: boolean;
+  /**
    * OAS M6 (root's review, finding 2) — the two intake affordances, Mark a
    * region and Steps, rendered between the prompt and the pace. They are the
    * host's (only the one Agent Run intake has them); the composer owns where
@@ -493,6 +502,7 @@ export function GoalComposer({
   onPaceChange,
   onSubmit,
   pace = AGENT_INTAKE_DEFAULT_PACE_V1,
+  paceExitOnly = false,
   paceLocked = false,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
   readOnly,
@@ -795,7 +805,10 @@ export function GoalComposer({
                 checked={pace === choice.pace}
                 className="focus-ring"
                 data-agent-run-pace={choice.pace}
-                disabled={readOnly || paceLocked}
+                disabled={
+                  paceLocked ||
+                  (paceExitOnly ? choice.pace === 'plan' : readOnly)
+                }
                 name="agent-run-intake-pace"
                 onChange={() => onPaceChange(choice.pace)}
                 type="radio"

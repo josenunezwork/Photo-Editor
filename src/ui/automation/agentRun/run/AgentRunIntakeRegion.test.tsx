@@ -524,6 +524,43 @@ describe('the first screen (OAS M6)', () => {
     }
   });
 
+  /*
+   * OAS M6 (decision 18) / ADR 0070 decision 6 — the pace IS the exit while
+   * an Instant window is live, so the live run's lock must not reach it. The
+   * browser found this (jsdom never gets a window live): every pace radio was
+   * disabled under `goalLocked`, and the exit was one press away from nobody.
+   * "Don't stop" and "Review each edit" stay live; only "Review the plan,
+   * then run" is inert, because arming ADR 0013 mid-run is the one change a
+   * live run may not take.
+   */
+  it('keeps the pace operable as the exit while an Instant window is live, plan excepted', () => {
+    render(
+      <AgentRunCoreContext.Provider value={idleKeylessCore}>
+        <AgentRunIntakeRegion
+          {...intakeProps({
+            draftRunSource: 'local-planner',
+            goal: 'brighten the sky',
+            goalLocked: true,
+            oneIntake: firstScreenIntake({
+              availability: { providerLabel: null, sourceDocumentName: 'Portrait', unavailableReason: null },
+              entry: 'instant-run',
+              instant: { admitting: false, refusal: null, windowLive: true },
+            }),
+            runSourceChoice: 'local-planner',
+            runSourceLive: 'local-planner',
+          })}
+        />
+      </AgentRunCoreContext.Provider>,
+    );
+    const radio = (pace: string) =>
+      window.document.querySelector<HTMLInputElement>(`[data-agent-run-pace="${pace}"]`)!;
+    expect(radio('review').disabled).toBe(false);
+    expect(radio('dont-stop').disabled).toBe(false);
+    expect(radio('plan').disabled).toBe(true);
+    // The goal itself is still locked: only the exit is exempt.
+    expect(window.document.getElementById('agent-run-goal')?.hasAttribute('readonly')).toBe(true);
+  });
+
   it('asks about tempo once, and titles no section "Autopilot"', () => {
     const { container } = renderFirstScreen();
     expect(container.querySelectorAll('[data-testid="agent-run-intake-pace"]')).toHaveLength(1);

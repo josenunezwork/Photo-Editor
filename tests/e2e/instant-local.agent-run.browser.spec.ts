@@ -209,6 +209,14 @@ async function openInstantEligibleAgentRun(page: Page, name: string): Promise<vo
   });
   await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspace(page)).toBeVisible();
+  /*
+    OAS M6 (decision 18). The shared opener takes M4's reviewed pace step
+    (decision 16) because the reviewed specs are the majority; this file
+    exercises the default position, "Don't stop", which on this proven keyless
+    seat IS Instant — so it takes the one step back. A person's click on a
+    radio, nothing a person does not have.
+  */
+  await selectAgentIntakePace(agentRunWorkspace(page), 'dont-stop');
 }
 
 /**
@@ -297,6 +305,14 @@ async function openInstantEligibleRampFixture(page: Page, name: string): Promise
   });
   await openLegacyAgentRunWorkspace(page);
   await expect(agentRunWorkspace(page)).toBeVisible();
+  /*
+    OAS M6 (decision 18). The shared opener takes M4's reviewed pace step
+    (decision 16) because the reviewed specs are the majority; this file
+    exercises the default position, "Don't stop", which on this proven keyless
+    seat IS Instant — so it takes the one step back. A person's click on a
+    radio, nothing a person does not have.
+  */
+  await selectAgentIntakePace(agentRunWorkspace(page), 'dont-stop');
 }
 
 async function runInstantLocalGoal(page: Page, goal: string): Promise<void> {
@@ -694,9 +710,10 @@ test('four keyless edits apply in one window, over one restore point', async ({
   // The window is still the operator's, still exitable, and still Instant.
   await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
   await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
-  ).toBeVisible();
+  // OAS M6 — the always-reachable exit is the pace itself: "Review each
+  // edit" is enabled and one press away for as long as the window is live.
+  await expect(paceRadio(workspace, 'review')).toBeEnabled();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
   browserErrors.assertClean();
 });
 
@@ -730,9 +747,10 @@ test('a hand edit mid-window revokes the window it did not belong to', async ({
   // One witnessed edit, marked, with the window still live around it.
   const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
   await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
-  ).toBeVisible();
+  // OAS M6 — the always-reachable exit is the pace itself: "Review each
+  // edit" is enabled and one press away for as long as the window is live.
+  await expect(paceRadio(workspace, 'review')).toBeEnabled();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
   const beforeHandEdit = await editorFacts(page);
 
   // A hand edit. Nothing about it is the agent's, so nothing marks it.
@@ -816,9 +834,10 @@ test('the window admits four and refuses the fifth', async ({ page }) => {
   // person chose is still theirs, and the exit is still one press away.
   await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
   await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
-  ).toBeVisible();
+  // OAS M6 — the always-reachable exit is the pace itself: "Review each
+  // edit" is enabled and one press away for as long as the window is live.
+  await expect(paceRadio(workspace, 'review')).toBeEnabled();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
 
   /*
     Now take the fallback: consent, and press. The fifth step applies — ADR
@@ -1736,8 +1755,9 @@ test('a history frame carries the readings of its own edit, and no other', async
   // And nothing here reversed, kept, or approved anything: two edits, two undo
   // entries, and the window is still open.
   expect((await editorFacts(page)).undo).toBe(2);
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
-  ).toBeVisible();
+  // OAS M6 — the always-reachable exit is the pace itself: "Review each
+  // edit" is enabled and one press away for as long as the window is live.
+  await expect(paceRadio(workspace, 'review')).toBeEnabled();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
   browserErrors.assertClean();
 });

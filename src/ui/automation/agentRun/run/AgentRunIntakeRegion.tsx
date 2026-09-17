@@ -637,6 +637,7 @@ export function AgentRunIntakeRegion({
         runSource={draftRunSource}
         onPaceChange={oneIntake ? oneIntake.setPace : undefined}
         pace={oneIntake?.pace}
+        paceExitOnly={instant?.windowLive ?? false}
         paceLocked={instant?.admitting ?? false}
         onSubmit={() => {
           /*
