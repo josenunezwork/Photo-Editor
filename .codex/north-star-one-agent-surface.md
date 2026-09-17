@@ -117,6 +117,12 @@ closed version dispatch, the profile budgets verbatim. ADR 0088 lists them.
     shipped words: Make It, Pace, Mark, Steps, Keep / Undo, pause, grant, proof rule.
 15. **ADR 0089 is declined.** M2 and M3 changed no file under `src/lib/automation/spatial/`; the
     four receipt writers are unchanged, so no envelope decision is needed (recorded in § ADR schedule).
+16. **One seat; the label follows the rung** (M4's lane stopped on this, rightly, 2026-09-16 —
+    amends decision 7). Exactly one intake element carries the primary-action attribute. Under
+    `each-mutation` it is today's "Prepare Exact Preview" → Run tempo verbatim, because ADR
+    0004/0023's preview consent is unamended; under `task`, `marked-region` and `checked-local` the
+    same seat reads Make It and is the whole gesture. The default pace stays `dont-stop`; the
+    reviewed browser specs reach rung B by setting the pace inside their shared opener.
 
 ## Milestones (one lane each unless stated; every one under ADR 0068 §4.6 and the moving-files playbook)
 
