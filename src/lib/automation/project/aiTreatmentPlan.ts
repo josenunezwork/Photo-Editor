@@ -317,8 +317,7 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Browser-safe deterministic (non-cryptographic) FNV-1a fingerprint. */
-
+/** The fields the artifact's fingerprint covers, in their fixed order. */
 function fingerprintPayload(artifact: AiTreatmentPlanArtifactUnsigned): Record<string, unknown> {
   return {
     artifactKind: artifact.artifactKind,

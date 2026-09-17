@@ -372,13 +372,7 @@ function recordData(record: AgentDelegationProfileRecordV1): Record<string, unkn
   };
 }
 
-/**
- * Non-cryptographic 64-bit FNV-1a — a local mirror of the private
- * implementation in `agentOperationPolicy.ts` (itself following
- * `project/projectIntentPlan.ts`), mirrored rather than exported from a file
- * this lane does not own. Corruption detection only.
- */
-
+/** Corruption detection only: an FNV-1a over the canonical record JSON. */
 function documentChecksum(records: readonly AgentDelegationProfileRecordV1[]): string {
   const canonical = canonicalStableJson(
     records.map(recordData),

@@ -262,10 +262,9 @@ function canonicalClassesJson(classes: AgentOperationPolicyClassMapV1): string {
 }
 
 /**
- * Non-cryptographic 64-bit FNV-1a, matching the in-repo precedent
- * (`project/projectIntentPlan.ts`). Corruption detection only — see ADR 0014.
+ * The document version tag over an FNV-1a of the canonical classes JSON.
+ * Corruption detection only — see ADR 0014.
  */
-
 export function agentOperationPolicyChecksumV1(classes: AgentOperationPolicyClassMapV1): string {
   return AGENT_OPERATION_POLICY_DOCUMENT_VERSION + ':' + fnv1a64(canonicalClassesJson(classes));
 }
