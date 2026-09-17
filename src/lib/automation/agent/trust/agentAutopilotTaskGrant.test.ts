@@ -135,4 +135,38 @@ describe('Agent Autopilot task grants', () => {
     expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 3 })).toBeNull();
   });
 
+  it('buys no provider turn and no provider request for any rung but task', () => {
+    /*
+     * OAS M4 item 8a: M3's intake fence sat one caller up, at the site that
+     * arms the initial dispatch, and held only because the other arming sites
+     * happen to run downstream of it — a property of today's ordering, not of
+     * the code. The refusal now lives at the two sites that actually spend, so
+     * no path to them can be the path that gets through.
+     *
+     * The budget assertion beside each refusal is the half that matters: ADR
+     * 0088 invariant 2 says a pause consumes no turn and no request, so a
+     * refusal here must leave the grant exactly where it found it. Every
+     * counter is read once before and once after all six refusals.
+     */
+    const route = Object.freeze({ model: 'model', profile: 'autopilot', provider: 'provider', recipient: 'recipient', source: 'gemini' });
+    const request = { executionEpoch: 3, nowMs: 101, operationPolicySnapshot: base.operationPolicySnapshot, providerRecipient: 'configured-provider', request: 1, runId: 'run-a', runSource: 'gemini', turn: 1 };
+    for (const proofRule of ['each-mutation', 'marked-region', 'checked-local'] as const) {
+      const grant = createAgentAutopilotTaskGrantV1({ ...base, proofRule, resolvedRoute: route })!;
+      expect(grant).not.toBeNull();
+      const before = agentAutopilotTaskGrantBudgetV1(grant, 101);
+      expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).toBeNull();
+      expect(reserveAgentAutopilotProviderRequestV1(grant, request)).toBe(false);
+      // Unspent: still live, still its whole budget, and still refusing.
+      expect(agentAutopilotTaskGrantBudgetV1(grant, 101)).toEqual(before);
+      expect(before).toMatchObject({ active: true, remainingMutations: 8, remainingVisualObservations: 12 });
+      // And a second attempt is refused identically — no first-attempt latch.
+      expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).toBeNull();
+    }
+    // The same inputs on a `task` grant are admitted, so the refusals above are
+    // the rung's doing and not a malformed route or request.
+    const task = createAgentAutopilotTaskGrantV1({ ...base, resolvedRoute: route })!;
+    expect(reserveAgentAutopilotProviderTurnV1(task, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).not.toBeNull();
+    expect(reserveAgentAutopilotProviderRequestV1(task, request)).toBe(true);
+  });
+
 });

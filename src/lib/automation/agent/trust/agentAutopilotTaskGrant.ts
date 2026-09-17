@@ -269,9 +269,35 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
   return true;
 }
 
+/*
+ * OAS M4 item 8a (ADR 0088 invariant 2) — the turn a run spends on a model is
+ * reserved HERE, so this is where the rung is checked.
+ *
+ * M3 fenced the same property one caller up, at the site that arms the initial
+ * dispatch (`agentRunStepsDispatchSuppressionV1`). Its audit found that fence
+ * positional: it holds only because the other sites that arm a dispatch happen
+ * to run downstream of it, which is a fact about today's ordering rather than
+ * about the code. This predicate makes the property structural instead. A grant
+ * whose declared rung is not `task` cannot reserve a provider request or a
+ * provider turn at all, whatever path reached the reservation, and the refusal
+ * is taken before either function writes anything back into the grant's state —
+ * so nothing is spent and nothing is refunded (invariant 2: "a pause consumes
+ * no turn, request, observation or mutation attempt").
+ *
+ * It is the same fact `AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1` states one
+ * screen up and deliberately a second, independent expression of it: that set
+ * decides whether the MODEL's call may be proved, and this one decides whether
+ * a turn may be bought at all. M1's proof refusal stays the backstop behind
+ * both.
+ */
+function providerTurnAdmittedByRungV1(state: Readonly<{ input: Readonly<{ proofRule: AgentAutopilotProofRuleV1 }> }>): boolean {
+  return state.input.proofRule === 'task';
+}
+
 export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; runSource: string; providerRecipient: string | null; operationPolicySnapshot: object; turn: number; request: number; nowMs: number }>): boolean {
   if (typeof grant !== 'object' || grant === null) return false;
   const state = grants.get(grant);
+  if (state && !providerTurnAdmittedByRungV1(state)) return false;
   if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
     || input.runSource !== state.input.runSource || input.providerRecipient !== state.input.providerRecipient || input.operationPolicySnapshot !== state.input.operationPolicySnapshot
     || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
@@ -286,6 +312,8 @@ export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Re
 export function reserveAgentAutopilotProviderTurnV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; route: AgentAutopilotResolvedRouteV1; turn: number; nowMs: number }>): AgentAutopilotProviderTurnReservationV1 | null {
   if (typeof grant !== 'object' || grant === null) return null;
   const state = grants.get(grant);
+  // See `providerTurnAdmittedByRungV1`: refused before a turn number is taken.
+  if (state && !providerTurnAdmittedByRungV1(state)) return null;
   if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || !validRoute(input.route)
     || state.input.resolvedRoute === undefined || JSON.stringify(input.route) !== JSON.stringify(state.input.resolvedRoute)
     || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
