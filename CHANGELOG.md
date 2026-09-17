@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### CI in parallel — CI10 (2026-09-17)
+
+- CI: a push to `main` now gets its verdict from parallel jobs (static checks, six unit shards, sharded browser and Agent Run suites, the database job) under one required check, `build-and-test`; coverage thresholds, the UI census, both emitted artifacts with their privacy inspections, feature stats and the bundle budget moved to a nightly workflow. `npm run test:ci` runs the unit gate without coverage for one shard.
+
 ### Linux browser canaries — CI7 (2026-09-17)
 
 - Fixed the three remaining Linux canary failures from their Playwright traces: the UX7 toast measurement now measures the sample-open toast on a warm second open (the runner's cold open dismissed the toast before its lazy chunk mounted); the narrow Inspector drawer's blend-mode keyboard steps wait under a ceiling sized for the preview composite on software GL; and the hosted lease-expiry canary dates its short lease from quiet ground through the gate's own heartbeat instead of from the startup claim, gating the first capture on the gate still holding the workspace.

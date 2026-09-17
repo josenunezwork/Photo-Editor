@@ -9,7 +9,7 @@ baseline. It is the gate that UI round 7's regressions escaped.
 - Output: `.artifacts/ui-census/report.json` and `.artifacts/ui-census/shots/*.png` (git-ignored).
 - CI: one step after the Agent Run browser canary, with the same `if:`, run with `--shots key` (one
   screenshot per context; the counters and the verdict are unaffected); `.artifacts/ui-census`
-  rides along in the `browser-canary-diagnostics` upload.
+  is uploaded by the nightly workflow as the `ui-census` artifact.
 
 ## Why it exists
 
@@ -124,7 +124,7 @@ script prints `::warning::UI census: no baseline for linux…` and exits 0, so C
 
 To bootstrap the Linux baseline:
 
-1. Let CI run the step once. Download the `browser-canary-diagnostics` artifact and take
+1. Let the nightly workflow run the step once (or dispatch it). Download the `ui-census` artifact and take
    `ui-census/report.json` from it.
 2. Either run `npm run ui:census:update` on a Linux checkout at the same commit, or derive the
    baseline from that report offline — the baseline is the report reduced to its counters, so the

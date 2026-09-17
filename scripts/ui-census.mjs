@@ -158,7 +158,7 @@ const HELP = `ui-census — the five-viewport UI regression census.
   --contexts <csv>   Subset of ${Object.keys(CONTEXTS).join(',')}.
   --shots <mode>     all (default) | key (one per context) | none.
   --from-report <p>  With --update: build the baseline from an existing report.json (e.g. CI's
-                     browser-canary-diagnostics/ui-census/report.json) WITHOUT touring. The
+                     the nightly ui-census artifact report.json) WITHOUT touring. The
                      platform and commit come from the report. Refused when the target is this
                      platform's own committed baseline — that would launder an untoured report.
   --out-baseline <p> Write the baseline here instead of scripts/ui-census.baseline.<platform>.json.
