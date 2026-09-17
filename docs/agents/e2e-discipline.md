@@ -282,8 +282,16 @@ The rules, and none of them is negotiable for a speed-up:
   (`home-library.spec.ts` now waits for the checkpoint and discards it on both machines), and a
   hosted retry's checking screen sits over the still-mounted, `inert` workspace long enough for a
   frozen-animation capture to photograph it (`hosted-access.spec.ts` now waits for the gate to
-  release the workspace). Key chords are the other Linux divergence: `Meta+A` selects all on
-  macOS only; write `ControlOrMeta+A` for anything that must select on both.
+  release the workspace). The next run (35194179133) left two of that class: a frame is a
+  cost on software GL, never a budget — a measurement that counts sixty animation frames spent
+  its whole 360 s ceiling there, so observe DOM signals (a `MutationObserver` on the chrome's
+  `data-document-state`) and spend frames only on the two that must agree
+  (`ux7-feel-finished.editor-canary.spec.ts`); and a *stable* frame is not a *presented* one —
+  `canvasArtifact` proves the pixels stopped changing, and a cleared drawing buffer is
+  perfectly stable, so a pixel compare after a state change gates on a non-flat centre crop
+  first (`expectCanvasPresented` in `hosted-access.spec.ts`). Key chords are the other Linux
+  divergence: `Meta+A` selects all on macOS only; write `ControlOrMeta+A` for anything that
+  must select on both.
 - Route-mock remote endpoints **before** `page.goto` — controllers pull on mount.
 - Locators for parameterized option copy should use the complete accessible
   name (for example, `Subtle, Opacity 75%`) so a nearby option cannot match by
