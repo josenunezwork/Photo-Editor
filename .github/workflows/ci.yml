@@ -300,25 +300,35 @@ jobs:
             .artifacts/vitest-run.log
 
   # The default Playwright suite (`playwright.config.ts`), one job per project
-  # and, for the desktop project, per shard. Recorded on the healthy Linux run:
-  # chromium-desktop 47 min on one worker, chromium-narrow 4.3 min,
-  # chromium-hosted 0.9 min. Playwright shards whole files here — the server
-  # helper (`playwright.agent.servers.mjs`) refuses `--fully-parallel`, whose
-  # test-level shards could cut a file — and balances them by test count, not by
-  # time, so `editor-canary.spec.ts` (25 tests, 18.9 of those 47 min) gets a lane
-  # of its own: `--grep-invert` drops exactly that file from the sharded lanes
-  # (the pattern anchors on the path separator so the `*.editor-canary.spec.ts`
-  # files stay), and the dedicated lane runs it by path. The other 30 files
-  # (28 min) split five ways, replayed against the recorded per-file times:
-  # 3 shards → 15.0 min max, 4 → 14.2, 5 → 12.5 (`ux7-feel-finished` is 9.4 of
-  # that shard). Each shard still runs its files serially on one worker, exactly
-  # as the config's CI rule says; only the split across runners changes. Skipped
-  # on a prose-only push whose browser proof the setup job reused.
+  # and, for the desktop project, per shard. Recorded on the healthy Linux run
+  # (35208424979): chromium-desktop 47 min on one worker, chromium-narrow
+  # 4.3 min, chromium-hosted 0.9 min. Playwright shards whole files here — the
+  # server helper (`playwright.agent.servers.mjs`) refuses `--fully-parallel`,
+  # whose test-level shards could cut a file — and balances them by test count,
+  # not by time. The former `editor-canary.spec.ts` (25 tests, 18.9 of those
+  # 47 min, eight tests of 57–153 s) was the floor of this matrix; SPLIT
+  # (2026-09-17) cut it into three files of about 6.3 min each, partitioned by
+  # the per-test Linux seconds from that run with the three slowest tests
+  # (153 s, 130 s, 129 s) in different files:
+  #   session.editor-canary.spec.ts     6 tests  384.5 s
+  #   paint-warp.editor-canary.spec.ts  8 tests  373.8 s
+  #   vector-io.editor-canary.spec.ts  11 tests  378.7 s
+  # Each gets a lane by path; `--grep-invert` drops exactly those three from
+  # the sharded lanes (the pattern anchors on the path separator and names the
+  # three topics, so the other `*.editor-canary.spec.ts` files stay). Folding
+  # them into the pool instead was replayed against the recorded per-file times
+  # and loses: 5 shards → 18.8 min max, 6 → 15.8, 8 → 18.9 (a 380 s file lands
+  # next to `ux7-feel-finished`, 9.4 min, whichever way the count-balanced
+  # boundaries fall). The other 30 files (28 min) still split five ways:
+  # 3 shards → 15.0 min max, 4 → 14.2, 5 → 12.6. Each shard still runs its
+  # files serially on one worker, exactly as the config's CI rule says; only
+  # the split across runners changes. Skipped on a prose-only push whose
+  # browser proof the setup job reused.
   #
-  # The floor of this matrix on ubuntu-latest is the dedicated lane: 18.9 min of
-  # tests plus about a minute of install and server start. Two levers lower it —
-  # the 4-core runner, or splitting editor-canary.spec.ts (its eight slowest
-  # tests, 57–153 s each, are adjacent) — and neither is this workflow's to pull.
+  # The floor of this matrix on ubuntu-latest is now the desktop-5 pool shard,
+  # 12.6 min of tests plus about a minute of install and server start. The
+  # remaining levers — the 4-core runner, or splitting `ux7-feel-finished` —
+  # are not this workflow's to pull.
   browser:
     needs: [setup]
     if: needs.setup.outputs.browser-run != 'false'
@@ -327,18 +337,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: desktop-editor-canary
-            args: "--project=chromium-desktop tests/e2e/editor-canary.spec.ts"
+          - name: desktop-canary-session
+            args: "--project=chromium-desktop tests/e2e/session.editor-canary.spec.ts"
+          - name: desktop-canary-paint-warp
+            args: "--project=chromium-desktop tests/e2e/paint-warp.editor-canary.spec.ts"
+          - name: desktop-canary-vector-io
+            args: "--project=chromium-desktop tests/e2e/vector-io.editor-canary.spec.ts"
           - name: desktop-1
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])editor-canary\\.spec\\.ts' --shard=1/5"
+            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=1/5"
           - name: desktop-2
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])editor-canary\\.spec\\.ts' --shard=2/5"
+            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=2/5"
           - name: desktop-3
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])editor-canary\\.spec\\.ts' --shard=3/5"
+            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=3/5"
           - name: desktop-4
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])editor-canary\\.spec\\.ts' --shard=4/5"
+            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=4/5"
           - name: desktop-5
-            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])editor-canary\\.spec\\.ts' --shard=5/5"
+            args: "--project=chromium-desktop --grep-invert '(^|[\\s/])(session|paint-warp|vector-io)\\.editor-canary\\.spec\\.ts' --shard=5/5"
           - name: narrow
             args: "--project=chromium-narrow"
           - name: hosted
