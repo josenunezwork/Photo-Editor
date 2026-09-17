@@ -1469,6 +1469,13 @@ test('Circle It on a phone: the review takes the non-modal peek, and only the la
  * remains on the dialog itself rather than a guessed delay.
  */
 const PIXEL_PROVENANCE_READING_TIMEOUT_MS = 45_000;
+// The labelled press publishes the ring as a selection through the reviewed
+// mask path, which composites the whole 7-layer sample before it answers.
+// Measured: 3.3 s inside a quiet three-worker gate, 8–11 s alone, 19–23 s
+// with other suites on the machine (the fast gate's first run, 2026-09-17);
+// the default 15 s poll sat inside that spread. Sized like the runner
+// ceilings in docs/agents/e2e-discipline.md: from the numbers, with room.
+const RING_PUBLISH_TIMEOUT_MS = 60_000;
 
 /** The shipped dialog primitive's own close control (`dialogCloseMeta`). */
 const PROVENANCE_CLOSE_LABEL = 'Close Pixel Provenance Inspector dialog';
@@ -1829,7 +1836,7 @@ test.describe('the Circle Region tool option', () => {
     // --- a freehand ring first, to show the option is what changes the
     // behaviour rather than the gesture. This drag publishes a selection.
     await drawRingWithMouse(page, mainCanvas(page));
-    await expect.poll(async () => (await circleItFacts(page)).hasSelection).toBe(true);
+    await expect.poll(async () => (await circleItFacts(page)).hasSelection, { timeout: RING_PUBLISH_TIMEOUT_MS }).toBe(true);
     const freehand = await circleItFacts(page);
     expect(freehand.undo).toBe(before.undo + 1);
     expect(freehand.undoTop).toBe('Lasso select');
@@ -1966,7 +1973,7 @@ test('the armed ring gets a phone seat, and only the labelled press publishes th
   const accept = host.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
   await expect(accept).toBeVisible();
   await touchTap(page, accept);
-  await expect.poll(async () => (await circleItFacts(page)).hasSelection).toBe(true);
+  await expect.poll(async () => (await circleItFacts(page)).hasSelection, { timeout: RING_PUBLISH_TIMEOUT_MS }).toBe(true);
   const applied = await circleItFacts(page);
   expect(applied.undo).toBe(before.undo + 1);
   expect(applied.undoTop).toBe(CIRCLE_IT_RING_LABEL);
