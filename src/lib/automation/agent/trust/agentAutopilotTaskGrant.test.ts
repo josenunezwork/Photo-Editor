@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  agentAutopilotProviderTurnRefusalOutcomeV1,
   agentAutopilotTaskGrantBudgetV1,
   autopilotCallProofAdmitsGoalTermV1,
   consumeAgentAutopilotCallProofV1,
@@ -167,6 +168,21 @@ describe('Agent Autopilot task grants', () => {
     const task = createAgentAutopilotTaskGrantV1({ ...base, resolvedRoute: route })!;
     expect(reserveAgentAutopilotProviderTurnV1(task, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).not.toBeNull();
     expect(reserveAgentAutopilotProviderRequestV1(task, request)).toBe(true);
+  });
+
+  it('reports a refused provider turn as the reason it was refused', () => {
+    /*
+     * Root's decision-16 note (i). A refusal at the turn-reservation site had
+     * one terminal for two unrelated causes, and `'budget'` was wrong for one
+     * of them: a non-task rung is refused before anything is spent and never
+     * had a model turn to exhaust, so the person was told they ran out of
+     * something they never had. `'unsupported'` is the terminal M3 already
+     * uses for "there is no model turn to fall back to".
+     */
+    expect(agentAutopilotProviderTurnRefusalOutcomeV1('task')).toBe('budget');
+    expect(agentAutopilotProviderTurnRefusalOutcomeV1(null)).toBe('budget');
+    for (const rule of ['each-mutation', 'marked-region', 'checked-local'] as const)
+      expect(agentAutopilotProviderTurnRefusalOutcomeV1(rule)).toBe('unsupported');
   });
 
 });

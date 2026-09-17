@@ -294,6 +294,36 @@ function providerTurnAdmittedByRungV1(state: Readonly<{ input: Readonly<{ proofR
   return state.input.proofRule === 'task';
 }
 
+/**
+ * OAS M4 (root's decision-16 note i) — WHAT A REFUSED PROVIDER TURN MEANS.
+ *
+ * `reserveAgentAutopilotProviderTurnV1` answers `null` for two unrelated
+ * reasons, and the run's terminal outcome must say which one happened:
+ *
+ *   • the grant is `task` and one of its ceilings is spent, or its identity no
+ *     longer matches the run asking — the run reached its fixed task limit, and
+ *     `'budget'` is the honest ADR 0087 terminal for it;
+ *   • the grant's declared rung is not `task`, so `providerTurnAdmittedByRungV1`
+ *     refused it before anything was spent. Nothing was exhausted: this run has
+ *     NO model turn at all, by construction, and reporting a budget would tell
+ *     the person they ran out of something they never had. `'unsupported'` is
+ *     the terminal M3 already uses for "there is no model turn to fall back to"
+ *     when a steps surface cannot mount, and this is the same fact one fence
+ *     later.
+ *
+ * It takes the rule the host DECLARED at the minting site for the same reason
+ * `agentRunStepsDispatchSuppressionV1` does: a grant is an opaque branded token
+ * with no readable field. `null` — no rung declared, so no Autopilot task — is
+ * read as `'budget'`, the outcome that site reported before this rule existed.
+ */
+export function agentAutopilotProviderTurnRefusalOutcomeV1(
+  declaredProofRule: AgentAutopilotProofRuleV1 | null,
+): 'budget' | 'unsupported' {
+  return declaredProofRule === null || declaredProofRule === 'task'
+    ? 'budget'
+    : 'unsupported';
+}
+
 export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; runSource: string; providerRecipient: string | null; operationPolicySnapshot: object; turn: number; request: number; nowMs: number }>): boolean {
   if (typeof grant !== 'object' || grant === null) return false;
   const state = grants.get(grant);

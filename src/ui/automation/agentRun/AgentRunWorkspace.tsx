@@ -33,6 +33,7 @@ import {
   consumeAgentAutopilotVisualObservationV1,
   createAgentAutopilotTaskGrantV1,
   deriveAgentAutopilotCallProofV1,
+  agentAutopilotProviderTurnRefusalOutcomeV1,
   reserveAgentAutopilotProviderTurnV1,
   settleAgentAutopilotProviderTurnV1,
   agentAutopilotTaskGrantBudgetV1,
@@ -5409,7 +5410,22 @@ export function AgentRunWorkspace({
           const reservation = reserveAgentAutopilotProviderTurnV1(task.grant, {
             runId: task.runId, executionEpoch: task.epoch, route: task.route, turn, nowMs: now(),
           });
-          if (!reservation) { settleThisAutopilot('budget'); throw new AgentCompanionFailureError('cancelled', 0); }
+          /*
+           * OAS M4 (ADR 0088, root's decision-16 note i) — the honest terminal
+           * for a refused turn. A `task` grant is refused here because a
+           * ceiling is spent; a non-task grant is refused by the rung itself,
+           * before anything is spent, and never had a model turn to exhaust.
+           * `agentAutopilotProviderTurnRefusalOutcomeV1` is the one place that
+           * distinction is written down.
+           */
+          if (!reservation) {
+            settleThisAutopilot(
+              agentAutopilotProviderTurnRefusalOutcomeV1(
+                autopilotProofRuleRef.current,
+              ),
+            );
+            throw new AgentCompanionFailureError('cancelled', 0);
+          }
           task.metrics.turns = turn;
           task.metrics.providerUpper += 2;
           task.metrics.pendingProvider = true;
