@@ -240,15 +240,26 @@ interface WorkflowStepConfig {
   with?: { script?: string; 'fetch-depth'?: number };
 }
 const requireNode = createRequire(import.meta.url);
+interface WorkflowJobConfig {
+  name?: string;
+  needs?: string[];
+  if?: string;
+  steps: WorkflowStepConfig[];
+}
 const yaml = requireNode('js-yaml') as { load: (source: string) => {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
   concurrency: { group: string };
-  jobs: Record<string, { steps: WorkflowStepConfig[] }>;
+  jobs: Record<string, WorkflowJobConfig>;
 } };
 const workflow = yaml.load(readFileSync('.github/workflows/ci.yml', 'utf8'));
-const workflowSteps = workflow.jobs['build-and-test'].steps;
-const loader = workflowSteps.find(step => step.id === 'browser-proof')!.with!.script!;
+// CI10: the digest-pinned loader runs once in the `setup` job; every browser
+// matrix reads its decision through `needs.setup.outputs.browser-run`, and the
+// `verdict` job — display name `build-and-test`, the one this helper and branch
+// protection look for — carries the two BROWSER_STEPS as pass-through steps.
+const setupSteps = workflow.jobs.setup.steps;
+const verdict = workflow.jobs.verdict;
+const loader = setupSteps.find(step => step.id === 'browser-proof')!.with!.script!;
 const source = readFileSync('scripts/ci-browser-proof.ts', 'utf8');
 
 async function exerciseLoader(eventName: string, suppliedSource: string, workflowSha = head, breakSummary = false) {
@@ -307,18 +318,43 @@ describe('workflow integration and authenticated loader', () => {
     expect(workflow.on).toHaveProperty('workflow_dispatch');
     expect(workflow.permissions).toEqual({ contents: 'read', actions: 'read' });
     expect(workflow.concurrency.group).toBe('ci-${{ github.event_name }}-${{ github.ref }}');
-    expect(workflowSteps[0].with?.['fetch-depth']).toBe(0);
+    expect(setupSteps[0].with?.['fetch-depth']).toBe(0);
+    // The reuse decision gates both browser matrices, and the verdict job carries the two step
+    // names the helper's BROWSER_STEPS look for, skipped exactly when the matrices were.
+    const reuseGate = "needs.setup.outputs.browser-run != 'false'";
+    for (const job of ['browser', 'agent-run']) {
+      expect(workflow.jobs[job].if).toBe(reuseGate);
+      expect(workflow.jobs[job].needs).toContain('setup');
+    }
+    expect(verdict.name).toBe('build-and-test');
+    expect(verdict.if).toBe('always()');
+    expect([...verdict.needs!].sort()).toEqual(
+      Object.keys(workflow.jobs).filter(job => job !== 'verdict').sort(),
+    );
     for (const name of BROWSER_STEPS) {
-      expect(workflowSteps.find(step => step.name === name)?.if).toBe("steps.browser-proof.outputs.run != 'false'");
+      const named = verdict.steps.filter(step => step.name === name);
+      expect(named).toHaveLength(1);
+      expect(named[0].if).toBe(reuseGate);
     }
-    for (const name of ['Cache Playwright browsers', 'Install browser canary (cached)', 'Install browser canary']) {
-      const step = workflowSteps.find(item => item.name === name)!;
-      expect(step.if ?? '').not.toContain('browser-proof');
-      expect(workflowSteps.indexOf(step)).toBeLessThan(workflowSteps.findIndex(item => item.name === 'Unit tests + coverage'));
+    // Browser provisioning is unconditional in every job that runs a browser, and precedes its run.
+    for (const job of ['unit', 'browser', 'agent-run']) {
+      const steps = workflow.jobs[job].steps;
+      const runIndex = steps.findIndex(step => step.run?.startsWith('npm run test'));
+      expect(runIndex).toBeGreaterThan(-1);
+      for (const name of ['Cache Playwright browsers', 'Install browser canary (cached)', 'Install browser canary']) {
+        const step = steps.find(item => item.name === name)!;
+        expect(step.if ?? '').not.toContain('browser');
+        expect(steps.indexOf(step)).toBeLessThan(runIndex);
+      }
     }
-    expect(workflowSteps.find(step => step.name === 'Record actual browser step outcomes')?.if).toBe('always()');
+    expect(verdict.steps.find(step => step.name === 'Record actual browser step outcomes')?.if).toBe('always()');
     expect(yaml.load(readFileSync('.github/workflows/deploy.yml', 'utf8')).jobs).toHaveProperty('deploy');
     expect(yaml.load(readFileSync('.github/workflows/deploy-static.yml', 'utf8')).jobs).toHaveProperty('deploy');
+    // The checks that left the per-push workflow in CI10 live in the nightly one.
+    const nightly = yaml.load(readFileSync('.github/workflows/nightly.yml', 'utf8'));
+    expect(nightly.on).toHaveProperty('schedule');
+    expect(nightly.on).toHaveProperty('workflow_dispatch');
+    expect(Object.keys(nightly.jobs).sort()).toEqual(['artifacts', 'ui-census', 'unit-coverage']);
   });
 
   it('loads the digest-authenticated helper through Node TypeScript stripping and a data URL', async () => {

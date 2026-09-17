@@ -25,8 +25,10 @@ The root Playwright configs and their project names below are the supported rout
 - **`test:e2e:agent-run:shipped` is a real gate, not a nicety.** It is the only suite that runs
   against the built standalone artifact, and it proves the shipped bundle makes zero cross-origin
   requests, contains neither `generativelanguage.googleapis.com` nor the companion route, keeps
-  the agent-lazy chunks out of install precache, and still works offline. CI runs it on every
-  successful path, including prose pushes eligible to reuse the two dev-server suites' proof.
+  the agent-lazy chunks out of install precache, and still works offline. The nightly workflow
+  (`.github/workflows/nightly.yml`) runs it unconditionally, as the per-push job did before CI10
+  — including on prose pushes eligible to reuse the two dev-server suites' proof — and the static
+  deploy runs it again on the release SHA.
   The manual static deploy also requires the latest eligible `ci.yml` run for its exact selected
   SHA to be completed and successful. Only same-repository push or manual CI counts; a PR run,
   another SHA, or an older green run behind a newer failed/pending run cannot qualify the release.

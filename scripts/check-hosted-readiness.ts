@@ -405,13 +405,16 @@ function run(): void {
     previousReleaseStep = stepIndex;
   }
 
+  // The per-push workflow decides a merge; since CI10 the nightly workflow carries the
+  // whole-corpus coverage run and the production-build qualification. A gate may live in
+  // either file, but the ones that must precede every merge are required in ci.yml itself.
   const ciWorkflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
+  const nightlyWorkflow = readFileSync(resolve(root, '.github/workflows/nightly.yml'), 'utf8');
   for (const requiredGate of [
     'npm audit --audit-level=high',
     'npm run docs:check',
     'npm run hosted:check',
     'npm run hosted:functions:verify',
-    'npm run test:coverage',
     'npm run test:e2e',
     'supabase test db',
     'npm run hosted:test:capacity',
@@ -420,14 +423,18 @@ function run(): void {
       errors.push(`CI is missing a production release gate: ${requiredGate}`);
     }
   }
+  if (!ciWorkflow.includes('npm run test:coverage') && !nightlyWorkflow.includes('npm run test:coverage')) {
+    errors.push('CI is missing a production release gate: npm run test:coverage');
+  }
 
   // The production-build gate may be satisfied either by an explicit build step or by the
   // shipped-artifact suite, which builds dist and then previews those exact bytes -- a strictly
   // stronger qualification. Accept that substitute ONLY while its config provably still builds,
   // so silently dropping the build from the suite cannot silently drop it from CI.
-  if (!ciWorkflow.includes('npm run build')) {
+  const buildWorkflows = `${ciWorkflow}\n${nightlyWorkflow}`;
+  if (!buildWorkflows.includes('npm run build')) {
     const shippedSuite = 'npm run test:e2e:agent-run:shipped';
-    if (!ciWorkflow.includes(shippedSuite)) {
+    if (!buildWorkflows.includes(shippedSuite)) {
       errors.push('CI is missing a production release gate: npm run build');
     } else {
       const shippedConfig = readFileSync(resolve(root, 'playwright.shipped-agent-run.config.ts'), 'utf8');

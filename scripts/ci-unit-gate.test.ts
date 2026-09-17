@@ -7,7 +7,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChildArgs,
   classifyUnitRun,
+  GATE_LIFECYCLE_EVENTS,
+  isCliInvocation,
   LOST_ACK_CALL,
+  NO_COVERAGE_NOTICE,
+  parseGateArgv,
   REPORT_PATH,
   stripAnsi,
   verdictAnnotation,
@@ -265,5 +269,76 @@ describe('the child command', () => {
 
     expect(args).toContain('--reporter=default');
     expect(args.at(-1)).toBe('src/lib/automation/agent/trust');
+  });
+
+  it('drops coverage and its reporters in the sharded mode, keeping the report and the shard', () => {
+    const args = buildChildArgs({ CI: '1', GITHUB_ACTIONS: 'true' }, ['--shard=1/6'], false);
+
+    expect(args.slice(0, 3)).toEqual(['vitest', 'run', '--no-file-parallelism']);
+    expect(args).not.toContain('--coverage');
+    expect(args.some((argument) => argument.startsWith('--coverage.reporter='))).toBe(false);
+    expect(args).toContain('--reporter=json');
+    expect(args).toContain(`--outputFile.json=${REPORT_PATH}`);
+    expect(args.at(-1)).toBe('--shard=1/6');
+  });
+});
+
+describe('the sharded, no-coverage mode', () => {
+  it('takes --no-coverage as its own flag and forwards everything else in order', () => {
+    expect(parseGateArgv(['--no-coverage', '--shard=2/6'])).toEqual({
+      coverage: false,
+      passthrough: ['--shard=2/6'],
+    });
+    expect(parseGateArgv(['--', '--no-coverage', 'src/lib/automation/agent/trust'])).toEqual({
+      coverage: false,
+      passthrough: ['src/lib/automation/agent/trust'],
+    });
+    expect(parseGateArgv(['--shard=2/6'])).toEqual({ coverage: true, passthrough: ['--shard=2/6'] });
+    expect(parseGateArgv([])).toEqual({ coverage: true, passthrough: [] });
+  });
+
+  it('forgives the lost acknowledgement without a coverage summary, and says no threshold was checked', () => {
+    const verdict = classifyUnitRun({
+      exitCode: 1,
+      output: LOST_ACK_ONLY,
+      report: report({ files: 253 }),
+      summaryExists: false,
+      coverage: false,
+    });
+
+    expect(verdict).toEqual({ accepted: true, lostAck: true, files: 253 });
+    expect(verdictAnnotation(verdict, false)).toBe(
+      `::warning::Unit gate accepted: lost ${LOST_ACK_CALL} ack with 253/253 files green, `
+      + 'no coverage in this run (no thresholds to hold).',
+    );
+    expect(NO_COVERAGE_NOTICE).toContain('no coverage threshold is checked here');
+  });
+
+  it('still refuses a failed file, a second error and a missing report in a shard', () => {
+    expect(classifyUnitRun({
+      exitCode: 1, output: ONE_FAILED_TEST, report: report({ files: 253 }), summaryExists: false, coverage: false,
+    }).accepted).toBe(false);
+    expect(classifyUnitRun({
+      exitCode: 1,
+      output: [
+        'Vitest caught 2 unhandled errors during the test run.',
+        `Error: [vitest-worker]: Timeout calling "${LOST_ACK_CALL}"`,
+        'Error: connection closed',
+      ].join('\n'),
+      report: report({ files: 253 }),
+      summaryExists: false,
+      coverage: false,
+    }).accepted).toBe(false);
+    expect(classifyUnitRun({
+      exitCode: 0, output: '', report: null, summaryExists: false, coverage: false,
+    })).toEqual({ accepted: false, reason: `${REPORT_PATH} is missing or unreadable.` });
+  });
+
+  it('is reached from both npm aliases and from nothing else', () => {
+    expect([...GATE_LIFECYCLE_EVENTS].sort()).toEqual(['test:ci', 'test:coverage:ci']);
+    const entry = ['node', '/repo/node_modules/.bin/vite-node'];
+    expect(isCliInvocation('file:///elsewhere/ci-unit-gate.ts', entry, 'test:ci')).toBe(true);
+    expect(isCliInvocation('file:///elsewhere/ci-unit-gate.ts', entry, 'test:coverage:ci')).toBe(true);
+    expect(isCliInvocation('file:///elsewhere/ci-unit-gate.ts', entry, 'test')).toBe(false);
   });
 });

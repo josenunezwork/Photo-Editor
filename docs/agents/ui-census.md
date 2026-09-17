@@ -142,8 +142,10 @@ To bootstrap the Linux baseline:
    report back over `ui-census.baseline.darwin.json`. `--out-baseline <path>` writes elsewhere,
    which is how the flag is tested without touching `scripts/`.
 
-   Step 1 only yields a report once CI's build-and-test job actually reaches the census step; it had
-   been stopping earlier, at the audit step, until UX9 fixed it (spec G5).
+   Step 1 only yields a report once the nightly workflow's `ui-census` job has run green
+   (`.github/workflows/nightly.yml`, scheduled daily and `workflow_dispatch`); the artifact is
+   named `ui-census`. Before CI10 the census was a step of the per-push job, which had been
+   stopping earlier, at the audit step, until UX9 fixed it (spec G5).
 3. Commit it with the commit hash it was generated at, and CI gates from then on.
 
 ## Standing debt
