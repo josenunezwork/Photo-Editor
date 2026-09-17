@@ -300,7 +300,12 @@ export function parseProjectArchive(
     throw new Error('This .gimpshoproj file is missing manifest.json.');
   }
 
-  const parsed: unknown = JSON.parse(strFromU8(manifestBytes));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(strFromU8(manifestBytes));
+  } catch {
+    throw new Error('This .gimpshoproj file has a damaged manifest.json.');
+  }
   const manifest = parseManifest(parsed);
   return { manifest, files };
 }

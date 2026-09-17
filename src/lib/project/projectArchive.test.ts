@@ -387,6 +387,11 @@ describe('parseProjectArchive rejection', () => {
     expect(() => parseProjectArchive(archive)).toThrow(/not a supported .gimpshoproj/i);
   });
 
+  it('throws a clear message instead of the raw JSON error when manifest.json is damaged', () => {
+    const archive = zipSync({ 'manifest.json': strToU8('{"version": 1, "project": ') });
+    expect(() => parseProjectArchive(archive)).toThrow(/damaged manifest\.json/i);
+  });
+
   it('throws when manifest.json is absent', () => {
     const archive = zipSync({ 'random.txt': strToU8('hi') });
     expect(() => parseProjectArchive(archive)).toThrow(/missing manifest\.json/i);
