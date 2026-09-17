@@ -634,13 +634,14 @@ must still run when required by the changed boundary.
   audits; findings (an unbounded GPU-texture leak, a flood-fill queue overflow, a `.gimpshop`
   layer-style allowlist that dropped three style types, command-palette a11y issues) are fixed and
   regression-tested.
-- **CI** (`.github/workflows/ci.yml`) runs strict type-check, the unit corpus in six shards, automation
-  validation, the two Playwright suites in parallel shards, hosted static checks, Edge Function
-  verification, the PostgreSQL pgTAP suite, and a real 20-client concurrency race proving the ten-seat cap
-  on every push and PR — in parallel jobs sized for a verdict under fifteen minutes, reported by the one
-  required check, `build-and-test`. **Nightly** (`.github/workflows/nightly.yml`) runs the whole corpus
-  under the coverage thresholds, the UI census, both emitted artifacts with their privacy inspections,
-  feature stats, and the bundle budget. **Deploy** (`.github/workflows/deploy.yml`) starts only after
+- **CI** (`.github/workflows/ci.yml`) runs strict type-check, the unit corpus in eight shards, automation
+  validation, hosted static checks, Edge Function verification, the PostgreSQL pgTAP suite, and a real
+  20-client concurrency race proving the ten-seat cap on every push and PR — in parallel jobs sized for
+  a verdict in about ten minutes, reported by the one required check, `build-and-test`. The browser
+  proof of every landing is the Mac's `npm run gate`. **Nightly** (`.github/workflows/nightly.yml`)
+  runs the two Playwright suites in parallel shards, the whole corpus under the coverage thresholds,
+  the UI census, both emitted artifacts with their privacy inspections, feature stats, and the bundle
+  budget — once a night and on demand (`workflow_dispatch`, one suite or all). **Deploy** (`.github/workflows/deploy.yml`) starts only after
   the full CI workflow—including the PostgreSQL job—passes for a push to `main`, checks out that exact SHA,
   advances the database and all Edge Functions, verifies the live CORS/webhook boundary, and only then publishes
   the inspected fail-closed hosted artifact; arbitrary dispatches and the legacy ungated GitHub Pages publisher

@@ -1071,7 +1071,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/imp61f-proposal-identity-and-grammar.md': 8,
   '.codex/j1-response-plan.md': 8,
   // SPLIT (2026-09-17): `tests/e2e/editor-canary.spec.ts` became three
-  // `<topic>.editor-canary.spec.ts` shards (see ci.yml's browser matrix).
+  // `<topic>.editor-canary.spec.ts` shards (see nightly.yml's browser matrix).
   // Historical specs that cite the old file are not rewritten, so the four
   // entries below carry one dangling citation each for it (north-star's one
   // on top of its thirty).

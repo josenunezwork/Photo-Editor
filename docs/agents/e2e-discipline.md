@@ -85,9 +85,21 @@ The root Playwright configs and their project names below are the supported rout
 **A spec filename that matches no `testMatch` regex silently never runs.** There is no warning,
 no "0 tests" complaint attributable to your file — the suite just goes green without it.
 
-A spec file is also a CI shard: `ci.yml` shards the browser suites whole-file (the server helper
-refuses `--fully-parallel`), so no file may carry more than about 7 minutes of Linux time — split
-it by whole `test(...)` blocks into `<topic>.editor-canary.spec.ts` siblings before it does.
+A spec file is also a CI shard: `nightly.yml` shards the browser suites whole-file (the server
+helper refuses `--fully-parallel`), so no file may carry more than about 7 minutes of Linux time —
+split it by whole `test(...)` blocks into `<topic>.editor-canary.spec.ts` siblings before it does.
+
+**Where each browser suite runs (CI11, 2026-09-17).** The landing proof for every merge is the
+Mac's `npm run gate`, which runs `test:e2e` and `test:e2e:agent-run` on the frozen tree before the
+push. Linux runs no browser suite per push: `ci.yml` keeps the static checks, the unit shards and
+the hosted database, because on the two-core software-GL runner the two dev-server suites take
+4–6× the Mac's time and their remaining reds were runner timing states, not product defects. All
+four browser suites run in `nightly.yml` — the default suite (`browser` matrix: three canary
+lanes, five pool shards, narrow, hosted), the Agent Run suite (`agent-run` matrix), the shipped
+and agentic artifact suites (`artifacts`) — once a night against `main` and on demand through
+`workflow_dispatch` with `suite` set to one job; their diagnostics artifacts keep the names they
+had per push (`browser-diagnostics-<lane>`, `agent-run-diagnostics-<lane>`). A nightly red is a
+Linux finding to reproduce on the runner's terms (§ below), never a reason to skip the Mac gate.
 
 The agent config's regex is the sharpest edge, because the alternation is followed by a **literal
 `\.browser\.`**:
