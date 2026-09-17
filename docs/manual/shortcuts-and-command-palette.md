@@ -578,10 +578,8 @@ focused element is a text field, and when the focused element belongs to a modal
 
 ### Other keys inside the workspace
 
-When the **Agent automation mode** tablist is present, **←**/**→** move between the **Interactive Run** and
-**Reviewed Procedure** tabs and **Home**/**End** jump to the first and last. On narrow viewports where
-Agent Run is presented as a sheet over the canvas, **Esc** on the sheet's own chrome closes it — but
-not from inside the run surface, where Esc keeps its local meaning.
+On narrow viewports where Agent Run is presented as a sheet over the canvas, **Esc** on the sheet's
+own chrome closes it — but not from inside the run surface, where Esc keeps its local meaning.
 
 ---
 
