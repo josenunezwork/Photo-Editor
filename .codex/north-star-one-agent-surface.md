@@ -102,6 +102,21 @@ closed version dispatch, the profile budgets verbatim. ADR 0088 lists them.
 10. **The exact-call proof is refused under `each-mutation` too** (ADR 0088 § Closed grammar amended
     the same day): the per-mutation preview consent is the witness, so rung 3's goal-language policy
     applies unchanged.
+11. **The steps rung's files move home** (written for M5, 2026-09-16). `src/ui/automation/reviewedProcedure/**`
+    and what M4 leaves of `agentRun/reviewed/**` move with `git mv` to `agentRun/autopilot/steps/`
+    beside M3's host, the shape M2 gave `regions/`; bodies byte-identical in the move commit.
+12. **The rectangle bound gets its lib home.** `LOCAL_REGION_CLEANUP_MAX_REGIONS` is declared under
+    `src/lib/automation/spatial/` beside the coverage cap and re-exported for its UI readers; the
+    `marked-region` ceiling imports it by reference and M1's "no module under lib/" note goes.
+13. **The bundle report names the satellites.** One additive sub-line per Agent root attributes
+    gzip bytes to `autopilot/regions/` and `autopilot/steps/` from the sourcemap sources the
+    script already reads — measurement only, no budget, no constant.
+14. **Docs say what is true in the one vocabulary.** The three manuals, the capability matrix
+    (which never carried Autopilot), the automation doc (likewise), the glossary (no rung rows
+    today), PLAN and the `.codex` index describe one surface with four consent rungs, using M4's
+    shipped words: Make It, Pace, Mark, Steps, Keep / Undo, pause, grant, proof rule.
+15. **ADR 0089 is declined.** M2 and M3 changed no file under `src/lib/automation/spatial/`; the
+    four receipt writers are unchanged, so no envelope decision is needed (recorded in § ADR schedule).
 
 ## Milestones (one lane each unless stated; every one under ADR 0068 §4.6 and the moving-files playbook)
 
@@ -166,7 +181,7 @@ byte-identical (no tool added), the full gate.
 | Symbol | Number | Subject |
 | --- | --- | --- |
 | OAS-A | 0088 | One Agent Surface: consent rungs inside a single run (this program's decision) |
-| OAS-B | 0089 | reserved — a receipt envelope over the four spatial receipt formats, if M2/M5 need a decision beyond 0008 § Mask Authority; declined and recorded otherwise |
+| OAS-B | 0089 | **declined 2026-09-16** (decision 15): M2 and M3 changed no file under `src/lib/automation/spatial/`; the four receipt writers (`spatialCleanupReceiptExport.ts`, `spatialTreatmentReceiptExport.ts`, `…V3.ts`, `…V4.ts`) are unchanged, so no envelope decision beyond 0008 § Mask Authority is needed. The number stays reserved. |
 
 ## Numbers the round established (synthesis §9, root-adjusted to today's gate)
 
