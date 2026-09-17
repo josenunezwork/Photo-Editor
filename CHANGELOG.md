@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### CI in parallel — CI10 (2026-09-17)
 
+- Split the 18.9-minute `tests/e2e/editor-canary.spec.ts` into three shard-sized `<topic>.editor-canary.spec.ts` files (session, paint-warp, vector-io; shared setup in `editor-canary-fixtures.ts`) and gave each its own CI lane, so the per-push browser matrix's floor fell from the 19-minute canary lane to the 12.6-minute desktop-5 pool shard.
 - CI: a push to `main` now gets its verdict from parallel jobs (static checks, six unit shards, sharded browser and Agent Run suites, the database job) under one required check, `build-and-test`; coverage thresholds, the UI census, both emitted artifacts with their privacy inspections, feature stats and the bundle budget moved to a nightly workflow. `npm run test:ci` runs the unit gate without coverage for one shard.
 
 ### Linux browser canaries — CI7 (2026-09-17)
