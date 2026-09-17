@@ -25,6 +25,7 @@
  */
 import type { OpenAiResponsesRequest } from './responsesProtocol';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
+import { isCancellation, validOpaqueProviderValue } from './providerValueHygiene';
 import { ANTHROPIC_AUTOMATION_DEFAULT_MODEL, type AnthropicEffortV1 } from './anthropicDefaults';
 
 export { ANTHROPIC_AUTOMATION_DEFAULT_MODEL } from './anthropicDefaults';
@@ -209,17 +210,6 @@ function requiredToolArguments(value: unknown, label: string): Record<string, un
   throw new Error(label + ' must contain a JSON object of arguments.');
 }
 
-function validOpaqueProviderValue(value: unknown): value is string {
-  return typeof value === 'string'
-    && value.length > 0
-    && value.trim() === value
-    && value.length <= 4096
-    && !/[\p{Cc}\p{Cf}]/u.test(value);
-}
-
-function isCancellation(error: unknown): boolean {
-  return error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError');
-}
 
 /** Resolves the local credential for every Anthropic entrypoint. */
 export function resolveAnthropicApiKey(environment: { ANTHROPIC_API_KEY?: string }): string {
