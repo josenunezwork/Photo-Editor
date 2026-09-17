@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ReviewedProcedureWorkspace } from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
+import { ReviewedProcedureWorkspace } from './ReviewedProcedureWorkspace';
 
 const root = resolve(import.meta.dirname, '../../../../../..');
 const source = (path: string) => readFileSync(resolve(root, path), 'utf8');
@@ -42,12 +42,13 @@ describe('the steps pause reaches the shipped runner, not a fork (ADR 0088)', ()
     const mount = source(
       'src/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount.tsx',
     );
-    // Both hosts import the shell from the same specifier, so the component
-    // identity below is the identity both render.
-    for (const host of [satellite, mount])
-      expect(host).toContain(
-        "from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace'",
-      );
+    // Both hosts import the shell module by name (the satellite as a sibling,
+    // the mount by alias), so the component identity below is the identity
+    // both render.
+    expect(satellite).toContain("from './ReviewedProcedureWorkspace'");
+    expect(mount).toContain(
+      "from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace'",
+    );
     const satelliteModule = await import('./StepsPauseWorkspace');
     const mountModule = await import(
       '@/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount'
@@ -57,9 +58,7 @@ describe('the steps pause reaches the shipped runner, not a fork (ADR 0088)', ()
     // One module instance of the shell for both hosts: a second copy of the
     // admission shell (and therefore of the V3 runner it dispatches into)
     // would make these two imports different objects.
-    const shellAgain = await import(
-      '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace'
-    );
+    const shellAgain = await import('./ReviewedProcedureWorkspace');
     expect(shellAgain.ReviewedProcedureWorkspace).toBe(
       ReviewedProcedureWorkspace,
     );
@@ -77,7 +76,7 @@ describe('the steps pause reaches the shipped runner, not a fork (ADR 0088)', ()
     // door onto that runner; it added no second door onto the mint.
     expect(callers).toEqual([
       'src/lib/automation/procedure/agentProcedureExecutionContractV3.ts',
-      'src/ui/automation/reviewedProcedure/ReviewedProcedureWorkspaceV3.tsx',
+      'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspaceV3.tsx',
     ]);
   });
 

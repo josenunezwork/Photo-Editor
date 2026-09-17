@@ -6,11 +6,11 @@ import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agent
 import type {
   AgentRunFocusTarget,
 } from '@/ui/automation/agentRun/AgentRunWorkspace';
-import type { ReviewedProcedureExecutionLease } from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
+import type { ReviewedProcedureExecutionLease } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace';
 import { AgentAuthorityProfileNotice } from '@/ui/automation/agentRun/workspace/AgentAuthorityProfileNotice';
 import { AgentRunModeSwitcher } from './AgentRunModeSwitcher';
 import type { FocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
-import { ReviewedProcedureRecoveryNotice } from '@/ui/automation/agentRun/reviewed/ReviewedProcedureRecoveryNotice';
+import { ReviewedProcedureRecoveryNotice } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureRecoveryNotice';
 import { ReviewedProcedureWorkspaceMount } from '@/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount';
 import type { AgentExecutionOwner, AgentWorkspaceMode } from '@/ui/automation/agentRun/workspace/types';
 

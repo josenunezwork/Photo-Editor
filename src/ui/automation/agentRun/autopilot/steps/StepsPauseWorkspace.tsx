@@ -2,7 +2,7 @@ import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/proc
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
-} from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
+} from './ReviewedProcedureWorkspace';
 
 /**
  * OAS M3 (ADR 0088) — steps as input and output, not a tab.

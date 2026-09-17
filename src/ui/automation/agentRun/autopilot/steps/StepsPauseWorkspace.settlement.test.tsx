@@ -22,7 +22,7 @@ import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/proc
  */
 const shellProps = vi.fn();
 
-vi.mock('@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace', () => ({
+vi.mock('./ReviewedProcedureWorkspace', () => ({
   ReviewedProcedureWorkspace: (props: Record<string, unknown>) => {
     shellProps(props);
     return <div data-testid="stub-admission-shell" />;

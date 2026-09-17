@@ -95,7 +95,7 @@ const LazyStepsPauseWorkspace = lazy(() =>
  * posture, so both postures share one chunk and one recorder.
  */
 const LazyAutopilotSaveRunAsProcedure = lazy(async () => ({
-  default: (await import('@/ui/automation/agentRun/reviewed/SaveRunAsProcedure'))
+  default: (await import('@/ui/automation/agentRun/autopilot/steps/SaveRunAsProcedure'))
     .SaveRunAsProcedure,
 }));
 
@@ -455,7 +455,7 @@ import {
 } from '@/ui/automation/agentRun/run/AgentInstantRunHistoryFrames';
 import type { TransientComparisonCheckpointHandleV1 } from '@/lib/effect/effectComparison';
 import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
-import type { ReviewedProcedureExecutionLease } from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
+import type { ReviewedProcedureExecutionLease } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace';
 import {
   AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY,
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,

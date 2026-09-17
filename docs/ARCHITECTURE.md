@@ -473,7 +473,7 @@ src/ui/automation/agentRun/run/                run regions, controls, receipts, 
 src/ui/automation/agentRun/plan/               reviewed plans, scorecards, tighten-only edits
 src/ui/automation/agentRun/proposal/           proposal review and outcome presentation
 src/ui/automation/agentRun/repair/             repair offers, outlook, and ledger copy
-src/ui/automation/agentRun/reviewed/           procedure mounts, recovery, procedure export
+src/ui/automation/agentRun/reviewed/           the reviewed-procedure tab mount
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/ghost/              first-use on-device Ghost storyboard
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
@@ -491,14 +491,13 @@ src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and pr
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/agentRun/autopilot/           one-prompt panel, copy, and reviewed pauses
 src/ui/automation/agentRun/autopilot/regions/  the region pause: marking, suggestions, segmentation
-src/ui/automation/agentRun/autopilot/steps/    the steps pause: procedure intake route and host
+src/ui/automation/agentRun/autopilot/steps/    the steps pause: intake route, host, shell, V3 runner, bindings, skill library, provenance, export
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
 src/ui/automation/jobs/                        durable-job and current-run presentation
 src/ui/automation/projectFanOut/               reviewed project fan-out controls
 src/ui/automation/projectMission/              mission, intent, and full-request workspaces
-src/ui/automation/reviewedProcedure/           reviewed procedure setup and provenance
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/lib/automation/                            UI-neutral contracts and execution boundaries
 src/lib/automation/agent/                      bounded agent contracts and canvas port
