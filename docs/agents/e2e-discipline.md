@@ -289,7 +289,17 @@ The rules, and none of them is negotiable for a speed-up:
   (`ux7-feel-finished.editor-canary.spec.ts`); and a *stable* frame is not a *presented* one —
   `canvasArtifact` proves the pixels stopped changing, and a cleared drawing buffer is
   perfectly stable, so a pixel compare after a state change gates on a non-flat centre crop
-  first (`expectCanvasPresented` in `hosted-access.spec.ts`). Key chords are the other Linux
+  first (`expectCanvasPresented` in `hosted-access.spec.ts`). Run 35208424979's traces (read
+  from `trace.zip`, not the log) closed the last three of that class with three more idioms: a
+  toast's dismiss timer is wall-clock and armed at publish, so on the runner the sample-open
+  toast expired 17 s before its lazy chunk ever mounted — a transient you must measure is
+  measured on a *warm* repeat of the action, never on the cold open; "Timeout Nms exceeded
+  while waiting on the predicate" is Playwright saying NO predicate result ever arrived, i.e.
+  the page's main thread was held for the whole ceiling — find the composite the keystroke
+  triggers (a Select highlight that *previews* is a full composite) and size a named ceiling for
+  it; and a mocked lease dated from the startup claim expires under the document open, so a
+  lease that must expire *after* a capture is dated from quiet ground through the product's own
+  heartbeat path (`hosted-access.spec.ts`). Key chords are the other Linux
   divergence: `Meta+A` selects all on macOS only; write `ControlOrMeta+A` for anything that
   must select on both.
 - Route-mock remote endpoints **before** `page.goto` — controllers pull on mount.

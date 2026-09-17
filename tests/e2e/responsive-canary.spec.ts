@@ -18,6 +18,23 @@ import {
 
 const PHONE_WIDTHS = [480, 375] as const;
 
+/**
+ * Ceiling for a blend-mode preview or apply to composite on software GL. The
+ * Inspector's blend Select previews the highlighted option on the canvas
+ * (`src/ui/panels/LayersPanel.tsx`, `preview` → `previewLayerBlendMode`), so
+ * an ArrowDown that highlights Dissolve is a full 7-layer composite. CI run
+ * 35208424979 (two cores, SwiftShader WebGL2): the ArrowDown lands at 25.39 s,
+ * the very first predicate evaluate starts at 25.41 s and has not returned at
+ * 35.41 s — "Timeout 10000ms exceeded while waiting on the predicate" is the
+ * message Playwright prints only when NO predicate result ever arrived; the
+ * trace has no frame, console line or action after 25.60 s, the failure
+ * screenshot never captured, and the accessibility snapshot taken once the
+ * renderer answered shows `option "Dissolve" [active]` inside the listbox, so
+ * the predicate was true and only late. Sized like `DOCUMENT_OPEN_TIMEOUT_MS`
+ * in `helpers.ts`; the assertions are unchanged.
+ */
+const BLEND_PREVIEW_COMPOSITE_TIMEOUT_MS = 60_000;
+
 async function expectWithinViewport(
   page: Page,
   locator: Locator,
@@ -256,17 +273,20 @@ test('Inspector drawer contains focus, supports portaled controls, and restores 
     )
     .toBe(true);
   await page.keyboard.press('ArrowDown');
+  // The highlight previews Dissolve on the canvas: on software GL that composite
+  // holds the main thread past the 10 s poll default (see the ceiling's note).
   await expect
     .poll(() =>
       blendListbox.evaluate((element) =>
         element.contains(document.activeElement),
       ),
-    )
+    { timeout: BLEND_PREVIEW_COMPOSITE_TIMEOUT_MS })
     .toBe(true);
   // Apply the keyboard-highlighted blend choice; Radix must close the portal
-  // and return focus to its trigger without the drawer reclaiming it.
+  // and return focus to its trigger without the drawer reclaiming it. The
+  // apply is a second composite on the same clock; the assertion is unchanged.
   await page.keyboard.press('Enter');
-  await expect(blendMode).toBeFocused();
+  await expect(blendMode).toBeFocused({ timeout: BLEND_PREVIEW_COMPOSITE_TIMEOUT_MS });
 
   await drawer.getByRole('tab', { name: /^Inspector panel/ }).click();
   const fontBrowser = drawer.getByRole('button', { name: /^Font:/ });
