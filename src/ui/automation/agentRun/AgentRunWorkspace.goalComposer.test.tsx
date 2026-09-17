@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import {
   automationEditorStatus,
@@ -134,7 +135,7 @@ function installDocument() {
 }
 
 function renderWorkspace() {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={canvasActions()}>

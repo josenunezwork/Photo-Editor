@@ -67,6 +67,10 @@ import {
   AGENT_RING_ASSIST_PEEK_DISMISS_COPY,
   AGENT_RING_ASSIST_PEEK_SUMMARY_COPY,
 } from './copy';
+import {
+  AGENT_INTAKE_DEFAULT_PACE_V1,
+  type AgentIntakePaceV1,
+} from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 
 /**
  * The Agent Run goal input, plus the local help that keeps a person from
@@ -158,6 +162,22 @@ export interface GoalComposerProps {
    * correct, shippable state, not a stub.
    */
   readonly onShowCapabilities?: () => void;
+  /*
+    ── OAS M4 (ADR 0088, root's decision 8) — the pace, beside the prompt ──
+
+    Pace is an INTAKE control, not a trust mode. It is session-only: it is
+    never written to the durable trust memory (ADR 0065 makes that memory
+    tighten-only) and it is never a fourth `AgentTrustModeV1`. Choosing
+    "Review each edit" declares rung B at the mint — the existing trust dial's
+    mode then governs the review timing verbatim — and choosing it changes
+    nothing else about this composer.
+
+    Both props are optional and default to absent: a host that supplies no
+    `onPaceChange` renders no pace control at all, which is what every seat
+    that is not the one Agent Run intake does.
+  */
+  readonly pace?: AgentIntakePaceV1;
+  readonly onPaceChange?: (next: AgentIntakePaceV1) => void;
 }
 
 interface GhostStoryboardMountProps {
@@ -409,6 +429,33 @@ function goalPrefix(goalText: string): string {
 /** Stable empty for the saved-selection selector; a fresh array per render loops it. */
 const EMPTY_SAVED_SELECTIONS: readonly SavedSelection[] = Object.freeze([]);
 
+/**
+ * OAS M4 (ADR 0088, decision 8) — the two paces, in the order they are offered.
+ *
+ * The default is first and is the one a fresh intake starts on: one prompt,
+ * one press, no stops. The second is the whole of rung B — it declares
+ * `each-mutation` at the mint and nothing else, and the words say what the
+ * existing reviewed run already does rather than promising a new contract.
+ */
+export const AGENT_INTAKE_PACE_LEGEND_COPY = 'Pace';
+
+export const AGENT_INTAKE_PACE_CHOICES_V1: readonly Readonly<{
+  pace: AgentIntakePaceV1;
+  label: string;
+  description: string;
+}>[] = Object.freeze([
+  Object.freeze({
+    pace: 'dont-stop' as const,
+    label: "Don't stop",
+    description: 'Work through the whole request, then show me the result.',
+  }),
+  Object.freeze({
+    pace: 'review' as const,
+    label: 'Review each edit',
+    description: 'Show me an exact preview of every edit and wait for me.',
+  }),
+]);
+
 export function GoalComposer({
   canSubmit,
   describedById,
@@ -416,7 +463,9 @@ export function GoalComposer({
   continuationSeed = null,
   continuationUnservedClauses = null,
   onDismissContinuationSeed,
+  onPaceChange,
   onSubmit,
+  pace = AGENT_INTAKE_DEFAULT_PACE_V1,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
   readOnly,
   runSource,
@@ -692,6 +741,37 @@ export function GoalComposer({
           value={value}
         />
       </div>
+      {onPaceChange ? (
+        <fieldset
+          className="grid gap-1 rounded border border-border bg-panel p-2"
+          data-testid="agent-run-intake-pace"
+        >
+          <legend className="px-1 text-[12px] font-medium text-primary">
+            {AGENT_INTAKE_PACE_LEGEND_COPY}
+          </legend>
+          {AGENT_INTAKE_PACE_CHOICES_V1.map((choice) => (
+            <label
+              className="flex items-start gap-2 text-[12px] leading-4 text-secondary"
+              key={choice.pace}
+            >
+              <input
+                checked={pace === choice.pace}
+                className="focus-ring mt-0.5"
+                data-agent-run-pace={choice.pace}
+                disabled={readOnly}
+                name="agent-run-intake-pace"
+                onChange={() => onPaceChange(choice.pace)}
+                type="radio"
+                value={choice.pace}
+              />
+              <span>
+                <span className="font-medium text-primary">{choice.label}</span>
+                <span className="block">{choice.description}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       {atCap ? (
         <p
           className="rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"

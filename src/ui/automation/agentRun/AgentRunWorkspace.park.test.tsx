@@ -19,7 +19,7 @@
 import {
   act,
   cleanup,
-  render,
+  
   screen,
   waitFor,
 } from '@testing-library/react';
@@ -27,6 +27,7 @@ import userEvent from '@testing-library/user-event';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import {
   automationEditorStatus,
@@ -247,7 +248,7 @@ function installDocument(): Document {
 }
 
 function renderWorkspace(props: { readonly now?: () => number } = {}) {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={canvasActions()}>

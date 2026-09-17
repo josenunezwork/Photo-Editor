@@ -23,7 +23,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AutopilotPanel,
   type AutopilotRunStateV1,
   type AutopilotAvailabilityV1,
 } from '@/ui/automation/agentRun/autopilot/AutopilotPanel';
@@ -49,7 +48,18 @@ import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agen
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1, projectAgentAutopilotSettlementV1 } from '@/lib/automation/agent/run/agentAutopilotSettlement';
 import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/run/agentAutopilotSettlementPublication';
-import { AUTOPILOT_COPY, autopilotProviderLabel } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import {
+  AUTOPILOT_COPY,
+  agentIntakeBlockerV1,
+  agentIntakeOutputLineV1,
+  autopilotProviderLabel,
+} from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import {
+  AGENT_INTAKE_DEFAULT_PACE_V1,
+  agentIntakeEntryV1,
+  deriveAgentIntakeProofRuleV1,
+  type AgentIntakePaceV1,
+} from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 import {
   AGENT_RUN_REGION_PAUSE_OUTCOME_V1,
   agentRunDispatchReentryV1,
@@ -95,10 +105,6 @@ const LazyStepsPauseWorkspace = lazy(() =>
  * the same module `AgentRunDecisionRegion` lazily loads for the reviewed
  * posture, so both postures share one chunk and one recorder.
  */
-const LazyAutopilotSaveRunAsProcedure = lazy(async () => ({
-  default: (await import('@/ui/automation/agentRun/reviewed/SaveRunAsProcedure'))
-    .SaveRunAsProcedure,
-}));
 
 /** The Library identity a region pause was opened on; it carries no authority. */
 interface RegionPauseTarget {
@@ -639,7 +645,7 @@ import {
   type AgentRunCoreV1,
 } from '@/ui/automation/agentRun/run/agentRunCoreContext';
 import { AgentRunWorkspaceOverlays } from '@/ui/automation/agentRun/run/AgentRunWorkspaceOverlays';
-import { AgentRunIntakeRegion } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
+import { AgentRunIntakeRegion, type AgentOneIntakeV1 } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
 import { AgentRunStreamRegion } from '@/ui/automation/agentRun/run/AgentRunStreamRegion';
 import {
   agentInstantCanvasReplyHostV1,
@@ -808,7 +814,6 @@ export function AgentRunWorkspace({
   outcomeMemory,
   presentation = 'boxed',
   recipientActive = true,
-  initialPosture = 'reviewed',
   onViewAutopilotOutput,
 }: {
   executionAvailable: boolean;
@@ -833,8 +838,6 @@ export function AgentRunWorkspace({
    * reads this prop.
    */
   presentation?: 'boxed' | 'workspace';
-  /** Shell routing only. A posture selection carries no task authority. */
-  initialPosture?: 'reviewed' | 'autopilot';
   /** Reveals the already active output through the host's ordinary close path. */
   onViewAutopilotOutput?: () => void;
 }) {
@@ -902,7 +905,6 @@ export function AgentRunWorkspace({
    */
   const hostedAccess = useContext(HostedAccessContext);
   const [goal, setGoal] = useState('');
-  const autopilotPosture = initialPosture === 'autopilot';
   /**
    * ADR 0087 admission is deliberately separate from the runner controller.
    * The controller exists before native-output preparation begins, so Stop can
@@ -1247,9 +1249,20 @@ export function AgentRunWorkspace({
     },
     onSettled: () => {
       addTimeline('local-region-review-settled', 'ok');
+      /*
+       * OAS M4 (decision 9, rung C) — a pause settled with NO run live is the
+       * pre-run Mark, and the one fact it leaves behind is this flag. Nothing
+       * is minted here: the rung it declares is minted by Make It, at the one
+       * site, from the derivation that reads it. A cancelled pause never
+       * reaches this callback, so cancelling leaves nothing behind either.
+       */
+      if (autopilotTaskRef.current === null) {
+        setRegionMarked(true);
+        return;
+      }
       // The pause consumed no turn, so the run resumes on the turn it paused
       // on, through the same dispatch flag Autopilot's own pause re-arms.
-      if (autopilotTaskRef.current !== null) setAutopilotDispatchPending(true);
+      setAutopilotDispatchPending(true);
     },
   });
   const [regionPauseProject, setRegionPauseProject] =
@@ -1295,6 +1308,29 @@ export function AgentRunWorkspace({
    */
   const stepsAdmittedRef = useRef(false);
   const [stepsIntakeOpen, setStepsIntakeOpen] = useState(false);
+  /*
+   * ── OAS M4 (ADR 0088, root's decisions 7–9 and 16) — the one intake ───────
+   *
+   * Three facts about what the person supplied beside the ONE prompt, and the
+   * two latches the intake needs while a task is being admitted. Each is
+   * render state because the seat's label, the disclosure's Output line and
+   * the blocker sentence are all derived from them on every render.
+   *
+   * `stepsAdmitted` mirrors `stepsAdmittedRef` deliberately: the ref is what
+   * the minting site reads synchronously at the moment of the mint, and this
+   * is what the render reads. One writer sets both, in the same statement, so
+   * they cannot disagree — and neither is durable trust memory (decision 8:
+   * the pace is session-only and never reaches `agentTrustPolicy.ts`).
+   */
+  const [stepsAdmitted, setStepsAdmitted] = useState(false);
+  const [regionMarked, setRegionMarked] = useState(false);
+  const [intakePace, setIntakePace] = useState<AgentIntakePaceV1>(
+    AGENT_INTAKE_DEFAULT_PACE_V1,
+  );
+  /** One gesture, one submission, held from the press until admission settles. */
+  const [autopilotSubmitting, setAutopilotSubmitting] = useState(false);
+  const [autopilotAdmissionFailed, setAutopilotAdmissionFailed] =
+    useState(false);
   /**
    * The rung this task's grant DECLARED, frozen by the same expression that
    * mints the grant. The opaque grant token has no readable field, so the
@@ -12009,7 +12045,17 @@ export function AgentRunWorkspace({
   // A history-store failure is swallowed entirely — it can NEVER affect the
   // run outcome; the history panel itself reads as "History unavailable".
   useEffect(() => {
-    if (autopilotPosture || autopilotTaskRef.current) return;
+    /*
+     * OAS M4 (ADR 0088, decision 9) — this skip keys on the RUNG, not on the
+     * presence of a grant. ADR 0087's one-prompt run writes its own terminal
+     * receipt through the Autopilot settlement, so appending a second reviewed
+     * history row for it would double-count the run; every other rung settles
+     * through the reviewed path this effect is the history for. Before this
+     * milestone the skip keyed on a posture (a whole surface) plus "any task
+     * live at all", which swallowed the rows of the rungs that need them.
+     */
+    if (autopilotProofRuleRef.current === 'task' && autopilotTaskRef.current)
+      return;
     if (stage !== 'finished' && stage !== 'stopped') return;
     const pending = historyPersistRef.current;
     const telemetry = telemetryRef.current;
@@ -12094,7 +12140,6 @@ export function AgentRunWorkspace({
       }
     }
   }, [
-    autopilotPosture,
     goal,
     historyStore,
     mutations,
@@ -12634,7 +12679,17 @@ export function AgentRunWorkspace({
    * reuse the reviewed-run controller: that controller is created at dispatch,
    * while this admission controller must let Stop win during output setup.
    */
-  const startAutopilot = async (prompt: string) => {
+  const startAutopilot = async (
+    prompt: string,
+    /*
+     * OAS M4 (ADR 0088, decision 9). The rung the ONE intake derived, handed
+     * in rather than re-derived here: the derivation is a pure function of
+     * what the person supplied beside the prompt, and the seat that pressed
+     * Make It is the only place that knows the whole of that. This value
+     * reaches the grant unchanged, at the single minting site below.
+     */
+    proofRule: AgentAutopilotProofRuleV1,
+  ) => {
     const source = effectiveRunSource;
     const sourceReady =
       source === 'gemini'
@@ -12741,16 +12796,17 @@ export function AgentRunWorkspace({
       const grant = createAgentAutopilotTaskGrantV1({
         executionEpoch: taskEpoch, initialGoal: prompt, nowMs: startedAt, resolvedRoute: route,
         operationPolicySnapshot, outputDocument: fence(output.document), outputDocumentObject: output.document,
-        // ADR 0088: the intake declares the rung, derived from what the person
-        // supplied beside the prompt. A step list admitted in Steps declares
-        // rung D, `checked-local`; a bare prompt is still rung A, `task`. This
-        // is the ONE production site that sets the field (M1's authority scan
-        // pins that), and the value is read, never widened: `checked-local`
-        // refuses `deriveAgentAutopilotCallProofV1` outright, so declaring it
-        // can only narrow what this run may do.
-        proofRule: (autopilotProofRuleRef.current = stepsAdmittedRef.current
-          ? 'checked-local'
-          : 'task'),
+        /*
+         * ADR 0088: the intake declares the rung, derived from what the person
+         * supplied beside the ONE prompt — a step list, a marked region, a
+         * slower pace, or nothing. This is the ONE production site that sets
+         * the field (M1's authority scan pins that), and the value arrives
+         * from `deriveAgentIntakeProofRuleV1` and is read, never widened:
+         * every rung but `task` refuses `deriveAgentAutopilotCallProofV1`
+         * outright and cannot reserve a provider turn at all, so declaring one
+         * can only narrow what this run may do.
+         */
+        proofRule: (autopilotProofRuleRef.current = proofRule),
         providerRecipient, runId: taskRunId, runSource: source,
         sourceDocument: sourceDocument ? fence(sourceDocument) : null, sourceDocumentObject: sourceDocument,
       });
@@ -12855,6 +12911,57 @@ export function AgentRunWorkspace({
     stopOrClear();
   };
 
+  /*
+   * ── OAS M4 (ADR 0088, root's decisions 9 and 16) — THE DISPATCHER ─────────
+   *
+   * One derivation, one seat, two entries. `deriveAgentIntakeProofRuleV1`
+   * answers the rung from the three facts the person supplied beside the one
+   * prompt, and `agentIntakeEntryV1` answers where that rung goes:
+   *
+   *   · `reviewed-run` (`each-mutation`) — ADR 0004/0024's reviewed run on the
+   *     OPEN document, verbatim. Nothing is minted; this is the same
+   *     `prepareFromButton` the Prepare control has always called, which is
+   *     why the seat under this rung IS that control and why no reviewed
+   *     assertion changes.
+   *   · `autopilot-task` (`task`, `marked-region`, `checked-local`) — one
+   *     gesture: mint through the ONE site with the derived rule, then enter
+   *     the run. The rung governs what happens next and this function does
+   *     not: a `checked-local` grant pauses on its steps at the intake fence,
+   *     and no non-task grant can buy a provider turn at all.
+   *
+   * The rung is derived from the refs and state at the moment of the press, so
+   * a step list admitted or a region marked after the render still counts.
+   */
+  const deriveIntakeProofRule = (): AgentAutopilotProofRuleV1 =>
+    deriveAgentIntakeProofRuleV1({
+      pace: intakePace,
+      procedure: stepsAdmittedRef.current,
+      region: regionMarked,
+    });
+
+  const makeIt = () => {
+    const proofRule = deriveIntakeProofRule();
+    if (agentIntakeEntryV1(proofRule) === 'reviewed-run') {
+      prepareFromButton();
+      return;
+    }
+    const task = goal.trim();
+    if (!task || autopilotSubmitting) return;
+    setAutopilotSubmitting(true);
+    setAutopilotAdmissionFailed(false);
+    // Admission is asynchronous; the latch above makes one gesture one
+    // submission even before the run has rendered `working`. An admission
+    // failure is presented beside the prompt — never left as an unhandled
+    // rejection from an event listener.
+    void Promise.resolve(startAutopilot(task, proofRule))
+      .catch(() => {
+        setAutopilotAdmissionFailed(true);
+      })
+      .finally(() => {
+        setAutopilotSubmitting(false);
+      });
+  };
+
   // ── 12. Keyboard routing, run-core context, and region mounts ──
 
   // IMP15 lane H — surface keymap. Every flag below mirrors the enabled
@@ -12924,6 +13031,88 @@ export function AgentRunWorkspace({
     },
   );
 
+  /*
+   * ── OAS M4 (ADR 0088, decisions 7-9 and 16) — the one intake's record ─────
+   *
+   * The rung this intake WOULD declare, and everything the intake region
+   * needs to render itself for it. The rung is derived from render state
+   * here and from the refs at the press; both readings run the same pure
+   * function, so the label a person reads and the rule the grant is minted
+   * with cannot disagree.
+   *
+   * The blocker sentence replaces the five-way ternary that used to be
+   * written inline in this prop: `agentIntakeBlockerV1` holds the order, and
+   * the order is the whole of the message.
+   */
+  const intakeProofRule = deriveAgentIntakeProofRuleV1({
+    pace: intakePace,
+    procedure: stepsAdmitted,
+    region: regionMarked,
+  });
+  const intakeBlocker = agentIntakeBlockerV1({
+    executionReady: executionAvailable,
+    finishingPrevious: executionOwner !== null || autopilotPreparationCount > 0,
+    operationPolicyReady: operationPolicy.status === 'ready',
+    outputServiceReady: Boolean(actions?.prepareAgentAutopilotOutputV1),
+    providerConfigured:
+      effectiveRunSource !== 'local-planner' &&
+      !(
+        effectiveRunSource === 'gemini' &&
+        (companionState !== 'ready' || providerTransportKind === null)
+      ),
+  });
+  const oneIntake: AgentOneIntakeV1 = {
+    admissionFailed: autopilotAdmissionFailed,
+    availability: autopilotDisclosure ?? {
+      providerLabel:
+        effectiveRunSource === 'gemini'
+          ? autopilotProviderLabel(providerTransportKind ?? 'unavailable', GEMINI_AGENT_RUN_MODEL)
+          : isAgentBrowserProviderSourceV1(effectiveRunSource)
+            ? autopilotProviderLabel(effectiveRunSource, AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[effectiveRunSource]])
+            : null,
+      sourceDocumentName: currentDocument?.name ?? null,
+      unavailableReason: intakeBlocker,
+    },
+    canMakeIt:
+      intakeBlocker === null &&
+      goal.trim().length > 0 &&
+      !autopilotSubmitting &&
+      autopilotRun.kind === 'idle',
+    // Offered only while something is actually in the way; the intake region
+    // owns where it sends focus, because the control it sends it to is there.
+    configureModel: intakeBlocker === null ? undefined : () => undefined,
+    makeIt,
+    markRegion: () => {
+      void openRegionPauseRef.current?.();
+    },
+    openSteps:
+      stepsIntakeOpen || stepsPause.open
+        ? undefined
+        : () => setStepsIntakeOpen(true),
+    outputLine: agentIntakeOutputLineV1(
+      intakeProofRule,
+      currentDocument?.name ?? null,
+    ),
+    pace: intakePace,
+    proofRule: intakeProofRule,
+    regionMarked,
+    run: autopilotRun,
+    setPace: setIntakePace,
+    startAnother: (clearPrompt) => {
+      stopOrClear();
+      setAutopilotDisclosure(null);
+      setAutopilotRun({ kind: 'idle' });
+      setAutopilotAdmissionFailed(false);
+      if (clearPrompt) updateGoal('');
+      focus.afterFrame({ preventScroll: true, target: 'goalInput' });
+    },
+    stepsAdmitted,
+    stop: stopAutopilot,
+    submitting: autopilotSubmitting,
+    viewOutput:
+      autopilotPreparationCount === 0 ? onViewAutopilotOutput : undefined,
+  };
+
   // AX2 — published once per render, deliberately not memoised: no region
   // below is memo-wrapped, so a fresh object per render is render-identical
   // to the prop drilling it replaces, while a stabilised identity would
@@ -12990,7 +13179,7 @@ export function AgentRunWorkspace({
       */
       onKeyUp={keyboard.onKeyUp}
     >
-      {!autopilotPosture && <AgentRunWorkspaceHeader
+      <AgentRunWorkspaceHeader
         capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
         capabilityBrowserOpen={capabilityBrowserOpen}
         companionState={companionState}
@@ -13016,51 +13205,15 @@ export function AgentRunWorkspace({
         providerSourceOffered={providerSourceOffered}
         providerTransportKind={providerTransportKind}
         startersOpen={startersOpen}
-      />}
-      {autopilotPosture ? <>
-      <AutopilotPanel
-        availability={autopilotDisclosure ?? {
-          sourceDocumentName: currentDocument?.name ?? null,
-          providerLabel:
-            effectiveRunSource === 'gemini'
-              ? autopilotProviderLabel(providerTransportKind ?? 'unavailable', GEMINI_AGENT_RUN_MODEL)
-              : isAgentBrowserProviderSourceV1(effectiveRunSource)
-                ? autopilotProviderLabel(effectiveRunSource, AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[effectiveRunSource]])
-                : null,
-          unavailableReason:
-            executionOwner !== null || autopilotPreparationCount > 0
-              ? AUTOPILOT_COPY.finishingPrevious
-              : !executionAvailable
-              ? AUTOPILOT_COPY.executionUnavailable
-              : operationPolicy.status !== 'ready'
-                ? AUTOPILOT_COPY.policyUnavailable
-              : !actions?.prepareAgentAutopilotOutputV1
-                ? AUTOPILOT_COPY.outputUnavailable
-                : effectiveRunSource === 'local-planner'
-                  ? AUTOPILOT_COPY.providerUnavailable
-                  : effectiveRunSource === 'gemini' &&
-                      (companionState !== 'ready' || providerTransportKind === null)
-                    ? AUTOPILOT_COPY.providerUnavailable
-                    : null,
-        }}
-        onConfigureModel={() => {
-          const layout = useAgentWorkspaceStore.getState();
-          if (layout.liveRunGuard) return;
-          layout.setAgentRunPosture('reviewed');
-          layout.openWorkspace();
-        }}
-        onViewOutput={autopilotPreparationCount === 0 ? onViewAutopilotOutput : undefined}
-        onStop={stopAutopilot}
-        onStartAnother={() => { stopOrClear(); setAutopilotDisclosure(null); setAutopilotRun({ kind: 'idle' }); }}
-        onSubmit={startAutopilot}
-        run={autopilotRun}
       />
       {/*
-        OAS M3 (ADR 0088) — steps as input and output, beside the one prompt.
-        Before a run this is the intake route: admitting a step list here is
-        the gesture that declares rung D at the single grant-minting site.
-        During a run it is the pause itself, rendered in place on the same
-        shell and the same unchanged V3 runner. The panel above is untouched.
+        OAS M4 (ADR 0088, root's decision 7) — the steps surface, on the ONE
+        surface. Before a run this is M3's intake route: admitting a step list
+        here is the fact `deriveAgentIntakeProofRuleV1` reads to declare rung D
+        at the single grant-minting site. During a run it is the pause itself,
+        rendered in place on the same shell and the same unchanged V3 runner.
+        Until this milestone it lived on the far side of a posture ternary; the
+        surface it renders and the runner it drives are unchanged.
       */}
       {stepsIntakeOpen || stepsPause.open ? (
         <Suspense fallback={null}>
@@ -13069,46 +13222,14 @@ export function AgentRunWorkspace({
             executionAvailable={executionAvailable && executionOwner !== 'gemini'}
             onAdmissionChange={(admitted) => {
               stepsAdmittedRef.current = admitted;
+              setStepsAdmitted(admitted);
             }}
             onPauseCancelled={stepsPause.cancelPause}
             onTerminalOutcomeProof={stepsPause.settlePause}
             phase={stepsPause.open ? 'paused' : 'intake'}
           />
         </Suspense>
-      ) : (
-        <button
-          className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-          onClick={() => setStepsIntakeOpen(true)}
-          type="button"
-        >
-          Open Steps
-        </button>
-      )}
-      {/*
-        OAS M3 (ADR 0088) — "Save This Run as a Procedure at settlement":
-        the same control the reviewed posture renders from
-        `AgentRunDecisionRegion`, on the one-prompt run's settlement too. Until
-        this milestone the whole reviewed chrome — this control with it — was
-        on the far side of the posture ternary, so a one-prompt run left
-        nothing the person could keep. The recorder's all-or-nothing output is
-        unchanged; only where it is offered moved.
-      */}
-      {autopilotRun.kind === 'terminal' ? (
-        <Suspense fallback={null}>
-          <LazyAutopilotSaveRunAsProcedure
-            allowLocalSkillSave={
-              autopilotRun.outcome === 'created' && !rendererRecoveryRequired
-            }
-            ledger={acceptedMutationLedger}
-            mutationsUsed={mutations}
-            onOpenProcedureWorkspace={() => {
-              setStepsIntakeOpen(true);
-            }}
-            visible
-          />
-        </Suspense>
       ) : null}
-      </> : <>
       {/* Pre-run chrome: recovery notices, the authority profile, the
           Gemini/Procedure mode tabs, and the procedure mount. In the
           dedicated workspace the regions below supply their own 16 px
@@ -13184,6 +13305,7 @@ export function AgentRunWorkspace({
             ) : null}
             {creativeExperience ? (canvasReplyPeek.effectiveSheetMode === 'peek' && canvasReplyPeek.peekHost
               ? createPortal(creativeExperience, canvasReplyPeek.peekHost) : creativeExperience) : <AgentRunIntakeRegion
+              oneIntake={oneIntake}
               tryCreativeRequest={tryCreativeRequest}
               activeRunBudget={activeRunBudget}
               /*
@@ -13576,7 +13698,6 @@ export function AgentRunWorkspace({
         stage={stage}
         telemetryLive={telemetryLive}
       />
-      </>}
     </section>
   );
 }

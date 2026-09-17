@@ -7,11 +7,12 @@
  * downstream pipeline, and an absent or failed transport degrades to the
  * keyless local planner under the existing status codes.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import {
   automationEditorStatus,
@@ -138,7 +139,7 @@ function installDocument(): Document {
 }
 
 function renderWorkspace() {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={canvasActions()}>

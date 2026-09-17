@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import {
   act,
   cleanup,
   fireEvent,
-  render,
+  
   screen,
   waitFor,
   within,
@@ -459,7 +460,7 @@ function renderWorkspace(
     readonly outcomeMemory?: Parameters<typeof AgentRunWorkspace>[0]['outcomeMemory'];
   } = {},
 ) {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={actions}>

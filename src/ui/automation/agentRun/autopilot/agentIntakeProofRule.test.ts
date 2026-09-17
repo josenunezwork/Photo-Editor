@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_INTAKE_DEFAULT_PACE_V1,
+  agentIntakeEntryV1,
   deriveAgentIntakeProofRuleV1,
   type AgentIntakeProofRuleInputV1,
 } from './agentIntakeProofRule';
@@ -77,4 +78,18 @@ describe('the one intake derives one rung (ADR 0088, OAS M4 decision 9)', () => 
       }),
     ).toBe('task');
   });
+  it('sends each-mutation to the reviewed run and every other rung to the one minting site', () => {
+    /*
+     * Root's decision 16. The one intake seat has two entries, not four: the
+     * reviewed tempo is unamended under `each-mutation`, and the other three
+     * rungs are one gesture that mints through the single site with the rule
+     * the derivation answered. A rung added to the union without a decision
+     * here fails to compile rather than silently taking the task entry.
+     */
+    expect(agentIntakeEntryV1('each-mutation')).toBe('reviewed-run');
+    expect(agentIntakeEntryV1('task')).toBe('autopilot-task');
+    expect(agentIntakeEntryV1('marked-region')).toBe('autopilot-task');
+    expect(agentIntakeEntryV1('checked-local')).toBe('autopilot-task');
+  });
+
 });

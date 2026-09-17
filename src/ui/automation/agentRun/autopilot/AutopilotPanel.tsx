@@ -1,7 +1,6 @@
 import { Sparkles, Square } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState } from 'react';
 
-import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
 import { AUTOPILOT_COPY, AUTOPILOT_OPERATION_COPY, AUTOPILOT_STAGE_COPY } from './autopilotCopy';
 
 export type AutopilotAvailabilityV1 = Readonly<{
@@ -52,13 +51,29 @@ export type AutopilotRunStateV1 =
 
 export interface AutopilotPanelProps {
   readonly availability: AutopilotAvailabilityV1;
+  /**
+   * OAS M4 (ADR 0088, decision 9) — the disclosure's Output sentence, derived
+   * from the rung by `agentIntakeOutputLineV1` in the host. It is a prop and
+   * not a local expression because only the host knows what the pace, the
+   * marked region and the admitted step list currently say.
+   */
+  readonly outputLine: string;
   readonly run: AutopilotRunStateV1;
-  readonly onSubmit: (prompt: string) => void | Promise<void>;
+  /** The host's admission latch: one gesture, one submission, before `working`. */
+  readonly submitting: boolean;
+  /** The host's admission rejected; the intake is re-armed and nothing started. */
+  readonly admissionFailed: boolean;
   readonly onStop: () => void;
-  readonly onStartAnother: () => void;
+  /**
+   * Dismiss a settled result and re-arm the one prompt. `clearPrompt` is the
+   * difference between Make Another (a finished result: start from an empty
+   * prompt) and Edit Request (an unfinished one: keep what was typed). The
+   * host owns both, because the prompt is the goal field beside this panel.
+   */
+  readonly onStartAnother: (clearPrompt: boolean) => void;
   /** Opens the active editable result; omitted when the host has no output route. */
   readonly onViewOutput?: () => void;
-  /** Opens reviewed model setup only when preflight has found it unavailable. */
+  /** Focuses the existing run-source control on this same surface. */
   readonly onConfigureModel?: () => void;
 }
 
@@ -75,75 +90,47 @@ function terminalMessage(run: Extract<AutopilotRunStateV1, { kind: 'terminal' }>
 }
 
 /**
- * Presentation only. The parent owns admission, output creation, transport,
- * stop/revocation, and settlement; this component never infers readiness or
- * mints execution authority from a button press.
+ * OAS M4 (ADR 0088, root's decisions 7 and 16) — the one intake's SECOND HALF.
+ *
+ * This component used to be the whole of a second intake: its own textarea,
+ * its own character cap, its own Make It and its own submission latch, on the
+ * far side of a posture ternary from the reviewed goal field. Decision 7 keeps
+ * one prompt — the reviewed goal field — and this panel keeps everything that
+ * describes and settles a run beside it: the run's status line, the bounded
+ * disclosure (Output / Model / Shares / Limit), Stop while work is factual,
+ * the terminal block, and "What this authorizes".
+ *
+ * The seat that starts a run is NOT here. Exactly one intake element carries
+ * `data-agent-run-primary-action` (decision 16) and it lives in the intake
+ * region beside the goal field, where the rung it dispatches on is derived.
+ *
+ * Presentation only, as before. The parent owns admission, output creation,
+ * transport, stop/revocation and settlement; this component never infers
+ * readiness or mints execution authority from a button press.
  */
 export function AutopilotPanel({
+  admissionFailed,
   availability,
   onConfigureModel,
   onStartAnother,
   onStop,
-  onSubmit,
   onViewOutput,
+  outputLine,
   run,
+  submitting,
 }: AutopilotPanelProps) {
-  const [prompt, setPrompt] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [admissionFailed, setAdmissionFailed] = useState(false);
   const [resumedTerminalKey, setResumedTerminalKey] = useState<string | null>(null);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
-  const submissionLockedRef = useRef(false);
-  const admissionAttemptRef = useRef(0);
   const statusId = useId();
-  const promptId = useId();
   const working = run.kind === 'working' || submitting;
   const unavailable = availability.unavailableReason !== null;
   const runTerminalKey = run.kind === 'terminal' ? `${run.outcome}:${run.outputAvailable}` : null;
   const terminal = run.kind === 'terminal' && runTerminalKey !== resumedTerminalKey ? run : null;
-  const canSubmit = !terminal && !working && !unavailable && prompt.trim().length > 0;
 
-  useEffect(() => {
-    if (run.kind === 'idle') promptRef.current?.focus({ preventScroll: true });
-  }, [run.kind]);
   useEffect(() => {
     if (run.kind !== 'terminal') setResumedTerminalKey(null);
   }, [run.kind]);
 
-  const start = (task: string) => {
-    if (!task || !canSubmit || submissionLockedRef.current) return;
-    const attempt = admissionAttemptRef.current + 1;
-    admissionAttemptRef.current = attempt;
-    submissionLockedRef.current = true;
-    setSubmitting(true);
-    setAdmissionFailed(false);
-    // Runtime admission may be asynchronous. The local latch makes one
-    // gesture one submission even before the parent has rendered working.
-    // An admission failure is presented by the owner; never leave a rejected
-    // promise unhandled from an event listener.
-    Promise.resolve(onSubmit(task)).catch(() => {
-      if (admissionAttemptRef.current === attempt) setAdmissionFailed(true);
-    }).finally(() => {
-      if (admissionAttemptRef.current !== attempt) return;
-      submissionLockedRef.current = false;
-      setSubmitting(false);
-    });
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    start(prompt.trim());
-  };
-  const onPromptKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-      event.preventDefault();
-      start(prompt.trim());
-    }
-  };
-
-  const sourceText = availability.sourceDocumentName
-    ? AUTOPILOT_COPY.outputFromDocument(availability.sourceDocumentName)
-    : AUTOPILOT_COPY.outputNewCanvas;
   const status = terminal
     ? terminalMessage(terminal)
     : admissionFailed
@@ -152,23 +139,14 @@ export function AutopilotPanel({
     ? AUTOPILOT_COPY.preparing
     : run.kind === 'working'
     ? run.operation ? `${AUTOPILOT_STAGE_COPY[run.stage]}: ${AUTOPILOT_OPERATION_COPY[run.operation]}` : AUTOPILOT_STAGE_COPY[run.stage]
-    : terminal ? terminalMessage(terminal) : null;
+    : null;
   const editTerminalRequest = (clearPrompt: boolean, terminalKey: string) => {
-    onStartAnother();
     setResumedTerminalKey(terminalKey);
-    if (clearPrompt) setPrompt('');
-    setAdmissionFailed(false);
-    requestAnimationFrame(() => promptRef.current?.focus({ preventScroll: true }));
-  };
-  const stop = () => {
-    admissionAttemptRef.current += 1;
-    submissionLockedRef.current = false;
-    setSubmitting(false);
-    onStop();
+    onStartAnother(clearPrompt);
   };
   // An uncertain run that left an output has View Output to go to; one that left nothing had
   // neither, so the action row rendered empty and the only focusable thing left was the
-  // disclosure summary. Editing the request only re-arms this form — it starts nothing.
+  // disclosure summary. Editing the request only re-arms the one prompt — it starts nothing.
   const recoveryAction = terminal?.outcome === 'created' || terminal?.outcome === 'partial'
     ? { clearPrompt: true, label: AUTOPILOT_COPY.makeAnother }
     : terminal && (terminal.outcome !== 'uncertain' || !terminal.outputAvailable)
@@ -178,7 +156,7 @@ export function AutopilotPanel({
   return (
     <section
       aria-label={AUTOPILOT_COPY.title}
-      className="border-b border-strong bg-panel p-3"
+      className="mt-2 rounded border border-border bg-panel p-3"
       data-autopilot-outcome={terminal?.outcome}
       data-autopilot-panel="true"
       data-autopilot-stage={run.kind}
@@ -198,50 +176,28 @@ export function AutopilotPanel({
             {recoveryAction.label}
           </button> : null}
         </div>
-      ) : <form className="mt-3" onSubmit={submit}>
-        <label className="block text-[12px] font-medium text-primary" htmlFor={promptId}>
-          {AUTOPILOT_COPY.promptLabel}
-        </label>
-        <textarea
-          aria-describedby={status ? statusId : undefined}
-          className="focus-ring mt-1 min-h-20 w-full resize-y rounded border border-control bg-input p-2 text-[13px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={unavailable}
-          data-autopilot-prompt="true"
-          id={promptId}
-          onChange={event => setPrompt(event.target.value)}
-          onKeyDown={onPromptKeyDown}
-          placeholder={AUTOPILOT_COPY.promptPlaceholder}
-          readOnly={working}
-          ref={promptRef}
-          maxLength={AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
-          value={prompt}
-        />
-        {prompt.length > 0 ? <p className="mt-1 text-right text-[11px] tabular-nums text-muted">{AUTOPILOT_COPY.characterCount(prompt.length, AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP)}</p> : null}
+      ) : <>
         {unavailable ? <div className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" role="status">
           <p>{availability.unavailableReason}</p>
           {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
         </div> : null}
         <div className="mt-2 space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
-          <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {sourceText}</p>
+          <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {outputLine}</p>
           <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel ?? AUTOPILOT_COPY.noConfiguredModel}.</p>
           {availability.providerLabel ? <><p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sharingPrefix}</span> {AUTOPILOT_COPY.providerSharing}</p><p><span className="font-medium text-primary">{AUTOPILOT_COPY.limitPrefix}</span> {AUTOPILOT_COPY.providerLimits}</p></> : null}
         </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {working ? (
-            <button className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={stop} type="button">
+        {working ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onStop} type="button">
               <Square aria-hidden="true" className="h-3.5 w-3.5" />{AUTOPILOT_COPY.stop}
             </button>
-          ) : (
-            <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45" data-agent-run-primary-action="true" disabled={!canSubmit} type="submit">
-              {AUTOPILOT_COPY.makeIt}
-            </button>
-          )}
-        </div>
-      </form>}
+          </div>
+        ) : null}
+      </>}
       <details className="mt-3 rounded border border-border bg-input p-2" onToggle={event => setDetailsOpen(event.currentTarget.open)} open={detailsOpen}>
         <summary className="focus-ring min-h-11 cursor-pointer py-2 text-[12px] font-medium text-primary">{AUTOPILOT_COPY.details}</summary>
         <div className="space-y-2 pb-1 text-[12px] leading-4 text-secondary">
-          <p>{sourceText}</p>
+          <p>{outputLine}</p>
           <p>{AUTOPILOT_COPY.capabilityExamples}</p>
           <p>{AUTOPILOT_COPY.boundary}</p>
         </div>

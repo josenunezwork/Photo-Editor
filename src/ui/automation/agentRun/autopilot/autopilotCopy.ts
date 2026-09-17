@@ -9,6 +9,7 @@ import {
   AGENT_AUTOPILOT_MAX_TURNS_V1,
   AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
 } from '@/lib/automation/agent/run/agentAutopilotLimits';
+import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export type AutopilotProviderRouteV1 =
@@ -105,3 +106,86 @@ export const AUTOPILOT_OPERATION_COPY = Object.freeze({
   'resize-canvas': 'Resizing canvas',
   'verify-output': 'Verifying output',
 });
+
+/*
+ * ── OAS M4 (ADR 0088) — ONE ordered blocker line at the one intake ───────────
+ *
+ * Until this milestone the panel's five flat unavailability strings were
+ * chosen by a five-way ternary written inline in `AgentRunWorkspace.tsx`. The
+ * order in which those five conditions are asked is the whole of the message —
+ * a person whose model is unconfigured AND whose previous task is still
+ * finishing must be told about the task, because that is the one that clears
+ * on its own — and an order that lives inside a JSX prop cannot be tested in
+ * order. This is that order, as a pure function, tested clause by clause.
+ *
+ * The pattern is `localRegionTreatmentPreviewBlocker`: the first applicable
+ * sentence, or `null` when nothing blocks the intake.
+ */
+/*
+ * OAS M4 (decisions 7 and 9) — the two intake affordances beside the prompt.
+ *
+ * Neither is a mode and neither mints: pressing one opens an existing reviewed
+ * surface (M2's region pause, M3's steps route), and what it leaves behind is
+ * one fact the derivation reads. The done-state word is a fact about this
+ * intake, not praise for the person.
+ */
+export const AGENT_INTAKE_MARK_COPY = 'Mark a region';
+export const AGENT_INTAKE_MARK_DONE_COPY = 'Region marked — change it';
+export const AGENT_INTAKE_STEPS_COPY = 'Steps';
+
+export interface AgentIntakeBlockerStateV1 {
+  /** A previous task is still settling or still preparing its output. */
+  readonly finishingPrevious: boolean;
+  /** Local automation (the execution seam) has published its actions. */
+  readonly executionReady: boolean;
+  /** The operation policy resolved; without it nothing may be admitted. */
+  readonly operationPolicyReady: boolean;
+  /** The editable-output service is mounted. */
+  readonly outputServiceReady: boolean;
+  /** A configured recipient exists for the seat's effective run source. */
+  readonly providerConfigured: boolean;
+}
+
+/** The one human-readable reason the intake cannot start a run, or null. */
+export function agentIntakeBlockerV1(
+  state: AgentIntakeBlockerStateV1,
+): string | null {
+  if (state.finishingPrevious) return AUTOPILOT_COPY.finishingPrevious;
+  if (!state.executionReady) return AUTOPILOT_COPY.executionUnavailable;
+  if (!state.operationPolicyReady) return AUTOPILOT_COPY.policyUnavailable;
+  if (!state.outputServiceReady) return AUTOPILOT_COPY.outputUnavailable;
+  if (!state.providerConfigured) return AUTOPILOT_COPY.providerUnavailable;
+  return null;
+}
+
+const AGENT_INTAKE_REVIEWED_OUTPUT_OPEN_DOCUMENT =
+  'Each edit is applied to the open document itself, after you approve an exact preview of it.';
+
+/**
+ * OAS M4 (ADR 0088, root's decision 9) — the disclosure's Output line follows
+ * the rung, because under two of the four rungs it describes a different
+ * document.
+ *
+ * `task` is ADR 0087's invariant: the run works on a new editable copy and the
+ * original stays protected, because nobody witnesses the run. `each-mutation`
+ * is ADR 0004/0024's reviewed run, verbatim, and there the OPEN document is
+ * the target — a person approves an exact preview of every mutation before it
+ * is applied, which is the stronger witness the copy was standing in for.
+ *
+ * `marked-region` and `checked-local` mint through the same site `task` does
+ * and are prepared the same way, so they say what `task` says; the words here
+ * describe what the code does, not what a rung is named.
+ */
+export function agentIntakeOutputLineV1(
+  proofRule: AgentAutopilotProofRuleV1,
+  sourceDocumentName: string | null,
+): string {
+  if (proofRule !== 'each-mutation')
+    return sourceDocumentName === null
+      ? AUTOPILOT_COPY.outputNewCanvas
+      : AUTOPILOT_COPY.outputFromDocument(sourceDocumentName);
+  return sourceDocumentName === null
+    ? AGENT_INTAKE_REVIEWED_OUTPUT_OPEN_DOCUMENT
+    : `Each edit is applied to “${sourceDocumentName}” itself, after you approve an exact preview of it.`;
+}
+

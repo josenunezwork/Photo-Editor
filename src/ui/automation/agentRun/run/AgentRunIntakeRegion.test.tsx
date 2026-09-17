@@ -485,3 +485,144 @@ describe('the CR6 Look door', () => {
     });
   });
 });
+
+/*
+ * ── OAS M4 (ADR 0088, root's decisions 9 and 16) — the one seat, per rung ────
+ *
+ * The dispatcher's proof, at the place a person actually presses. Each case
+ * builds ONE intake state, reads the label the one seat took for the rung that
+ * state derives, presses it, and names which entry it reached. There is exactly
+ * one `data-agent-run-primary-action` element in every case — the thing that
+ * would go wrong if a rung grew its own button is the thing this counts.
+ */
+describe('the one intake seat dispatches by the derived rung', () => {
+  function oneIntake(
+    overrides: Partial<NonNullable<AgentRunIntakeRegionProps['oneIntake']>> = {},
+  ): NonNullable<AgentRunIntakeRegionProps['oneIntake']> {
+    return {
+      admissionFailed: false,
+      availability: {
+        providerLabel: 'Configured model',
+        sourceDocumentName: 'Portrait',
+        unavailableReason: null,
+      },
+      canMakeIt: true,
+      makeIt: vi.fn(),
+      outputLine: 'Output line',
+      pace: 'dont-stop',
+      proofRule: 'task',
+      regionMarked: false,
+      run: { kind: 'idle' },
+      setPace: vi.fn(),
+      startAnother: vi.fn(),
+      stepsAdmitted: false,
+      stop: vi.fn(),
+      submitting: false,
+      ...overrides,
+    };
+  }
+
+  const seat = (container: HTMLElement) => {
+    const seats = container.querySelectorAll<HTMLButtonElement>(
+      '[data-agent-run-primary-action]',
+    );
+    expect(seats.length).toBe(1);
+    return seats[0]!;
+  };
+
+  it.each([
+    ['task', 'dont-stop'],
+    ['marked-region', 'dont-stop'],
+    ['checked-local', 'dont-stop'],
+  ] as const)(
+    'mints through the one site under %s: the seat is Make It',
+    (proofRule) => {
+      const makeIt = vi.fn();
+      const prepareFromButton = vi.fn();
+      const { container } = renderIntake(
+        intakeProps({
+          canPrepare: true,
+          oneIntake: oneIntake({ makeIt, proofRule }),
+          prepareFromButton,
+        }),
+      );
+      const action = seat(container);
+      expect(action.textContent).toContain('Make It');
+      fireEvent.click(action);
+      expect(makeIt).toHaveBeenCalledOnce();
+      // Nothing about the reviewed tempo was reached.
+      expect(prepareFromButton).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves the reviewed tempo verbatim under each-mutation', () => {
+    const makeIt = vi.fn();
+    const prepareFromButton = vi.fn();
+    const { container } = renderIntake(
+      intakeProps({
+        canPrepare: true,
+        oneIntake: oneIntake({ makeIt, pace: 'review', proofRule: 'each-mutation' }),
+        prepareFromButton,
+      }),
+    );
+    const action = seat(container);
+    // Decision 16: no label, gesture or assertion of the reviewed flow changes.
+    expect(action.textContent).toContain('Prepare Exact Preview');
+    fireEvent.click(action);
+    expect(prepareFromButton).toHaveBeenCalledOnce();
+    expect(makeIt).not.toHaveBeenCalled();
+  });
+
+  it('refuses the gesture rather than hiding it when the intake is blocked', () => {
+    const makeIt = vi.fn();
+    const { container } = renderIntake(
+      intakeProps({
+        oneIntake: oneIntake({ canMakeIt: false, makeIt }),
+      }),
+    );
+    const action = seat(container);
+    expect(action.disabled).toBe(true);
+    fireEvent.click(action);
+    expect(makeIt).not.toHaveBeenCalled();
+  });
+
+  it('offers Mark and Steps beside the prompt, and says when a region is marked', () => {
+    const markRegion = vi.fn();
+    const openSteps = vi.fn();
+    const { container } = renderIntake(
+      intakeProps({ oneIntake: oneIntake({ markRegion, openSteps }) }),
+    );
+    const mark = container.querySelector<HTMLButtonElement>(
+      '[data-agent-intake-affordance="mark"]',
+    );
+    const steps = container.querySelector<HTMLButtonElement>(
+      '[data-agent-intake-affordance="steps"]',
+    );
+    fireEvent.click(mark!);
+    fireEvent.click(steps!);
+    expect(markRegion).toHaveBeenCalledOnce();
+    expect(openSteps).toHaveBeenCalledOnce();
+    expect(mark!.dataset['agentIntakeMarked']).toBeUndefined();
+    cleanup();
+    const marked = renderIntake(
+      intakeProps({
+        oneIntake: oneIntake({ markRegion, proofRule: 'marked-region', regionMarked: true }),
+      }),
+    );
+    expect(
+      marked.container.querySelector<HTMLButtonElement>(
+        '[data-agent-intake-affordance="mark"]',
+      )!.dataset['agentIntakeMarked'],
+    ).toBe('true');
+  });
+
+  it('renders no intake seat at all on a surface that is not the one intake', () => {
+    const { container } = renderIntake(intakeProps({ canPrepare: true }));
+    // Absent `oneIntake` is the honest "not the one Agent Run intake": the
+    // reviewed control is exactly the one that was always here.
+    expect(
+      container.querySelector('[data-agent-one-intake]'),
+    ).toBeNull();
+    expect(seat(container).textContent).toContain('Prepare Exact Preview');
+  });
+});

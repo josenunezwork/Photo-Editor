@@ -663,7 +663,6 @@ export function AgentWorkspaceShell({
       >
         <div hidden={surface === 'ask'} className={surface === 'ask' ? 'hidden' : 'contents'}>
         <AgentRunWorkspace
-          initialPosture={agentRunPosture}
           onViewAutopilotOutput={requestClose}
           recipientActive={surface === 'legacy'}
           executionAvailable={executionAvailable}

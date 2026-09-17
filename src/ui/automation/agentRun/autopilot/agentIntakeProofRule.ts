@@ -71,3 +71,28 @@ export function deriveAgentIntakeProofRuleV1(
   if (input.pace === 'review') return 'each-mutation';
   return 'task';
 }
+
+/**
+ * Where the one Make It seat sends a run, per rung (root's decisions 9 and 16).
+ *
+ *   • `reviewed-run` — `each-mutation` only. ADR 0004/0024's reviewed run on
+ *     the OPEN document, verbatim: the seat under this rung IS today's
+ *     "Prepare Exact Preview" → Run tempo, with no label, gesture or assertion
+ *     changed, because the preview-consent tempo is exactly what the rung
+ *     names. Nothing is minted at the press; the reviewed run has no task
+ *     grant.
+ *   • `autopilot-task` — every other rung. One gesture: mint through the ONE
+ *     site with the derived rule, then enter the run. What the rung then
+ *     permits is the grant's business and not the seat's — a `checked-local`
+ *     grant pauses on its steps at the intake fence, and neither it nor
+ *     `marked-region` can buy a provider turn at all (the reservation sites
+ *     refuse them structurally).
+ */
+export type AgentIntakeEntryV1 = 'reviewed-run' | 'autopilot-task';
+
+/** Total over the four rungs; `each-mutation` is the one reviewed entry. */
+export function agentIntakeEntryV1(
+  proofRule: AgentAutopilotProofRuleV1,
+): AgentIntakeEntryV1 {
+  return proofRule === 'each-mutation' ? 'reviewed-run' : 'autopilot-task';
+}
