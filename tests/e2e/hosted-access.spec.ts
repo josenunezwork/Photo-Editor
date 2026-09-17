@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { PNG } from 'pngjs';
 
 import {
   canvasArtifact,
@@ -74,6 +75,63 @@ function accessGrant(expiresInMs = 90_000) {
   } as const;
 }
 
+/**
+ * Ceiling for the WebGL canvas to present the document after a state change,
+ * sized like `DOCUMENT_OPEN_TIMEOUT_MS` in `helpers.ts`: on the two-core Linux
+ * runner's SwiftShader WebGL2 the 7-layer composite alone runs past the 10 s
+ * expect default.
+ */
+const CANVAS_PRESENT_TIMEOUT_MS = 60_000;
+
+/**
+ * Proves the main canvas has PRESENTED the picture, not just settled. The
+ * pixel compare in this file photographs the same centre crop `canvasArtifact`
+ * does, and that helper only proves the frame stopped changing: a cleared
+ * drawing buffer is a perfectly stable frame. CI run 35194179133 compared two
+ * such stable frames and saw every pixel differ (largest delta 242) even after
+ * the gate had released the workspace — on software GL the composite that
+ * follows the release lands seconds after the DOM is quiet, so the second
+ * capture froze the flat buffer while the first had the picture. A flat crop
+ * (every pixel within 3 channels of the first) is never the layered sample's
+ * centre, so its absence is the presentation signal; a machine that presents
+ * late waits here instead of racing.
+ */
+async function expectCanvasPresented(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const box = await mainCanvas(page).boundingBox();
+
+      if (!box) {
+        return 'no bounding box';
+      }
+
+      const bytes = await page.screenshot({
+        animations: 'disabled',
+        clip: {
+          x: Math.round(box.x + box.width * 0.2),
+          y: Math.round(box.y + box.height * 0.25),
+          width: Math.max(1, Math.floor(box.width * 0.6)),
+          height: Math.max(1, Math.floor(box.height * 0.5)),
+        },
+      });
+      const { data } = PNG.sync.read(bytes);
+
+      for (let offset = 4; offset < data.length; offset += 4) {
+        for (let channel = 0; channel < 4; channel += 1) {
+          if (Math.abs((data[offset + channel] ?? 0) - (data[channel] ?? 0)) > 3) {
+            return 'presented';
+          }
+        }
+      }
+
+      return 'flat frame';
+    }, {
+      message: 'the WebGL canvas has presented the document (a flat frame is the cleared drawing buffer, not the picture)',
+      timeout: CANVAS_PRESENT_TIMEOUT_MS,
+    })
+    .toBe('presented');
+}
+
 async function fulfillJson(route: Route, body: Readonly<Record<string, unknown>>, status = 200): Promise<void> {
   await route.fulfill({
     body: JSON.stringify(body),
@@ -139,6 +197,8 @@ test('lease expiry locks without disposing pixels, then retry restores the same 
   await page.goto('/');
   await expect(page.locator('#canvas-workspace')).toBeVisible();
   await openLayeredSample(page);
+  // The same quiet ground before both captures: the picture has presented.
+  await expectCanvasPresented(page);
   const before = await canvasArtifact(page, testInfo, 'hosted-before-expiry');
   const beforeStatus = await getStatus(page);
 
@@ -165,6 +225,9 @@ test('lease expiry locks without disposing pixels, then retry restores the same 
     )), { message: 'the hosted gate has released the workspace' })
     .toBe(true);
   await settleRender(page);
+  // The DOM is quiet; the canvas may not have presented yet. Same ground as
+  // the first capture, on whatever clock this machine composites at.
+  await expectCanvasPresented(page);
   const after = await canvasArtifact(page, testInfo, 'hosted-after-retry');
   expectCanvasArtifactsEqual(after, before, { maxChangedPixelRatio: 0.002, maxChannelDelta: 3 });
   expect(await getStatus(page)).toEqual(beforeStatus);
