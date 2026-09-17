@@ -51,6 +51,13 @@ export interface AgentRunRegionProps {
   /** Optional programmatic wayfinding target; never enters the tab order. */
   readonly headingRef?: Ref<HTMLHeadingElement>;
   /**
+   * OAS M6 — render the heading for assistive technology only. The region is
+   * still named (`aria-labelledby` resolves to the same id); a caller whose
+   * host already titles the surface one line above uses this so the summary
+   * is the first visible line.
+   */
+  readonly headingHidden?: boolean;
+  /**
    * One short line under the heading. It wraps; it never truncates
    * (truncation is a bug, not a style).
    */
@@ -67,6 +74,7 @@ export function AgentRunRegion({
   children,
   headerSlot,
   heading,
+  headingHidden = false,
   headingRef,
   region,
   summary,
@@ -84,9 +92,11 @@ export function AgentRunRegion({
         <div className="min-w-0">
           <h2
             className={
-              headingRef
-                ? 'focus-ring rounded text-[15px] font-medium leading-5 text-primary'
-                : 'text-[15px] font-medium leading-5 text-primary'
+              headingHidden
+                ? 'sr-only'
+                : headingRef
+                  ? 'focus-ring rounded text-[15px] font-medium leading-5 text-primary'
+                  : 'text-[15px] font-medium leading-5 text-primary'
             }
             id={headingId}
             ref={headingRef}
@@ -95,7 +105,7 @@ export function AgentRunRegion({
             {label}
           </h2>
           {summary ? (
-            <p className="mt-1 text-[12px] leading-4 text-muted">{summary}</p>
+            <p className={headingHidden ? 'text-[12px] leading-4 text-muted' : 'mt-1 text-[12px] leading-4 text-muted'}>{summary}</p>
           ) : null}
         </div>
         {headerSlot ? <div className="shrink-0">{headerSlot}</div> : null}

@@ -46,6 +46,38 @@ function settingsProps() {
   };
 }
 
+/*
+ * OAS M6 (root's review, finding 4) — the footer renders the rung's truth.
+ * Under the reviewed positions it is the profile and the turn counter it has
+ * always been; under "Don't stop" it names the seat and what that seat does.
+ */
+describe('the Run Settings & Privacy footer follows the intake entry', () => {
+  it('reads the reviewed profile and counter by default', () => {
+    render(<AgentRunSettingsDisclosure {...settingsProps()} />);
+    const summary = screen.getByTestId('agent-run-settings').querySelector('summary');
+    expect(summary?.textContent).toContain('Interactive S · On-device · bounded local authority');
+    expect(summary?.textContent).toContain('0/20 turns');
+    expect(summary?.textContent).not.toContain('Make It');
+  });
+
+  it('reads the task rung\'s copy and 24-turn ceiling under the task entry', () => {
+    render(<AgentRunSettingsDisclosure {...settingsProps()} intakeEntry="autopilot-task" providerVariant="companion" />);
+    const summary = screen.getByTestId('agent-run-settings').querySelector('summary');
+    expect(summary?.textContent).toContain('Make It · Gemini companion · a new editable copy');
+    expect(summary?.textContent).toContain('up to 24 turns');
+    expect(summary?.textContent).not.toContain('Interactive S');
+    expect(summary?.textContent).not.toContain('0/20');
+  });
+
+  it('reads Instant\'s open document and four edits under the instant entry', () => {
+    render(<AgentRunSettingsDisclosure {...settingsProps()} intakeEntry="instant-run" />);
+    const summary = screen.getByTestId('agent-run-settings').querySelector('summary');
+    expect(summary?.textContent).toContain('Make It · On-device · the open document, restore point first');
+    expect(summary?.textContent).toContain('up to 4 edits');
+    expect(summary?.textContent).not.toContain('bounded local authority');
+  });
+});
+
 async function openSettings() {
   const user = userEvent.setup();
   await user.click(

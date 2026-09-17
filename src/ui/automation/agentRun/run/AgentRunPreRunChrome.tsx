@@ -34,9 +34,15 @@ export function AgentRunPreRunChrome({
 }: AgentRunPreRunChromeProps) {
   return (
     <div
+      /*
+        OAS M6 (root's review, finding 8) — `empty:hidden` is load-bearing:
+        with no recovery notice, no profile notice and no Project L route this
+        block is empty, and its padding and rule were the blank band between
+        the header and the intake. Same rule as the region body.
+      */
       className={
         presentation === 'workspace'
-          ? 'flex flex-col gap-3 border-b border-border p-4'
+          ? 'flex flex-col gap-3 border-b border-border p-4 empty:hidden'
           : 'contents'
       }
     >

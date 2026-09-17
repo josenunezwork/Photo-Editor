@@ -1,4 +1,4 @@
-import { Sparkles, Square } from 'lucide-react';
+import { Square } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 
 import { AUTOPILOT_COPY, AUTOPILOT_OPERATION_COPY, AUTOPILOT_STAGE_COPY } from './autopilotCopy';
@@ -156,19 +156,19 @@ export function AutopilotPanel({
   return (
     <section
       aria-label={AUTOPILOT_COPY.title}
-      className="mt-2 rounded border border-border bg-panel p-3"
+      className="grid gap-2"
       data-autopilot-outcome={terminal?.outcome}
       data-autopilot-panel="true"
       data-autopilot-stage={run.kind}
     >
-      <div className="flex items-center gap-2">
-        <Sparkles aria-hidden="true" className="h-4 w-4 text-accent" />
-        <h2 className="text-[13px] font-semibold text-primary">{AUTOPILOT_COPY.title}</h2>
-      </div>
-      <p className="mt-1 text-[12px] leading-4 text-secondary">{AUTOPILOT_COPY.detailsSummary}</p>
-      {status ? <p aria-live="polite" className="mt-3 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary" id={statusId} role="status">{status}</p> : null}
+      {/*
+        OAS M6 (root's review, findings 3 and 7) — no visible title: the word
+        named a place again. This is the seat's own disclosure, directly under
+        it; the section keeps an accessible name and nothing else.
+      */}
+      {status ? <p aria-live="polite" className="rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary" id={statusId} role="status">{status}</p> : null}
       {terminal ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {terminal.outputAvailable && onViewOutput ? <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover" onClick={onViewOutput} type="button">
             {AUTOPILOT_COPY.viewOutput}
           </button> : null}
@@ -177,24 +177,24 @@ export function AutopilotPanel({
           </button> : null}
         </div>
       ) : <>
-        {unavailable ? <div className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" role="status">
+        {unavailable ? <div className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" role="status">
           <p>{availability.unavailableReason}</p>
           {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
         </div> : null}
-        <div className="mt-2 space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
+        <div className="space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
           <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {outputLine}</p>
           <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel ?? AUTOPILOT_COPY.noConfiguredModel}.</p>
           {availability.providerLabel ? <><p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sharingPrefix}</span> {AUTOPILOT_COPY.providerSharing}</p><p><span className="font-medium text-primary">{AUTOPILOT_COPY.limitPrefix}</span> {AUTOPILOT_COPY.providerLimits}</p></> : null}
         </div>
         {working ? (
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             <button className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onStop} type="button">
               <Square aria-hidden="true" className="h-3.5 w-3.5" />{AUTOPILOT_COPY.stop}
             </button>
           </div>
         ) : null}
       </>}
-      <details className="mt-3 rounded border border-border bg-input p-2" onToggle={event => setDetailsOpen(event.currentTarget.open)} open={detailsOpen}>
+      <details className="rounded border border-border bg-input p-2" onToggle={event => setDetailsOpen(event.currentTarget.open)} open={detailsOpen}>
         <summary className="focus-ring min-h-11 cursor-pointer py-2 text-[12px] font-medium text-primary">{AUTOPILOT_COPY.details}</summary>
         <div className="space-y-2 pb-1 text-[12px] leading-4 text-secondary">
           <p>{outputLine}</p>

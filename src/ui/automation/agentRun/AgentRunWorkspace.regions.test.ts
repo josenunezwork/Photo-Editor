@@ -46,14 +46,42 @@ describe('agent column regions', () => {
       workspace.indexOf(mounts[2]),
     );
 
+    // The intake mount carries `headingHidden` ahead of `region` (OAS M6), so
+    // the pin allows props before the literal and still requires the literal.
     expect(sourceFor('agentRun/run/AgentRunIntakeRegion.tsx')).toMatch(
-      /<AgentRunRegion\s+region="intake"/u,
+      /<AgentRunRegion\b[^>]*\bregion="intake"/u,
     );
     expect(sourceFor('agentRun/run/AgentRunStreamRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="stream"/u,
     );
     expect(sourceFor('agentRun/run/AgentRunDecisionRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="decision"/u,
+    );
+  });
+
+  /*
+   * OAS M6 (root's decision 18 review, finding 2) — the two reference
+   * disclosures (the capability catalog, the operation policy) are mounted
+   * AFTER the three regions, beside Run Settings & Privacy, never in the
+   * header above the prompt; and the pre-run chrome hides itself when empty,
+   * so no blank band stands between the header and the intake.
+   */
+  it('mounts the reference disclosures below the regions and keeps the header to its title', () => {
+    const header = workspace.indexOf('<AgentRunWorkspaceHeader');
+    const decision = workspace.indexOf('<AgentRunDecisionRegion');
+    const disclosures = workspace.indexOf('<AgentRunReferenceDisclosures');
+    const settings = workspace.indexOf('<AgentRunSettingsRegion');
+    expect(header).toBeGreaterThan(0);
+    expect(header).toBeLessThan(workspace.indexOf('<AgentRunIntakeRegion'));
+    expect(decision).toBeLessThan(disclosures);
+    expect(disclosures).toBeLessThan(settings);
+    expect(workspace.match(/<AgentRunReferenceDisclosures/gu)).toHaveLength(1);
+    const headerMount = workspace.slice(header, workspace.indexOf('/>', header));
+    expect(headerMount).not.toContain('onOpenOperationPolicy');
+    expect(headerMount).not.toContain('onExploreCapabilities');
+    // The class literal, not the word: the comment beside it quotes the rule.
+    expect(sourceFor('agentRun/run/AgentRunPreRunChrome.tsx')).toContain(
+      "'flex flex-col gap-3 border-b border-border p-4 empty:hidden'",
     );
   });
 

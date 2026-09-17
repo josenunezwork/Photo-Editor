@@ -133,10 +133,12 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
       (`agent-run-interactive-s-consent`) and the primary action beside it. It
       is the most consent-bearing file on the surface and the scan had never
       read it; clause 10 holds it, and holds CR4's one suppression condition.
-    - `AgentInstantPostureControl.tsx` is CR4 Half A's `Run Instantly`, where
-      the gesture IS the consent for a four-edit window (ADR 0070). A swipe
-      here would buy more unreviewed authority than a swipe anywhere else in
-      the product; clause 11.
+    - `AgentRunIntakeRegion.tsx`'s Make It seat is, on the proven keyless
+      seat, CR4 Half A's `Run Instantly` (OAS M6 decision 18 folded the
+      posture radio into the one pace): the gesture IS the consent for a
+      four-edit window (ADR 0070). A swipe here would buy more unreviewed
+      authority than a swipe anywhere else in the product; clause 11 reads the
+      intake region's seat directly.
     - `AgentProposalStrengthRail.tsx` is cr3b's rail and AX33 § 3.5's ONE
       declared narrowing (ADR 0069). A carve-out that lives only in the file's
       own doc comment is a carve-out nothing bounds; clause 12 bounds it.
@@ -150,10 +152,6 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
   [
     'agentRun/run/AgentRunStreamRegion.tsx',
     reviewSurface('agentRun/run/AgentRunStreamRegion.tsx'),
-  ],
-  [
-    'agentRun/run/AgentInstantPostureControl.tsx',
-    reviewSurface('agentRun/run/AgentInstantPostureControl.tsx'),
   ],
   [
     'agentRun/proposal/AgentProposalStrengthRail.tsx',
@@ -299,9 +297,6 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
     'onContinue=',
     'onPrepare=',
   ],
-  // A radiogroup (`onChange=`) and one labelled button (`onClick=`). Choosing
-  // the posture grants nothing; the button is the gesture that does.
-  'agentRun/run/AgentInstantPostureControl.tsx': ['onChange=', 'onClick='],
   // AX33 § 3.5's ONE declared narrowing (ADR 0069), and the only file in this
   // set allowed to resolve anything from a pointer. The pointer vocabulary is
   // the hand-rolled slider's own; `onClick=` is the "Reset usual strength"
@@ -715,27 +710,35 @@ describe('the touch-consent invariant (clause 10: the consent checkbox has one s
   });
 });
 
-describe('the touch-consent invariant (clause 11: Run Instantly is a labelled press)', () => {
-  const POSTURE = 'agentRun/run/AgentInstantPostureControl.tsx';
+describe('the touch-consent invariant (clause 11: Instant is spent by a labelled press)', () => {
+  const INTAKE = 'agentRun/run/AgentRunIntakeRegion.tsx';
 
-  it('separates choosing the posture from spending it, and both are presses', () => {
-    const source = surface(POSTURE);
-    // ADR 0070: on this control the gesture IS the consent for a four-edit
-    // window, which makes it the most consequential press in the product to
-    // reach by accident. Selecting the radio grants nothing — that is the
-    // separation — and the grant is bought by one labelled `type="button"`.
+  it('separates choosing the pace from spending it, and both are presses', () => {
+    const source = reviewSurface(INTAKE);
+    // ADR 0070: on the proven keyless seat the Make It press IS the consent
+    // for a four-edit window, which makes it the most consequential press in
+    // the product to reach by accident. Choosing the pace grants nothing —
+    // that is the separation, and the pace is a radio inside the composer,
+    // reached through one `onPaceChange` — and the grant is bought by ONE
+    // labelled `type="button"`, the same seat every other rung presses.
     expect(
-      source.match(/onChange=\{\(\) => onChoosePosture\('(?:ask|instant)'\)\}/gu),
-      'two radios, each choosing a posture and nothing more',
-    ).toHaveLength(2);
-    expect(
-      source.match(/onClick=\{onRunInstantly\}/gu),
-      'exactly one control spends the posture',
+      source.match(/onPaceChange=\{oneIntake \? oneIntake\.setPace : undefined\}/gu),
+      'the pace reaches the composer through one handler and nothing more',
     ).toHaveLength(1);
-    expect(source).toContain('data-testid="agent-instant-run"');
-    // The button carries the action in its accessible name, and it is the copy
-    // module's, so a rename cannot quietly make the gesture ambiguous.
-    expect(source).toContain('AGENT_INSTANT_RUN_ACTION_COPY');
+    expect(
+      source.match(/onClick=\{oneIntake\.makeIt\}/gu),
+      'exactly one control spends the pace',
+    ).toHaveLength(1);
+    expect(source).toContain('data-testid="agent-run-make-it"');
+    // The seat carries the action in its accessible name, and both labels
+    // are the copy modules', so a rename cannot quietly make the gesture
+    // ambiguous: Make It, or Saving Restore Point… while admission is in
+    // flight.
+    expect(source).toContain('AUTOPILOT_COPY.makeIt');
+    expect(source).toContain('AGENT_INSTANT_ADMISSION_PENDING_COPY');
+    // And no second Instant gesture survives anywhere on the seat.
+    expect(source).not.toContain('onRunInstantly');
+    expect(source).not.toContain('agent-instant-run"');
   });
 });
 

@@ -963,10 +963,6 @@ export function agentPlanEditedScopeSentenceV1({
 
 export const AGENT_PLAN_UNSERVED_SCOPE_COPY =
   'Approving runs only the listed steps. Nothing here is queued, guessed, or done for you.';
-export const AGENT_PLAN_MODE_FULL_EXPLANATION_COPY =
-  'Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down';
-export const AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY =
-  'Review an ordered plan before its listed reversible edits.';
 
 export const AGENT_PROPOSAL_EXACT_VALUES_AUTHORITY_COPY =
   'These exact bounded local values will be checked again before this reversible edit can run.';
@@ -1491,19 +1487,19 @@ export function agentRunProviderShortLabelV1(
  * Library version restores the live tab: reopening one opens a NEW document
  * tab, and native Undo is what works in this one (§ 12 risk 18).
  */
-export const AGENT_INSTANT_POSTURE_LEGEND_COPY = 'How should this run apply edits?';
-/** Selected on every workspace open and after every revocation. */
-export const AGENT_INSTANT_POSTURE_ASK_COPY = 'Ask before each edit';
-export const AGENT_INSTANT_POSTURE_INSTANT_COPY = 'Instant';
-export const AGENT_INSTANT_POSTURE_DETAIL_COPY =
-  'Apply up to four supported local edits without pausing. A Library restore point is saved first.';
-/** The gesture that BEGINS admission. Selecting the radio grants nothing. */
-export const AGENT_INSTANT_RUN_ACTION_COPY = 'Run Instantly';
-/** While the capture and the atomic Library write are in flight. */
+/*
+ * OAS M6 (root's decision 18) — the apply-edits radio ("Ask before each edit /
+ * Instant") and its Run Instantly button are gone. Instant is now what the ONE
+ * pace's "Don't stop" position means on the proven keyless seat, Make It is the
+ * gesture that begins admission, and moving the pace off "Don't stop" is the
+ * exit. Every sentence that named "Ask before each edit" now names the pace
+ * position it turns on, "Review each edit".
+ */
+/** The Make It seat's label while the capture and the atomic Library write are in flight. */
 export const AGENT_INSTANT_ADMISSION_PENDING_COPY = 'Saving Restore Point…';
 /** The complete fallback sentence, identical for every cause. */
 export const AGENT_INSTANT_ADMISSION_REFUSED_COPY =
-  'Instant is unavailable because a restore point could not be saved. Ask before each edit is on. No edit was applied.';
+  'Instant is unavailable because a restore point could not be saved. Review each edit is on. No edit was applied.';
 export const AGENT_INSTANT_VERSION_SLOTS_FULL_DETAIL_COPY =
   'This project already has five saved versions.';
 export const AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY =
@@ -1514,9 +1510,15 @@ export const AGENT_INSTANT_DOCUMENT_UNTRACKED_DETAIL_COPY =
   'Add this document to a Library project to use Instant — a restore point needs somewhere to be saved.';
 export const AGENT_INSTANT_DOCUMENT_NOT_SNAPSHOT_DETAIL_COPY =
   'This document’s Library entry is file-backed, not a stored snapshot, so no restore point can be saved for it.';
-export const AGENT_INSTANT_EXIT_ACTION_COPY = 'Ask before each edit';
+/**
+ * The canvas-reply strip's third control (`AgentRunDecisionRegion.tsx`), the
+ * one exit that lives beside the window's own frames. It names the pace
+ * position it turns on — the same words as the intake's radio — so a person
+ * never has to guess whether the two are the same state.
+ */
+export const AGENT_INSTANT_EXIT_ACTION_COPY = 'Review each edit';
 export const AGENT_INSTANT_EXIT_IMMEDIATE_COPY =
-  'Ask before each edit is on. Future edits will wait for your review.';
+  'Review each edit is on. Future edits will wait for your review.';
 export const AGENT_INSTANT_EXIT_IN_FLIGHT_COPY =
   'Finishing the current edit. Future edits will wait for your review.';
 /**

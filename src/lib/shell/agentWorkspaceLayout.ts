@@ -138,9 +138,16 @@ export function persistAgentWorkspaceLedgerOpen(open: boolean): void {
 export const AGENT_WORKSPACE_REGION_IDS = ['intake', 'stream', 'decision'] as const;
 export type AgentWorkspaceRegionId = (typeof AGENT_WORKSPACE_REGION_IDS)[number];
 
+/*
+ * OAS M6 (root's review, finding 5) — the intake region is named for the
+ * surface, not "Ask": that word already names the Creative Partner's door,
+ * and two things called Ask on one screen is what the review found. The name
+ * is accessible-only on the intake (the region hides its heading); Watch and
+ * Decide keep their visible headings.
+ */
 const AGENT_WORKSPACE_REGION_LABELS: Record<AgentWorkspaceRegionId, string> = {
   decision: 'Decide',
-  intake: 'Ask',
+  intake: 'Agent Run',
   stream: 'Watch',
 };
 

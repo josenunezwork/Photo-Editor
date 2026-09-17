@@ -18,14 +18,33 @@ import { fireEvent, render } from '@testing-library/react';
  * set the pace that a person does not have.
  */
 export function selectReviewedIntakePace(scope: ParentNode = document): void {
+  fireEvent.click(intakePaceRadio('review', scope));
+}
+
+/**
+ * OAS M6 (root's decision 18) — the pace has three positions and ADR 0013's
+ * Plan Mode is the middle one, "Review the plan, then run". A suite that used
+ * to tick the Plan Mode checkbox before preparing a preview takes this step
+ * instead, and every assertion after it stays byte-identical: the seat is the
+ * same Prepare Exact Preview → consent → plan card tempo.
+ */
+export function selectPlanIntakePace(scope: ParentNode = document): void {
+  fireEvent.click(intakePaceRadio('plan', scope));
+}
+
+/** The radio for one pace position; throws when the one intake is not on screen. */
+export function intakePaceRadio(
+  pace: 'dont-stop' | 'plan' | 'review',
+  scope: ParentNode = document,
+): HTMLInputElement {
   const radio = scope.querySelector<HTMLInputElement>(
-    '[data-agent-run-pace="review"]',
+    `[data-agent-run-pace="${pace}"]`,
   );
   if (!radio)
     throw new Error(
       'the one Agent Run intake rendered no pace control to select',
     );
-  fireEvent.click(radio);
+  return radio;
 }
 
 /**

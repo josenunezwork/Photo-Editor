@@ -1,4 +1,7 @@
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import { AGENT_AUTOPILOT_MAX_TURNS_V1 } from '@/lib/automation/agent/run/agentAutopilotLimits';
+import { AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1 } from '@/lib/automation/agent/trust/agentInstantSession';
+import type { AgentIntakeEntryV1 } from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderDeclarationBudget';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
@@ -74,6 +77,7 @@ export function AgentRunSettingsDisclosure({
   checkpointDisabled,
   documentId,
   hasActiveLease,
+  intakeEntry = 'reviewed-run',
   mutations,
   onAllowlistChange,
   onOpenProcedureSetup,
@@ -101,6 +105,14 @@ export function AgentRunSettingsDisclosure({
   readonly checkpointDisabled: boolean;
   readonly documentId: string | undefined;
   readonly hasActiveLease: boolean;
+  /**
+   * OAS M6 (root's review, finding 4) — where the one seat sends the next
+   * press, so the footer renders the rung's truth: the reviewed run's
+   * profile and turn counter under the reviewed positions; the task rung's
+   * copy and 24-turn ceiling, or Instant's four edits, under "Don't stop".
+   * Defaults to the reviewed footer every earlier caller rendered.
+   */
+  readonly intakeEntry?: AgentIntakeEntryV1;
   readonly mutations: number;
   readonly onAllowlistChange: (state: AgentOperationAllowlistStateV1) => void;
   readonly onOpenProcedureSetup: () => void;
@@ -156,7 +168,15 @@ export function AgentRunSettingsDisclosure({
       <IntakeDisclosure
         className="mt-2 text-[12px] text-secondary"
         meta={
-          authorityProfile === 'interactive-s' ? (
+          intakeEntry === 'autopilot-task' ? (
+            <span className="text-[11px] numeric text-muted">
+              up to {countNoun(AGENT_AUTOPILOT_MAX_TURNS_V1, 'turn')}
+            </span>
+          ) : intakeEntry === 'instant-run' ? (
+            <span className="text-[11px] numeric text-muted">
+              up to {countNoun(AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1, 'edit')}
+            </span>
+          ) : authorityProfile === 'interactive-s' ? (
             <span className="text-[11px] numeric text-muted">
               {turns}/{countNoun(budget.maxTurns, 'turn')}
             </span>
@@ -164,12 +184,18 @@ export function AgentRunSettingsDisclosure({
         }
         summaryLabel="Run Settings & Privacy"
         supporting={
-          <>
-            {authorityProfileLabel} · {sourceLabel} ·{' '}
-            {planAllowanceActive
-              ? 'approved plan allowance'
-              : 'bounded local authority'}
-          </>
+          intakeEntry === 'autopilot-task' ? (
+            <>Make It · {sourceLabel} · a new editable copy</>
+          ) : intakeEntry === 'instant-run' ? (
+            <>Make It · On-device · the open document, restore point first</>
+          ) : (
+            <>
+              {authorityProfileLabel} · {sourceLabel} ·{' '}
+              {planAllowanceActive
+                ? 'approved plan allowance'
+                : 'bounded local authority'}
+            </>
+          )
         }
         testId="agent-run-settings"
         title="Run Settings & Privacy"

@@ -7,8 +7,6 @@ import type { AgentRunPlanViewV1 } from '@/lib/automation/agent/run/agentRunPlan
 import { agentPlanEditSummaryV1, type AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
 import { humanizeAgentOutcomeMetric } from '@/ui/automation/agentRun/agentProposalHumanization';
 import {
-  AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
-  AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_DETAIL_COPY,
   AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
@@ -378,87 +376,5 @@ export function PlanReviewCard({
         </button>
       </div>
     </section>
-  );
-}
-
-/**
- * The Plan Mode arming control. It is an ordinary checkbox and it is chrome
- * only: arming grants nothing, starts nothing, and changes no policy. It asks
- * the planner to describe an ordinary first turn as a plan; shipped composite
- * goals can still offer their intrinsically multi-step plan while it is off,
- * and every plan remains inert until the separate approval card.
- *
- * The change handler re-checks `disabled` before reporting anything. The
- * attribute alone is a rendering hint: a change event can still reach a
- * disabled control through synthetic dispatch, and arming is a safety-relevant
- * gesture that must be impossible while the control is locked (mid-run), so the
- * guard is in the handler rather than only in the markup.
- */
-export function PlanModeToggle({
-  armed,
-  disabled,
-  disabledReason,
-  onChange,
-}: {
-  readonly armed: boolean;
-  readonly disabled: boolean;
-  /** Sentence-case local reason, shown only while the control is inert. */
-  readonly disabledReason?: string;
-  readonly onChange: (next: boolean) => void;
-}) {
-  const compactDescriptionId = 'agent-run-plan-mode-description';
-  const fullDescriptionId = 'agent-run-plan-mode-full-description';
-
-  return (
-    <div className="mt-2 rounded border border-border bg-panel">
-      {/*
-        Keep the unarmed choice compact: Plan Mode is an optional review-timing
-        preference, not the next pipeline action. Its complete safety envelope
-        remains one disclosure away and opens automatically once armed.
-      */}
-      <div className="flex min-h-11 items-center gap-2 rounded px-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:bg-active has-[:disabled]:opacity-55 motion-reduce:transition-none">
-        <label className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 has-[:disabled]:cursor-not-allowed">
-          <input
-            aria-describedby={
-              armed ? fullDescriptionId : compactDescriptionId
-            }
-            checked={armed}
-            className="focus-ring h-4 w-4 shrink-0 accent-accent"
-            data-testid="agent-run-plan-mode-toggle"
-            disabled={disabled}
-            onChange={(event) => {
-              if (disabled) return;
-              onChange(event.currentTarget.checked);
-            }}
-            type="checkbox"
-          />
-          <span className="text-[13px] font-medium">Plan Mode</span>
-        </label>
-        <span
-          className="min-w-0 flex-1 text-[11px] leading-4 text-secondary"
-          id={compactDescriptionId}
-        >
-          {disabledReason ??
-            AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY}
-        </span>
-      </div>
-      {armed ? (
-        <p
-          className="border-t border-border px-2 py-2 text-[11px] leading-4 text-secondary"
-          id={fullDescriptionId}
-        >
-          {AGENT_PLAN_MODE_FULL_EXPLANATION_COPY}
-        </p>
-      ) : disabledReason ? null : (
-        <details className="border-t border-border px-2 py-1.5">
-          <summary className="focus-ring min-h-11 cursor-pointer content-center text-[11px] leading-4 text-secondary hover:text-primary">
-            How plan review works
-          </summary>
-          <p className="pb-1 text-[11px] leading-4 text-secondary">
-            {AGENT_PLAN_MODE_FULL_EXPLANATION_COPY}
-          </p>
-        </details>
-      )}
-    </div>
   );
 }

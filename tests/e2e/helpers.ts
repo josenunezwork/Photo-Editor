@@ -593,7 +593,9 @@ export async function openAskFromTopBar(page: Page): Promise<Locator> {
  * default pace is `dont-stop` (decision 8), so a freshly opened workspace
  * offers "Make It". A spec that exercises ADR 0004/0024's REVIEWED tempo —
  * Prepare Exact Preview, consent, Run, approve each mutation — is exercising
- * rung B, and rung B is exactly what this control selects.
+ * rung B, and rung B is exactly what this control selects. OAS M6 (decision
+ * 18) gave the pace a third position, `plan` — ADR 0013's Plan Mode, which
+ * used to be a checkbox — so a spec that armed Plan Mode selects that instead.
  *
  * So the step lives inside the shared openers below, after the one surface has
  * opened and before they return: every spec that reaches the workspace through
@@ -606,7 +608,7 @@ export async function openAskFromTopBar(page: Page): Promise<Locator> {
  */
 export async function selectAgentIntakePace(
   workspace: Locator,
-  pace: 'dont-stop' | 'review',
+  pace: 'dont-stop' | 'plan' | 'review',
 ): Promise<void> {
   const radio = workspace.locator(`[data-agent-run-pace="${pace}"]`);
   await expect(radio).toBeVisible();

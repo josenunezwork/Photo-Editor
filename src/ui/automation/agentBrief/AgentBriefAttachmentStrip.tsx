@@ -471,7 +471,7 @@ export function AgentBriefAttachmentStrip({
       onToggle={(event) => setStripOpen(event.currentTarget.open)}
       open={stripOpen}
     >
-      <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded px-2 text-[12px] text-primary hover:bg-hover">
+      <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded px-2 text-[12px] text-secondary hover:bg-hover hover:text-primary">
         <span className="font-medium" id="agent-brief-attachments-heading">
           Local Reference Descriptions
         </span>

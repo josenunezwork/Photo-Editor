@@ -56,8 +56,11 @@ import {
 import {
   AGENT_INTAKE_DEFAULT_PACE_V1,
   agentIntakeEntryV1,
+  agentIntakePlanArmedV1,
   deriveAgentIntakeProofRuleV1,
+  type AgentIntakeInstantAvailabilityV1,
   type AgentIntakePaceV1,
+  type AgentIntakeRouteV1,
 } from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 import {
   AGENT_RUN_REGION_PAUSE_OUTCOME_V1,
@@ -426,7 +429,6 @@ import {
   agentInstantWindowExhaustedV1,
   spendAgentInstantWindowSlotV1,
   type AgentInstantAdmissionRefusalV1,
-  type AgentInstantPostureV1,
   type AgentInstantSessionGrantV1,
 } from '@/lib/automation/agent/trust/agentInstantSession';
 import { recordAgentTasteVerdictSerializedV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
@@ -453,7 +455,6 @@ import {
   agentLookProvenanceMarkerLabel,
   agentLookProvenanceTargetV1,
 } from '@/ui/automation/agentRun/run/agentLookEntry';
-import type { AgentInstantPostureAvailabilityV1 } from '@/ui/automation/agentRun/run/AgentInstantPostureControl';
 import {
   AGENT_INSTANT_RUN_HISTORY_BEFORE_FRAME_ID_V1,
   agentInstantRunHistoryFrameMeasurementsV1,
@@ -467,6 +468,7 @@ import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLi
 import type { ReviewedProcedureExecutionLease } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace';
 import {
   AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY,
+  AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
   AGENT_INSTANT_EXIT_IN_FLIGHT_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
@@ -479,7 +481,7 @@ import {
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunSettingsDisclosure } from '@/ui/automation/agentRun/run/AgentRunSettingsDisclosure';
-import { AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
+import { AgentRunReferenceDisclosures, AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
   agentPresetPlanActMatchesV1,
@@ -1333,6 +1335,19 @@ export function AgentRunWorkspace({
   const [intakePace, setIntakePace] = useState<AgentIntakePaceV1>(
     AGENT_INTAKE_DEFAULT_PACE_V1,
   );
+  /**
+   * ADR 0013 Plan Mode, as OAS M6 (decision 18) has it: a POSITION of the one
+   * pace, never a checkbox beside it. `planModeArmed` grants nothing on its
+   * own; with it off, a plan proposal is refused with a coded reason before
+   * any review surface exists. The plan state itself is in-tab only and
+   * scoped to one document and one run, so a stale plan fails
+   * `agentRunPlanIsLiveV1` the moment the run identity is re-minted — there
+   * is deliberately no separate teardown path to keep in sync. The ref is
+   * what the dispatch loop reads between awaits; `choosePace` and the
+   * segment handoff are its only writers, in the same statement as the pace.
+   */
+  const planModeArmed = agentIntakePlanArmedV1(intakePace);
+  const planModeArmedRef = useRef(false);
   /** One gesture, one submission, held from the press until admission settles. */
   const [autopilotSubmitting, setAutopilotSubmitting] = useState(false);
   const [autopilotAdmissionFailed, setAutopilotAdmissionFailed] =
@@ -1408,18 +1423,20 @@ export function AgentRunWorkspace({
   /** ADR 0010 session allowlist state mirrored from the trust dial. */
   const allowlistStateRef = useRef<AgentOperationAllowlistStateV1 | null>(null);
 
-  /* ── CR4 Half A — the Instant posture (ADR 0070) ─────────────────────────
+  /* ── CR4 Half A — the Instant window (ADR 0070) ──────────────────────────
    *
-   * Ask is the state this workspace opens in, every time. Nothing persisted
-   * activates Instant: there is no codec, no storage key, and no graduation
-   * path, so a reload lands here at `'ask'` by construction rather than by
-   * a reset somebody has to remember to run.
+   * OAS M6 (decision 18): there is no posture state any more. Instant is what
+   * the one pace's "Don't stop" position means on the proven keyless seat
+   * (`agentIntakeEntryV1(proofRule, route) === 'instant-run'`), Make It begins
+   * admission, and every revocation below hands the pace to "Review each
+   * edit" — the position the retired "Ask before each edit" radio named.
+   * Nothing persisted activates Instant: there is no codec, no storage key,
+   * and no graduation path, so a reload opens with no window by construction.
    *
    * The grant lives in a ref because the dispatch loop reads it between
    * awaits, and in state because the intake renders from it; the ref is the
    * authority and the state is the picture of it.
    * ──────────────────────────────────────────────────────────────────────── */
-  const [instantPosture, setInstantPosture] = useState<AgentInstantPostureV1>('ask');
   const [instantAdmitting, setInstantAdmitting] = useState(false);
   const [instantRefusal, setInstantRefusal] =
     useState<AgentInstantAdmissionRefusalV1 | null>(null);
@@ -1515,16 +1532,6 @@ export function AgentRunWorkspace({
     useState<AgentCanvasReplyFrameGroup | null>(null);
   /** The trust dial position last confirmed through its host boundary. */
   const trustDialModeRef = useRef<AgentTrustModeV1>('review-every-change');
-  /**
-   * ADR 0013 Plan Mode. `planModeArmed` is the operator's explicit gesture and
-   * grants nothing on its own; with it off, a plan proposal is refused with a
-   * coded reason before any review surface exists. The plan state itself is
-   * in-tab only and scoped to one document and one run, so a stale plan fails
-   * `agentRunPlanIsLiveV1` the moment the run identity is re-minted — there is
-   * deliberately no separate teardown path to keep in sync.
-   */
-  const [planModeArmed, setPlanModeArmed] = useState(false);
-  const planModeArmedRef = useRef(false);
   const planStateRef = useRef<AgentRunPlanStateV1 | null>(null);
   /** The current segment budget: flat by default, replaced once on plan approval. */
   const activeRunBudgetRef = useRef(AGENT_RUN_OPERATIONAL_BUDGET);
@@ -8151,7 +8158,7 @@ export function AgentRunWorkspace({
   const exitInstantToAsk = useCallback(() => {
     instantRevokingRef.current = true;
     instantAdmissionEpochRef.current += 1;
-    setInstantPosture('ask');
+    setIntakePace('review');
     const inFlight = executionOwnerRef.current !== null || controllerRef.current !== null;
     releaseInstantWindow();
     /*
@@ -8261,7 +8268,7 @@ export function AgentRunWorkspace({
    * Library project. Version capacity is deliberately not among them: it is
    * decided inside the atomic write, never guessed at render time.
    */
-  const instantAvailability: AgentInstantPostureAvailabilityV1 | null = (() => {
+  const instantAvailability: AgentIntakeInstantAvailabilityV1 | null = (() => {
     if (effectiveRunSource !== 'local-planner') return null;
     /*
       A seat is not keyless because a provider probe has not answered yet.
@@ -8388,10 +8395,10 @@ export function AgentRunWorkspace({
       });
       if (!mountedRef.current) return;
       if (!admission.eligible) {
-        // Every refusal applies ZERO edits and lands on Ask. It is not a
-        // warning to click past, and no compensation deletes a version that
-        // may have been written by a late success.
-        setInstantPosture('ask');
+        // Every refusal applies ZERO edits and lands on "Review each edit".
+        // It is not a warning to click past, and no compensation deletes a
+        // version that may have been written by a late success.
+        setIntakePace('review');
         setInstantRefusal(admission.reason);
         addTimeline('instant-admission-refused', 'rejected');
         return;
@@ -8868,7 +8875,7 @@ export function AgentRunWorkspace({
       // every command that came off, which is the recovery this leaves behind.
       instantRevokingRef.current = true;
       instantAdmissionEpochRef.current += 1;
-      setInstantPosture('ask');
+      setIntakePace('review');
       releaseInstantComparison();
       releaseInstantWindow();
       instantMarksRef.current = [];
@@ -8891,7 +8898,7 @@ export function AgentRunWorkspace({
     flushInstantVerdicts(instantVerdictLedgerRef.current.settleKept());
     instantRevokingRef.current = true;
     instantAdmissionEpochRef.current += 1;
-    setInstantPosture('ask');
+    setIntakePace('review');
     releaseInstantWindow();
     setInstantEdits((edits) =>
       edits.map((edit) => Object.freeze({ ...edit, pastHandBoundary: true })),
@@ -9049,16 +9056,6 @@ export function AgentRunWorkspace({
    */
   const instantChildRelieving =
     instantGrant !== null && !agentInstantWindowExhaustedV1(instantGrant);
-
-  /** The posture radio. Choosing it grants nothing and starts nothing. */
-  const chooseInstantPosture = useCallback((next: AgentInstantPostureV1) => {
-    setInstantRefusal(null);
-    if (next === 'ask') {
-      instantRevokingRef.current = true;
-      instantAdmissionEpochRef.current += 1;
-    }
-    setInstantPosture(next);
-  }, []);
 
   const pause = () => {
     pauseRequestedRef.current = true;
@@ -9794,8 +9791,14 @@ export function AgentRunWorkspace({
       // restored: the prior preview and its consent stay revoked, and the
       // next segment prepares a fresh exact preview and takes fresh consent.
       setRunSourceChoice(handoff.runSource);
+      // OAS M6 — Plan Mode is a position of the pace. A handoff that armed
+      // it lands on that position; one that did not leaves the pace where it
+      // was, except that an armed plan position steps back to the reviewed
+      // tempo it was a refinement of.
       planModeArmedRef.current = handoff.planModeArmed;
-      setPlanModeArmed(handoff.planModeArmed);
+      setIntakePace((pace) =>
+        handoff.planModeArmed ? 'plan' : pace === 'plan' ? 'review' : pace,
+      );
     }
   };
   const prepareReason = milestoneReviewBlocking
@@ -12198,6 +12201,32 @@ export function AgentRunWorkspace({
 
   // ── 10. Settings projection ──
 
+  /*
+   * ── OAS M4 (ADR 0088, decisions 7-9 and 16) / OAS M6 (decision 18) ────────
+   *
+   * The rung this intake WOULD declare, the route it is on, and where the seat
+   * sends it. The rung is derived from render state here and from the refs at
+   * the press (`deriveIntakeProofRule`); both readings run the same pure
+   * function, so the label a person reads and the rule the grant is minted
+   * with cannot disagree. It is computed here, ahead of the settings
+   * projection, because the Run Settings & Privacy footer reads the entry too.
+   *
+   * The route, as one fact: cr4 Half A's PROVEN keyless seat is
+   * `instantAvailability !== null` (exact local-planner, no provider
+   * transport, the companion probe answered), and every other seat —
+   * including the frames in which the probe has not replied — is the model
+   * route. `agentIntakeEntryV1` derives `instant-run` from it and the rung;
+   * nothing chooses Instant separately.
+   */
+  const intakeProofRule = deriveAgentIntakeProofRuleV1({
+    pace: intakePace,
+    procedure: stepsAdmitted,
+    region: regionMarked,
+  });
+  const intakeRoute: AgentIntakeRouteV1 =
+    instantAvailability !== null ? 'local' : 'model';
+  const intakeEntry = agentIntakeEntryV1(intakeProofRule, intakeRoute);
+
   const authorityProfileLabel =
     authorityProfile === 'interactive-s'
       ? 'Interactive S'
@@ -12222,6 +12251,7 @@ export function AgentRunWorkspace({
       }
       documentId={currentDocument?.id}
       hasActiveLease={executionOwner !== null || Boolean(controllerRef.current)}
+      intakeEntry={intakeEntry}
       mutations={mutations}
       onAllowlistChange={handleAllowlistChange}
       onOpenProcedureSetup={openStepsFromIntake}
@@ -12844,11 +12874,18 @@ export function AgentRunWorkspace({
       procedure: stepsAdmittedRef.current,
       region: regionMarked,
     });
-
   const makeIt = () => {
     const proofRule = deriveIntakeProofRule();
-    if (agentIntakeEntryV1(proofRule) === 'reviewed-run') {
+    const entry = agentIntakeEntryV1(proofRule, intakeRoute);
+    if (entry === 'reviewed-run') {
       prepareFromButton();
+      return;
+    }
+    if (entry === 'instant-run') {
+      // ADR 0070 verbatim: the press BEGINS admission — a capacity-safe
+      // Library restore point and an exact fence re-read — and dispatches
+      // only if it succeeds. No task grant is minted for this entry.
+      void runInstantly();
       return;
     }
     const task = goal.trim();
@@ -12940,22 +12977,13 @@ export function AgentRunWorkspace({
   /*
    * ── OAS M4 (ADR 0088, decisions 7-9 and 16) — the one intake's record ─────
    *
-   * The rung this intake WOULD declare, and everything the intake region
-   * needs to render itself for it. The rung is derived from render state
-   * here and from the refs at the press; both readings run the same pure
-   * function, so the label a person reads and the rule the grant is minted
-   * with cannot disagree.
-   *
-   * The blocker sentence replaces the five-way ternary that used to be
+   * Everything the intake region needs to render itself for the rung derived
+   * above. The blocker sentence replaces the five-way ternary that used to be
    * written inline in this prop: `agentIntakeBlockerV1` holds the order, and
    * the order is the whole of the message.
    */
-  const intakeProofRule = deriveAgentIntakeProofRuleV1({
-    pace: intakePace,
-    procedure: stepsAdmitted,
-    region: regionMarked,
-  });
   const intakeBlocker = agentIntakeBlockerV1({
+    entry: intakeEntry,
     executionReady: executionAvailable,
     finishingPrevious: executionOwner !== null || autopilotPreparationCount > 0,
     operationPolicyReady: operationPolicy.status === 'ready',
@@ -12966,7 +12994,24 @@ export function AgentRunWorkspace({
         effectiveRunSource === 'gemini' &&
         (companionState !== 'ready' || providerTransportKind === null)
       ),
+    restorePointBlocker:
+      instantAvailability?.kind === 'unavailable'
+        ? AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY[instantAvailability.reason]
+        : null,
   });
+  /*
+   * OAS M6 (decision 18) — the ONE tempo control's setter. Moving the pace
+   * off "Don't stop" while an Instant window is live IS the exit (the
+   * retired exit button's press, verbatim: revoke synchronously, let an
+   * in-flight witnessed edit finish); `planModeArmedRef` follows the pace in
+   * the same statement so the dispatch loop and the render cannot disagree.
+   */
+  const choosePace = (next: AgentIntakePaceV1) => {
+    setInstantRefusal(null);
+    if (next !== 'dont-stop' && instantGrantRef.current !== null) exitInstantToAsk();
+    planModeArmedRef.current = agentIntakePlanArmedV1(next);
+    setIntakePace(next);
+  };
   const oneIntake: AgentOneIntakeV1 = {
     admissionFailed: autopilotAdmissionFailed,
     availability: autopilotDisclosure ?? {
@@ -12983,10 +13028,30 @@ export function AgentRunWorkspace({
       intakeBlocker === null &&
       goal.trim().length > 0 &&
       !autopilotSubmitting &&
-      autopilotRun.kind === 'idle',
-    // Offered only while something is actually in the way; the intake region
+      autopilotRun.kind === 'idle' &&
+      (intakeEntry !== 'instant-run' ||
+        // ADR 0070's Run Instantly gate, verbatim: a goal, a ready source, no
+        // admission in flight, no window live, no run live, no lock.
+        (runSourceReady &&
+          !instantAdmitting &&
+          instantGrant === null &&
+          !goalLocked &&
+          controllerRef.current === null)),
+    // Offered only while the model is what is in the way; the intake region
     // owns where it sends focus, because the control it sends it to is there.
-    configureModel: intakeBlocker === null ? undefined : () => undefined,
+    configureModel:
+      intakeBlocker === AUTOPILOT_COPY.providerUnavailable ? () => undefined : undefined,
+    entry: intakeEntry,
+    // Gated on the ROUTE, not the entry: a refused admission hands the pace to
+    // "Review each edit" and its sentence must still be read there.
+    instant:
+      intakeRoute === 'local'
+        ? {
+            admitting: instantAdmitting,
+            refusal: instantRefusal,
+            windowLive: instantGrant !== null,
+          }
+        : null,
     makeIt,
     markRegion: () => {
       void openRegionPauseRef.current?.('pre-run');
@@ -12996,14 +13061,14 @@ export function AgentRunWorkspace({
         ? undefined
         : () => setStepsIntakeOpen(true),
     outputLine: agentIntakeOutputLineV1(
-      intakeProofRule,
+      { entry: intakeEntry, pace: intakePace, proofRule: intakeProofRule },
       currentDocument?.name ?? null,
     ),
     pace: intakePace,
     proofRule: intakeProofRule,
     regionMarked,
     run: autopilotRun,
-    setPace: setIntakePace,
+    setPace: choosePace,
     startAnother: (clearPrompt) => {
       stopOrClear();
       setAutopilotDisclosure(null);
@@ -13086,31 +13151,10 @@ export function AgentRunWorkspace({
       onKeyUp={keyboard.onKeyUp}
     >
       <AgentRunWorkspaceHeader
-        capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
-        capabilityBrowserOpen={capabilityBrowserOpen}
         companionState={companionState}
-        draftRunSource={draftRunSource}
         localAiCompanionEnabled={localAiCompanionEnabled}
-        onExploreCapabilities={() => {
-          if (!providerSourceOffered) {
-            setStartersOpen(true);
-            focus.afterFrame({
-              preventScroll: true,
-              scrollIntoView: { block: 'nearest' },
-              target: 'startersSummary',
-            });
-            return;
-          }
-          setCapabilityBrowserOpen(true);
-        }}
-        onOpenOperationPolicy={() => setOperationPolicyOpen(true)}
-        operationPolicyOpen={operationPolicyOpen}
-        operationPolicySummary={operationPolicySummary}
-        operationPolicyUnreadable={operationPolicy.status === 'unreadable'}
         presentation={presentation}
-        providerSourceOffered={providerSourceOffered}
         providerTransportKind={providerTransportKind}
-        startersOpen={startersOpen}
       />
       {/*
         OAS M4 (ADR 0088, root's decision 7) — the steps surface, on the ONE
@@ -13220,19 +13264,12 @@ export function AgentRunWorkspace({
               tryCreativeRequest={tryCreativeRequest}
               activeRunBudget={activeRunBudget}
               /*
-                CR4 Half A — the posture surface. `instantPosture` is `null`
-                for every source but exact local-planner, and the intake then
-                renders exactly what it renders today: no element, no prop
-                branch the operator can see, no changed control tree.
+                CR4 Half A / OAS M6 — the Instant window's one presentation
+                flag. Everything else about Instant reaches the intake through
+                `oneIntake` (the entry, the admission latch, the refusal), so
+                a provider seat renders no Instant element at all.
               */
               admittedInstantChild={instantChildRelieving}
-              instantAdmitting={instantAdmitting}
-              instantAvailability={instantAvailability}
-              instantExit={instantGrant !== null ? exitInstantToAsk : null}
-              instantPosture={instantAvailability ? instantPosture : null}
-              instantRefusal={instantRefusal}
-              onChooseInstantPosture={chooseInstantPosture}
-              onRunInstantly={() => { void runInstantly(); }}
               agentExportRequest={agentExportRequest}
               browserProviderArmed={browserProviderArmed}
               canPrepare={canPrepare}
@@ -13267,8 +13304,6 @@ export function AgentRunWorkspace({
               localPlannerNotice={localPlannerNotice}
               now={now}
               outputRuntime={outputRuntime}
-              planModeArmed={planModeArmed}
-              planModeArmedRef={planModeArmedRef}
               planPreviewConsentLive={planPreviewConsentLive}
               prepareFromButton={prepareFromButton}
               prepareReason={prepareReason}
@@ -13282,7 +13317,6 @@ export function AgentRunWorkspace({
               run={run}
               runSourceChoice={runSourceChoice}
               runSourceLive={runSourceLive}
-              runSourceReady={runSourceReady}
               segmentPreviewConsentLive={segmentPreviewConsentLive}
               segmentPreviewConsentRemaining={segmentPreviewConsentRemaining}
               setAgentExportRequest={setAgentExportRequest}
@@ -13290,7 +13324,6 @@ export function AgentRunWorkspace({
               setCandidateSession={setCandidateSession}
               setCheckpointStatus={setCheckpointStatus}
               setContinuationSeed={setContinuationSeed}
-              setPlanModeArmed={setPlanModeArmed}
               setRunSourceChoice={setRunSourceChoice}
               setStartersOpen={setStartersOpen}
               setStatusCode={setStatusCode}
@@ -13571,6 +13604,36 @@ export function AgentRunWorkspace({
           </AgentFanMountProvider>
         </AgentRunCoreContext.Provider>
       ) : null}
+      {/*
+        OAS M6 (root's decision 18 review, finding 2) — the two reference
+        disclosures sit below the regions, beside Run Settings & Privacy, so
+        the prompt is the first thing on the screen. Reference, not intake:
+        nothing here changes what the next press does.
+      */}
+      <AgentRunReferenceDisclosures
+        capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
+        capabilityBrowserOpen={capabilityBrowserOpen}
+        draftRunSource={draftRunSource}
+        onExploreCapabilities={() => {
+          if (!providerSourceOffered) {
+            setStartersOpen(true);
+            focus.afterFrame({
+              preventScroll: true,
+              scrollIntoView: { block: 'nearest' },
+              target: 'startersSummary',
+            });
+            return;
+          }
+          setCapabilityBrowserOpen(true);
+        }}
+        onOpenOperationPolicy={() => setOperationPolicyOpen(true)}
+        operationPolicyOpen={operationPolicyOpen}
+        operationPolicySummary={operationPolicySummary}
+        operationPolicyUnreadable={operationPolicy.status === 'unreadable'}
+        presentation={presentation}
+        providerSourceOffered={providerSourceOffered}
+        startersOpen={startersOpen}
+      />
       <AgentRunSettingsRegion
         agentRunSettings={agentRunSettings}
         presentation={presentation}

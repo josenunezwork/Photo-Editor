@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
+import { renderWithReviewedIntakePace, selectPlanIntakePace } from '@/test/agentRunIntakePace';
 
 import {
   act,
@@ -759,7 +759,7 @@ describe('Agent Run operational authority', () => {
     );
     renderWorkspace();
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(user);
     expect(screen.getByTestId('agent-run-consent-parts').textContent).toBe(
       'This review sends the current image to the provider.',
@@ -809,7 +809,7 @@ describe('Agent Run operational authority', () => {
       );
     renderWorkspace();
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(user, 'Inspect the overall image contrast.');
     await user.click(
       screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
@@ -3264,7 +3264,7 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     );
     renderWorkspace();
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(
       user,
       'Add Gaussian Blur to the active layer with radius 2 pixels.',
@@ -3356,7 +3356,7 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     );
     renderWorkspace(actions);
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(user, 'Make it a little warmer.');
     await user.click(
       screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
@@ -3420,7 +3420,7 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     previewCoordinator.create.mockReturnValue(fake);
     renderWorkspace();
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(user, 'Set the active layer opacity to 50%.');
     await user.click(
       screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
@@ -3488,7 +3488,7 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     previewCoordinator.create.mockReturnValue(fake);
     renderWorkspace();
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(
       user,
       'Set the active layer opacity to 50%, then set it to 50% again.',
@@ -3639,7 +3639,7 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     actions.inspectImage = vi.fn(async () => null);
     renderWorkspace(actions);
 
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(
       user,
       'Set the active layer opacity to 50%, then 50%, then 50%, then 50%, then 75%, then 50%.',
@@ -3797,7 +3797,7 @@ describe('turn-budget exhaustion disclosure', () => {
     user: ReturnType<typeof userEvent.setup>,
     goal: string,
   ) {
-    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    selectPlanIntakePace();
     await prepareAndApprove(user, goal);
     await user.click(
       screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),

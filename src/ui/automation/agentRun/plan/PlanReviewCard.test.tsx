@@ -29,20 +29,17 @@ import { identityAgentPlanEditV1, withAgentPlanKeptStepCountV1 } from '@/lib/aut
 
 import {
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
-  AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
-  AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
   AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
   AGENT_PLAN_PREDICTION_NOTE_COPY,
   AGENT_PLAN_STEP_PRESET_REFERENCE_COPY,
   AGENT_PLAN_STEP_RELEASED_VALUES_COPY,
-  AGENT_PLAN_UNSERVED_SCOPE_COPY,
   agentPlanEditedScopeSentenceV1,
   agentPlanReviewTimingSentenceV1,
   agentPlanStepReleasedAtV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { admitAgentPresetPlanStepV1 } from './presetPlanAdmission';
-import { PlanModeToggle, PlanReviewCard } from './PlanReviewCard';
+import { PlanReviewCard } from './PlanReviewCard';
 
 afterEach(cleanup);
 
@@ -768,136 +765,4 @@ describe('Plan Mode status copy', () => {
     expect(drift).toContain('plan allowance was dropped');
     expect(drift).toContain('Nothing was undone');
   });
-});
-
-describe('PlanModeToggle', () => {
-  it("reports the operator's gesture and honours its disabled state", () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <PlanModeToggle armed={false} disabled={false} onChange={onChange} />,
-    );
-    const toggle = screen.getByTestId('agent-run-plan-mode-toggle') as HTMLInputElement;
-    expect(
-      screen.getByRole('checkbox', {
-        description: AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
-        name: 'Plan Mode',
-      }),
-    ).toBe(toggle);
-    expect(toggle.checked).toBe(false);
-    fireEvent.click(toggle);
-    expect(onChange).toHaveBeenCalledWith(true);
-
-    rerender(<PlanModeToggle armed onChange={onChange} disabled />);
-    const locked = screen.getByTestId('agent-run-plan-mode-toggle') as HTMLInputElement;
-    expect(locked.checked).toBe(true);
-    expect(locked.disabled).toBe(true);
-    onChange.mockClear();
-    fireEvent.click(locked);
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('names the re-timing consent and its reversible-class envelope', () => {
-    render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
-    expect(
-      screen.getByText(
-        AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
-      ),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByText('How plan review works'));
-    const text = screen.getByText(AGENT_PLAN_MODE_FULL_EXPLANATION_COPY).textContent ?? '';
-    // ADR 0021 §Decision 4: approval itself re-times review; the copy names
-    // the reversible-class envelope instead of a dial precondition.
-    expect(text).toContain('approve them once');
-    expect(text).toContain('reads and everything else still pause');
-    expect(text).toContain('non-destructive effects');
-    // The IMP47-recorded copy defect: reads are never re-timed by an approved
-    // plan (`deferredToMilestone` requires `proposalConsumesMutationV1`), so
-    // the copy must not list them among the re-timed classes.
-    expect(text).not.toMatch(/\(reads,/);
-  });
-
-  it('reveals the complete review envelope automatically when armed', () => {
-    render(<PlanModeToggle armed disabled={false} onChange={() => undefined} />);
-
-    const fullExplanation = screen.getByText(
-      AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
-    );
-    expect(fullExplanation).toBeTruthy();
-    expect(
-      screen.getByRole('checkbox', {
-        description: fullExplanation.textContent ?? '',
-        name: 'Plan Mode',
-      }),
-    ).toBeTruthy();
-    expect(screen.queryByText('How plan review works')).toBeNull();
-  });
-
-  it('explains when another run source makes Plan Mode unavailable', () => {
-    render(
-      <PlanModeToggle
-        armed={false}
-        disabled
-        disabledReason="Plan Mode is available only with Gemini"
-        onChange={() => undefined}
-      />,
-    );
-    expect(screen.getByText('Plan Mode is available only with Gemini')).toBeTruthy();
-  });
-
-  /*
-    R6-H item 3 — the two side effects a call site buys with `disabledReason`,
-    pinned so a later change to this component cannot silently restore or lose
-    them. The reason REPLACES the compact description rather than appending to
-    it, and it suppresses the "How plan review works" disclosure — guidance
-    about arming a control that cannot be armed. Both are intended; neither is
-    obvious from the prop's name or its doc comment.
-  */
-  it('replaces the compact description with the reason and drops the unreachable disclosure', () => {
-    const reason = 'A run is going, so this choice is locked.';
-    render(
-      <PlanModeToggle
-        armed={false}
-        disabled
-        disabledReason={reason}
-        onChange={() => undefined}
-      />,
-    );
-    const toggle = screen.getByTestId('agent-run-plan-mode-toggle');
-    const describedBy = toggle.getAttribute('aria-describedby');
-    expect(describedBy).not.toBeNull();
-    expect(window.document.getElementById(describedBy!)?.textContent).toBe(reason);
-    expect(screen.queryByText(AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY)).toBeNull();
-    expect(screen.queryByText('How plan review works')).toBeNull();
-  });
-
-  it('keeps both when no reason is supplied', () => {
-    render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
-    expect(screen.getByText(AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY)).toBeTruthy();
-    expect(screen.getByText('How plan review works')).toBeTruthy();
-  });
-
-  it('lists unserved clauses with honest reasons, and omits the block entirely without them (ADR 0024)', () => {
-    const { rerender } = render(
-      <PlanReviewCard
-        onApprove={() => undefined}
-        onDecline={() => undefined}
-        unservedClauses={[
-          { text: 'crop to square', reason: 'unsafe-term:crop' },
-          { text: 'make it pop', reason: 'unmatched' },
-        ]}
-        view={planView()}
-      />,
-    );
-    const block = screen.getByTestId('agent-run-plan-unserved');
-    expect(block.textContent).toContain('crop to square');
-    expect(block.textContent).toContain('needs you');
-    expect(block.textContent).toContain('make it pop');
-    expect(block.textContent).toContain(AGENT_PLAN_UNSERVED_SCOPE_COPY);
-
-    rerender(
-      <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,
-    );
-    expect(screen.queryByTestId('agent-run-plan-unserved')).toBeNull();
-  });
-
 });

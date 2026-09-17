@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react';
+import { lazy, useEffect, useRef, useState, type ComponentType } from 'react';
 
 import { Play, Sparkles } from 'lucide-react';
 
@@ -19,13 +19,8 @@ import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
-import type { AgentInstantPostureV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 import type { AgentInstantAdmissionRefusalV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 import type { AgentRunWorkspaceHistoryStore } from '@/ui/automation/agentRun/AgentRunWorkspace';
-import {
-  AgentInstantPostureControl,
-  type AgentInstantPostureAvailabilityV1,
-} from './AgentInstantPostureControl';
 import { AgentBriefAttachmentStrip } from '@/ui/automation/agentBrief/AgentBriefAttachmentStrip';
 import { AgentBriefScopePill } from '@/ui/automation/agentRun/workspace/AgentBriefScopePill';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
@@ -48,7 +43,9 @@ import {
 import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
-  AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_INSTANT_ADMISSION_PENDING_COPY,
+  AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
+  AGENT_INSTANT_ADMISSION_REFUSED_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
@@ -56,7 +53,6 @@ import {
   candidateOpacityAppliedMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { GoalComposer, GoalComposerHelpers } from '@/ui/automation/agentRun/workspace/GoalComposer';
-import { PlanModeToggle } from '@/ui/automation/agentRun/plan/PlanReviewCard';
 import {
   AGENT_LOOK_BUTTON_COPY,
   AGENT_LOOK_NO_DOCUMENT_COPY,
@@ -77,9 +73,9 @@ import {
   AGENT_INTAKE_STEPS_COPY,
   AUTOPILOT_COPY,
 } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
-import {
-  agentIntakeEntryV1,
-  type AgentIntakePaceV1,
+import type {
+  AgentIntakeEntryV1,
+  AgentIntakePaceV1,
 } from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 
@@ -115,8 +111,29 @@ export interface AgentOneIntakeV1 {
   readonly admissionFailed: boolean;
   /** The rung this intake would declare if Make It were pressed right now. */
   readonly proofRule: AgentAutopilotProofRuleV1;
+  /**
+   * OAS M6 (decision 18) — where the seat sends that rung, answered by
+   * `agentIntakeEntryV1(proofRule, route)` in the workspace, which is the one
+   * place that knows the route. `instant-run` is "Don't stop" on the proven
+   * keyless seat: Make It begins ADR 0070's admission and nothing else.
+   */
+  readonly entry: AgentIntakeEntryV1;
   readonly pace: AgentIntakePaceV1;
   readonly setPace: (next: AgentIntakePaceV1) => void;
+  /**
+   * The Instant window's presentation state (ADR 0070), present on the local
+   * route only. `admitting` is the press-to-settled latch of the
+   * restore-point write; `refusal` is the last refused admission; `windowLive`
+   * is an admitted grant that has not been revoked — while it is, the seat is
+   * inert and moving the pace off "Don't stop" is the exit.
+   */
+  readonly instant?:
+    | Readonly<{
+        admitting: boolean;
+        refusal: AgentInstantAdmissionRefusalV1 | null;
+        windowLive: boolean;
+      }>
+    | null;
   /** One gesture: mint through the one site with `proofRule`, then the entry. */
   readonly makeIt: () => void;
   readonly canMakeIt: boolean;
@@ -158,10 +175,12 @@ export interface AgentRunIntakeRegionProps {
   readonly briefScopeRef?: AgentBriefScopeDraftRefV1 | null;
   readonly historyStore: AgentRunWorkspaceHistoryStore | undefined;
   /*
-    CR4 Half A (ADR 0070). All six props are optional and default to the
-    shipped behaviour, and `instantPosture` is the switch: `null`/absent means
-    this seat has no Instant posture at all, so a provider intake renders the
-    identical tree it renders today.
+    CR4 Half A (ADR 0070) / OAS M6 (decision 18). The Instant posture radio,
+    its Run Instantly button and its exit button are gone from this seat: the
+    ONE pace's "Don't stop" position IS Instant on the proven keyless seat,
+    Make It begins admission, and moving the pace off "Don't stop" is the
+    exit. What remains here is the one presentation flag below and the
+    `oneIntake.instant` record.
   */
   /**
    * True only while an ADMITTED Instant child window is live. It is the one
@@ -170,14 +189,6 @@ export interface AgentRunIntakeRegionProps {
    * model refuses that seat before a grant can exist at all.
    */
   readonly admittedInstantChild?: boolean;
-  readonly instantAdmitting?: boolean;
-  readonly instantAvailability?: AgentInstantPostureAvailabilityV1 | null;
-  /** The always-visible exit, present only while a window is live. */
-  readonly instantExit?: (() => void) | null;
-  readonly instantPosture?: AgentInstantPostureV1 | null;
-  readonly instantRefusal?: AgentInstantAdmissionRefusalV1 | null;
-  readonly onChooseInstantPosture?: (next: AgentInstantPostureV1) => void;
-  readonly onRunInstantly?: () => void;
   /*
     CR6 — the Look door (`.codex/cr6-marks-on-the-photo.md` §1.10, north-star
     §11.17). It renders only on a PROVEN keyless seat, which is why the
@@ -193,8 +204,6 @@ export interface AgentRunIntakeRegionProps {
   readonly localPlannerNotice: string | null;
   readonly now: () => number;
   readonly outputRuntime: AgentOutputCoordinatorRuntime | null;
-  readonly planModeArmed: boolean;
-  readonly planModeArmedRef: MutableRefObject<boolean>;
   readonly planPreviewConsentLive: boolean;
   readonly prepareFromButton: () => void;
   readonly tryCreativeRequest?: () => boolean;
@@ -210,7 +219,6 @@ export interface AgentRunIntakeRegionProps {
   readonly run: () => Promise<void>;
   readonly runSourceChoice: AgentRunSourceChoiceV1;
   readonly runSourceLive: AgentRunSourceV1;
-  readonly runSourceReady: boolean;
   /** ADR 0061 — true only while a segment grant is live. */
   readonly segmentPreviewConsentLive: boolean;
   /** ADR 0061 — auto-consented observations still covered by the live grant. */
@@ -224,7 +232,6 @@ export interface AgentRunIntakeRegionProps {
   readonly setContinuationSeed: (
     seed: AgentRunContinuationSeedV1 | null,
   ) => void;
-  readonly setPlanModeArmed: (armed: boolean) => void;
   readonly setRunSourceChoice: (choice: AgentRunSourceV1) => void;
   readonly setStartersOpen: (open: boolean) => void;
   readonly setStatusCode: (code: string) => void;
@@ -302,7 +309,12 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
       ) : (
         <button
           aria-describedby={documentOpen ? 'agent-look-door-explanation' : 'agent-look-door-explanation agent-look-door-reason'}
-          className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+          /*
+            OAS M6 (root's review, finding 6) — one weight below the seat:
+            the same 44 px bordered chip Mark and Steps are, never a second
+            wide button under Make It.
+          */
+          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           data-agent-look-door="true"
           data-testid="agent-look-door"
           disabled={!documentOpen || pending}
@@ -365,21 +377,12 @@ export function AgentRunIntakeRegion({
   briefScopeRef = null,
   historyStore,
   admittedInstantChild = false,
-  instantAdmitting = false,
-  instantAvailability = null,
-  instantExit = null,
-  instantPosture = null,
-  instantRefusal = null,
-  onChooseInstantPosture,
-  onRunInstantly,
   lookAvailable = false,
   lookDocumentOpen = false,
   localPlannerIntent,
   localPlannerNotice,
   now,
   outputRuntime,
-  planModeArmed,
-  planModeArmedRef,
   planPreviewConsentLive,
   prepareFromButton,
   tryCreativeRequest,
@@ -394,7 +397,6 @@ export function AgentRunIntakeRegion({
   run,
   runSourceChoice,
   runSourceLive,
-  runSourceReady,
   segmentPreviewConsentLive,
   segmentPreviewConsentRemaining,
   setAgentExportRequest,
@@ -402,7 +404,6 @@ export function AgentRunIntakeRegion({
   setCandidateSession,
   setCheckpointStatus,
   setContinuationSeed,
-  setPlanModeArmed,
   setRunSourceChoice,
   setStartersOpen,
   setStatusCode,
@@ -451,10 +452,20 @@ export function AgentRunIntakeRegion({
     radio?.scrollIntoView({ block: 'nearest' });
   };
   const oneIntakeTaskSeat =
-    oneIntake !== null &&
-    agentIntakeEntryV1(oneIntake.proofRule) === 'autopilot-task';
+    oneIntake !== null && oneIntake.entry !== 'reviewed-run';
+  // Present on the local route only (the workspace gates it), on every pace:
+  // a refused admission lands on "Review each edit" and says so from there.
+  const instant = oneIntake?.instant ?? null;
   return (
     <AgentRunRegion
+      /*
+        OAS M6 (root's review, finding 5) — no visible heading: the header one
+        line above already titles the surface, and "Ask" named a second thing
+        beside the Creative Partner's "Try Ask". The region keeps its
+        accessible name (the surface's own, `agentWorkspaceRegionLabel`) so
+        `aria-labelledby` resolves and the summary is the first visible line.
+      */
+      headingHidden
       region="intake"
       summary={
         activeRunSource === 'local-planner'
@@ -521,40 +532,6 @@ export function AgentRunIntakeRegion({
         primary action's own gate below.
       */}
       {/*
-        CR4 Half A § 3.2 — the posture question, before the goal. It is a mode
-        the operator chooses for the run they are about to describe, and it is
-        ABSENT (not disabled) for every source but exact local-planner, so a
-        provider seat's intake is byte-identical to today's.
-      */}
-      {instantPosture !== null && instantAvailability !== null && onChooseInstantPosture && onRunInstantly ? (
-        <AgentInstantPostureControl
-          admitting={instantAdmitting}
-          availability={instantAvailability}
-          disabled={goalLocked || Boolean(controllerRef.current)}
-          onChoosePosture={onChooseInstantPosture}
-          onRunInstantly={onRunInstantly}
-          posture={instantPosture}
-          refusal={instantRefusal}
-          runInstantlyEnabled={goal.trim().length > 0 && runSourceReady}
-        />
-      ) : null}
-      {/*
-        The exit stays beside the posture for as long as a window is live, so
-        it is reachable in every active, admitting and frame-listbox state
-        without hunting for it. Pressing it blocks the next dispatch
-        synchronously; an atomic edit already in flight may finish.
-      */}
-      {instantExit ? (
-        <button
-          className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-primary hover:bg-hover"
-          data-testid="agent-instant-exit"
-          onClick={instantExit}
-          type="button"
-        >
-          {AGENT_INSTANT_EXIT_ACTION_COPY}
-        </button>
-      ) : null}
-      {/*
         OAS M4c (ruling 5b) — the spatial-goal announcement the retired
         "Continue in Local Region Review" block used to carry. The goal field's
         `aria-describedby` below still names it, so it lives beside the prompt:
@@ -571,7 +548,64 @@ export function AgentRunIntakeRegion({
           {AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY}
         </p>
       ) : null}
+      {/*
+        ── OAS M6 (root's decision 18 review, finding 2) — THE FIRST SCREEN ──
+
+        The order is the gesture, top to bottom, and nothing that is not part
+        of the gesture sits inside it:
+
+          1. the prompt, with Mark a region and Steps beside it (inside the
+             composer, between the field and the pace);
+          2. the pace — one control, three positions;
+          3. the one seat (Make It, or Prepare Exact Preview under the
+             reviewed positions);
+          4. the ONE blocker line and the bounded disclosure, directly under
+             the seat, with no section title;
+          5. Look;
+          6. then everything secondary: the consent chips and notices, the
+             run source, the reference descriptions, the starters.
+
+        `AgentRunIntakeRegion.test.tsx` pins this order on the DOM.
+      */}
       <GoalComposer
+        affordances={
+          oneIntake && (oneIntake.markRegion || oneIntake.openSteps) ? (
+            /*
+              Mark and Steps are affordances, not modes: pressing either opens
+              an existing reviewed surface (M2's region pause, M3's steps
+              route) and settles back here. Neither mints anything — the rung
+              they declare is minted by Make It, at the one site.
+            */
+            <div className="flex flex-wrap gap-2" data-agent-intake-affordances="true">
+              {oneIntake.markRegion ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="mark"
+                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.markRegion}
+                  type="button"
+                >
+                  {oneIntake.regionMarked
+                    ? AGENT_INTAKE_MARK_DONE_COPY
+                    : AGENT_INTAKE_MARK_COPY}
+                </button>
+              ) : null}
+              {oneIntake.openSteps ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="steps"
+                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.openSteps}
+                  type="button"
+                >
+                  {AGENT_INTAKE_STEPS_COPY}
+                </button>
+              ) : null}
+            </div>
+          ) : null
+        }
         canSubmit={
           rendererRecoveryRequired
             ? canPrepare
@@ -603,6 +637,8 @@ export function AgentRunIntakeRegion({
         runSource={draftRunSource}
         onPaceChange={oneIntake ? oneIntake.setPace : undefined}
         pace={oneIntake?.pace}
+        paceExitOnly={instant?.windowLive ?? false}
+        paceLocked={instant?.admitting ?? false}
         onSubmit={() => {
           /*
             OAS M4 (decision 16). The chord means "do the current primary
@@ -610,10 +646,7 @@ export function AgentRunIntakeRegion({
             that action is Make It. Under `each-mutation` this falls through
             to the chain below unchanged, which IS the reviewed tempo.
           */
-          if (
-            oneIntake &&
-            agentIntakeEntryV1(oneIntake.proofRule) === 'autopilot-task'
-          ) {
+          if (oneIntake && oneIntake.entry !== 'reviewed-run') {
             if (oneIntake.canMakeIt) oneIntake.makeIt();
             return;
           }
@@ -645,8 +678,8 @@ export function AgentRunIntakeRegion({
       />
       {/*
         R6-H item 3 — the standing reason for the lock, rendered ONCE for the
-        whole column. `goalLocked` makes the goal read-only and disables Plan
-        Mode, the run-source fieldset, the provider control, the brief strip
+        whole column. `goalLocked` makes the goal read-only and disables the
+        pace, the run-source fieldset, the provider control, the brief strip
         and every chip; until now not one of them said why. One sentence with
         one id, referenced by the controls, rather than a reason per control.
       */}
@@ -660,20 +693,19 @@ export function AgentRunIntakeRegion({
         </p>
       ) : null}
       {/*
-        ── OAS M4 (ADR 0088, root's decisions 7, 9 and 16) — the one intake ──
+        ── OAS M4 (ADR 0088, root's decisions 7, 9 and 16) — the one seat ──
 
-        Everything a person supplies beside the one prompt, then the one seat,
-        then what the run says about itself. The order is the gesture: choose a
-        pace (in the composer above, beside the prompt it changes), optionally
-        mark a region or open a step list, press the one action, read the
-        bounded disclosure.
-
-        Mark and Steps are affordances, not modes: pressing either opens an
-        existing reviewed surface and settles back here. Neither mints anything
-        — the rung they declare is minted by Make It, at the one site.
+        Under `task`, `marked-region`, `checked-local` and the Instant entry
+        the seat is Make It; under `each-mutation` the seat is the reviewed
+        tempo's own Prepare Exact Preview, rendered below, verbatim.
       */}
       {oneIntake ? (
-        <div className="mt-2 grid gap-2" data-agent-one-intake="true">
+        <div
+          className="mt-2 grid gap-2"
+          data-agent-instant-window={instant?.windowLive ? 'live' : undefined}
+          data-agent-intake-entry={oneIntake.entry}
+          data-agent-one-intake="true"
+        >
           {oneIntakeTaskSeat ? (
             <button
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -689,16 +721,140 @@ export function AgentRunIntakeRegion({
               data-agent-run-primary-action={
                 renderedPreview || rendererRecoveryRequired ? undefined : 'true'
               }
+              data-testid="agent-run-make-it"
               disabled={!oneIntake.canMakeIt}
               onClick={oneIntake.makeIt}
               ref={focus.bind('prepareButton')}
               type="button"
             >
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              {AUTOPILOT_COPY.makeIt}
+              {/*
+                OAS M6 (decision 18) — under `instant-run` the press BEGINS
+                admission (ADR 0070): a capacity-safe Library restore point and
+                an exact fence re-read still have to succeed before a single
+                edit can land, and the label says so for as long as that write
+                is in flight.
+              */}
+              {instant?.admitting
+                ? AGENT_INSTANT_ADMISSION_PENDING_COPY
+                : AUTOPILOT_COPY.makeIt}
             </button>
           ) : null}
+          {instant?.refusal ? (
+            /*
+              The complete fallback sentence is identical for every cause, and
+              the known detail is added beside it rather than replacing it: an
+              operator who has learned what the first sentence means should not
+              have to re-read a different one to find out that nothing was
+              applied.
+            */
+            <p
+              className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary"
+              data-testid="agent-instant-admission-refused"
+              role="status"
+            >
+              {AGENT_INSTANT_ADMISSION_REFUSED_COPY}{' '}
+              {AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY[instant.refusal]}
+            </p>
+          ) : null}
         </div>
+      ) : null}
+      {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
+        <>
+          {/*
+            CR4 § 3.4 — the visible Prepare control is omitted inside an
+            admitted Instant child, and nothing it PROVES is: the coordinator
+            performs the same `prepareExactPreview` as an internal awaited step,
+            so capture, hash, preview manifest, document binding, parser clamps,
+            checkpoint epoch and commit witness are unchanged.
+          */}
+          {!rendererRecoveryRequired &&
+          !admittedInstantChild &&
+          !oneIntakeTaskSeat ? (
+            <button
+              aria-describedby={
+                !companionReady && activeRunSource === 'gemini'
+                  ? 'agent-run-connection-status'
+                  : prepareReason
+                    ? 'agent-run-prepare-reason'
+                    : undefined
+              }
+              className={
+                'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
+                (renderedPreview
+                  ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
+                  : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
+              }
+              data-agent-run-primary-action={
+                renderedPreview ? undefined : 'true'
+              }
+              disabled={!canPrepare}
+              onClick={prepareFromButton}
+              ref={focus.bind('prepareButton')}
+              type="button"
+            >
+              <Play aria-hidden="true" className="h-3.5 w-3.5" />
+              {stage === 'preparing-preview'
+                ? 'Preparing Exact Preview…'
+                : renderedPreview
+                  ? 'Refresh Exact Preview'
+                  : 'Prepare Exact Preview'}
+            </button>
+          ) : null}
+          {/*
+            OAS M6 (root's review, finding 4) — the exact-snapshot teaching
+            sentence is rung B's truth and renders under the reviewed seat
+            only; under Make It the Output line beside it says what happens.
+          */}
+          <AgentRunPrepareGuidance
+            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
+            reason={prepareReason}
+            rendererRecoveryRequired={rendererRecoveryRequired}
+            teachingVisible={prepareTeachingVisible && !oneIntakeTaskSeat}
+          />
+        </>
+      ) : null}
+      {/*
+        OAS M4 / M6 — the one intake's SECOND half, directly under the seat:
+        the ONE blocker line, the bounded disclosure (Output / Model / Shares /
+        Limit), the status line, Stop, the terminal block and "What this
+        authorizes". No section title (finding 7): the word named a place.
+        It renders for every rung, which is the whole point.
+      */}
+      {oneIntake ? (
+        <div className="mt-2 grid gap-2" data-agent-one-intake-details="true">
+          <AutopilotPanel
+            admissionFailed={oneIntake.admissionFailed}
+            availability={oneIntake.availability}
+            onConfigureModel={
+              oneIntake.configureModel === undefined
+                ? undefined
+                : focusRunSourceSeat
+            }
+            onStartAnother={oneIntake.startAnother}
+            onStop={oneIntake.stop}
+            onViewOutput={oneIntake.viewOutput}
+            outputLine={oneIntake.outputLine}
+            run={oneIntake.run}
+            submitting={oneIntake.submitting}
+          />
+        </div>
+      ) : null}
+      {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
+        <>
+          {/*
+            CR6 §1.10 — after the seat and its disclosure and before the run
+            source, never between the goal and the primary action: the landed
+            first-screen guarantee keeps the goal and the current next action
+            together (`agent-run.browser.spec.ts`), and cr4 Half A's 245 px
+            posture control already proved what a tall control above the fold
+            costs. Absent — not disabled — for every seat but a PROVEN keyless
+            one, so a provider intake renders the tree it renders today.
+          */}
+          {lookAvailable && stage === 'idle' && !goalLocked && !controllerRef.current && goal.trim().length === 0 ? (
+            <AgentLookDoor documentOpen={lookDocumentOpen} />
+          ) : null}
+        </>
       ) : null}
       <AgentBriefScopePill
         goalLocked={goalLocked}
@@ -752,73 +908,6 @@ export function AgentRunIntakeRegion({
             onShowCapabilities={() => {
               setStartersOpen(true);
               focus.afterFrame('startersSummary');
-            }}
-          />
-          {/*
-            CR4 § 3.4 — the visible Prepare control is omitted inside an
-            admitted Instant child, and nothing it PROVES is: the coordinator
-            performs the same `prepareExactPreview` as an internal awaited step,
-            so capture, hash, preview manifest, document binding, parser clamps,
-            checkpoint epoch and commit witness are unchanged.
-          */}
-          {!rendererRecoveryRequired &&
-          !admittedInstantChild &&
-          !oneIntakeTaskSeat ? (
-            <button
-              aria-describedby={
-                !companionReady && activeRunSource === 'gemini'
-                  ? 'agent-run-connection-status'
-                  : prepareReason
-                    ? 'agent-run-prepare-reason'
-                    : undefined
-              }
-              className={
-                'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
-                (renderedPreview
-                  ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
-                  : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
-              }
-              data-agent-run-primary-action={
-                renderedPreview ? undefined : 'true'
-              }
-              disabled={!canPrepare}
-              onClick={prepareFromButton}
-              ref={focus.bind('prepareButton')}
-              type="button"
-            >
-              <Play aria-hidden="true" className="h-3.5 w-3.5" />
-              {stage === 'preparing-preview'
-                ? 'Preparing Exact Preview…'
-                : renderedPreview
-                  ? 'Refresh Exact Preview'
-                  : 'Prepare Exact Preview'}
-            </button>
-          ) : null}
-          <AgentRunPrepareGuidance
-            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
-            reason={prepareReason}
-            rendererRecoveryRequired={rendererRecoveryRequired}
-            teachingVisible={prepareTeachingVisible}
-          />
-          {/*
-            CR6 §1.10 — immediately after the primary action and before Plan
-            Mode, never between the goal and the primary action: the landed
-            first-screen guarantee keeps the goal and the current next action
-            together (`agent-run.browser.spec.ts`), and cr4 Half A's 245 px
-            posture control already proved what a tall control above the fold
-            costs. Absent — not disabled — for every seat but a PROVEN keyless
-            one, so a provider intake renders the tree it renders today.
-          */}
-          {lookAvailable && stage === 'idle' && !goalLocked && !controllerRef.current && goal.trim().length === 0 ? (
-            <AgentLookDoor documentOpen={lookDocumentOpen} />
-          ) : null}
-          <PlanModeToggle
-            armed={planModeArmed}
-            disabled={goalLocked}
-            disabledReason={goalLocked ? AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY : undefined}
-            onChange={(next) => {
-              planModeArmedRef.current = next;
-              setPlanModeArmed(next);
             }}
           />
           {/*
@@ -904,71 +993,12 @@ export function AgentRunIntakeRegion({
         </>
       ) : null}
       {/*
-        OAS M4 — the one intake's SECOND half, below the primary action for
-        the same reason the brief strip below it is: mounted above the seat it
-        pushed "Prepare Exact Preview" past the fold at 390x720 and broke the
-        shipped first-screen guarantee that the goal and the current next
-        action stay together (`agent-run.browser.spec.ts`). It is what the run
-        says about itself — the bounded disclosure, the status line, Stop and
-        the terminal block — and that belongs after the action, not in front
-        of it. It renders for every rung, which is the whole point.
-      */}
-      {oneIntake ? (
-        <div className="mt-2 grid gap-2" data-agent-one-intake-details="true">
-          {oneIntake.markRegion || oneIntake.openSteps ? (
-            <div className="flex flex-wrap gap-2">
-              {oneIntake.markRegion ? (
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-                  data-agent-intake-affordance="mark"
-                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
-                  disabled={goalLocked}
-                  onClick={oneIntake.markRegion}
-                  type="button"
-                >
-                  {oneIntake.regionMarked
-                    ? AGENT_INTAKE_MARK_DONE_COPY
-                    : AGENT_INTAKE_MARK_COPY}
-                </button>
-              ) : null}
-              {oneIntake.openSteps ? (
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-                  data-agent-intake-affordance="steps"
-                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
-                  disabled={goalLocked}
-                  onClick={oneIntake.openSteps}
-                  type="button"
-                >
-                  {AGENT_INTAKE_STEPS_COPY}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        <AutopilotPanel
-          admissionFailed={oneIntake.admissionFailed}
-          availability={oneIntake.availability}
-          onConfigureModel={
-            oneIntake.configureModel === undefined
-              ? undefined
-              : focusRunSourceSeat
-          }
-          onStartAnother={oneIntake.startAnother}
-          onStop={oneIntake.stop}
-          onViewOutput={oneIntake.viewOutput}
-          outputLine={oneIntake.outputLine}
-          run={oneIntake.run}
-          submitting={oneIntake.submitting}
-        />
-        </div>
-      ) : null}
-      {/*
-        Below the primary action, with every other intake disclosure. Mounted
+        Below the seat, with every other secondary intake disclosure. Mounted
         above it, this strip pushed "Prepare Exact Preview" ~35 px past the
         fold at 390x720 and broke the shipped first-screen guarantee that the
         goal and the current next action stay together
-        (`agent-run.browser.spec.ts:1146`). Its siblings — Plan Mode, Run
-        source, Starters & Recent Goals — all already sit here.
+        (`agent-run.browser.spec.ts:1146`). Its siblings — Run source,
+        Starters & Recent Goals — all already sit here.
       */}
       <AgentBriefAttachmentStrip
         goal={goal}

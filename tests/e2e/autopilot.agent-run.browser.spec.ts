@@ -700,9 +700,25 @@ test('Autopilot reports unavailable providers without asking a follow-up questio
   await installAutopilotModel(page, [], { status: { ready: false } });
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  await expect(autopilotPanel(panel).getByRole('status')).toContainText(/configured model|unavailable/u);
+  /*
+    OAS M6 (decision 18) — with no model configured this seat is the proven
+    keyless one, so "Don't stop" is Instant and the ONE blocker line names the
+    only thing in the way of that: a restore point with nowhere to be saved.
+    Nothing asks a follow-up question, and the seat is refused.
+  */
+  await expect(autopilotPanel(panel).getByRole('status')).toContainText(/restore point/u);
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
+  await expect(
+    autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.configureModel, exact: true }),
+  ).toHaveCount(0);
   await expectRungControls(page, 'task');
+  // Now the model IS what is in the way: choose the Gemini source while its
+  // companion is unready, and the blocker line follows the route.
+  await panel.getByTestId('agent-run-source-disclosure').locator("summary[aria-label='Run source']").click();
+  await panel.getByTestId('agent-run-source-gemini').check();
+  await expect(autopilotPanel(panel).getByRole('status')).toContainText(/configured model/u);
+  await expect(autopilotPanel(panel).getByRole('status')).not.toContainText(/Autopilot/u);
+  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
   /*
     OAS M4 (decision 7) — "Configure Model" now focuses the run-source control
     on THIS surface. It used to flip the posture and reopen the workspace
