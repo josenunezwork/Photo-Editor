@@ -178,6 +178,13 @@ export interface GoalComposerProps {
   */
   readonly pace?: AgentIntakePaceV1;
   readonly onPaceChange?: (next: AgentIntakePaceV1) => void;
+  /**
+   * OAS M6 — the pace is inert while an Instant restore point is being
+   * written: the person has committed to that window and the admission has to
+   * settle before the tempo can change again. Presentation only; the host
+   * decides it.
+   */
+  readonly paceLocked?: boolean;
 }
 
 interface GhostStoryboardMountProps {
@@ -430,12 +437,17 @@ function goalPrefix(goalText: string): string {
 const EMPTY_SAVED_SELECTIONS: readonly SavedSelection[] = Object.freeze([]);
 
 /**
- * OAS M4 (ADR 0088, decision 8) — the two paces, in the order they are offered.
+ * OAS M4 (ADR 0088, decision 8) / OAS M6 (decision 18) — the ONE pace, with
+ * three positions, in the order they are offered: fewest stops first.
  *
  * The default is first and is the one a fresh intake starts on: one prompt,
- * one press, no stops. The second is the whole of rung B — it declares
- * `each-mutation` at the mint and nothing else, and the words say what the
- * existing reviewed run already does rather than promising a new contract.
+ * one press, no stops. The middle position is ADR 0013's Plan Mode verbatim —
+ * the plan card is approved once, then its listed reversible edits run under
+ * the reviewed run's authority — as a position of the pace rather than the
+ * checkbox it used to be. The last is the whole of rung B. Both reviewed
+ * positions declare `each-mutation` at the mint and nothing else, and the
+ * words say what the existing reviewed run already does rather than
+ * promising a new contract. Nothing else on the intake asks about tempo.
  */
 export const AGENT_INTAKE_PACE_LEGEND_COPY = 'Pace';
 
@@ -448,6 +460,12 @@ export const AGENT_INTAKE_PACE_CHOICES_V1: readonly Readonly<{
     pace: 'dont-stop' as const,
     label: "Don't stop",
     description: 'Work through the whole request, then show me the result.',
+  }),
+  Object.freeze({
+    pace: 'plan' as const,
+    label: 'Review the plan, then run',
+    description:
+      'Show me an ordered plan first. Once I approve it, its listed reversible edits run without stopping; everything else still waits for me.',
   }),
   Object.freeze({
     pace: 'review' as const,
@@ -466,6 +484,7 @@ export function GoalComposer({
   onPaceChange,
   onSubmit,
   pace = AGENT_INTAKE_DEFAULT_PACE_V1,
+  paceLocked = false,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
   readOnly,
   runSource,
@@ -689,10 +708,10 @@ export function GoalComposer({
         </section>
       ) : null}
       {/*
-        The field's name is visible now. Before IMP30 the only thing naming this
-        control was its placeholder, which disappears the moment a person starts
-        typing — so the most consequential input in the app had no persistent
-        label at all. The string is unchanged; only its visibility is.
+        A visible label names the field. The placeholder disappears the moment
+        a person starts typing, so it cannot be the only name of the most
+        consequential input in the app; the label string is the one every
+        locator and focus handoff already resolves, so it must not drift.
       */}
       <div>
         <div className="flex items-baseline justify-between gap-2">
@@ -766,7 +785,7 @@ export function GoalComposer({
                 checked={pace === choice.pace}
                 className="focus-ring"
                 data-agent-run-pace={choice.pace}
-                disabled={readOnly}
+                disabled={readOnly || paceLocked}
                 name="agent-run-intake-pace"
                 onChange={() => onPaceChange(choice.pace)}
                 type="radio"

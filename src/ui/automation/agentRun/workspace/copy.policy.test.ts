@@ -236,18 +236,15 @@ const PROGRAM_COPY: readonly { readonly name: string; readonly value: string }[]
   })();
 
 /**
- * The one deliberate collision in the set, named here so the distinctness rule
- * below can be exact rather than absent.
- *
- * The Instant exit's control label IS the Ask posture's name, and that is the
- * point: the button turns Ask on, and calling it anything else would make the
- * operator guess whether the two are the same state. Every other repeated
- * sentence in this program is a lane having written a second source for a
- * string that already had one.
+ * Deliberate collisions in the set, named here so the distinctness rule below
+ * can be exact rather than absent. OAS M6 (decision 18) retired the only one
+ * there was: the Instant exit's control label used to BE the Ask posture's
+ * name, and both are gone — the exit is now the pace control itself. Every
+ * repeated sentence in this program is a lane having written a second source
+ * for a string that already had one, so the list is empty until a twin is
+ * argued for here.
  */
-const DELIBERATE_TWINS: readonly (readonly [string, string])[] = [
-  ['AGENT_INSTANT_EXIT_ACTION_COPY', 'AGENT_INSTANT_POSTURE_ASK_COPY'],
-];
+const DELIBERATE_TWINS: readonly (readonly [string, string])[] = [];
 
 describe('Canvas Reply — the ADR 0068 section map over copy.ts', () => {
   it('carries every banner at top level, so the map is navigable and no doc comment swallows one', () => {

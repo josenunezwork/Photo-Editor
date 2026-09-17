@@ -107,11 +107,13 @@ describe('AutopilotPanel', () => {
       that is the one that clears on its own.
     */
     const ready = {
+      entry: 'autopilot-task' as const,
       executionReady: true,
       finishingPrevious: false,
       operationPolicyReady: true,
       outputServiceReady: true,
       providerConfigured: true,
+      restorePointBlocker: null,
     };
     expect(agentIntakeBlockerV1({ ...ready, finishingPrevious: true, providerConfigured: false })).toBe(AUTOPILOT_COPY.finishingPrevious);
     expect(agentIntakeBlockerV1({ ...ready, executionReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.executionUnavailable);
@@ -119,6 +121,32 @@ describe('AutopilotPanel', () => {
     expect(agentIntakeBlockerV1({ ...ready, outputServiceReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.outputUnavailable);
     expect(agentIntakeBlockerV1({ ...ready, providerConfigured: false })).toBe(AUTOPILOT_COPY.providerUnavailable);
     expect(agentIntakeBlockerV1(ready)).toBeNull();
+    // The words name the gesture, not a place.
+    expect(AUTOPILOT_COPY.providerUnavailable).not.toContain('Autopilot');
+    expect(AUTOPILOT_COPY.providerUnavailable).toContain('Make It');
+  });
+
+  /*
+   * OAS M6 (root's decision 18) — the line follows the position and the
+   * route. After the three clauses that are true of every entry, the reviewed
+   * seat gets no line here (Prepare Exact Preview states its own reason), and
+   * the Instant seat's only question is the restore point.
+   */
+  it('follows the entry: nothing for the reviewed seat, the restore point for Instant', () => {
+    const blocked = {
+      entry: 'reviewed-run' as const,
+      executionReady: true,
+      finishingPrevious: false,
+      operationPolicyReady: true,
+      outputServiceReady: false,
+      providerConfigured: false,
+      restorePointBlocker: 'no restore point',
+    };
+    expect(agentIntakeBlockerV1(blocked)).toBeNull();
+    expect(agentIntakeBlockerV1({ ...blocked, finishingPrevious: true })).toBe(AUTOPILOT_COPY.finishingPrevious);
+    expect(agentIntakeBlockerV1({ ...blocked, entry: 'instant-run' })).toBe('no restore point');
+    expect(agentIntakeBlockerV1({ ...blocked, entry: 'instant-run', restorePointBlocker: null })).toBeNull();
+    expect(agentIntakeBlockerV1({ ...blocked, entry: 'autopilot-task' })).toBe(AUTOPILOT_COPY.outputUnavailable);
   });
 
   it('places a settled result before any new task action and never offers an uncertain retry', async () => {

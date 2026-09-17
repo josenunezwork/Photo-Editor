@@ -67,6 +67,7 @@ import {
   openLegacyAgentRunWorkspace,
   settleRender,
   sha256,
+  selectAgentIntakePace,
 } from './helpers';
 import { EDITOR_GUARD_COPY_V1 } from '@/ui/canvas/editor-coach-lazy/EditorGuardLine.copy';
 import { scoreLiveAgentReceipt } from './agent-run-live-score';
@@ -1441,23 +1442,26 @@ test('keeps the Agent Run goal and current next action together on the first scr
       const actionElement = document.querySelector(
         '[data-agent-run-primary-action]',
       );
-      const planModeElement = document.querySelector(
-        '[data-testid="agent-run-plan-mode-toggle"]',
+      // OAS M6 — the Plan Mode checkbox is a position of the pace now (inside
+      // the composer, above the action); the run source is the first optional
+      // setup control after the action.
+      const runSourceElement = document.querySelector(
+        '[data-testid="agent-run-source-selector"]',
       );
-      if (!actionElement || !planModeElement || !settingsElement) return false;
+      if (!actionElement || !runSourceElement || !settingsElement) return false;
       const goalBeforeAction = Boolean(
         element.compareDocumentPosition(actionElement) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
-      const actionBeforePlanMode = Boolean(
-        actionElement.compareDocumentPosition(planModeElement) &
+      const actionBeforeRunSource = Boolean(
+        actionElement.compareDocumentPosition(runSourceElement) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
-      const planModeBeforeSettings = Boolean(
-        planModeElement.compareDocumentPosition(settingsElement) &
+      const runSourceBeforeSettings = Boolean(
+        runSourceElement.compareDocumentPosition(settingsElement) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
-      return goalBeforeAction && actionBeforePlanMode && planModeBeforeSettings;
+      return goalBeforeAction && actionBeforeRunSource && runSourceBeforeSettings;
     }, 'agent-run-settings'),
   ).toBe(true);
 
@@ -6676,10 +6680,9 @@ async function startPlanEligibleLocalGoal(
 ): Promise<void> {
   await chooseLocalPlanner(workspace);
   // ADR 0021 §Decision 4: the plan card itself is the re-timing consent, so
-  // arming Plan Mode needs no trust-dial or session-grant ceremony first.
-  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
-  await expect(planMode).toBeEnabled();
-  await planMode.check();
+  // arming Plan Mode — the pace's "Review the plan, then run" position (OAS
+  // M6) — needs no trust-dial or session-grant ceremony first.
+  await selectAgentIntakePace(workspace, 'plan');
   await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
   const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
   if (await prepare.count()) {
@@ -6922,9 +6925,7 @@ test('tears down an operation-drifting plan before that operation executes', asy
     name: 'Interactive Agent Run',
   });
   const ledger = await openAgentRunLedger(page);
-  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
-  await expect(planMode).toBeEnabled();
-  await planMode.check();
+  await selectAgentIntakePace(workspace, 'plan');
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
     .fill('Add a vignette effect, then an exposure effect: exposure 0.25.');
@@ -7173,8 +7174,7 @@ test('routes a direction-only keyless goal to a shipped preset plan', async ({
   await chooseLocalPlanner(workspace);
   // Plan Mode stays UNARMED: the offer is inert by protocol, and the keyless
   // seat already admits local plan offers because nothing leaves the device.
-  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
-  await expect(planMode).not.toBeChecked();
+  await expect(workspace.locator('[data-agent-run-pace="plan"]')).not.toBeChecked();
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
     .fill('Make it a little warmer.');
@@ -7356,8 +7356,7 @@ test('shows the staged preset plan on the live canvas before Approve Plan', asyn
   const before = await editorMutationState(page);
 
   await chooseLocalPlanner(workspace);
-  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
-  await expect(planMode).not.toBeChecked();
+  await expect(workspace.locator('[data-agent-run-pace="plan"]')).not.toBeChecked();
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
     .fill('Make it a little warmer.');

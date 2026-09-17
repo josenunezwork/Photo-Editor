@@ -644,7 +644,7 @@ test('live Gemini adds a non-destructive Gaussian Blur effect with registry defa
  * intersection — and it is the exact combination a real user gets when they
  * connect a key and ask for a composite goal.
  *
- * Repro: open the live workspace, check `agent-run-plan-mode-toggle`, enter a
+ * Repro: open the live workspace, select the pace's plan position, enter a
  * composite goal, click Prepare Exact Preview. Observe stage awaiting-consent
  * with zero `img[name="Exact reviewed Agent Run preview"]` and zero consent
  * checkboxes.
@@ -659,7 +659,8 @@ test('live Gemini proposes a well-formed operation-named plan for a composite go
   test.fail();
   const { fuse, workspace } = await openLiveAgentRun(page, 'plan-composite');
 
-  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
+  // OAS M6 — Plan Mode is the pace's "Review the plan, then run" position.
+  const planMode = workspace.locator('[data-agent-run-pace="plan"]');
   await expect(planMode).toBeEnabled();
   await planMode.check();
   await expect(planMode).toBeChecked();

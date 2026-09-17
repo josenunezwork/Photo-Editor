@@ -13,8 +13,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
-
 import { createBlankDocument, type Document } from '@/model/Document';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -35,8 +33,6 @@ import {
 import {
   AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
   AGENT_INSTANT_ADMISSION_REFUSED_COPY,
-  AGENT_INSTANT_EXIT_ACTION_COPY,
-  AGENT_INSTANT_POSTURE_LEGEND_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 const linkage = vi.hoisted(() => ({ get: vi.fn() }));
@@ -158,8 +154,14 @@ function installDocument(): Document {
   return document;
 }
 
+/*
+ * OAS M6 — rendered on the DEFAULT pace, deliberately. M4 took the reviewed
+ * pace step here because the posture radio's "Ask" opened beside Prepare;
+ * under decision 18 Instant IS the default position on this seat, and taking
+ * the reviewed step would render the one seat this file is not about.
+ */
 function renderWorkspace(actions: CanvasActions = canvasActions()) {
-  return renderWithReviewedIntakePace(
+  return render(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={actions}>
@@ -213,22 +215,43 @@ function renderPhoneWorkspace(
   );
 }
 
+/*
+ * OAS M6 (root's decision 18) — the apply-edits radio, its Run Instantly
+ * button and its exit button are gone. Instant is what the ONE pace's
+ * "Don't stop" position means on the proven keyless seat: the intake wrapper
+ * says so (`data-agent-intake-entry="instant-run"`), Make It begins admission,
+ * the wrapper carries `data-agent-instant-window="live"` for exactly as long
+ * as the grant does, and moving the pace to "Review each edit" is the exit.
+ * Every case below keeps its intent and reads those seams instead.
+ */
+const INSTANT_ENTRY = '[data-agent-intake-entry="instant-run"]';
+const INSTANT_WINDOW_LIVE = '[data-agent-instant-window="live"]';
+
+function paceRadio(pace: 'dont-stop' | 'plan' | 'review'): HTMLInputElement {
+  const radio = document.querySelector<HTMLInputElement>(`[data-agent-run-pace="${pace}"]`);
+  expect(radio, `the pace radio for ${pace} did not render`).not.toBeNull();
+  return radio!;
+}
+const makeIt = () => screen.getByTestId<HTMLButtonElement>('agent-run-make-it');
+const instantWindowLive = () => document.querySelector(INSTANT_WINDOW_LIVE) !== null;
+
 /**
  * Render, then wait for the seat to be PROVEN keyless before reading Instant.
  *
  * The provider probe answers asynchronously, and `resolveAgentRunSourceV1`
  * reads an unfinished probe as "not ready" — so the first paint of a build that
  * offers a provider source carries a provisional `local-planner` that may flip
- * to `gemini` a moment later. The posture is deliberately absent for exactly
- * those frames, so every assertion about it waits on the control's own arrival,
- * which is the settled seat's signal. The "withholds the posture entirely while
- * the provider probe is unanswered" test below pins the other side of the fork.
+ * to `gemini` a moment later. The Instant entry is deliberately absent for
+ * exactly those frames (the route is `model` until the probe answers), so every
+ * assertion about it waits on the entry's own arrival, which is the settled
+ * seat's signal. The "withholds Instant entirely while the provider probe is
+ * unanswered" test below pins the other side of the fork.
  */
 async function renderSettledKeylessWorkspace(
   actions: CanvasActions = canvasActions(),
 ) {
   const rendered = renderWorkspace(actions);
-  await screen.findByTestId('agent-instant-posture-ask');
+  await waitFor(() => expect(document.querySelector(INSTANT_ENTRY)).not.toBeNull());
   return rendered;
 }
 
@@ -274,26 +297,34 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('AgentRunWorkspace — the Instant posture', () => {
-  it('opens on Ask before each edit, with Prepare and no restore point in sight', async () => {
+describe('AgentRunWorkspace — the Instant entry of the one pace', () => {
+  it('opens on "Don’t stop", where Make It is Instant, with no restore point in sight', async () => {
+    const push = vi.fn();
+    trackDocumentInLibrary(0, push);
     await renderSettledKeylessWorkspace();
-    expect(screen.getByText(AGENT_INSTANT_POSTURE_LEGEND_COPY)).toBeTruthy();
-    expect(
-      screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
-    ).toBe(true);
-    expect(
-      screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').checked,
-    ).toBe(false);
-    expect(screen.queryByTestId('agent-instant-run')).toBeNull();
+    // One tempo control, three positions, the default first.
+    expect(paceRadio('dont-stop').checked).toBe(true);
+    expect(paceRadio('plan').checked).toBe(false);
+    expect(paceRadio('review').checked).toBe(false);
+    expect(screen.queryByTestId('agent-instant-posture')).toBeNull();
+    expect(screen.queryByTestId('agent-run-plan-mode-toggle')).toBeNull();
+    // The seat reads Make It, and opening the workspace bought nothing: no
+    // restore point was written and no window is live.
+    expect(makeIt().textContent).toContain('Make It');
+    expect(push).not.toHaveBeenCalled();
+    expect(instantWindowLive()).toBe(false);
+    // The reviewed tempo is one pace step away, verbatim.
+    fireEvent.click(paceRadio('review'));
     expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
+    expect(screen.queryByTestId('agent-run-make-it')).toBeNull();
   });
 
-  it('offers no Instant exit until a window has actually been admitted', () => {
+  it('has no live window until one has actually been admitted', () => {
     renderWorkspace();
-    expect(screen.queryByTestId('agent-instant-exit')).toBeNull();
+    expect(instantWindowLive()).toBe(false);
   });
 
-  it('withholds the posture entirely while the provider probe is unanswered', async () => {
+  it('withholds Instant entirely while the provider probe is unanswered', async () => {
     trackDocumentInLibrary(0, vi.fn());
     renderWorkspace();
     /*
@@ -305,45 +336,40 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       push the goal under the fold and leave the workspace's own
       focus-then-scrollIntoView holding a scrolled first screen.
     */
-    expect(screen.queryByTestId('agent-instant-posture')).toBeNull();
+    expect(document.querySelector(INSTANT_ENTRY)).toBeNull();
     // And it does arrive — once the seat is settled, which is the only moment
     // at which this build is provably keyless.
-    expect(await screen.findByTestId('agent-instant-posture')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(INSTANT_ENTRY)).not.toBeNull());
   });
 
-  it('disables Instant for a document with nowhere to save a restore point', async () => {
+  it('blocks Make It for a document with nowhere to save a restore point, and says why', async () => {
     await renderSettledKeylessWorkspace();
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    fireEvent.change(goalInput, { target: { value: 'brighten the sky' } });
+    expect(makeIt().disabled).toBe(true);
+    // The restore-point requirement IS the one blocker line under this pace.
     expect(
-      screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').disabled,
-    ).toBe(true);
-    expect(screen.getByTestId('agent-instant-posture-unavailable').textContent).toBe(
-      AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['document-not-in-library'],
-    );
+      screen.getByText(AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['document-not-in-library']),
+    ).toBeTruthy();
   });
 
-  it('choosing Instant runs nothing and leaves Prepare exactly where it was', async () => {
-    const user = userEvent.setup();
-    trackDocumentInLibrary(0, vi.fn());
+  it('the default position grants nothing: no window, no version, until Make It is pressed', async () => {
+    const push = vi.fn();
+    trackDocumentInLibrary(0, push);
     await renderSettledKeylessWorkspace();
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    expect(
-      screen.getByTestId<HTMLInputElement>('agent-instant-posture-instant').checked,
-    ).toBe(true);
-    // The gesture appears; nothing has started, and the ordinary control is
-    // still the one that would start it.
-    expect(screen.getByTestId('agent-instant-run')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
-    expect(screen.queryByTestId('agent-instant-exit')).toBeNull();
+    const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
+    fireEvent.change(goalInput, { target: { value: 'brighten the sky' } });
+    await waitFor(() => expect(makeIt().disabled).toBe(false));
+    // The gesture is there; nothing has started.
+    expect(push).not.toHaveBeenCalled();
+    expect(instantWindowLive()).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('cannot be run before a goal exists', async () => {
-    const user = userEvent.setup();
     trackDocumentInLibrary(0, vi.fn());
     await renderSettledKeylessWorkspace();
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    expect(
-      screen.getByTestId<HTMLButtonElement>('agent-instant-run').disabled,
-    ).toBe(true);
+    expect(makeIt().disabled).toBe(true);
   });
 
   it('an admitted window hides Prepare, shows the exit, and writes exactly one version', async () => {
@@ -358,25 +384,24 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
 
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Prepare Exact Preview' })).toBeNull(),
-    );
-    // The consent checkbox is gone with it — and only for this admitted child.
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
+    // No reviewed control belongs to this seat, and the consent checkbox is
+    // gone with it — for this admitted child only.
+    expect(screen.queryByRole('button', { name: 'Prepare Exact Preview' })).toBeNull();
     expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
-    // The exit is visible for as long as the window is.
-    expect(screen.getByTestId('agent-instant-exit').textContent).toBe(
-      AGENT_INSTANT_EXIT_ACTION_COPY,
-    );
+    // The pace still reads "Don't stop" for as long as the window is live; the
+    // seat that admitted it is inert until the window ends.
+    expect(paceRadio('dont-stop').checked).toBe(true);
+    expect(makeIt().disabled).toBe(true);
     // Exactly one capacity-safe write; never the ordinary evicting push.
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it('a refused restore applies zero edits, states the fixed sentence, and lands on Ask', async () => {
+  it('a refused restore applies zero edits, states the fixed sentence, and lands on "Review each edit"', async () => {
     const user = userEvent.setup();
     const push = vi.fn(async () => ({
       status: 'refused' as const,
@@ -389,8 +414,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
 
@@ -399,9 +423,8 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     expect(notice.textContent).toContain(
       AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['version-slots-full'],
     );
-    expect(
-      screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
-    ).toBe(true);
+    expect(paceRadio('review').checked).toBe(true);
+    expect(instantWindowLive()).toBe(false);
     // Zero edits, and the ordinary control is back in charge.
     expect(useEditorStore.getState().document?.revision).toBe(revisionBefore);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -432,13 +455,12 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
 
-    // The window really is admitted — the exit is the state's own witness.
-    expect(await screen.findByTestId('agent-instant-exit')).toBeTruthy();
+    // The window really is admitted — the wrapper's attribute is the state's own witness.
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
     expect(container.querySelector('[data-agent-canvas-reply-controls]')).toBeNull();
     expect(document.querySelector('[data-agent-canvas-reply-trigger]')).toBeNull();
     expect(screen.queryByRole('button', { name: /Agent run history:/ })).toBeNull();
@@ -467,23 +489,22 @@ describe('AgentRunWorkspace — the Instant posture', () => {
       vi.fn(async () => ({ status: 'changed' as const, project: libraryProject(1) })),
     );
     renderPhoneWorkspace(probe);
-    await screen.findByTestId('agent-instant-posture-ask');
+    await waitFor(() => expect(document.querySelector(INSTANT_ENTRY)).not.toBeNull());
     const goalInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' });
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
 
-    expect(await screen.findByTestId('agent-instant-exit')).toBeTruthy();
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
     expect(
       probe.registrations.filter((registration) => registration.kind === 'run-history'),
     ).toHaveLength(0);
   });
 
-  it('the exit revokes the window and restores the ordinary control', async () => {
+  it('moving the pace to "Review each edit" is the exit: it revokes the window and restores the ordinary control', async () => {
     const user = userEvent.setup();
     trackDocumentInLibrary(
       0,
@@ -494,17 +515,14 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
-    const exit = await screen.findByTestId('agent-instant-exit');
-    await user.click(exit);
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
+    await user.click(paceRadio('review'));
 
-    await waitFor(() => expect(screen.queryByTestId('agent-instant-exit')).toBeNull());
-    expect(
-      screen.getByTestId<HTMLInputElement>('agent-instant-posture-ask').checked,
-    ).toBe(true);
+    await waitFor(() => expect(instantWindowLive()).toBe(false));
+    expect(paceRadio('review').checked).toBe(true);
     expect(screen.getByRole('button', { name: 'Prepare Exact Preview' })).toBeTruthy();
   });
 
@@ -537,11 +555,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
-    await screen.findByTestId('agent-instant-exit');
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
 
     const read = restorePointTrigger.read;
     expect(typeof read).toBe('function');
@@ -593,7 +610,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     };
   }
 
-  /** Types a goal, chooses Instant, and spends it — the admitted-window state. */
+  /** Types a goal and presses Make It under "Don't stop" — the admitted-window state. */
   async function admitInstantWindow(
     user: ReturnType<typeof userEvent.setup>,
   ): Promise<void> {
@@ -601,11 +618,10 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
-    await screen.findByTestId('agent-instant-exit');
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
   }
 
   it('leaves Backslash alone while no window has been admitted', async () => {
@@ -616,9 +632,9 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     );
     await renderSettledKeylessWorkspace(probe.actions);
 
-    // A real control inside the surface boundary, so the keystroke is refused
-    // by the gate rather than by the target rule.
-    const inside = screen.getByRole('button', { name: 'Prepare Exact Preview' });
+    // A real control inside the surface boundary — not an input, which the
+    // target rule refuses first — so the keystroke is refused by the gate.
+    const inside = screen.getByLabelText('Goal starters and recent goals');
     expect(fireEvent.keyDown(inside, BACKSLASH)).toBe(true);
     expect(fireEvent.keyUp(inside, BACKSLASH)).toBe(false);
     // The release half is deliberately almost ungated — it may claim the
@@ -638,7 +654,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     await admitInstantWindow(user);
     probe.show.mockClear();
 
-    const inside = screen.getByTestId('agent-instant-exit');
+    const inside = screen.getByLabelText('Goal starters and recent goals');
     expect(fireEvent.keyDown(inside, BACKSLASH)).toBe(false);
     // Exactly the handle the admission captured — the same before-source the
     // chip's press-and-hold shows, through the same port.
@@ -650,7 +666,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     // A hold displays, and does nothing else: nothing was applied, kept, or
     // undone by pressing and releasing it.
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(screen.getByTestId('agent-instant-exit')).toBeTruthy();
+    expect(instantWindowLive()).toBe(true);
   });
 
   it('restores exactly once when the window loses focus mid-hold', async () => {
@@ -664,7 +680,7 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     await admitInstantWindow(user);
     probe.show.mockClear();
 
-    const inside = screen.getByTestId('agent-instant-exit');
+    const inside = screen.getByLabelText('Goal starters and recent goals');
     fireEvent.keyDown(inside, BACKSLASH);
     probe.show.mockClear();
 
@@ -693,13 +709,12 @@ describe('AgentRunWorkspace — the Instant posture', () => {
     goalInput.focus();
     await user.paste('brighten the sky');
     expect(goalInput.value).toBe('brighten the sky');
-    await user.click(screen.getByTestId('agent-instant-posture-instant'));
-    const run = screen.getByTestId<HTMLButtonElement>('agent-instant-run');
+    const run = makeIt();
     await waitFor(() => expect(run.disabled).toBe(false));
     await user.click(run);
-    const exit = await screen.findByTestId('agent-instant-exit');
-    await user.click(exit);
-    await waitFor(() => expect(screen.queryByTestId('agent-instant-exit')).toBeNull());
+    await waitFor(() => expect(instantWindowLive()).toBe(true));
+    await user.click(paceRadio('review'));
+    await waitFor(() => expect(instantWindowLive()).toBe(false));
 
     // A revoked window's version is still a legitimate saved version; it is
     // simply no longer a proof, so the next run mints its own restore point.

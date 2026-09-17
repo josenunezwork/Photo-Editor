@@ -112,8 +112,6 @@ function intakeProps(
     localPlannerNotice: null,
     now: () => 0,
     outputRuntime: null,
-    planModeArmed: false,
-    planModeArmedRef: { current: false },
     planPreviewConsentLive: false,
     prepareFromButton: vi.fn(),
     prepareReason: null,
@@ -127,7 +125,6 @@ function intakeProps(
     run: vi.fn(async () => undefined),
     runSourceChoice: 'openai-browser',
     runSourceLive: 'openai-browser',
-    runSourceReady: true,
     segmentPreviewConsentLive: false,
     segmentPreviewConsentRemaining: 0,
     setAgentExportRequest: vi.fn(),
@@ -135,7 +132,6 @@ function intakeProps(
     setCandidateSession: vi.fn(),
     setCheckpointStatus: vi.fn(),
     setContinuationSeed: vi.fn(),
-    setPlanModeArmed: vi.fn(),
     setRunSourceChoice: vi.fn(),
     setStartersOpen: vi.fn(),
     setStatusCode: vi.fn(),
@@ -219,7 +215,7 @@ describe('Agent Run provider-key storage outcomes', () => {
 /**
  * R6-H item 3 — the standing reason for a live run's lock.
  *
- * `goalLocked` makes the goal read-only and disables Plan Mode, the run-source
+ * `goalLocked` makes the goal read-only and disables the pace, the run-source
  * fieldset, the provider control, the brief strip and every chip. Not one of
  * them carried a reason: no sentence, no describedby, no title. The sentence
  * itself already existed in the checkpoint table as a transient reaction to a
@@ -236,16 +232,16 @@ describe('the Ask region says why it is locked', () => {
   });
 
   /*
-    Eight controls go inert under `goalLocked`. The sentence is rendered twice
-    and no more: the standing paragraph for the column, and Plan Mode's own
-    compact description — which `disabledReason` REPLACES rather than appends
-    to (PlanReviewCard.tsx:441-448), so that copy is the control's description,
-    not a second statement. A reason added to each chip would fail here.
+    Eight controls go inert under `goalLocked`. The sentence is rendered ONCE:
+    the standing paragraph for the column. (OAS M6 removed the Plan Mode
+    checkbox, whose compact description used to be the one other place the
+    sentence was allowed to appear.) A reason added to each chip would fail
+    here.
   */
-  it('states the reason for the column and for Plan Mode, and nowhere else', () => {
+  it('states the reason for the column once, and nowhere else', () => {
     const { container } = renderIntake(intakeProps({ goalLocked: true }));
     const spoken = screen.getAllByText(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY);
-    expect(spoken).toHaveLength(2);
+    expect(spoken).toHaveLength(1);
     expect(container.querySelectorAll(`#${LOCKED_REASON_ID}`)).toHaveLength(1);
     expect(
       window.document.getElementById(LOCKED_REASON_ID)?.textContent,
@@ -265,15 +261,39 @@ describe('the Ask region says why it is locked', () => {
     }
   });
 
-  it('gives Plan Mode the same reason while it is inert', () => {
-    renderIntake(intakeProps({ goalLocked: true }));
-    const toggle = screen.getByTestId('agent-run-plan-mode-toggle');
-    expect(toggle.hasAttribute('disabled')).toBe(true);
-    const describedBy = toggle.getAttribute('aria-describedby');
-    expect(describedBy).not.toBeNull();
-    expect(window.document.getElementById(describedBy!)?.textContent).toBe(
-      AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
+  /*
+    OAS M6 (decision 18) — the pace replaced the Plan Mode checkbox as the
+    tempo control the lock makes inert. Its three radios go disabled under the
+    lock, and the goal field they sit beside is the one that names the reason.
+  */
+  it('makes the pace inert under the lock, beside the goal field that names the reason', () => {
+    renderIntake(
+      intakeProps({
+        goalLocked: true,
+        oneIntake: {
+          admissionFailed: false,
+          availability: { providerLabel: null, sourceDocumentName: null, unavailableReason: null },
+          canMakeIt: false,
+          entry: 'autopilot-task',
+          makeIt: vi.fn(),
+          outputLine: 'Output line',
+          pace: 'dont-stop',
+          proofRule: 'task',
+          regionMarked: false,
+          run: { kind: 'idle' },
+          setPace: vi.fn(),
+          startAnother: vi.fn(),
+          stepsAdmitted: false,
+          stop: vi.fn(),
+          submitting: false,
+        },
+      }),
     );
+    const radios = [...window.document.querySelectorAll<HTMLInputElement>('[data-agent-run-pace]')];
+    expect(radios.map((radio) => radio.dataset['agentRunPace'])).toEqual(['dont-stop', 'plan', 'review']);
+    for (const radio of radios) expect(radio.disabled).toBe(true);
+    const goal = window.document.getElementById('agent-run-goal');
+    expect((goal!.getAttribute('aria-describedby') ?? '').split(' ')).toContain(LOCKED_REASON_ID);
   });
 });
 
@@ -304,7 +324,6 @@ describe('the disabled Prepare action states its reason exactly once', () => {
     renderIntake(intakeProps({
       companionReady: false,
       prepareReason: PREPARE_REASON_OPENAI,
-      runSourceReady: false,
     }));
     expect(
       window.document.getElementById('agent-run-prepare-reason')?.textContent,
@@ -318,7 +337,6 @@ describe('the disabled Prepare action states its reason exactly once', () => {
     renderIntake(intakeProps({
       companionReady: false,
       prepareReason: PREPARE_REASON_OPENAI,
-      runSourceReady: false,
     }));
     const reason = window.document.getElementById('agent-run-prepare-reason');
     expect(reason?.textContent).toContain('OpenAI');
@@ -335,7 +353,6 @@ describe('the disabled Prepare action states its reason exactly once', () => {
               'Connect Google Gemini before preparing a preview, or switch the run source to the local planner.',
             runSourceChoice: 'gemini',
             runSourceLive: 'gemini',
-            runSourceReady: false,
           })}
         />
       </AgentRunCoreContext.Provider>,
@@ -386,14 +403,14 @@ describe('the CR6 Look door', () => {
     expect(screen.queryByTestId('agent-look-door')).toBeNull();
   });
 
-  it('renders after the primary action and before Plan Mode', () => {
+  it('renders after the primary action and before the run source', () => {
     const { container } = renderKeyless();
     const order = [...container.querySelectorAll<HTMLElement>(
-      '[data-agent-run-primary-action="true"], [data-agent-look-door="true"], [data-testid="agent-run-plan-mode-toggle"]',
+      '[data-agent-run-primary-action="true"], [data-agent-look-door="true"], [data-testid="agent-run-source-selector"]',
     )];
-    const roles = order.map((node) => (node.dataset.agentLookDoor ? 'look' : node.dataset.agentRunPrimaryAction ? 'primary' : 'plan-mode'));
+    const roles = order.map((node) => (node.dataset.agentLookDoor ? 'look' : node.dataset.agentRunPrimaryAction ? 'primary' : 'run-source'));
     // All three are on screen, so the ordering below cannot pass vacuously.
-    expect(roles).toEqual(['primary', 'look', 'plan-mode']);
+    expect(roles).toEqual(['primary', 'look', 'run-source']);
   });
 
   it('is absent once a goal has been typed, a run is live, or the goal is locked', () => {
@@ -507,6 +524,7 @@ describe('the one intake seat dispatches by the derived rung', () => {
         unavailableReason: null,
       },
       canMakeIt: true,
+      entry: 'autopilot-task',
       makeIt: vi.fn(),
       outputLine: 'Output line',
       pace: 'dont-stop',
@@ -557,7 +575,7 @@ describe('the one intake seat dispatches by the derived rung', () => {
     const { container } = renderIntake(
       intakeProps({
         canPrepare: true,
-        oneIntake: oneIntake({ makeIt, pace: 'review', proofRule: 'each-mutation' }),
+        oneIntake: oneIntake({ entry: 'reviewed-run', makeIt, pace: 'review', proofRule: 'each-mutation' }),
         prepareFromButton,
       }),
     );

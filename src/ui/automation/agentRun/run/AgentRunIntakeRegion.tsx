@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react';
+import { lazy, useEffect, useRef, useState, type ComponentType } from 'react';
 
 import { Play, Sparkles } from 'lucide-react';
 
@@ -19,13 +19,8 @@ import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
-import type { AgentInstantPostureV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 import type { AgentInstantAdmissionRefusalV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 import type { AgentRunWorkspaceHistoryStore } from '@/ui/automation/agentRun/AgentRunWorkspace';
-import {
-  AgentInstantPostureControl,
-  type AgentInstantPostureAvailabilityV1,
-} from './AgentInstantPostureControl';
 import { AgentBriefAttachmentStrip } from '@/ui/automation/agentBrief/AgentBriefAttachmentStrip';
 import { AgentBriefScopePill } from '@/ui/automation/agentRun/workspace/AgentBriefScopePill';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
@@ -48,7 +43,9 @@ import {
 import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
-  AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_INSTANT_ADMISSION_PENDING_COPY,
+  AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
+  AGENT_INSTANT_ADMISSION_REFUSED_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
@@ -56,7 +53,6 @@ import {
   candidateOpacityAppliedMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { GoalComposer, GoalComposerHelpers } from '@/ui/automation/agentRun/workspace/GoalComposer';
-import { PlanModeToggle } from '@/ui/automation/agentRun/plan/PlanReviewCard';
 import {
   AGENT_LOOK_BUTTON_COPY,
   AGENT_LOOK_NO_DOCUMENT_COPY,
@@ -77,9 +73,9 @@ import {
   AGENT_INTAKE_STEPS_COPY,
   AUTOPILOT_COPY,
 } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
-import {
-  agentIntakeEntryV1,
-  type AgentIntakePaceV1,
+import type {
+  AgentIntakeEntryV1,
+  AgentIntakePaceV1,
 } from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 
@@ -115,8 +111,29 @@ export interface AgentOneIntakeV1 {
   readonly admissionFailed: boolean;
   /** The rung this intake would declare if Make It were pressed right now. */
   readonly proofRule: AgentAutopilotProofRuleV1;
+  /**
+   * OAS M6 (decision 18) — where the seat sends that rung, answered by
+   * `agentIntakeEntryV1(proofRule, route)` in the workspace, which is the one
+   * place that knows the route. `instant-run` is "Don't stop" on the proven
+   * keyless seat: Make It begins ADR 0070's admission and nothing else.
+   */
+  readonly entry: AgentIntakeEntryV1;
   readonly pace: AgentIntakePaceV1;
   readonly setPace: (next: AgentIntakePaceV1) => void;
+  /**
+   * The Instant window's presentation state (ADR 0070), present on the local
+   * route only. `admitting` is the press-to-settled latch of the
+   * restore-point write; `refusal` is the last refused admission; `windowLive`
+   * is an admitted grant that has not been revoked — while it is, the seat is
+   * inert and moving the pace off "Don't stop" is the exit.
+   */
+  readonly instant?:
+    | Readonly<{
+        admitting: boolean;
+        refusal: AgentInstantAdmissionRefusalV1 | null;
+        windowLive: boolean;
+      }>
+    | null;
   /** One gesture: mint through the one site with `proofRule`, then the entry. */
   readonly makeIt: () => void;
   readonly canMakeIt: boolean;
@@ -158,10 +175,12 @@ export interface AgentRunIntakeRegionProps {
   readonly briefScopeRef?: AgentBriefScopeDraftRefV1 | null;
   readonly historyStore: AgentRunWorkspaceHistoryStore | undefined;
   /*
-    CR4 Half A (ADR 0070). All six props are optional and default to the
-    shipped behaviour, and `instantPosture` is the switch: `null`/absent means
-    this seat has no Instant posture at all, so a provider intake renders the
-    identical tree it renders today.
+    CR4 Half A (ADR 0070) / OAS M6 (decision 18). The Instant posture radio,
+    its Run Instantly button and its exit button are gone from this seat: the
+    ONE pace's "Don't stop" position IS Instant on the proven keyless seat,
+    Make It begins admission, and moving the pace off "Don't stop" is the
+    exit. What remains here is the one presentation flag below and the
+    `oneIntake.instant` record.
   */
   /**
    * True only while an ADMITTED Instant child window is live. It is the one
@@ -170,14 +189,6 @@ export interface AgentRunIntakeRegionProps {
    * model refuses that seat before a grant can exist at all.
    */
   readonly admittedInstantChild?: boolean;
-  readonly instantAdmitting?: boolean;
-  readonly instantAvailability?: AgentInstantPostureAvailabilityV1 | null;
-  /** The always-visible exit, present only while a window is live. */
-  readonly instantExit?: (() => void) | null;
-  readonly instantPosture?: AgentInstantPostureV1 | null;
-  readonly instantRefusal?: AgentInstantAdmissionRefusalV1 | null;
-  readonly onChooseInstantPosture?: (next: AgentInstantPostureV1) => void;
-  readonly onRunInstantly?: () => void;
   /*
     CR6 — the Look door (`.codex/cr6-marks-on-the-photo.md` §1.10, north-star
     §11.17). It renders only on a PROVEN keyless seat, which is why the
@@ -193,8 +204,6 @@ export interface AgentRunIntakeRegionProps {
   readonly localPlannerNotice: string | null;
   readonly now: () => number;
   readonly outputRuntime: AgentOutputCoordinatorRuntime | null;
-  readonly planModeArmed: boolean;
-  readonly planModeArmedRef: MutableRefObject<boolean>;
   readonly planPreviewConsentLive: boolean;
   readonly prepareFromButton: () => void;
   readonly tryCreativeRequest?: () => boolean;
@@ -210,7 +219,6 @@ export interface AgentRunIntakeRegionProps {
   readonly run: () => Promise<void>;
   readonly runSourceChoice: AgentRunSourceChoiceV1;
   readonly runSourceLive: AgentRunSourceV1;
-  readonly runSourceReady: boolean;
   /** ADR 0061 — true only while a segment grant is live. */
   readonly segmentPreviewConsentLive: boolean;
   /** ADR 0061 — auto-consented observations still covered by the live grant. */
@@ -224,7 +232,6 @@ export interface AgentRunIntakeRegionProps {
   readonly setContinuationSeed: (
     seed: AgentRunContinuationSeedV1 | null,
   ) => void;
-  readonly setPlanModeArmed: (armed: boolean) => void;
   readonly setRunSourceChoice: (choice: AgentRunSourceV1) => void;
   readonly setStartersOpen: (open: boolean) => void;
   readonly setStatusCode: (code: string) => void;
@@ -365,21 +372,12 @@ export function AgentRunIntakeRegion({
   briefScopeRef = null,
   historyStore,
   admittedInstantChild = false,
-  instantAdmitting = false,
-  instantAvailability = null,
-  instantExit = null,
-  instantPosture = null,
-  instantRefusal = null,
-  onChooseInstantPosture,
-  onRunInstantly,
   lookAvailable = false,
   lookDocumentOpen = false,
   localPlannerIntent,
   localPlannerNotice,
   now,
   outputRuntime,
-  planModeArmed,
-  planModeArmedRef,
   planPreviewConsentLive,
   prepareFromButton,
   tryCreativeRequest,
@@ -394,7 +392,6 @@ export function AgentRunIntakeRegion({
   run,
   runSourceChoice,
   runSourceLive,
-  runSourceReady,
   segmentPreviewConsentLive,
   segmentPreviewConsentRemaining,
   setAgentExportRequest,
@@ -402,7 +399,6 @@ export function AgentRunIntakeRegion({
   setCandidateSession,
   setCheckpointStatus,
   setContinuationSeed,
-  setPlanModeArmed,
   setRunSourceChoice,
   setStartersOpen,
   setStatusCode,
@@ -451,8 +447,10 @@ export function AgentRunIntakeRegion({
     radio?.scrollIntoView({ block: 'nearest' });
   };
   const oneIntakeTaskSeat =
-    oneIntake !== null &&
-    agentIntakeEntryV1(oneIntake.proofRule) === 'autopilot-task';
+    oneIntake !== null && oneIntake.entry !== 'reviewed-run';
+  // Present on the local route only (the workspace gates it), on every pace:
+  // a refused admission lands on "Review each edit" and says so from there.
+  const instant = oneIntake?.instant ?? null;
   return (
     <AgentRunRegion
       region="intake"
@@ -521,40 +519,6 @@ export function AgentRunIntakeRegion({
         primary action's own gate below.
       */}
       {/*
-        CR4 Half A § 3.2 — the posture question, before the goal. It is a mode
-        the operator chooses for the run they are about to describe, and it is
-        ABSENT (not disabled) for every source but exact local-planner, so a
-        provider seat's intake is byte-identical to today's.
-      */}
-      {instantPosture !== null && instantAvailability !== null && onChooseInstantPosture && onRunInstantly ? (
-        <AgentInstantPostureControl
-          admitting={instantAdmitting}
-          availability={instantAvailability}
-          disabled={goalLocked || Boolean(controllerRef.current)}
-          onChoosePosture={onChooseInstantPosture}
-          onRunInstantly={onRunInstantly}
-          posture={instantPosture}
-          refusal={instantRefusal}
-          runInstantlyEnabled={goal.trim().length > 0 && runSourceReady}
-        />
-      ) : null}
-      {/*
-        The exit stays beside the posture for as long as a window is live, so
-        it is reachable in every active, admitting and frame-listbox state
-        without hunting for it. Pressing it blocks the next dispatch
-        synchronously; an atomic edit already in flight may finish.
-      */}
-      {instantExit ? (
-        <button
-          className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-primary hover:bg-hover"
-          data-testid="agent-instant-exit"
-          onClick={instantExit}
-          type="button"
-        >
-          {AGENT_INSTANT_EXIT_ACTION_COPY}
-        </button>
-      ) : null}
-      {/*
         OAS M4c (ruling 5b) — the spatial-goal announcement the retired
         "Continue in Local Region Review" block used to carry. The goal field's
         `aria-describedby` below still names it, so it lives beside the prompt:
@@ -603,6 +567,7 @@ export function AgentRunIntakeRegion({
         runSource={draftRunSource}
         onPaceChange={oneIntake ? oneIntake.setPace : undefined}
         pace={oneIntake?.pace}
+        paceLocked={instant?.admitting ?? false}
         onSubmit={() => {
           /*
             OAS M4 (decision 16). The chord means "do the current primary
@@ -610,10 +575,7 @@ export function AgentRunIntakeRegion({
             that action is Make It. Under `each-mutation` this falls through
             to the chain below unchanged, which IS the reviewed tempo.
           */
-          if (
-            oneIntake &&
-            agentIntakeEntryV1(oneIntake.proofRule) === 'autopilot-task'
-          ) {
+          if (oneIntake && oneIntake.entry !== 'reviewed-run') {
             if (oneIntake.canMakeIt) oneIntake.makeIt();
             return;
           }
@@ -673,7 +635,12 @@ export function AgentRunIntakeRegion({
         — the rung they declare is minted by Make It, at the one site.
       */}
       {oneIntake ? (
-        <div className="mt-2 grid gap-2" data-agent-one-intake="true">
+        <div
+          className="mt-2 grid gap-2"
+          data-agent-instant-window={instant?.windowLive ? 'live' : undefined}
+          data-agent-intake-entry={oneIntake.entry}
+          data-agent-one-intake="true"
+        >
           {oneIntakeTaskSeat ? (
             <button
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -689,14 +656,41 @@ export function AgentRunIntakeRegion({
               data-agent-run-primary-action={
                 renderedPreview || rendererRecoveryRequired ? undefined : 'true'
               }
+              data-testid="agent-run-make-it"
               disabled={!oneIntake.canMakeIt}
               onClick={oneIntake.makeIt}
               ref={focus.bind('prepareButton')}
               type="button"
             >
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              {AUTOPILOT_COPY.makeIt}
+              {/*
+                OAS M6 (decision 18) — under `instant-run` the press BEGINS
+                admission (ADR 0070): a capacity-safe Library restore point and
+                an exact fence re-read still have to succeed before a single
+                edit can land, and the label says so for as long as that write
+                is in flight.
+              */}
+              {instant?.admitting
+                ? AGENT_INSTANT_ADMISSION_PENDING_COPY
+                : AUTOPILOT_COPY.makeIt}
             </button>
+          ) : null}
+          {instant?.refusal ? (
+            /*
+              The complete fallback sentence is identical for every cause, and
+              the known detail is added beside it rather than replacing it: an
+              operator who has learned what the first sentence means should not
+              have to re-read a different one to find out that nothing was
+              applied.
+            */
+            <p
+              className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary"
+              data-testid="agent-instant-admission-refused"
+              role="status"
+            >
+              {AGENT_INSTANT_ADMISSION_REFUSED_COPY}{' '}
+              {AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY[instant.refusal]}
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -801,8 +795,8 @@ export function AgentRunIntakeRegion({
             teachingVisible={prepareTeachingVisible}
           />
           {/*
-            CR6 §1.10 — immediately after the primary action and before Plan
-            Mode, never between the goal and the primary action: the landed
+            CR6 §1.10 — immediately after the primary action and before the
+            run source, never between the goal and the primary action: the landed
             first-screen guarantee keeps the goal and the current next action
             together (`agent-run.browser.spec.ts`), and cr4 Half A's 245 px
             posture control already proved what a tall control above the fold
@@ -812,15 +806,6 @@ export function AgentRunIntakeRegion({
           {lookAvailable && stage === 'idle' && !goalLocked && !controllerRef.current && goal.trim().length === 0 ? (
             <AgentLookDoor documentOpen={lookDocumentOpen} />
           ) : null}
-          <PlanModeToggle
-            armed={planModeArmed}
-            disabled={goalLocked}
-            disabledReason={goalLocked ? AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY : undefined}
-            onChange={(next) => {
-              planModeArmedRef.current = next;
-              setPlanModeArmed(next);
-            }}
-          />
           {/*
             OAS M4 (decision 7) — "Configure Model" focuses THIS control, on
             this surface, instead of flipping a posture and reopening the
@@ -967,8 +952,8 @@ export function AgentRunIntakeRegion({
         above it, this strip pushed "Prepare Exact Preview" ~35 px past the
         fold at 390x720 and broke the shipped first-screen guarantee that the
         goal and the current next action stay together
-        (`agent-run.browser.spec.ts:1146`). Its siblings — Plan Mode, Run
-        source, Starters & Recent Goals — all already sit here.
+        (`agent-run.browser.spec.ts:1146`). Its siblings — Run source,
+        Starters & Recent Goals — all already sit here.
       */}
       <AgentBriefAttachmentStrip
         goal={goal}

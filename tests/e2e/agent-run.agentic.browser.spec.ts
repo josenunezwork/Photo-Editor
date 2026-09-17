@@ -359,9 +359,11 @@ async function awaitFinishedRun(workspace: Locator): Promise<void> {
  */
 async function startStandingConsentPlan(workspace: Locator): Promise<void> {
   await chooseRunSource(workspace, 'local-planner');
-  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
-  await expect(planMode).toBeEnabled();
-  await planMode.check();
+  // OAS M6 — Plan Mode is the pace's "Review the plan, then run" position.
+  const planPace = workspace.locator('[data-agent-run-pace="plan"]');
+  await expect(planPace).toBeEnabled();
+  await planPace.check();
+  await expect(planPace).toBeChecked();
   await workspace.getByLabel('Agent Run goal').fill(R2_BACKGROUND_GOAL);
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   const runConsent = workspace.getByTestId('agent-run-interactive-s-consent');

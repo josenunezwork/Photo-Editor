@@ -19,7 +19,6 @@ describe('agent intake region membership', () => {
   it('keeps asking and arming mounts in the intake module', () => {
     expectOwnedMounts(REGION, [
       '<GoalComposer',
-      '<PlanModeToggle',
       { needle: 'data-agent-run-primary-action', owners: PRIMARY_ACTION_OWNERS },
       '<AgentRunSourceSelector',
       '<GoalComposerHelpers',
@@ -30,13 +29,15 @@ describe('agent intake region membership', () => {
     const intake = sourceFor(REGION);
     const goal = intake.indexOf('<GoalComposer');
     const primary = intake.indexOf('data-agent-run-primary-action');
-    const planMode = intake.indexOf('<PlanModeToggle');
+    // OAS M6 — the Plan Mode checkbox is gone (it is a position of the pace,
+    // inside the composer); the run source is the first optional setup mount.
+    const runSource = intake.indexOf('<AgentRunSourceSelector');
     const between = intake.slice(goal, primary);
     expect(goal).toBeGreaterThan(0);
     expect(goal).toBeLessThan(primary);
-    expect(primary).toBeLessThan(planMode);
+    expect(primary).toBeLessThan(runSource);
     expect(between).not.toContain('<AgentRunBudgetHud');
-    expect(between).not.toContain('<PlanModeToggle');
+    expect(between).not.toContain('<AgentRunSourceSelector');
     expect(between).not.toContain('{pendingPlanReview ? (');
     expect(between).not.toContain('{pendingProposalReview ? (');
     expect(between).not.toContain('<AgentConversationThread');

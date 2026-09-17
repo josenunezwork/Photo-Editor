@@ -19,7 +19,7 @@ import userEvent from '@testing-library/user-event';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
+import { intakePaceRadio, renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import { deriveAgentRunMutationAccountingV1 } from '@/lib/automation/agent/run/agentRunLimits';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
@@ -305,14 +305,11 @@ describe('AX19 segment carry across the continuation seam', () => {
     });
     renderWorkspace();
 
-    // Arm plan mode before the first segment so the continuation has a
-    // posture worth carrying.
-    const planMode = (await screen.findByTestId(
-      'agent-run-plan-mode-toggle',
-    )) as HTMLInputElement;
-    await waitFor(() => expect(planMode.disabled).toBe(false));
-    await user.click(planMode);
-    expect(planMode.checked).toBe(true);
+    // Arm plan mode — the pace's "Review the plan, then run" position — before
+    // the first segment so the continuation has a posture worth carrying.
+    await waitFor(() => expect(intakePaceRadio('plan').disabled).toBe(false));
+    await user.click(intakePaceRadio('plan'));
+    expect(intakePaceRadio('plan').checked).toBe(true);
 
     // Segment 1: one committed mutation, then a needs-user-input cliff.
     await prepareAndConsent(user, 'Set the active layer opacity to 50%.');
@@ -352,10 +349,7 @@ describe('AX19 segment carry across the continuation seam', () => {
       screen.queryByTestId('agent-run-interactive-s-consent'),
     ).toBeNull();
     // Posture: the plan-mode gesture and the pinned source survive.
-    expect(
-      (screen.getByTestId('agent-run-plan-mode-toggle') as HTMLInputElement)
-        .checked,
-    ).toBe(true);
+    expect(intakePaceRadio('plan').checked).toBe(true);
     expect(
       (screen.getByTestId('agent-run-source-gemini') as HTMLInputElement)
         .checked,
@@ -411,7 +405,7 @@ describe('AX19 segment carry across the continuation seam', () => {
       Promise.resolve(responseFor(request, FINISH_NEEDS_INPUT)),
     );
     renderWorkspace();
-    await screen.findByTestId('agent-run-plan-mode-toggle');
+    await waitFor(() => intakePaceRadio('plan'));
 
     // Segment 1 reaches a continuation-eligible terminal in one turn.
     await prepareAndConsent(user, 'Set the active layer opacity to 50%.');
@@ -461,7 +455,7 @@ describe('AX19 segment carry across the continuation seam', () => {
       Promise.resolve(responseFor(request, FINISH_NEEDS_INPUT)),
     );
     renderWorkspace();
-    await screen.findByTestId('agent-run-plan-mode-toggle');
+    await waitFor(() => intakePaceRadio('plan'));
 
     await prepareAndConsent(user, 'Set the active layer opacity to 50%.');
     await user.click(

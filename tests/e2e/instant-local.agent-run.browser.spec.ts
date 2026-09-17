@@ -26,7 +26,7 @@
  * was. It never asserts on a provider seat — those live in the existing
  * provider specs and must stay untouched.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
@@ -38,15 +38,10 @@ import {
   AGENT_INSTANT_CANVAS_REPLY_DETAIL_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
-  AGENT_INSTANT_POSTURE_ASK_COPY,
-  AGENT_INSTANT_POSTURE_DETAIL_COPY,
-  AGENT_INSTANT_POSTURE_INSTANT_COPY,
-  AGENT_INSTANT_POSTURE_LEGEND_COPY,
   AGENT_INSTANT_REWIND_ACTION_LABEL_V1,
   AGENT_INSTANT_REWIND_CONFIRM_LABEL_V1,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_RUN_RESTORE_POINT_SAVED_COPY,
-  AGENT_INSTANT_RUN_ACTION_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
   agentInstantCanvasReplyAccessibleNameV1,
   agentInstantRewindConfirmationCopyV1,
@@ -65,7 +60,24 @@ import {
   libraryApi,
   openFreshEditor,
   openLegacyAgentRunWorkspace,
+  selectAgentIntakePace,
 } from './helpers';
+
+/*
+ * OAS M6 (root's decision 18) — the apply-edits radio ("Ask before each edit /
+ * Instant"), its Run Instantly button and the intake's exit button are gone.
+ * Instant is what the ONE pace's default "Don't stop" position means on the
+ * proven keyless seat: the intake wrapper says so, Make It begins admission,
+ * the wrapper carries `data-agent-instant-window="live"` for exactly as long
+ * as the grant does, and moving the pace to "Review each edit" is the exit.
+ * The canvas-reply strip's own third control keeps the exit's label. Every
+ * case below keeps its intent and reads those seams.
+ */
+const INSTANT_ENTRY = '[data-agent-intake-entry="instant-run"]';
+const INSTANT_WINDOW_LIVE = '[data-agent-instant-window="live"]';
+const MAKE_IT = '[data-testid="agent-run-make-it"]';
+const paceRadio = (workspace: Locator, pace: 'dont-stop' | 'plan' | 'review') =>
+  workspace.locator(`[data-agent-run-pace="${pace}"]`);
 
 function agentRunWorkspace(page: Page) {
   return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
@@ -300,24 +312,25 @@ async function runInstantLocalGoal(page: Page, goal: string): Promise<void> {
   await expect(localPlanner).toBeChecked();
 
   await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  const run = workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY });
+  // "Don't stop" is the default and, on this seat, IS Instant.
+  await expect(workspace.locator(INSTANT_ENTRY)).toHaveCount(1);
+  const run = workspace.locator(MAKE_IT);
   // Gate on quiet ground: the readiness poll happens BEFORE the click that
   // saturates the main thread with admission, capture and the local turn.
   await expect(run).toBeEnabled();
   await run.click();
 
-  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
+  const live = workspace.locator(INSTANT_WINDOW_LIVE);
   await expect
     .poll(async () => {
       const pending = await workspace
         .getByText(AGENT_INSTANT_ADMISSION_PENDING_COPY)
         .count();
-      return pending + (await exit.count());
+      return pending + (await live.count());
     })
     .toBeGreaterThan(0);
-  // Settled: the exit exists for exactly as long as the grant does.
-  await expect(exit).toBeVisible();
+  // Settled: the wrapper says the window is live for exactly as long as the grant is.
+  await expect(live).toHaveCount(1);
 
   // Neither consent surface belongs to this seat.
   await expect(
@@ -328,48 +341,47 @@ async function runInstantLocalGoal(page: Page, goal: string): Promise<void> {
   ).toHaveCount(0);
 }
 
-test('a keyless seat offers the posture, and Ask is what it opens in', async ({ page }) => {
+test('a keyless seat opens on the one pace, and "Don’t stop" is Instant there', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openInstantEligibleAgentRun(page, 'Instant posture default');
   const workspace = agentRunWorkspace(page);
 
-  await expect(workspace.getByText(AGENT_INSTANT_POSTURE_LEGEND_COPY)).toBeVisible();
-  await expect(workspace.getByText(AGENT_INSTANT_POSTURE_ASK_COPY).first()).toBeVisible();
-  await expect(workspace.getByText(AGENT_INSTANT_POSTURE_INSTANT_COPY)).toBeVisible();
-  await expect(workspace.getByText(AGENT_INSTANT_POSTURE_DETAIL_COPY)).toBeVisible();
+  // One tempo control with three positions, the default first — and none of
+  // the retired vocabulary.
+  await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
+  await expect(paceRadio(workspace, 'plan')).not.toBeChecked();
+  await expect(paceRadio(workspace, 'review')).not.toBeChecked();
+  await expect(workspace.locator('[data-testid="agent-instant-posture"]')).toHaveCount(0);
+  await expect(workspace.locator('[data-testid="agent-run-plan-mode-toggle"]')).toHaveCount(0);
 
-  // Ask is selected, Instant is not, and no run gesture exists yet.
-  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
-  await expect(
-    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
-  ).not.toBeChecked();
-  await expect(workspace.locator('[data-testid="agent-instant-run"]')).toHaveCount(0);
+  // The seat is Make It and it is Instant; no window is live yet.
+  await expect(workspace.locator(INSTANT_ENTRY)).toHaveCount(1);
+  await expect(workspace.locator(MAKE_IT)).toHaveText(/Make It/u);
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(0);
 
-  // The ordinary path is intact and is still the one that starts a run.
+  // The ordinary path is one pace step away, verbatim.
+  await selectAgentIntakePace(workspace, 'review');
   await expect(
     workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
   ).toBeVisible();
+  await expect(workspace.locator(MAKE_IT)).toHaveCount(0);
   browserErrors.assertClean();
 });
 
-test('selecting Instant grants nothing until Run Instantly is pressed', async ({ page }) => {
+test('the default position grants nothing until Make It is pressed', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openInstantEligibleAgentRun(page, 'Instant selection grants nothing');
   const workspace = agentRunWorkspace(page);
   const before = await editorFacts(page);
   const versionsBefore = await savedVersionCount(page);
 
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY }),
-  ).toBeVisible();
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill('make the layer a little more opaque');
+  await expect(workspace.locator(MAKE_IT)).toBeEnabled();
 
-  // Nothing ran, nothing was saved, and the ordinary control is still there.
+  // Nothing ran, nothing was saved, and no window is live.
   expect(await editorFacts(page)).toEqual(before);
   expect(await savedVersionCount(page)).toBe(versionsBefore);
-  await expect(
-    workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
-  ).toBeVisible();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(0);
   browserErrors.assertClean();
 });
 
@@ -439,8 +451,8 @@ test('a full version history refuses admission and applies no edit', async ({ pa
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
     .fill('make the layer a little more opaque');
-  await workspace.locator('[data-testid="agent-instant-posture-instant"]').check();
-  await workspace.getByRole('button', { name: AGENT_INSTANT_RUN_ACTION_COPY }).click();
+  await expect(workspace.locator(MAKE_IT)).toBeEnabled();
+  await workspace.locator(MAKE_IT).click();
 
   const refusal = workspace.locator('[data-testid="agent-instant-admission-refused"]');
   await expect(refusal).toContainText(AGENT_INSTANT_ADMISSION_REFUSED_COPY);
@@ -448,10 +460,10 @@ test('a full version history refuses admission and applies no edit', async ({ pa
     AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['version-slots-full'],
   );
 
-  // Zero edits, no sixth version, and Ask is back.
+  // Zero edits, no sixth version, and "Review each edit" is on.
   expect(await editorFacts(page)).toEqual(before);
   expect(await savedVersionCount(page)).toBe(MAX_DOCUMENT_VERSIONS);
-  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  await expect(paceRadio(workspace, 'review')).toBeChecked();
   await expect(
     workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
   ).toBeVisible();
@@ -540,11 +552,10 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
     workspace.getByRole('button', { name: AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY }),
   ).toHaveCount(0);
 
-  // And the always-visible exit is still Half A's, in the intake where it has
-  // always been.
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
-  ).toBeVisible();
+  // And the window is still live, on the pace position that admitted it — the
+  // exit is one pace step away, as it always is.
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
+  await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
   browserErrors.assertClean();
 });
 
@@ -681,9 +692,8 @@ test('four keyless edits apply in one window, over one restore point', async ({
   }
 
   // The window is still the operator's, still exitable, and still Instant.
-  await expect(
-    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
-  ).toBeChecked();
+  await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toBeVisible();
@@ -729,10 +739,11 @@ test('a hand edit mid-window revokes the window it did not belong to', async ({
   await libraryApi(page).runEditorCommand('editor.layer.add-white-layer-mask');
   await expect.poll(async () => (await editorFacts(page)).undo).toBe(beforeHandEdit.undo + 1);
 
-  // The window ends, on the operator's own change, with no press: the posture
-  // is Ask again, the exit goes with the grant it revoked, and the seat that
-  // needed a live window is gone with it.
-  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  // The window ends, on the operator's own change, with no press: the pace
+  // is "Review each edit" again, the exit goes with the grant it revoked, and
+  // the seat that needed a live window is gone with it.
+  await expect(paceRadio(workspace, 'review')).toBeChecked();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(0);
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toHaveCount(0);
@@ -801,11 +812,10 @@ test('the window admits four and refuses the fifth', async ({ page }) => {
   expect((await editorFacts(page)).undo).toBe(4);
   await expect(workspace).not.toContainText(agentInstantRunHistoryGroupLabelV1(5));
 
-  // The window is not revoked — nothing foreign happened — so the posture the
+  // The window is not revoked — nothing foreign happened — so the pace the
   // person chose is still theirs, and the exit is still one press away.
-  await expect(
-    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
-  ).toBeChecked();
+  await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(1);
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toBeVisible();
@@ -830,7 +840,7 @@ test('the window admits four and refuses the fifth', async ({ page }) => {
   await primary.click();
   await expect.poll(async () => (await editorFacts(page)).undo).toBe(5);
   await expect(workspace).not.toContainText(agentInstantRunHistoryGroupLabelV1(5));
-  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  await expect(paceRadio(workspace, 'review')).toBeChecked();
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
   ).toHaveCount(0);
@@ -963,10 +973,8 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
     workspace.locator('[data-agent-run-decision-status="true"]'),
   ).toHaveText(AGENT_INSTANT_WINDOW_KEPT_COPY);
   // And Keep is not the exit: settling closes the window without touching the
-  // posture the person chose, so Instant is still the selected one.
-  await expect(
-    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
-  ).toBeChecked();
+  // pace the person chose, so "Don't stop" is still the selected position.
+  await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
   // The window is closed: Half A's exit goes with the grant it revoked.
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
@@ -974,18 +982,17 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
   browserErrors.assertClean();
 });
 
-test('the exit revokes the window and hands the ordinary control back', async ({ page }) => {
+test('moving the pace to "Review each edit" is the exit: it revokes the window and hands the ordinary control back', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openInstantEligibleAgentRun(page, 'Instant exit');
   const workspace = agentRunWorkspace(page);
 
   await runInstantLocalGoal(page, 'make the layer a little more opaque');
 
-  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
-  await exit.click();
+  await paceRadio(workspace, 'review').check();
 
-  await expect(exit).toHaveCount(0);
-  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  await expect(workspace.locator(INSTANT_WINDOW_LIVE)).toHaveCount(0);
+  await expect(paceRadio(workspace, 'review')).toBeChecked();
   await expect(workspace).toContainText(AGENT_INSTANT_EXIT_IMMEDIATE_COPY);
 
   /*
@@ -1104,8 +1111,9 @@ test('an ordinary consented run still saves exactly one restore point', async ({
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
     .fill('Set the active layer opacity to 50%.');
-  // Ask is the posture a workspace opens in, and nothing here changes it.
-  await expect(workspace.locator('[data-testid="agent-instant-posture-ask"]')).toBeChecked();
+  // The reviewed tempo is one pace step away, and nothing after it changes it.
+  await selectAgentIntakePace(workspace, 'review');
+  await expect(paceRadio(workspace, 'review')).toBeChecked();
   const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
   await expect(prepare).toBeEnabled();
   await prepare.click();
@@ -1237,9 +1245,7 @@ test('a drag released across the run-history frames undoes nothing', async ({
   await expect(action).toHaveAttribute('aria-disabled', 'true');
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await expect(host).toContainText(agentInstantRunHistoryGroupLabelV1(1));
-  await expect(
-    workspace.locator('[data-testid="agent-instant-posture-instant"]'),
-  ).toBeChecked();
+  await expect(paceRadio(workspace, 'dont-stop')).toBeChecked();
   browserErrors.assertClean();
 });
 
@@ -1291,9 +1297,7 @@ test('two labelled presses rewind the window, and Redo still holds the edit', as
 
   // A live rewind ENDS Instant — success or drift — and the recovery it leaves
   // behind is the Redo the confirmation promised.
-  await expect(
-    workspace.locator('[data-testid="agent-instant-posture-ask"]'),
-  ).toBeChecked();
+  await expect(paceRadio(workspace, 'review')).toBeChecked();
   await expect(host).toHaveCount(0);
   await expect(
     workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY }),
@@ -1515,9 +1519,11 @@ test('a held Backslash shows the saved point, and the release restores the canva
   // own blur handler ends ITS hold, so pressing from there would leave two
   // release paths in play and prove neither. `focus()` scrolls, which is the
   // quiet-ground half of the same lesson `hover()` teaches the pointer
-  // scenarios above.
-  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
-  await exit.focus();
+  // scenarios above. (OAS M6: the intake's exit button is gone, so the
+  // starters summary is the control — not an input, which the keymap's target
+  // rule refuses first.)
+  const inside = workspace.getByLabel('Goal starters and recent goals');
+  await inside.focus();
 
   await page.keyboard.down('Backslash');
   await expect(comparingHold(page)).toHaveCount(1);
@@ -1567,8 +1573,8 @@ test('a hold the window loses focus mid-press restores exactly once', async ({
   const host = workspace.locator('[data-agent-canvas-reply-controls="true"]');
   const before = await editorFacts(page);
 
-  const exit = workspace.getByRole('button', { name: AGENT_INSTANT_EXIT_ACTION_COPY });
-  await exit.focus();
+  const inside = workspace.getByLabel('Goal starters and recent goals');
+  await inside.focus();
   await page.keyboard.down('Backslash');
   await expect(comparingHold(page)).toHaveCount(1);
 
@@ -1582,7 +1588,7 @@ test('a hold the window loses focus mid-press restores exactly once', async ({
   expect(await editorFacts(page)).toEqual(before);
 
   // And the surface is not wedged — the next hold is the same hold.
-  await exit.focus();
+  await inside.focus();
   await page.keyboard.down('Backslash');
   await expect(comparingHold(page)).toHaveCount(1);
   await page.keyboard.up('Backslash');

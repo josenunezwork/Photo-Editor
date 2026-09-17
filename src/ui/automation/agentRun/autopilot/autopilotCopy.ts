@@ -12,6 +12,8 @@ import {
 import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import type { AgentIntakeEntryV1 } from './agentIntakeProofRule';
+
 export type AutopilotProviderRouteV1 =
   | 'companion'
   | 'hosted'
@@ -38,7 +40,7 @@ export function autopilotProviderLabel(
     : `${routeLabel}: ${model.trim()}`;
 }
 
-const AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING = 'Choose a configured model before starting Autopilot.';
+const AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING = 'Choose a configured model before pressing Make It.';
 
 export const AUTOPILOT_COPY = Object.freeze({
   title: 'Autopilot',
@@ -142,15 +144,33 @@ export interface AgentIntakeBlockerStateV1 {
   readonly outputServiceReady: boolean;
   /** A configured recipient exists for the seat's effective run source. */
   readonly providerConfigured: boolean;
+  /**
+   * OAS M6 (decision 18) — the entry the seat is on. The reviewed seat states
+   * its own reason beside Prepare Exact Preview (`prepareReason`), so nothing
+   * about a model or an editable output is asked of it; the Instant seat's
+   * only remaining question is whether a restore point can be saved.
+   */
+  readonly entry: AgentIntakeEntryV1;
+  /** Under `instant-run`: why no Library restore point can be saved, or null. */
+  readonly restorePointBlocker: string | null;
 }
 
-/** The one human-readable reason the intake cannot start a run, or null. */
+/**
+ * The one human-readable reason the intake cannot start a run, or null.
+ *
+ * The first three clauses are true of every entry. After them the line
+ * follows the position and the route (decision 18): the reviewed seat has
+ * its own reason and gets none here; the Instant seat is blocked only by the
+ * restore point; the task seat by its output service and its model.
+ */
 export function agentIntakeBlockerV1(
   state: AgentIntakeBlockerStateV1,
 ): string | null {
   if (state.finishingPrevious) return AUTOPILOT_COPY.finishingPrevious;
   if (!state.executionReady) return AUTOPILOT_COPY.executionUnavailable;
   if (!state.operationPolicyReady) return AUTOPILOT_COPY.policyUnavailable;
+  if (state.entry === 'reviewed-run') return null;
+  if (state.entry === 'instant-run') return state.restorePointBlocker;
   if (!state.outputServiceReady) return AUTOPILOT_COPY.outputUnavailable;
   if (!state.providerConfigured) return AUTOPILOT_COPY.providerUnavailable;
   return null;

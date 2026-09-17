@@ -1,4 +1,5 @@
 import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
+import type { AgentInstantAdmissionRefusalV1 } from '@/lib/automation/agent/trust/agentInstantSession';
 
 /*
  * ── OAS M4 (ADR 0088) — the one intake's derivation ──────────────────────────
@@ -25,8 +26,21 @@ import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/age
  * untouched by this milestone). `'review'` means only this: the run declares
  * `each-mutation`, and the existing trust dial's mode then governs the review
  * timing verbatim, exactly as it governs an ordinary reviewed run today.
+ *
+ * OAS M6 (root's decision 18) — ONE pace with THREE positions, and nothing
+ * else on the intake asks about tempo. `'plan'` is ADR 0013's Plan Mode
+ * verbatim — the reviewed run with the plan card armed: the plan is approved
+ * once, then its listed reversible edits run under the reviewed run's
+ * authority — as a position of the pace rather than a separate checkbox. It
+ * declares `each-mutation` exactly as `'review'` does; the two differ only in
+ * `agentIntakePlanArmedV1`, which is the one reader the old checkbox had.
  */
-export type AgentIntakePaceV1 = 'dont-stop' | 'review';
+export type AgentIntakePaceV1 = 'dont-stop' | 'plan' | 'review';
+
+/** Decision 18 — Plan Mode (ADR 0013) is armed by the pace, never chosen apart from it. */
+export function agentIntakePlanArmedV1(pace: AgentIntakePaceV1): boolean {
+  return pace === 'plan';
+}
 
 /** The default pace of a fresh intake: one prompt, one Make It, no stops. */
 export const AGENT_INTAKE_DEFAULT_PACE_V1: AgentIntakePaceV1 = 'dont-stop';
@@ -68,12 +82,39 @@ export function deriveAgentIntakeProofRuleV1(
 ): AgentAutopilotProofRuleV1 {
   if (input.procedure) return 'checked-local';
   if (input.region) return 'marked-region';
-  if (input.pace === 'review') return 'each-mutation';
+  if (input.pace === 'review' || input.pace === 'plan') return 'each-mutation';
   return 'task';
 }
 
 /**
- * Where the one Make It seat sends a run, per rung (root's decisions 9 and 16).
+ * OAS M6 (decision 18) — the route the seat is on, as one fact.
+ *
+ * `'local'` is the PROVEN keyless seat (cr4 Half A's `instantAvailability !==
+ * null`: exact local-planner, no provider transport, the companion probe
+ * answered); `'model'` is every other seat, including the frames in which a
+ * provider probe has not replied yet. It is an input to the entry below, never
+ * a thing a person chooses: the run source control chooses the source, and the
+ * route is what that source proves.
+ */
+export type AgentIntakeRouteV1 = 'local' | 'model';
+
+/**
+ * CR4 Half A (ADR 0070) — why Instant is or is not offered on the local route.
+ *
+ * `null` at the caller means the seat is not the proven keyless one (the
+ * `'model'` route). The `unavailable` cases are the ones a person can act on —
+ * free a policy row, or add the document to a Library project — and under
+ * OAS M6 the reason IS the intake's one blocker line while the pace reads
+ * "Don't stop". Version capacity is deliberately not among them: it is decided
+ * inside the atomic write, never guessed at render time.
+ */
+export type AgentIntakeInstantAvailabilityV1 =
+  | { readonly kind: 'available' }
+  | { readonly kind: 'unavailable'; readonly reason: AgentInstantAdmissionRefusalV1 };
+
+/**
+ * Where the one Make It seat sends a run, per rung and route (root's
+ * decisions 9, 16 and 18).
  *
  *   • `reviewed-run` — `each-mutation` only. ADR 0004/0024's reviewed run on
  *     the OPEN document, verbatim: the seat under this rung IS today's
@@ -81,18 +122,32 @@ export function deriveAgentIntakeProofRuleV1(
  *     changed, because the preview-consent tempo is exactly what the rung
  *     names. Nothing is minted at the press; the reviewed run has no task
  *     grant.
+ *   • `instant-run` — `task` on the LOCAL route (decision 18). "Don't stop"
+ *     with no model configured is today's Instant (ADR 0070) verbatim: up to
+ *     four supported local edits on the open document, a Library restore
+ *     point saved first, the reviewed run's own consent state written by the
+ *     admission. No task grant is minted; the Instant grant is the window's,
+ *     and the restore point is the one consent gesture Make It buys.
  *   • `autopilot-task` — every other rung. One gesture: mint through the ONE
  *     site with the derived rule, then enter the run. What the rung then
  *     permits is the grant's business and not the seat's — a `checked-local`
  *     grant pauses on its steps at the intake fence, and neither it nor
  *     `marked-region` can buy a provider turn at all (the reservation sites
  *     refuse them structurally).
+ *
+ * `instant` is therefore DERIVED — from the pace (`task` is what "don't stop"
+ * with nothing else beside the prompt declares) and the route — and never
+ * chosen separately: the apply-edits radio this replaces asked the pace's
+ * question a second time in a second vocabulary.
  */
-export type AgentIntakeEntryV1 = 'reviewed-run' | 'autopilot-task';
+export type AgentIntakeEntryV1 = 'reviewed-run' | 'autopilot-task' | 'instant-run';
 
-/** Total over the four rungs; `each-mutation` is the one reviewed entry. */
+/** Total over the four rungs and two routes; `each-mutation` is the one reviewed entry. */
 export function agentIntakeEntryV1(
   proofRule: AgentAutopilotProofRuleV1,
+  route: AgentIntakeRouteV1,
 ): AgentIntakeEntryV1 {
-  return proofRule === 'each-mutation' ? 'reviewed-run' : 'autopilot-task';
+  if (proofRule === 'each-mutation') return 'reviewed-run';
+  if (proofRule === 'task' && route === 'local') return 'instant-run';
+  return 'autopilot-task';
 }

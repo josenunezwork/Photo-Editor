@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
+import { intakePaceRadio, renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -443,10 +443,7 @@ describe('Agent Run local planner wiring', () => {
     expect(
       screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     ).toBeTruthy();
-    const planMode = screen.getByTestId(
-      'agent-run-plan-mode-toggle',
-    ) as HTMLInputElement;
-    expect(planMode.disabled).toBe(false);
+    expect(intakePaceRadio('plan').disabled).toBe(false);
   });
 
   it('selects a reviewed-plan starter as a focused draft without preparing or granting authority', async () => {
@@ -462,10 +459,7 @@ describe('Agent Run local planner wiring', () => {
         screen.getByLabelText('Goal starters and recent goals'),
       );
     }
-    const planMode = screen.getByTestId(
-      'agent-run-plan-mode-toggle',
-    ) as HTMLInputElement;
-    expect(planMode.checked).toBe(false);
+    expect(intakePaceRadio('plan').checked).toBe(false);
 
     await user.click(
       await screen.findByRole('button', { name: /Warm Vintage Look/ }),
@@ -477,7 +471,7 @@ describe('Agent Run local planner wiring', () => {
     expect(goal.value).toBe('Give this a warm vintage look.');
     await waitFor(() => expect(document.activeElement).toBe(goal));
     expect(helpers.hasAttribute('open')).toBe(false);
-    expect(planMode.checked).toBe(false);
+    expect(intakePaceRadio('plan').checked).toBe(false);
     expect(
       await screen.findByText(/fixed reviewed multi-step plan on this device/i),
     ).toBeTruthy();
@@ -1118,10 +1112,7 @@ describe('Agent Run local planner wiring', () => {
     };
 
     // Plain direction, no number, and Plan Mode deliberately NOT armed.
-    const planMode = screen.getByTestId(
-      'agent-run-plan-mode-toggle',
-    ) as HTMLInputElement;
-    expect(planMode.checked).toBe(false);
+    expect(intakePaceRadio('plan').checked).toBe(false);
     await typeGoalAndPrepare(user, 'Make it a little warmer.');
     await user.click(
       screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
