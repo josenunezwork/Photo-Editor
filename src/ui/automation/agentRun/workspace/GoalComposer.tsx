@@ -761,7 +761,6 @@ export function GoalComposer({
             <label
               className="flex items-center gap-1.5 text-[12px] leading-4 text-secondary"
               key={choice.pace}
-              title={choice.description}
             >
               <input
                 checked={pace === choice.pace}
@@ -776,6 +775,16 @@ export function GoalComposer({
               {choice.label}
             </label>
           ))}
+          {/*
+            The chosen pace's own sentence, visible and in one line. It was
+            briefly a `title`, and `ui:census` was right to refuse that: a
+            control whose meaning lives only in a tooltip has no meaning on a
+            phone, and `titleOnly` is exactly the counter that says so.
+          */}
+          <p className="w-full text-[11px] leading-4 text-muted">
+            {AGENT_INTAKE_PACE_CHOICES_V1.find((choice) => choice.pace === pace)
+              ?.description ?? ''}
+          </p>
         </fieldset>
       ) : null}
       {atCap ? (
