@@ -42,6 +42,26 @@ interface WorkspaceRaster {
 
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+/**
+ * Ceilings for the phases that re-run a whole document's GPU work — a project
+ * reopen, a context restore, a compositor render under a patched call stack, a
+ * refused import queued behind the open pipeline. Each is sized like the
+ * layered-sample open ceiling in `helpers.ts`: the two-core Linux runner draws
+ * through SwiftShader, and CI run 35181774551 cut every one of these phases at
+ * the 10 s expect default (the reopen at :1065, the restore polls at :1372,
+ * the render-stack events at :1464, the PSB refusal at :1627) while the same
+ * journeys pass on hardware GL. The assertions are unchanged; only the wait is
+ * sized to the slowest supported machine.
+ */
+const GPU_PHASE_TIMEOUT_MS = 60_000;
+/**
+ * Exposure fusion reads two full raster layers and writes a third on the CPU.
+ * Its poll was sized at 30 s on the Mac; the same run saw `layerCount` still 7
+ * at 30 s on the two-core runner (:2221). Six times the hardware ceiling, the
+ * upper end of the slowdown CI6 measured for the open phase.
+ */
+const FUSION_TIMEOUT_MS = 180_000;
+
 function solidPsdPixels(width: number, height: number, color: readonly [number, number, number, number]) {
   const data = new Uint8Array(width * height * 4);
 
@@ -825,6 +845,9 @@ test('transform corner and edge drags warp a layer non-destructively and undo ex
 test('a warped styled layer keeps history, and Reset clears the perspective', async ({ page }, testInfo) => {
   // Same predecessor-fence regression class as the corner-drag spec above;
   // green since the quad commit republishes its drag-start document.
+  // Five presented-frame captures of a styled quad through SwiftShader: CI run
+  // 35181774551 reached the Reset step at 132 s on the two-core runner.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -920,6 +943,9 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
   // history defect. Texture.setFilter binds unit 0; changing a linked mask
   // between NEAREST and LINEAR after the backdrop was bound made the Screen
   // shader sample the opaque mask as uBase, turning this isolated group black.
+  // Five masked-Screen captures through SwiftShader: CI run 35181774551 cut this
+  // journey at 132 s on the two-core runner.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -1000,6 +1026,9 @@ test('a masked Screen warp preserves the isolated backdrop across Reset and Undo
 });
 
 test('sample, comparison, mode toggle, and project roundtrip preserve the rendered document', async ({ page }, testInfo) => {
+  // Two document opens and five captures: CI run 35181774551 reached the
+  // reopen at ~110 s on the two-core runner and was cut at 133 s.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
 
@@ -1062,7 +1091,10 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   }
 
   await page.locator('input[type="file"][accept*=".gimpshop"]').setInputFiles(projectPath);
-  await expect(page.getByText('Opened ' + basename(projectPath), { exact: true })).toBeVisible();
+  // The reopen is a second document-open phase: five raster decodes and the
+  // first composite, under the same ceiling class as `openLayeredSample`.
+  await expect(page.getByText('Opened ' + basename(projectPath), { exact: true }))
+    .toBeVisible({ timeout: GPU_PHASE_TIMEOUT_MS });
   await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
   await settleRender(page);
   const reopened = await canvasArtifact(page, testInfo, 'sample-project-reopened');
@@ -1333,6 +1365,9 @@ test('document tabs preserve layered pixels and require confirmation before clos
 });
 
 test('an exact raw checkpoint restores WebGL pixels and GPU-backed history after context loss', async ({ page }, testInfo) => {
+  // The restore re-uploads eight layers' raw checkpoint through SwiftShader:
+  // CI run 35181774551 was 105 s into this journey when the 10 s poll cut it.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -1369,8 +1404,12 @@ test('an exact raw checkpoint restores WebGL pixels and GPU-backed history after
   });
 
   await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 15_000 });
-  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(8);
-  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  await expect
+    .poll(async () => (await getStatus(page)).structure.layerCount, { timeout: GPU_PHASE_TIMEOUT_MS })
+    .toBe(8);
+  await expect
+    .poll(async () => (await getStatus(page)).history.undoCount, { timeout: GPU_PHASE_TIMEOUT_MS })
+    .toBe(1);
   await settleRender(page);
   const afterRestore = await canvasArtifact(page, testInfo, 'raw-checkpoint-after-context-restore');
   expectCanvasArtifactsEqual(afterRestore, beforeLoss, { maxChangedPixelRatio: 0.001, maxChannelDelta: 2 });
@@ -1382,6 +1421,9 @@ test('an exact raw checkpoint restores WebGL pixels and GPU-backed history after
 });
 
 test('a real WebGL loss can occur inside the compositor render call stack', async ({ page }) => {
+  // The patched render must run once through SwiftShader before the events
+  // exist: CI run 35181774551 cut the 10 s events poll at 63 s into this journey.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -1461,7 +1503,7 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
 
   await expect.poll(() => page.evaluate(() => (
     (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events
-  ))).toEqual(expect.arrayContaining([
+  )), { timeout: GPU_PHASE_TIMEOUT_MS }).toEqual(expect.arrayContaining([
     'waiter:after-original-render',
     'waiter:after-lose-context-call',
     'waiter:pending-before-render',
@@ -1624,7 +1666,10 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   const psbPath = testInfo.outputPath('unsupported-large-document.psb');
   await writeFile(psbPath, psbHeader());
   await page.locator('input[type="file"][accept*=".psb"]').setInputFiles(psbPath);
-  await expect(page.getByText('PSB Large Document files are not supported.', { exact: true })).toBeVisible();
+  // The refusal is published by the open pipeline, behind whatever the layered
+  // sample's first composite still owes the main thread on software GL.
+  await expect(page.getByText('PSB Large Document files are not supported.', { exact: true }))
+    .toBeVisible({ timeout: GPU_PHASE_TIMEOUT_MS });
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe(sampleName);
 
   const psd: Psd = {
@@ -2107,6 +2152,9 @@ test('Select ▸ Color Range previews live, commits once, and one Undo clears it
 });
 
 test('lens correction resamples the layer from real menu and slider input, and resets exactly', async ({ page }, testInfo) => {
+  // Four captures and a resampling shader's first compile through SwiftShader:
+  // CI run 35181774551 cut this journey at the Main slider, 132 s in.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -2185,6 +2233,9 @@ test('lens correction resamples the layer from real menu and slider input, and r
 });
 
 test('exposure fusion merges the multi-selected raster layers into one new layer and undoes exactly', async ({ page }) => {
+  // The fusion poll below may run to FUSION_TIMEOUT_MS; the default ceiling
+  // cannot hold it after a software-GL open.
+  test.slow();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -2217,7 +2268,7 @@ test('exposure fusion merges the multi-selected raster layers into one new layer
   await fusionItem.click();
 
   await expect
-    .poll(async () => (await getStatus(page)).structure.layerCount, { timeout: 30_000 })
+    .poll(async () => (await getStatus(page)).structure.layerCount, { timeout: FUSION_TIMEOUT_MS })
     .toBe(before.structure.layerCount + 1);
   await expect(merged).toBeVisible();
   await expect(merged).toHaveAttribute('aria-selected', 'true');

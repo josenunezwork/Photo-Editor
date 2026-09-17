@@ -174,11 +174,30 @@ test('a Pro Library project renders in the Project panel and survives a reload',
   await expect(panel.locator(`[data-project-row="${created.id}"]`)).toBeVisible();
   await expect(panel.locator('[data-project-name]')).toHaveText(projectName);
 
+  // The quick canvas is a dirty tab (`newDocument` opens dirty), and the editor
+  // checkpoints a dirty tab after 2.5 s of quiet. Whether that checkpoint lands
+  // before the reload used to depend on the machine: the Mac reaches the reload
+  // first, the two-core Linux runner does not, and there "Restore Previous
+  // Tabs?" then covered the hub and swallowed the Start click for the whole
+  // ceiling (CI run 35181774551). Wait for the checkpoint on quiet ground so
+  // both machines reload into the same state, and discard it after.
+  await expect
+    .poll(() => page.evaluate(async () => {
+      const { loadRecoverySessions } = await import('/src/lib/platform/sessionRecovery.ts');
+      return (await loadRecoverySessions()).length;
+    }), { message: 'the dirty quick canvas has checkpointed', timeout: 30_000 })
+    .toBeGreaterThan(0);
+
   // Reload: localStorage is re-cleared/re-seeded (mode stays Pro), IndexedDB is
   // not, so the durable project must reappear once the panel is expanded again.
   await page.reload();
   await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+
+  const restore = page.getByRole('dialog', { name: 'Restore Previous Tabs?' });
+  await expect(restore).toBeVisible();
+  await restore.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(restore).toBeHidden();
 
   await expect
     .poll(async () => (await api.listProjects()).map((project) => project.name))

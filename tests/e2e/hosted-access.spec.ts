@@ -6,6 +6,7 @@ import {
   getStatus,
   mainCanvas,
   openLayeredSample,
+  settleRender,
 } from './helpers';
 
 const SUPABASE_ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
@@ -150,6 +151,20 @@ test('lease expiry locks without disposing pixels, then retry restores the same 
   recoveryRequested = true;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('#canvas-workspace')).toBeVisible();
+  // Quiet ground before the capture. The retry puts the gate back through its
+  // checking screen OVER the still-mounted workspace (`HostedAccessGateImpl`
+  // keeps the children and marks their wrapper `inert` + `aria-hidden` while
+  // blocked), and `#canvas-workspace` counts as visible underneath it. The
+  // capture freezes CSS animations, so the screen's spinner card is a perfectly
+  // stable frame: CI run 35181774551 compared it to the picture and saw every
+  // pixel differ. Wait for the gate to release the workspace, then settle.
+  await expect(page.getByRole('status').filter({ hasText: 'Finding an available workspace' })).toHaveCount(0);
+  await expect
+    .poll(() => page.locator('#canvas-workspace').evaluate((element) => (
+      element.closest('[inert]') === null && element.closest('[aria-hidden="true"]') === null
+    )), { message: 'the hosted gate has released the workspace' })
+    .toBe(true);
+  await settleRender(page);
   const after = await canvasArtifact(page, testInfo, 'hosted-after-retry');
   expectCanvasArtifactsEqual(after, before, { maxChangedPixelRatio: 0.002, maxChannelDelta: 3 });
   expect(await getStatus(page)).toEqual(beforeStatus);
