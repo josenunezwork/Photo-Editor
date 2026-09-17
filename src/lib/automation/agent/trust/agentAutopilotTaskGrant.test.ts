@@ -63,17 +63,26 @@ describe('Agent Autopilot task grants', () => {
     expect(createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'everything' as unknown as typeof base.proofRule })).toBeNull();
   });
 
-  it('refuses the model an exact-call proof under the marked-region and checked-local rungs', () => {
-    for (const proofRule of ['marked-region', 'checked-local'] as const) {
+  it('refuses the model an exact-call proof under every rung but task', () => {
+    /*
+     * OAS M4 decision 10 (ADR 0088 § Closed grammar as amended): `each-mutation`
+     * joined `marked-region` and `checked-local` here. Under all three a person
+     * witnesses an exact preview before the mutation, so the model's per-call
+     * proof is refused outright rather than narrowed — and a refusal costs the
+     * grant nothing, which is why the budget is asserted unspent beside it.
+     */
+    for (const proofRule of ['each-mutation', 'marked-region', 'checked-local'] as const) {
       const grant = createAgentAutopilotTaskGrantV1({ ...base, proofRule })!;
       expect(grant).not.toBeNull();
       expect(agentAutopilotCallProofRefusalV1(grant)).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
       expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
       expect(agentAutopilotTaskGrantBudgetV1(grant, 101)).toMatchObject({ active: true, remainingMutations: 8 });
     }
-    const watch = createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'each-mutation' })!;
-    expect(agentAutopilotCallProofRefusalV1(watch)).toBeNull();
-    expect(deriveAgentAutopilotCallProofV1(watch, proofInput)).not.toBeNull();
+    // `task` is the one rung with no human witness inside the run, so it is the
+    // one rung whose model-derived proof still stands.
+    const task = createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'task' })!;
+    expect(agentAutopilotCallProofRefusalV1(task)).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(task, proofInput)).not.toBeNull();
     expect(agentAutopilotCallProofRefusalV1({})).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
   });
 
