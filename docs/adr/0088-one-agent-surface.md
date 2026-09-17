@@ -33,7 +33,7 @@ That refusal is right and this decision keeps it. What changes is where the ladd
 ## Decision
 
 **The ladder stops being a set of destinations and becomes a declared field on the task grant.**
-One intake (the Autopilot prompt) mints one grant carrying
+One intake (the one prompt) mints one grant — for the rungs that consume one: `task`, `marked-region` and `checked-local`; under `each-mutation` the reviewed run's own preview consent governs and no grant is minted (amended 2026-09-16, decision 17) — carrying
 `proofRule ∈ { 'task', 'each-mutation', 'marked-region', 'checked-local' }`, derived from what the
 person supplied beside the prompt: nothing, a slower pace, a marked region, or a step list. A run
 may **pause in place** into a reviewed moment — mark or accept a region, bind a role, approve a

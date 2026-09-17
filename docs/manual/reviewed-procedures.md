@@ -80,7 +80,7 @@ Note that earlier revisions of `docs/CAPABILITY_MATRIX.md` (and the retired mono
 described Reviewed Procedure as local-development only. That predates
 [ADR 0024](../adr/0024-keyless-agent-run-ships.md), which ships the Agent Run UI
 in production builds. Reviewed Procedures remain provider-free in every artifact; the companion,
-hosted, and `agentic` BYO-key sources belong only to the task and reviewed-run rungs. The authority boundaries those
+hosted, and `agentic` BYO-key sources belong only to the task, marked-region and reviewed-run rungs; a step list never uses one. The authority boundaries those
 documents describe are unchanged.
 
 Every reviewed procedure surface states its own limits in the UI:

@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### One Agent Surface — M4 and M5 (2026-09-16)
+
+- One Agent Run surface: one prompt, one Make It, and everything the run says about itself beside it. The separate Autopilot posture, its door out of Ask and the header switch between them are gone.
+- Choose a pace beside the prompt: leave it on "Don't stop" for one prompt and one press, or choose "Review each edit" to approve an exact preview of every change. The choice lasts for the session and never changes your saved review setting.
+- Undo this entire run, Rewind to a checkpoint and Keep / Undo are now offered on every run, including a one-prompt run, and the run ledger opens for every run too.
+- Open a step list or mark a region from the same prompt, without leaving Agent Run.
+- The Agent Run disclosure now says which document a run will edit: a new editable copy for a one-prompt run, the open document when you have chosen to review each edit.
+- A run that cannot ask a model now says the task is not supported, instead of reporting a limit it never reached.
+- The steps rung's files (the reviewed-procedure shell, V3 runner, role bindings, skill library, provenance card, recovery notice and Save Run as Procedure) now live under the one Agent surface at src/ui/automation/agentRun/autopilot/steps/, beside the region satellite; chunk residency is unchanged.
+- The bundle report names the two Agent satellites: each Agent root's line is followed by the gzip bytes attributed to autopilot/regions/ and autopilot/steps/ (measurement only, no budget changed).
+- The marked-region rectangle bound (8) is declared once in src/lib/automation/spatial/localRegionCountBound.ts and carried by ADR 0088's per-rung ceilings table by import.
+- The manuals, the capability matrix, the automation document and the glossary describe one Agent Run surface with four consent rungs (task, review each edit, marked region, step list) instead of four separate destinations.
+
 ### One Agent Surface — M3 (2026-09-16)
 
 - A procedure can now be opened beside the Autopilot prompt: pasting or loading a step list runs the same local admission and review it always did, and the run pauses on its steps instead of asking a model.

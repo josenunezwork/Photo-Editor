@@ -123,6 +123,10 @@ closed version dispatch, the profile budgets verbatim. ADR 0088 lists them.
     0004/0023's preview consent is unamended; under `task`, `marked-region` and `checked-local` the
     same seat reads Make It and is the whole gesture. The default pace stays `dont-stop`; the
     reviewed browser specs reach rung B by setting the pace inside their shared opener.
+17. **A grant is minted only where something consumes it** (found by M4's lane, 2026-09-16 —
+    narrows decision 9's "every rung mints"). Under `each-mutation` the reviewed run's own consent
+    governs and nothing reads a grant, so none is minted; `task`, `marked-region` and
+    `checked-local` mint through the one site. ADR 0088 § Decision says so.
 
 ## Milestones (one lane each unless stated; every one under ADR 0068 §4.6 and the moving-files playbook)
 
@@ -263,3 +267,36 @@ shell, and the host's only control is Close Steps. Carried to M4: the positional
 structural guard at the provider-turn reservation) and the structural route identity (a driven
 four-format replay through the one route). Bundle at the gate: Agent Run on-demand 632.61 / 642, non-Agent 346.71 / 356. The 17-test v3
 browser file green, unmodified.
+
+**M4 — landed 2026-09-16 at `b3cf7915`** after two passes (audits: accept-with-notes → accept-with-notes;
+the first pass stopped on decision 7 and root ruled decision 16). One prompt — the reviewed goal field —
+with one seat whose label follows the rung, a session-only pace beside it, the Autopilot panel's
+disclosure, Make It, Stop and terminal block mounted in the intake region, `agentIntakeBlockerV1` as
+one ordered line, and a pure four-way derivation (`autopilot/agentIntakeProofRule.ts`) that
+dispatches: `task` → the editable copy, `each-mutation` → the reviewed tempo verbatim (no grant,
+decision 17), `checked-local` → M3's route, `marked-region` → the pre-run Mark. Every autopilot-only
+branch keys on the rule. The provider-turn guard is structural at both reservation sites and a
+refused rung settles `unsupported`, not `budget`. The posture, its setter, `openAutopilotWorkspace`,
+the header seat, Ask's second door and the ledger-hiding predicate are gone; the three regions and
+the ledger render for every run; `expectNoReviewedControls` is inverted into `expectRungControls`;
+the reviewed browser specs set the pace inside their two shared openers (zero lines changed in the
+fourteen files that import them). The one-intake seam measured 22 ports and is priced in ADR 0068
+§2 as invariant 6 allows. Census PASS on an unchanged baseline (a title-only regression caught and
+fixed). Left for M4c by two needs-rulings and the audit: the reviewed run's spatial path still
+settles with "Continue in Local Region Review" (re-home it onto M2's pause); the Procedure tab,
+profile radio, `selectWorkspaceTab`, `AgentWorkspaceMode` and the mount stay because their removal
+reaches `AgentRunWorkspaceOverlays.tsx`, `AgentRunSettingsDisclosure.tsx` (the radio is the only
+route to `project-l`) and the colocation spec; the Make It seat keeps the primary-action marker
+during a live task run; the two real-run browser cases (M2's counters, M3's rung D) are not written.
+
+**M5 — landed 2026-09-16 at `a17d111d` (code) and the docs merge after it** (audits: accept-with-notes
+both; the notes were the parallel ordering — the lanes ran beside M4 on the owner's instruction).
+Seventeen files moved with `git mv` to `autopilot/steps/` (bodies byte-identical; the mount stays for
+M4c), the `agent-learn` pin hoisted ahead of the `agent-run` prefix, the replay digests re-spelled;
+`LOCAL_REGION_CLEANUP_MAX_REGIONS` declared in `spatial/localRegionCountBound.ts` and carried by the
+ceilings table by import; the bundle report prints one satellite sub-line per Agent root. The three
+manuals, the capability matrix and the automation doc (neither had ever named Autopilot), the
+glossary (new rows: Make It, Pace, Mark, Steps, Keep / Undo, pause, grant, proof rule), the router,
+PLAN and the spec index describe one surface with four rungs; the sweep's survivors are the
+trust-dial, run-source and delegation senses of "posture". Root widened one sentence at merge (the
+provider sources belong to the task, marked-region and reviewed-run rungs).
