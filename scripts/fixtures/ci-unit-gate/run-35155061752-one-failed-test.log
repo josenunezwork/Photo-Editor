@@ -1,0 +1,56 @@
+2026-09-16T23:07:43.9248782Z 
+2026-09-16T23:07:43.9250250Z [31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+2026-09-16T23:07:43.9251081Z 
+2026-09-16T23:07:43.9254110Z [41m[1m FAIL [22m[49m src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx[2m > [22mAgent Run local planner wiring[2m > [22mspeaks a measured clipping reading about the displayed frame, and withdraws it when the handle moves
+2026-09-16T23:07:43.9271371Z [31m[1mAssertionError[22m: expected false to be true // Object.is equality[39m
+2026-09-16T23:07:43.9272525Z 
+2026-09-16T23:07:43.9273004Z [32m- Expected[39m
+2026-09-16T23:07:43.9273654Z [31m+ Received[39m
+2026-09-16T23:07:43.9274030Z 
+2026-09-16T23:07:43.9274354Z [32m- true[39m
+2026-09-16T23:07:43.9274966Z [31m+ false[39m
+2026-09-16T23:07:43.9275366Z 
+2026-09-16T23:07:43.9276580Z [36m [2m❯[22m src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx:[2m1518:36[22m[39m
+2026-09-16T23:07:43.9583658Z     [90m1516| [39m      name[33m:[39m [33mAGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY[39m[33m,[39m
+2026-09-16T23:07:43.9599479Z     [90m1517| [39m    })[33m;[39m
+2026-09-16T23:07:43.9610341Z 
+2026-09-16T23:07:43.9623298Z     [90m1518| [39m    [34mexpect[39m(region[33m.[39m[34mcontains[39m(voice))[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+2026-09-16T23:07:43.9642850Z     [90m   | [39m                                   [31m^[39m
+2026-09-16T23:07:43.9661332Z     [90m1519| [39m    // One frame is measured, so there is no honest alternative to off…
+2026-09-16T23:07:43.9663066Z     [90m1520| [39m    [90m// reading is text rather than a control (§ 5.1).[39m
+2026-09-16T23:07:43.9664761Z 
+2026-09-16T23:07:43.9665668Z [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+2026-09-16T23:07:43.9667098Z 
+2026-09-16T23:07:43.9667923Z [31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Unhandled Errors [49m[22m[31m⎯⎯⎯⎯⎯⎯[39m
+2026-09-16T23:07:43.9672817Z [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m1503 passed[39m[22m[90m (1504)[39m
+2026-09-16T23:07:43.9673696Z [31m[1m
+2026-09-16T23:07:43.9674425Z Vitest caught 1 unhandled error during the test run.
+2026-09-16T23:07:43.9677344Z This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.[22m[39m
+2026-09-16T23:07:43.9678252Z 
+2026-09-16T23:07:43.9678896Z [31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Unhandled Error [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+2026-09-16T23:07:43.9680013Z [31m[1mError[22m: [vitest-worker]: Timeout calling "onTaskUpdate"[39m
+2026-09-16T23:07:43.9681429Z [90m [2m❯[22m Object.onTimeoutError node_modules/vitest/dist/chunks/rpc.-pEldfrD.js:[2m53:10[22m[39m
+2026-09-16T23:07:43.9683285Z [90m [2m❯[22m Timeout._onTimeout node_modules/vitest/dist/chunks/index.B521nVV-.js:[2m59:62[22m[39m
+2026-09-16T23:07:43.9684950Z [90m [2m❯[22m listOnTimeout node:internal/timers:[2m685:17[22m[39m
+2026-09-16T23:07:43.9686047Z [90m [2m❯[22m processTimers node:internal/timers:[2m618:7[22m[39m
+2026-09-16T23:07:43.9686624Z 
+2026-09-16T23:07:43.9687105Z [31m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39m
+2026-09-16T23:07:43.9687538Z 
+2026-09-16T23:07:43.9763485Z [2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m19027 passed[39m[22m[2m | [22m[33m32 skipped[39m[90m (19060)[39m
+2026-09-16T23:07:43.9764997Z [2m     Errors [22m [1m[31m1 error[39m[22m
+2026-09-16T23:07:43.9765874Z [2m   Start at [22m 22:00:37
+2026-09-16T23:07:43.9818492Z [2m   Duration [22m 4025.82s[2m (transform 35.45s, setup 28.81s, collect 285.77s, tests 3108.82s, environment 122.95s, prepare 110.58s)[22m
+2026-09-16T23:07:43.9832234Z 
+2026-09-16T23:07:44.0001223Z 
+2026-09-16T23:07:44.0077191Z ##[error]AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/ui/automation/agentRun/AgentRunWorkspace.localPlanner.test.tsx:1518:36
+
+
+2026-09-16T23:07:44.6580715Z ##[error]Process completed with exit code 1.
