@@ -119,12 +119,12 @@ src/
         plan/         # reviewed plan cards, scorecards, and tighten-only plan editing
         proposal/     # proposal review controls, confidence, and outcome-memory presentation
         repair/       # repair offers, retry outlook, and repair-ledger copy
-        reviewed/     # reviewed-procedure mounts, recovery notices, and procedure export
+        reviewed/     # the reviewed-procedure tab mount
         provider/     # browser-provider controls and bounded transport selection
         ghost/        # first-use on-device Ghost storyboard surface
         autopilot/    # the one-prompt posture's panel, copy, and reviewed pauses
           regions/    # the region pause: local marking, suggestions, and segmentation review
-          steps/      # the steps pause: the reviewed-procedure intake route and in-run host
+          steps/      # the steps pause: intake route, in-run host, shell, V3 runner, role bindings, skill library, provenance, recovery, and procedure export
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
@@ -143,7 +143,6 @@ src/
       jobs/           # durable automation-job and current-run surfaces
       projectFanOut/  # reviewed project fan-out controls and status
       projectMission/ # project mission, intent, and full-request workspaces
-      reviewedProcedure/ # reviewed procedure setup, provenance, and execution
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs

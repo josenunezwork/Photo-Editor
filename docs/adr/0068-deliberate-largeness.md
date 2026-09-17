@@ -333,6 +333,11 @@ path only.
 > `agentRun/hooks/useStepsPause.ts` and the surface is the satellite
 > `agentRun/autopilot/steps/StepsPauseWorkspace.tsx`, which renders the unchanged admission shell.
 >
+> *OAS M5 — the steps rung's files moved home (2026-09-16, ADR 0088).* The admission shell, the V3
+> runner, the role bindings, the skill library, the provenance card, the arrays, the recovery notice and
+> Save Run as Procedure moved with `git mv`, bodies byte-identical, from `src/ui/automation/reviewedProcedure/`
+> and `agentRun/reviewed/` to `agentRun/autopilot/steps/` beside the satellite; the seam above is unchanged.
+>
 > *What did move, under §4.4.* The eleven module-scope types are now
 > `agentRun/workspace/types.ts` (beside `PendingProposalReview`, which this file already imported
 > from there) and `agentRun/run/agentRunAutopilotTask.ts`; the two pure functions are

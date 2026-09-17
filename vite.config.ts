@@ -606,6 +606,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostStage.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx' },
+  // The AX32 provenance card (its manifest and envelope pins are below) lives
+  // under `agentRun/autopilot/steps/`, inside the agentRun prefix, so its exact
+  // pin is declared here to keep its `agent-learn` residency.
+  { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/agentRun/autopilot/steps/ProcedureProvenanceCard.tsx' },
   // CR8c, 2026-09-04 — three pins that keep this lane's cost off install
   // precache. MEASURED, not assumed: without them the first build reds nothing
   // but moves install-precache 1121.65 -> 1125.61 (+3.96 kB against 4.35 kB of
@@ -794,7 +798,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `assets/` chunk instead.
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureProvenanceV1.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureEnvelopeV1.ts' },
-  { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/reviewedProcedure/ProcedureProvenanceCard.tsx' },
   // The shared keymap is stable editor-state and shortcut infrastructure. Its
   // own eager cache chunk keeps ordinary AppShell changes off the main entry.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/keymap.ts' },

@@ -113,7 +113,7 @@ const RunCheckpointList = lazy(async () => ({
   default: (await import('./RunCheckpointList')).RunCheckpointList,
 }));
 const SaveRunAsProcedure = lazy(async () => ({
-  default: (await import('@/ui/automation/agentRun/reviewed/SaveRunAsProcedure')).SaveRunAsProcedure,
+  default: (await import('@/ui/automation/agentRun/autopilot/steps/SaveRunAsProcedure')).SaveRunAsProcedure,
 }));
 const ApplyRunToProject = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/workspace/ApplyRunToProject')).ApplyRunToProject,

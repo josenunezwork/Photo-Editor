@@ -142,15 +142,19 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     // Independent oracle: SHA-256 of the sorted, newline-delimited `sources`
     // entries from dist-854c5249/agent-lazy/agentRunReplay-DH2xYKeK.js.map,
     // normalized from ../../src/... to src/.... A different membership cannot
-    // pass by merely updating the transparent routing literal above.
+    // pass by merely updating the transparent routing literal above. The
+    // digests are re-spelled, membership and count unchanged, when a member
+    // moves: the five `reviewedProcedure/` members now live under
+    // `agentRun/autopilot/steps/` (ADR 0088; the baseline digest was
+    // 9ac95336…, common 3f66074b…, agentic 1f6e0198…).
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('9ac95336e0be1a55bf3beecc7ba64d7345f81aa849579209a4706b25db19eceb');
+    expect(replaySourceMapDigest).toBe('e590869ab3d062f2cde448fa140f4f80211f850a2bba2b1932a7cc60b24f5fe4');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('3f66074bfade7bc416b8090b995e5e89556bade2112a1a3b6dbb50e383ed9edc');
+    expect(commonDigest).toBe('472a1c488cbd6d870b89488755759b384e5b232e6f2860dc0be67a06802363dc');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -162,7 +166,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('1f6e019812bac0ae13ada54fa5a380c75b7720e6bdd52bd3c57eab53b4f9cdf0');
+    expect(agenticDigest).toBe('f8f4fae8b0962e5323a46f1639456b927aa86a8a65c4ecd8881e48bb17539494');
     expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(129);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -612,6 +616,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx': ['agent-learn', 'agent-run'],
+  // OAS M5 (ADR 0088): the steps rung's provenance card sits under the
+  // `agent-run` prefix; its exact pin is declared first and keeps winning.
+  'src/ui/automation/agentRun/autopilot/steps/ProcedureProvenanceCard.tsx': ['agent-learn', 'agent-run'],
   'src/ui/automation/agentRun/look/AgentLookController.tsx': ['agent-look', 'agent-run'],
   'src/ui/automation/agentRun/look/AgentLookFindings.tsx': ['agent-look', 'agent-run'],
   'src/ui/automation/agentRun/look/agentLookCopy.ts': ['agent-look', 'agent-run'],

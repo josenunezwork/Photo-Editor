@@ -268,7 +268,7 @@ export const CITATION_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/automation/agentRun/plan/PlanStepBoard.tsx': 1,
   'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx': 1,
   'src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx': 1,
-  'src/ui/automation/reviewedProcedure/ReviewedProcedureWorkspaceV3.tsx': 1,
+  'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspaceV3.tsx': 1,
   'src/ui/layout/CommandPalette.tsx': 1,
   'src/ui/panels/HistoryPanel.tsx': 1,
   'src/ui/primitives/ToggleGroup.tsx': 1,

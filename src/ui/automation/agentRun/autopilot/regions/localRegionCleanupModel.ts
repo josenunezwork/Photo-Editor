@@ -8,9 +8,11 @@ import {
   type SpatialCleanupMaskDescriptorV1,
 } from '@/lib/automation/spatial/spatialCleanup';
 import type { LocalSpatialReviewLoadFailureCode } from '@/lib/automation/spatial/localSpatialReview';
+import { LOCAL_REGION_CLEANUP_MAX_REGIONS } from '@/lib/automation/spatial/localRegionCountBound';
 
 export const LOCAL_REGION_CLEANUP_BASIS_POINTS = 10_000;
-export const LOCAL_REGION_CLEANUP_MAX_REGIONS = 8;
+/** Declared in `lib/automation/spatial/localRegionCountBound.ts`; re-exported for the region workspace. */
+export { LOCAL_REGION_CLEANUP_MAX_REGIONS };
 
 /** Closed, human-selected local treatments. This value is never provider authored. */
 export type LocalRegionTreatment = 'content-aware-fill' | 'opaque-cover' | 'regional-gaussian-blur';

@@ -1538,6 +1538,63 @@ export function evaluateStartupResidency(
  */
 // ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
+/**
+ * The two satellites of the one Agent surface (ADR 0088): the region pause
+ * and the steps pause, each a directory under `agentRun/autopilot/`. The
+ * per-root report attributes gzip bytes to them so a lane can say which
+ * satellite spent the bytes without a second build. Measurement only: no
+ * budget reads these numbers, and adding a prefix here changes no fence.
+ */
+export const AGENT_SATELLITE_SOURCE_PREFIXES = [
+  'src/ui/automation/agentRun/autopilot/regions/',
+  'src/ui/automation/agentRun/autopilot/steps/',
+] as const;
+
+export interface AgentSatelliteAttribution {
+  root: string;
+  /** Gzip bytes per satellite prefix; every prefix is present, zero included. */
+  gzipBytesByPrefix: Record<string, number>;
+}
+
+/**
+ * Attributes each Agent root's chunk gzip bytes to the satellites by source
+ * prefix. A chunk's gzip bytes are split pro rata over its sourcemap `sources`
+ * (a chunk with ten sources, two under `regions/`, charges a fifth of its
+ * bytes there): the sourcemap names the sources but not their compressed
+ * size, so this is the attribution the report can make without a second
+ * build. A chunk without a sourcemap contributes nothing and is not an error
+ * here — the shape guards already fail on a missing map.
+ */
+export function summarizeAgentSatelliteAttribution(
+  report: Pick<BundleReport, 'onDemandChunkGzipBytes' | 'allChunkSources'>,
+  prefixes: readonly string[] = AGENT_SATELLITE_SOURCE_PREFIXES,
+): AgentSatelliteAttribution[] {
+  return Object.entries(report.onDemandChunkGzipBytes).map(([root, chunks]) => {
+    const gzipBytesByPrefix = Object.fromEntries(prefixes.map((prefix) => [prefix, 0]));
+    for (const [name, bytes] of Object.entries(chunks)) {
+      const sources = report.allChunkSources?.[`${root}/${name}`];
+      if (!sources || sources.length === 0) continue;
+      for (const prefix of prefixes) {
+        const share = sources.filter((source) => source.startsWith(prefix)).length / sources.length;
+        gzipBytesByPrefix[prefix] = (gzipBytesByPrefix[prefix] ?? 0) + bytes * share;
+      }
+    }
+    for (const prefix of prefixes) gzipBytesByPrefix[prefix] = Math.round(gzipBytesByPrefix[prefix] ?? 0);
+    return { root, gzipBytesByPrefix };
+  });
+}
+
+/** One sub-line per Agent root that holds satellite bytes; the report prints them under the budget line. */
+export function formatAgentSatelliteLines(attributions: readonly AgentSatelliteAttribution[]): string[] {
+  const shortName = (prefix: string): string => prefix.replace(/^src\/ui\/automation\/agentRun\//u, '');
+  return attributions
+    .filter(({ gzipBytesByPrefix }) => Object.values(gzipBytesByPrefix).some((bytes) => bytes > 0))
+    .map(({ root, gzipBytesByPrefix }) =>
+      `  ${root} satellites (gzip, pro rata by sourcemap source): ${Object.entries(gzipBytesByPrefix)
+        .map(([prefix, bytes]) => `${shortName(prefix)} ${kb(bytes)}`)
+        .join(', ')}`);
+}
+
 export function evaluateBundleBudget(
   report: BundleReport,
   budget: BundleBudget,
@@ -2087,6 +2144,7 @@ function run(): void {
           report.chunkGzipBytes[report.entryChunk] ?? 0,
         )}, boot ${kb(boot)}, install-precached ${precached}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets: ${formatBundleBudgetLimits(budget)}); shape guard clean.`,
       );
+      for (const line of formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))) console.log(line);
       // Not a budget line: no number here is an acceptance limit. It is the
       // accounting BOOT does not do — what a cold load fetches before the
       // visitor has asked for anything, `lazy()` roots the tree mounts

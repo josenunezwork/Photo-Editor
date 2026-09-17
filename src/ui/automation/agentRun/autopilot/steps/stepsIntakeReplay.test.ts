@@ -62,12 +62,12 @@ describe('the four-format fixture replay (ADR 0088 § Receipt)', () => {
       'src/ui/automation/agentRun/autopilot/steps/StepsPauseWorkspace.tsx',
       'src/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount.tsx',
     ];
-    for (const host of hosts)
-      expect(source(host)).toContain(
-        "from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace'",
-      );
+    expect(source(hosts[0])).toContain("from './ReviewedProcedureWorkspace'");
+    expect(source(hosts[1])).toContain(
+      "from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace'",
+    );
     expect(
-      source('src/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace.tsx'),
+      source('src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace.tsx'),
     ).toContain('admitAgentProcedureVersionedWorkspacePolicy(');
     // Replaying the same bytes twice through the one path is stable.
     for (const fixture of STEPS_INTAKE_FIXTURES)
@@ -126,7 +126,7 @@ describe('the four-format fixture replay (ADR 0088 § Receipt)', () => {
      * mutation that stayed green.
      */
     const shell = source(
-      'src/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace.tsx',
+      'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace.tsx',
     )
       .replace(/\/\*[\s\S]*?\*\//gu, ' ')
       .replace(/(^|[^:])\/\/.*$/gmu, '$1');
