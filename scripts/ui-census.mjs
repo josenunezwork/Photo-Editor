@@ -1148,7 +1148,7 @@ function printGroup(title, entries) {
 // ── Main ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * G5 — the Linux baseline without a Linux machine. CI's build-and-test job runs the census and
+ * G5 — the Linux baseline without a Linux machine. the nightly workflow's ui-census job runs the census and
  * uploads its `report.json`; this reduces that artifact to a baseline offline, taking the
  * platform and the commit from the report rather than from the machine running the flag. Two
  * refusals keep it honest: a report that does not carry every context would write a partial

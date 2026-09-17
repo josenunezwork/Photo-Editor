@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Linux per push, browser suites nightly — CI11 (2026-09-17)
+
+- CI: a push to `main` no longer runs the two Playwright suites on Linux — the browser proof of every landing is the Mac's `npm run gate`, and both suites now run in the nightly workflow and on demand (`workflow_dispatch`, one suite or all) with the same lanes and diagnostics artifacts; the per-push workflow keeps the static checks, the unit corpus (now eight shards) and the hosted-database job, for a verdict of about ten minutes under the same required check, `build-and-test`.
+
 ### The fast gate — FAST (2026-09-17)
 
 - One `npm run gate` now runs the whole landing proof — static gates and build, the complete unit corpus on the qualified parallel runner, both browser suites, the two-at-a-time UI census and the bundle budget — stopping at the first red and printing each step's time and a `GATE_RESULT` line; the five-minute `agent-run.browser.spec.ts` was split into three files so Playwright spreads it across workers, and the stale runner qualification that had been refusing `test:parallel` since DEP1/DEP2 was repinned after requalifying on Node 24 and 26.
