@@ -9331,6 +9331,9 @@ export function AgentRunWorkspace({
       });
       regionPause.openPause({
         reviewedGoal: reviewedGoal || null,
+        // The retired handoff seeded the optional suggestion query with the
+        // reviewed goal; the pause's advice carries the same seed.
+        suggestionQuery: reviewedGoal || null,
         suggestedRegion: suggestedRegion
           ? { rect: suggestedRegion.rect, selectionMutation: false }
           : null,
@@ -13118,7 +13121,18 @@ export function AgentRunWorkspace({
         Until this milestone it lived on the far side of a posture ternary; the
         surface it renders and the runner it drives are unchanged.
       */}
-      {stepsIntakeOpen || stepsPause.open ? (
+      {/*
+        OAS M4c (ruling 5c) — the host stays mounted, hidden and inert until
+        Steps is opened, exactly as the retired Procedure tab kept its mount
+        while the interactive workspace was active. The admission shell's
+        skill-library receiver claims a "Review Saved Skill" handoff
+        synchronously at dispatch (`SaveRunAsProcedure.tsx`), so it has to be
+        listening before the person asks for Steps, not after.
+      */}
+      <div
+        hidden={!(stepsIntakeOpen || stepsPause.open)}
+        {...(stepsIntakeOpen || stepsPause.open ? {} : { inert: '' })}
+      >
         <Suspense fallback={null}>
           <LazyStepsPauseWorkspace
             acquireExecutionLease={acquireProcedureExecutionLease}
@@ -13133,7 +13147,7 @@ export function AgentRunWorkspace({
             phase={stepsPause.open ? 'paused' : 'intake'}
           />
         </Suspense>
-      ) : null}
+      </div>
       {/* Pre-run chrome: recovery notices, the authority profile and the
           Project L route notice. In the dedicated workspace the regions
           below supply their own 16 px padding, so this block supplies its
