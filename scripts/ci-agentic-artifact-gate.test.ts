@@ -19,7 +19,9 @@ import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
  * repo notices; these assertions are what make that deletion red.
  */
 const ROOT = resolve(import.meta.dirname, '..');
-const CI = readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8');
+// CI10 moved the two artifact qualifications from the per-push workflow to the nightly one;
+// every assertion below reads the file that carries them now.
+const CI = readFileSync(resolve(ROOT, '.github/workflows/nightly.yml'), 'utf8');
 const AGENTIC_CONFIG = readFileSync(resolve(ROOT, 'playwright.agentic.config.ts'), 'utf8');
 const PACKAGE_JSON = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as {
   scripts: Record<string, string>;
@@ -34,10 +36,10 @@ describe('the agentic artifact gate in CI', () => {
   });
 
   it('runs it unconditionally, like the shipped-standalone qualification', () => {
-    // The two dev-server suites carry `if: steps.browser-proof.outputs.run != 'false'` so a prose
-    // push can reuse recent proof. An artifact suite must not: a prose push still ships these
-    // bytes, and the reuse helper (`scripts/ci-browser-proof.ts`, digest-pinned inside this
-    // workflow) only ever accounts for the two dev-server steps.
+    // The two dev-server suites in ci.yml carry `if: needs.setup.outputs.browser-run != 'false'`
+    // so a prose push can reuse recent proof. An artifact suite must not: a prose push still
+    // ships these bytes, and the reuse helper (`scripts/ci-browser-proof.ts`, digest-pinned in
+    // ci.yml) only ever accounts for the two dev-server steps.
     const stepStart = CI.lastIndexOf('- name:', CI.indexOf(AGENTIC_SUITE_STEP));
     const step = CI.slice(stepStart, CI.indexOf(AGENTIC_SUITE_STEP) + AGENTIC_SUITE_STEP.length);
     expect(stepStart).toBeGreaterThan(-1);
