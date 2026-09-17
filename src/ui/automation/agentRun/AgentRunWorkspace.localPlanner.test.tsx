@@ -7,8 +7,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -308,7 +309,7 @@ function renderWorkspace(
   } = {},
   actions: CanvasActions = canvasActions(),
 ) {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={actions}>

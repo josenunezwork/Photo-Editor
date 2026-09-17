@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
 
 import {
   AutopilotPanel,
+  type AutopilotPanelProps,
   type AutopilotRunStateV1,
   type AutopilotTerminalOutcomeV1,
 } from './AutopilotPanel';
@@ -14,64 +14,84 @@ import {
   AUTOPILOT_OPERATION_COPY,
   AUTOPILOT_PROVIDER_ROUTE_LABEL,
   AUTOPILOT_STAGE_COPY,
+  agentIntakeBlockerV1,
+  agentIntakeOutputLineV1,
   autopilotProviderLabel,
 } from './autopilotCopy';
 
 const available = { providerLabel: 'Configured model', sourceDocumentName: 'Portrait', unavailableReason: null };
+const taskOutputLine = agentIntakeOutputLineV1('task', 'Portrait');
 
-function ResetHarness() {
-  const [run, setRun] = useState<AutopilotRunStateV1>({ kind: 'terminal', outcome: 'created', outputAvailable: true });
-  const [submissions, setSubmissions] = useState(0);
-  return <>
-    <AutopilotPanel
-      availability={available}
-      onStartAnother={() => setRun({ kind: 'idle' })}
-      onStop={vi.fn()}
-      onSubmit={() => setSubmissions(current => current + 1)}
-      run={run}
-    />
-    <output data-testid="submission-count">{submissions}</output>
-  </>;
+/*
+ * OAS M4 (ADR 0088, decisions 7 and 16). This panel is no longer an intake:
+ * its textarea, its character cap, its Make It and its submission latch are
+ * gone, because the one prompt is the reviewed goal field and the one seat is
+ * in the intake region beside it. What is left — and what these cases cover —
+ * is everything that DESCRIBES and SETTLES a run: the status line, the bounded
+ * disclosure, Stop while work is factual, the terminal block, and "What this
+ * authorizes".
+ */
+function panel(overrides: Partial<AutopilotPanelProps> = {}) {
+  const props: AutopilotPanelProps = {
+    admissionFailed: false,
+    availability: available,
+    onStartAnother: vi.fn(),
+    onStop: vi.fn(),
+    outputLine: taskOutputLine,
+    run: { kind: 'idle' },
+    submitting: false,
+    ...overrides,
+  };
+  return <AutopilotPanel {...props} />;
 }
 
 afterEach(cleanup);
 
 describe('AutopilotPanel', () => {
-  it('submits one initial prompt with Make It and exposes the bounded disclosure', async () => {
+  it('exposes the bounded disclosure without owning a prompt of its own', async () => {
     const user = userEvent.setup();
-    const submit = vi.fn();
-    render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={submit} run={{ kind: 'idle' }} />);
-    const prompt = screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
-    expect(document.activeElement).toBe(prompt);
-    await user.type(prompt, 'Make this portrait feel cinematic');
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.makeIt }));
-    expect(submit).toHaveBeenCalledWith('Make this portrait feel cinematic');
+    const { container } = render(panel());
+    expect(container.querySelector('textarea')).toBeNull();
+    expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.makeIt })).toBeNull();
+    expect(container.querySelector('[data-agent-run-primary-action]')).toBeNull();
     await user.click(screen.getByText(AUTOPILOT_COPY.details));
     expect(screen.getAllByText(AUTOPILOT_COPY.providerLimits).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(AUTOPILOT_COPY.outputFromDocument(available.sourceDocumentName ?? '')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(taskOutputLine).length).toBeGreaterThan(0);
   });
 
-  it('uses Ctrl+Enter once and provides a reachable Stop while work is factual', async () => {
+  it('follows the rung in its Output line rather than always promising a copy', () => {
+    // Decision 9: `each-mutation` is the reviewed run on the OPEN document,
+    // and saying "a new editable copy" there would be a false promise.
+    render(panel({ outputLine: agentIntakeOutputLineV1('each-mutation', 'Portrait') }));
+    expect(screen.getAllByText(/Portrait/u).length).toBeGreaterThan(0);
+    expect(screen.queryByText(AUTOPILOT_COPY.outputFromDocument('Portrait'))).toBeNull();
+  });
+
+  it('shows the host admission latch and provides a reachable Stop while work is factual', async () => {
     const user = userEvent.setup();
-    const submit = vi.fn();
     const stop = vi.fn();
-    const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={stop} onSubmit={submit} run={{ kind: 'idle' }} />);
-    await user.type(screen.getByRole('textbox'), 'Add a warm look');
-    await user.keyboard('{Control>}{Enter}{/Control}');
-    expect(submit).toHaveBeenCalledTimes(1);
-    rerender(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={stop} onSubmit={submit} run={{ kind: 'working', operation: 'verify-output', stage: 'checking-output' }} />);
+    const { rerender } = render(panel({ onStop: stop, submitting: true }));
+    expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.preparing);
+    rerender(panel({ onStop: stop, run: { kind: 'working', operation: 'verify-output', stage: 'checking-output' } }));
     expect(screen.getByRole('status').textContent).toContain(`${AUTOPILOT_STAGE_COPY['checking-output']}: ${AUTOPILOT_OPERATION_COPY['verify-output']}`);
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.stop }));
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  it('reports a rejected admission beside the disclosure without starting anything', () => {
+    render(panel({ admissionFailed: true }));
+    expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.admissionFailed);
+    expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.stop })).toBeNull();
+  });
+
   it('keeps unavailable model setup truthful before the task starts', async () => {
     const user = userEvent.setup();
     const configureModel = vi.fn();
-    render(<AutopilotPanel availability={{ ...available, providerLabel: null, unavailableReason: AUTOPILOT_COPY.providerUnavailable }} onConfigureModel={configureModel} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'idle' }} />);
-    const unavailable = AUTOPILOT_COPY.providerUnavailable;
-    expect(screen.getByRole('status').textContent).toContain(unavailable);
-    expect((screen.getByRole('button', { name: AUTOPILOT_COPY.makeIt }) as HTMLButtonElement).disabled).toBe(true);
+    render(panel({
+      availability: { ...available, providerLabel: null, unavailableReason: AUTOPILOT_COPY.providerUnavailable },
+      onConfigureModel: configureModel,
+    }));
+    expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.providerUnavailable);
     expect(screen.getByText((_, element) => element?.textContent === `${AUTOPILOT_COPY.providerPrefix} ${AUTOPILOT_COPY.noConfiguredModel}.`)).toBeTruthy();
     expect(screen.getByText(AUTOPILOT_COPY.configureModelBeforeStarting)).toBeTruthy();
     expect(screen.queryByText(AUTOPILOT_COPY.providerLimits)).toBeNull();
@@ -79,127 +99,84 @@ describe('AutopilotPanel', () => {
     expect(configureModel).toHaveBeenCalledOnce();
   });
 
-  it('latches a pending initial submit, handles its rejection, and keeps Stop available', async () => {
-    const user = userEvent.setup();
-    let reject: (reason?: unknown) => void = () => undefined;
-    const pending = new Promise<void>((_resolve, rejectPromise) => { reject = rejectPromise; });
-    const submit = vi.fn(() => pending);
-    const stop = vi.fn();
-    const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={stop} onSubmit={submit} run={{ kind: 'idle' }} />);
-    const prompt = screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
-    await user.type(prompt, 'Give this a clean editorial finish');
-    fireEvent.keyDown(prompt, { ctrlKey: true, key: 'Enter' });
-    fireEvent.keyDown(prompt, { ctrlKey: true, key: 'Enter' });
-    expect(submit).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.preparing);
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.stop }));
-    expect(stop).toHaveBeenCalledOnce();
-    rerender(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={stop} onSubmit={submit} run={{ kind: 'terminal', outcome: 'stopped', outputAvailable: false }} />);
-    reject(new Error('admission rejected'));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.stoppedBeforeOutput));
+  it('asks one ordered question at a time about what is in the way', () => {
+    /*
+      Decision 7's "the five flat strings become ONE ordered blocker line".
+      The order is the message: a person whose model is unconfigured AND whose
+      previous task is still finishing must be told about the task, because
+      that is the one that clears on its own.
+    */
+    const ready = {
+      executionReady: true,
+      finishingPrevious: false,
+      operationPolicyReady: true,
+      outputServiceReady: true,
+      providerConfigured: true,
+    };
+    expect(agentIntakeBlockerV1({ ...ready, finishingPrevious: true, providerConfigured: false })).toBe(AUTOPILOT_COPY.finishingPrevious);
+    expect(agentIntakeBlockerV1({ ...ready, executionReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.executionUnavailable);
+    expect(agentIntakeBlockerV1({ ...ready, operationPolicyReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.policyUnavailable);
+    expect(agentIntakeBlockerV1({ ...ready, outputServiceReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.outputUnavailable);
+    expect(agentIntakeBlockerV1({ ...ready, providerConfigured: false })).toBe(AUTOPILOT_COPY.providerUnavailable);
+    expect(agentIntakeBlockerV1(ready)).toBeNull();
   });
 
   it('places a settled result before any new task action and never offers an uncertain retry', async () => {
-    const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'failed', outputAvailable: true }} />);
+    const { rerender } = render(panel({ run: { kind: 'terminal', outcome: 'failed', outputAvailable: true } }));
     expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.failedWithOutput);
     expect(screen.getByRole('region', { name: AUTOPILOT_COPY.title }).dataset['autopilotStage']).toBe('terminal');
     expect(screen.getByRole('region', { name: AUTOPILOT_COPY.title }).dataset['autopilotOutcome']).toBe('failed');
     expect(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeTruthy();
-    rerender(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'working', operation: null, stage: 'interpreting-task' }} />);
-    rerender(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'uncertain', outputAvailable: true }} />);
+    rerender(panel({ run: { kind: 'working', operation: null, stage: 'interpreting-task' } }));
+    rerender(panel({ run: { kind: 'terminal', outcome: 'uncertain', outputAvailable: true } }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.uncertain));
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.makeAnother })).toBeNull();
   });
 
-  it('retains a failed pre-output request for editing but clears a completed task for another run', async () => {
+  it('tells the host whether to keep the request when a settled result is dismissed', async () => {
     const user = userEvent.setup();
-    const reset = vi.fn();
-    const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'idle' }} />);
-    const prompt = screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
-    await user.type(prompt, 'Retain this request');
-    rerender(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'failed', outputAvailable: false }} />);
+    const startAnother = vi.fn();
+    const { rerender } = render(panel({ onStartAnother: startAnother, run: { kind: 'terminal', outcome: 'failed', outputAvailable: false } }));
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest }));
-    expect((screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }) as HTMLTextAreaElement).value).toBe('Retain this request');
-    expect(reset).toHaveBeenCalledOnce();
-    rerender(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'created', outputAvailable: true }} />);
+    // An unfinished run keeps the words: the host does not clear the prompt.
+    expect(startAnother).toHaveBeenLastCalledWith(false);
+    rerender(panel({ onStartAnother: startAnother, run: { kind: 'terminal', outcome: 'created', outputAvailable: true } }));
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.makeAnother }));
-    expect((screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }) as HTMLTextAreaElement).value).toBe('');
-  });
-
-  it('ignores a stopped admission that rejects after the next task has started', async () => {
-    const user = userEvent.setup();
-    let rejectFirst: (reason?: unknown) => void = () => undefined;
-    const first = new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
-    const second = new Promise<void>(() => undefined);
-    let submissions = 0;
-    const submit = vi.fn(() => ++submissions === 1 ? first : second);
-    render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={submit} run={{ kind: 'idle' }} />);
-    const prompt = screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
-    await user.type(prompt, 'First task');
-    fireEvent.keyDown(prompt, { ctrlKey: true, key: 'Enter' });
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.stop }));
-    await user.type(prompt, ' revised');
-    fireEvent.keyDown(prompt, { ctrlKey: true, key: 'Enter' });
-    expect(submit).toHaveBeenCalledTimes(2);
-    rejectFirst(new Error('stopped attempt settled late'));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.preparing));
-  });
-
-  it('asks the parent to reset settlement before a new task can submit', async () => {
-    const user = userEvent.setup();
-    render(<ResetHarness />);
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.makeAnother }));
-    await user.type(screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }), 'A second task');
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.makeIt }));
-    expect(screen.getByTestId('submission-count').textContent).toBe('1');
+    // A finished one starts from an empty prompt.
+    expect(startAnother).toHaveBeenLastCalledWith(true);
   });
 
   it('offers View Output only when the parent supplies an output route, including uncertain results', async () => {
     const user = userEvent.setup();
     const viewOutput = vi.fn();
-    render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} onViewOutput={viewOutput} run={{ kind: 'terminal', outcome: 'uncertain', outputAvailable: true }} />);
+    render(panel({ onViewOutput: viewOutput, run: { kind: 'terminal', outcome: 'uncertain', outputAvailable: true } }));
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.viewOutput }));
     expect(viewOutput).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeNull();
   });
 
   it('offers Edit Request when an uncertain run left no output to view', async () => {
-    // The terminal branch replaces the composer, so an uncertain run with no output and no
-    // View Output route rendered an empty action row: the operator was told the outcome could
-    // not be confirmed and given nothing to do but the disclosure. Editing re-arms the form
-    // with the words intact; nothing is re-submitted and no run is started.
     const user = userEvent.setup();
     const reset = vi.fn();
-    const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'idle' }} />);
-    await user.type(screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }), 'Tidy this scan');
-    rerender(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'uncertain', outputAvailable: false }} />);
+    render(panel({ onStartAnother: reset, run: { kind: 'terminal', outcome: 'uncertain', outputAvailable: false } }));
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.viewOutput })).toBeNull();
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest }));
     expect(reset).toHaveBeenCalledOnce();
-    expect((screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }) as HTMLTextAreaElement).value).toBe('Tidy this scan');
   });
 
   /*
-    R6-H item 7 (cf-r5-autopilot) — the invariant R5-F could not write because
-    AutopilotPanel sat outside that lane's ownership: no terminal outcome may
-    leave the operator with nothing enabled to do. The eight cases above each
-    assert what one outcome SHOWS; none asserts that a way out exists, so a
-    change that hid the exit in a terminal state would pass every one of them.
+    R6-H item 7 (cf-r5-autopilot) — no terminal outcome may leave the operator
+    with nothing enabled to do. Driven off the shipped union rather than a
+    hand-written list: a new terminal outcome fails to compile here until
+    someone decides what it leaves the operator.
 
-    Driven off the shipped union rather than a hand-written list: a new
-    terminal outcome fails to compile here until someone decides what it leaves
-    the operator.
-
-    WHAT IT FOUND (2026-09-14). The terminal branch REPLACES the composer form
-    rather than sitting above it, and `recoveryAction` is null for `uncertain`.
-    So for `{ outcome: 'uncertain', outputAvailable: false }` with no
-    `onViewOutput`, the terminal action row renders EMPTY and the only
-    remaining focusable control in the panel is the "Autopilot details"
-    disclosure summary. The invariant therefore holds only through a
-    disclosure, which is a way to read about the feature, not a way out of a
-    finished task. That is recorded rather than weakened: the assertion below
-    is the honest one (some enabled control is reachable), and the
-    disclosure-only combinations are named so the finding is not lost.
+    WHAT IT FOUND (2026-09-14, unchanged by M4). `recoveryAction` is null for
+    `uncertain` with an output, so for `{ outcome: 'uncertain', outputAvailable:
+    true }` in a host that binds no View Output handler the terminal action row
+    renders EMPTY and the only remaining focusable control is the "What this
+    authorizes" disclosure summary. The invariant therefore holds only through
+    a disclosure, which is a way to read about the feature, not a way out of a
+    finished task. That is recorded rather than weakened.
   */
   const TERMINAL_OUTCOMES: Readonly<Record<AutopilotTerminalOutcomeV1, true>> = {
     created: true,
@@ -243,14 +220,7 @@ describe('AutopilotPanel', () => {
         for (const withViewOutput of [true, false]) {
           const run = terminalState(outcome, outputAvailable);
           const { container } = render(
-            <AutopilotPanel
-              availability={available}
-              onStartAnother={vi.fn()}
-              onStop={vi.fn()}
-              onSubmit={vi.fn()}
-              run={run}
-              {...(withViewOutput ? { onViewOutput: vi.fn() } : {})}
-            />,
+            panel({ run, ...(withViewOutput ? { onViewOutput: vi.fn() } : {}) }),
           );
           const renderedOutput = run.kind === 'terminal' && run.outputAvailable;
           const label = `${outcome}/output:${String(renderedOutput)}/viewOutput:${String(withViewOutput)}`;
@@ -263,14 +233,6 @@ describe('AutopilotPanel', () => {
         }
       }
     }
-    /*
-      The shipped shape, pinned so it cannot silently grow. One combination is
-      left: an uncertain run that DID leave an output, in a host that binds no
-      View Output handler — the panel then has an output it cannot offer, and
-      the request stands rather than being re-armed over it. An uncertain run
-      that left nothing now offers Edit Request, and every other outcome offers
-      Make Another or Edit Request.
-    */
     expect(disclosureOnly).toEqual([
       'uncertain/output:true/viewOutput:false',
     ]);

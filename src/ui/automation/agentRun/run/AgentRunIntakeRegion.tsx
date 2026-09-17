@@ -1,6 +1,6 @@
 import { lazy, useEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react';
 
-import { Play } from 'lucide-react';
+import { Play, Sparkles } from 'lucide-react';
 
 import type { AgentOutputCoordinatorRuntime } from '@/automationRuntime/agentOutputCoordinator';
 import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
@@ -65,6 +65,22 @@ import {
   type AgentLookModuleV1,
 } from './agentLookEntry';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
+import {
+  AutopilotPanel,
+  type AutopilotAvailabilityV1,
+  type AutopilotRunStateV1,
+} from '@/ui/automation/agentRun/autopilot/AutopilotPanel';
+import {
+  AGENT_INTAKE_MARK_COPY,
+  AGENT_INTAKE_MARK_DONE_COPY,
+  AGENT_INTAKE_STEPS_COPY,
+  AUTOPILOT_COPY,
+} from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import {
+  agentIntakeEntryV1,
+  type AgentIntakePaceV1,
+} from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
+import type { AgentAutopilotProofRuleV1 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 
 const AgentOutputWorkspace = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/AgentOutputWorkspace')).AgentOutputWorkspace,
@@ -73,7 +89,51 @@ const AgentOutputWorkspace = lazy(async () => ({
 /** The one host for the live-run lock sentence, referenced by the controls it explains. */
 const AGENT_GOAL_LOCKED_REASON_ID = 'agent-run-goal-locked-reason';
 
+/**
+ * ── OAS M4 (ADR 0088, root's decisions 7, 9 and 16) — THE ONE INTAKE ─────────
+ *
+ * Everything the second intake used to own, as one record the workspace hands
+ * down. It is a single grouped prop rather than fifteen drilled ones because
+ * the fifteen are one thing: what the person supplied beside the one prompt,
+ * and what the run started from it is doing. An absent record is the honest
+ * "this seat is not the one Agent Run intake" — every unit test that renders
+ * this region standalone omits it and gets exactly the tree it got before.
+ *
+ * Nothing here mints, spends or reads authority. `proofRule` is the answer
+ * `deriveAgentIntakeProofRuleV1` already gave in the workspace, carried down
+ * so the seat can label itself and the disclosure can describe the right
+ * document; the grant is minted at the one site, from the same value.
+ */
+export interface AgentOneIntakeV1 {
+  /** The panel's bounded disclosure facts, and its one ordered blocker line. */
+  readonly availability: AutopilotAvailabilityV1;
+  /** The Output sentence for this rung (`agentIntakeOutputLineV1`). */
+  readonly outputLine: string;
+  readonly run: AutopilotRunStateV1;
+  readonly submitting: boolean;
+  readonly admissionFailed: boolean;
+  /** The rung this intake would declare if Make It were pressed right now. */
+  readonly proofRule: AgentAutopilotProofRuleV1;
+  readonly pace: AgentIntakePaceV1;
+  readonly setPace: (next: AgentIntakePaceV1) => void;
+  /** One gesture: mint through the one site with `proofRule`, then the entry. */
+  readonly makeIt: () => void;
+  readonly canMakeIt: boolean;
+  readonly stop: () => void;
+  readonly startAnother: (clearPrompt: boolean) => void;
+  readonly viewOutput?: (() => void) | undefined;
+  readonly configureModel?: (() => void) | undefined;
+  /** Opens M2's region pause with no run live (the pre-run Mark, rung C). */
+  readonly markRegion?: (() => void) | undefined;
+  readonly regionMarked: boolean;
+  /** Opens M3's intake route (rung D); absent while a pause already owns it. */
+  readonly openSteps?: (() => void) | undefined;
+  readonly stepsAdmitted: boolean;
+}
+
 export interface AgentRunIntakeRegionProps {
+  /** OAS M4 — the one intake; absent on every seat that is not it. */
+  readonly oneIntake?: AgentOneIntakeV1 | null;
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
   readonly agentExportRequest: AgentExportRequestV1 | null;
   readonly browserProviderArmed: boolean;
@@ -285,6 +345,7 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
 }
 
 export function AgentRunIntakeRegion({
+  oneIntake = null,
   activeRunBudget,
   agentExportRequest,
   browserProviderArmed,
@@ -363,6 +424,34 @@ export function AgentRunIntakeRegion({
     stage,
     statusCode,
   } = useAgentRunCore();
+  /*
+    OAS M4 (decision 16) — which of the two seats this intake is rendering.
+    `autopilot-task` puts Make It in the one seat and takes the Prepare
+    control out of the tree with it; `reviewed-run` (and every seat with no
+    one-intake record at all) leaves the reviewed tempo exactly as it is.
+  */
+  const runSourceSeatRef = useRef<HTMLDivElement | null>(null);
+  /*
+    OAS M4 (decision 7) — the whole of "Configure Model": move focus to the
+    control that fixes the problem the blocker line just named. It flips no
+    posture, opens no second workspace and changes no store, so a person who
+    presses it is still in the same run they were composing.
+  */
+  const focusRunSourceSeat = () => {
+    const seat = runSourceSeatRef.current;
+    // The selector lives inside its own disclosure, closed by default. A
+    // control a person cannot see cannot take focus, so open the disclosure
+    // that holds it first — the same gesture a person would make.
+    for (const details of seat?.querySelectorAll('details') ?? []) details.open = true;
+    const radio = seat?.querySelector<HTMLInputElement>(
+      'input[type="radio"]:not(:disabled)',
+    );
+    radio?.focus({ preventScroll: true });
+    radio?.scrollIntoView({ block: 'nearest' });
+  };
+  const oneIntakeTaskSeat =
+    oneIntake !== null &&
+    agentIntakeEntryV1(oneIntake.proofRule) === 'autopilot-task';
   return (
     <AgentRunRegion
       region="intake"
@@ -494,7 +583,22 @@ export function AgentRunIntakeRegion({
           clearSegmentHandoff();
         }}
         runSource={draftRunSource}
+        onPaceChange={oneIntake ? oneIntake.setPace : undefined}
+        pace={oneIntake?.pace}
         onSubmit={() => {
+          /*
+            OAS M4 (decision 16). The chord means "do the current primary
+            action", and under `task`, `marked-region` and `checked-local`
+            that action is Make It. Under `each-mutation` this falls through
+            to the chain below unchanged, which IS the reviewed tempo.
+          */
+          if (
+            oneIntake &&
+            agentIntakeEntryV1(oneIntake.proofRule) === 'autopilot-task'
+          ) {
+            if (oneIntake.canMakeIt) oneIntake.makeIt();
+            return;
+          }
           if (rendererRecoveryRequired) {
             prepareFromButton();
             return;
@@ -536,6 +640,36 @@ export function AgentRunIntakeRegion({
         >
           {AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY}
         </p>
+      ) : null}
+      {/*
+        ── OAS M4 (ADR 0088, root's decisions 7, 9 and 16) — the one intake ──
+
+        Everything a person supplies beside the one prompt, then the one seat,
+        then what the run says about itself. The order is the gesture: choose a
+        pace (in the composer above, beside the prompt it changes), optionally
+        mark a region or open a step list, press the one action, read the
+        bounded disclosure.
+
+        Mark and Steps are affordances, not modes: pressing either opens an
+        existing reviewed surface and settles back here. Neither mints anything
+        — the rung they declare is minted by Make It, at the one site.
+      */}
+      {oneIntake ? (
+        <div className="mt-2 grid gap-2" data-agent-one-intake="true">
+          {oneIntakeTaskSeat ? (
+            <button
+              className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
+              data-agent-run-primary-action="true"
+              disabled={!oneIntake.canMakeIt}
+              onClick={oneIntake.makeIt}
+              ref={focus.bind('prepareButton')}
+              type="button"
+            >
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              {AUTOPILOT_COPY.makeIt}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <AgentBriefScopePill
         goalLocked={goalLocked}
@@ -598,7 +732,9 @@ export function AgentRunIntakeRegion({
             so capture, hash, preview manifest, document binding, parser clamps,
             checkpoint epoch and commit witness are unchanged.
           */}
-          {!rendererRecoveryRequired && !admittedInstantChild ? (
+          {!rendererRecoveryRequired &&
+          !admittedInstantChild &&
+          !oneIntakeTaskSeat ? (
             <button
               aria-describedby={
                 !companionReady && activeRunSource === 'gemini'
@@ -656,6 +792,14 @@ export function AgentRunIntakeRegion({
               setPlanModeArmed(next);
             }}
           />
+          {/*
+            OAS M4 (decision 7) — "Configure Model" focuses THIS control, on
+            this surface, instead of flipping a posture and reopening the
+            workspace somewhere else. The ref is on the wrapper rather than on
+            the control because the fieldset is not itself focusable; the first
+            enabled radio inside it is the thing a person needs to reach.
+          */}
+          <div ref={runSourceSeatRef}>
           <AgentRunSourceSelector
             browserProviderSources={storedBrowserProviders}
             choice={runSourceChoice}
@@ -669,6 +813,7 @@ export function AgentRunIntakeRegion({
             }
             showCompanion={providerSourceOffered}
           />
+          </div>
           {agentBrowserProviderTurnAvailable() ? (
             <>
               <AgentBrowserProviderControl
@@ -728,6 +873,65 @@ export function AgentRunIntakeRegion({
             </>
           ) : null}
         </>
+      ) : null}
+      {/*
+        OAS M4 — the one intake's SECOND half, below the primary action for
+        the same reason the brief strip below it is: mounted above the seat it
+        pushed "Prepare Exact Preview" past the fold at 390x720 and broke the
+        shipped first-screen guarantee that the goal and the current next
+        action stay together (`agent-run.browser.spec.ts`). It is what the run
+        says about itself — the bounded disclosure, the status line, Stop and
+        the terminal block — and that belongs after the action, not in front
+        of it. It renders for every rung, which is the whole point.
+      */}
+      {oneIntake ? (
+        <div className="mt-2 grid gap-2" data-agent-one-intake-details="true">
+          {oneIntake.markRegion || oneIntake.openSteps ? (
+            <div className="flex flex-wrap gap-2">
+              {oneIntake.markRegion ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="mark"
+                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.markRegion}
+                  type="button"
+                >
+                  {oneIntake.regionMarked
+                    ? AGENT_INTAKE_MARK_DONE_COPY
+                    : AGENT_INTAKE_MARK_COPY}
+                </button>
+              ) : null}
+              {oneIntake.openSteps ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="steps"
+                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.openSteps}
+                  type="button"
+                >
+                  {AGENT_INTAKE_STEPS_COPY}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        <AutopilotPanel
+          admissionFailed={oneIntake.admissionFailed}
+          availability={oneIntake.availability}
+          onConfigureModel={
+            oneIntake.configureModel === undefined
+              ? undefined
+              : focusRunSourceSeat
+          }
+          onStartAnother={oneIntake.startAnother}
+          onStop={oneIntake.stop}
+          onViewOutput={oneIntake.viewOutput}
+          outputLine={oneIntake.outputLine}
+          run={oneIntake.run}
+          submitting={oneIntake.submitting}
+        />
+        </div>
       ) : null}
       {/*
         Below the primary action, with every other intake disclosure. Mounted

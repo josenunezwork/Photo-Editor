@@ -2,7 +2,7 @@
 import {
   act,
   cleanup,
-  render,
+  
   screen,
   waitFor,
   within,
@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import {
   agentRunDocumentGeneration,
@@ -264,7 +265,7 @@ function renderWorkspace(
     >[0]['historyStore'];
   } = {},
 ) {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={canvasActions()}>

@@ -14,11 +14,12 @@
  *    an ordinary fresh run; dismissing the continuation clears the handoff
  *    the same way.
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithReviewedIntakePace } from '@/test/agentRunIntakePace';
 
 import { deriveAgentRunMutationAccountingV1 } from '@/lib/automation/agent/run/agentRunLimits';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
@@ -140,7 +141,7 @@ function installDocument(): Document {
 }
 
 function renderWorkspace() {
-  return render(
+  return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
         <CanvasHarness actions={canvasActions()}>

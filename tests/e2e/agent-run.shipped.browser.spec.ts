@@ -195,6 +195,22 @@ async function openWorkspace(page: Page): Promise<Locator> {
   await prepareProLayeredDocument(page);
   const workspace = await openLegacyFromShippedAsk(page);
   await expect(workspace.getByLabel('Agent Run goal')).toBeVisible();
+  /*
+    OAS M4 (ADR 0088, root's decision 16) — the one pace step. The one intake
+    has one seat and its label follows the rung; the default pace is
+    `dont-stop`, which reads "Make It". Every case in this file exercises ADR
+    0004/0024's reviewed tempo — Prepare Exact Preview, run consent, plan
+    review, per-mutation approval — and that tempo IS rung B, so the pace this
+    file wants is `review`. One step, in this file's own opener, with every
+    assertion after it byte-identical.
+  */
+  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
+  await expect(reviewPace).toBeVisible();
+  await reviewPace.check();
+  await expect(reviewPace).toBeChecked();
+  // Hand focus back to the one prompt: checking a radio focuses it, and the
+  // cases below assert what the surface does, not what this helper pressed.
+  await workspace.locator('#agent-run-goal').focus();
   return workspace;
 }
 

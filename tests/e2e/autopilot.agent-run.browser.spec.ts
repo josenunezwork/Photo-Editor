@@ -19,11 +19,26 @@ import {
   openFreshEditor,
   openLayeredSample,
   openAskFromTopBar,
+  legacyAgentRunWorkspace,
+  selectAgentIntakePace,
   settleRender,
 } from './helpers';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+
+/*
+ * OAS M4 — the panel is a PART of the one surface now, not the surface. Its
+ * own status line, Stop and terminal block are scoped to it, exactly as they
+ * were when `panel` meant the panel; the prompt and the one seat are its
+ * siblings and are found on the workspace.
+ */
+const autopilotPanel = (workspace: ReturnType<Page['locator']>) =>
+  workspace.locator('[data-autopilot-panel="true"]');
+
+/** The ONE prompt (OAS M4 decision 7): the reviewed goal field's own label. */
+const AGENT_RUN_GOAL_LABEL = 'Agent Run goal';
 
 const AGENT_STATUS_PATH = '/__gimpshop/local-ai/agent/status';
 const PLANNING_STATUS_PATH = '/__gimpshop/local-ai/status';
@@ -191,23 +206,41 @@ async function installAutopilotModel(
   };
 }
 
+/**
+ * OAS M4 (ADR 0088, root's decisions 7 and 16) — open the ONE surface, on the
+ * rung this file is about.
+ *
+ * Until this milestone Autopilot was a posture behind its own door in Ask's
+ * Advanced Details, and its panel carried its own prompt. There is one door
+ * now and one prompt: the reviewed goal field. The default pace is
+ * `dont-stop`, which derives rung A (`task`) — this asserts it rather than
+ * assuming it, because the whole file depends on being on that rung.
+ *
+ * It returns the WORKSPACE region rather than the panel: the panel is still
+ * there and still carries the disclosure, the status line, Stop and the
+ * terminal block, but the prompt and the one seat are its siblings now.
+ */
 async function openAutopilot(page: Page): Promise<ReturnType<Page['locator']>> {
   if (await page.locator('[data-agent-run-topbar-shortcut]').count()) await openAskFromTopBar(page);
   else await page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }).click();
-  // Since UI round 7 the public switch sits inside Ask's Advanced Details,
-  // beside End Ask & Open Agent Run (the same route `endAskAndOpenLegacyAgentRun`
-  // takes); the disclosure is closed until a person opens it.
+  // One door out of Ask, inside Advanced Details; the disclosure is closed
+  // until a person opens it.
   const host = askHost(page);
   const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
   await expectHitTarget(advanced);
   await advanced.click();
-  const entry = host.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace, exact: true });
+  const entry = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
   await expect(entry).toBeVisible();
   await entry.click();
-  const panel = page.locator('[data-autopilot-panel="true"]');
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toBeVisible();
-  return panel;
+  const workspace = legacyAgentRunWorkspace(page);
+  await expect(workspace).toHaveCount(1);
+  await expect(workspace).toBeVisible();
+  await selectAgentIntakePace(workspace, 'dont-stop');
+  await expect(workspace.locator('[data-autopilot-panel="true"]')).toBeVisible();
+  await expect(workspace.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL })).toBeVisible();
+  // Rung A's seat, by its label: one gesture, no preview consent.
+  await expect(workspace.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toHaveCount(1);
+  return workspace;
 }
 
 async function editorSnapshot(page: Page): Promise<{
@@ -259,25 +292,99 @@ async function autopilotHistory(page: Page) {
   });
 }
 
-async function expectNoReviewedControls(page: Page): Promise<void> {
-  const panel = page.locator('[data-autopilot-panel="true"]');
-  for (const label of ['Prepare Exact Preview', 'Approve', 'Approve And Run', 'Continue', 'Keep Result', 'Keep']) {
-    await expect(panel.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+/*
+ * ── OAS M4 (ADR 0088 § Receipt) — THE NAMED INVERSION ────────────────────────
+ *
+ * `expectNoReviewedControls` asked one question — "is the reviewed chrome
+ * absent from this panel?" — and it could only ever be asked of one rung,
+ * because the panel WAS the rung: Autopilot replaced the reviewed workspace
+ * whole, so the absence it proved was the absence of a whole other surface.
+ * That made it worthless the moment the surfaces merged: on one surface,
+ * "nothing reviewed is here" is a claim about what the rung permits, not about
+ * which posture is mounted, and it has to be paired with what the rung DOES
+ * offer or it proves nothing.
+ *
+ * `expectRungControls` is that pair, per rung, over the whole workspace:
+ *
+ *   · `task` — no preview-consent control anywhere during the run (the six
+ *     reviewed buttons and the consent checkbox), and after settlement the
+ *     whole-run reversal PRESENT. "Undo this entire run" is the reversal ADR
+ *     0088 names; "Run checkpoints" appears only once a run has left more than
+ *     one, and "Milestone review" only under the deferred posture, so neither
+ *     is asserted as unconditional.
+ *   · `each-mutation` — the preview-consent control present: the one seat IS
+ *     the reviewed tempo under this rung (decision 16), so it reads "Prepare
+ *     Exact Preview" and Make It is absent.
+ *   · `marked-region` — the region pause's own settlement control present.
+ *   · `checked-local` — the steps surface's schedule approval present.
+ */
+type AgentIntakeRungV1 = 'task' | 'each-mutation' | 'marked-region' | 'checked-local';
+
+const REVIEWED_CONSENT_CONTROLS = [
+  'Prepare Exact Preview',
+  'Approve',
+  'Approve And Run',
+  'Continue',
+  'Keep Result',
+  'Keep',
+] as const;
+
+async function expectRungControls(
+  page: Page,
+  rung: AgentIntakeRungV1,
+  phase: 'during-run' | 'after-settlement' = 'during-run',
+): Promise<void> {
+  const workspace = legacyAgentRunWorkspace(page);
+  if (rung === 'task') {
+    for (const label of REVIEWED_CONSENT_CONTROLS)
+      await expect(workspace.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+    await expect(workspace.getByRole('checkbox', { name: /consent|approval|review/u })).toHaveCount(0);
+    if (phase === 'after-settlement') {
+      /*
+        Reversal on every run, stated honestly: a settled `task` run offers
+        the whole-run undo exactly when it left something to undo. A run that
+        was refused, stopped before its first edit, or finished without
+        mutating has nothing to reverse, and offering a control that would
+        refuse is not the invariant — the invariant is that the RUNG never
+        decides. So the expectation is read from the run's own history rather
+        than written down per case.
+      */
+      const edits = (await editorSnapshot(page)).history.undo;
+      await expect(
+        workspace.getByRole('region', { name: 'Run rollback', exact: true }),
+      ).toHaveCount(edits > 0 ? 1 : 0);
+    }
+    return;
   }
-  await expect(panel.getByRole('checkbox', { name: /consent|approval|review/u })).toHaveCount(0);
+  if (rung === 'each-mutation') {
+    await expect(
+      workspace.getByRole('button', { name: 'Prepare Exact Preview', exact: true }),
+    ).toHaveCount(1);
+    await expect(
+      workspace.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }),
+    ).toHaveCount(0);
+    return;
+  }
+  if (rung === 'marked-region') {
+    await expect(
+      page.getByRole('button', { name: 'Return to This Run', exact: true }),
+    ).toHaveCount(1);
+    return;
+  }
+  await expect(workspace.getByTestId('agent-run-steps-pause')).toHaveCount(1);
 }
 
 async function expectNoActiveRunControls(page: Page): Promise<void> {
   const panel = page.locator('[data-autopilot-panel="true"]');
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true })).toHaveCount(0);
+  await expect(autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true })).toHaveCount(0);
 }
 
 async function terminalPanel(page: Page, outcome: string): Promise<void> {
   const panel = page.locator('[data-autopilot-panel="true"]');
   await expect(panel).toHaveAttribute('data-autopilot-outcome', outcome);
   await expect(panel).toHaveAttribute('data-autopilot-stage', 'terminal');
-  await expectNoReviewedControls(page);
+  await expectRungControls(page, 'task', 'after-settlement');
 }
 
 test('Autopilot turns one initial prompt into a checked editable copy with no review clicks', async ({ page }, testInfo) => {
@@ -293,7 +400,7 @@ test('Autopilot turns one initial prompt into a checked editable copy with no re
   const panel = await openAutopilot(page);
   await settleRender(page);
   const before = await canvasArtifact(page, testInfo, 'autopilot-source');
-  const prompt = panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
+  const prompt = panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL });
   await prompt.fill('Give this photo a polished evening finish.');
   await page.screenshot({ path: testInfo.outputPath('autopilot-desktop-ready.png') });
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
@@ -330,7 +437,7 @@ test('Autopilot creates a default editable canvas when the initial task has no s
   const before = await editorSnapshot(page);
   expect(before.documentId).toBeNull();
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Create a bold poster about making waves.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Create a bold poster about making waves.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'created');
   await settleRender(page);
@@ -360,7 +467,7 @@ test('Autopilot accepts a genuinely ambiguous goal through configured model defa
   const panel = await openAutopilot(page);
   await settleRender(page);
   const before = await canvasArtifact(page, testInfo, 'autopilot-ambiguous-before');
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Make this feel more alive and ready to share.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Make this feel more alive and ready to share.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'created');
   const after = await editorSnapshot(page);
@@ -386,7 +493,7 @@ test('Autopilot preserves the original document while retaining the editable out
   const panel = await openAutopilot(page);
   await settleRender(page);
   const originalCanvas = await canvasArtifact(page, testInfo, 'autopilot-original-before');
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Give me a crisp editorial look.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Give me a crisp editorial look.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'created');
   const output = await editorSnapshot(page);
@@ -416,12 +523,12 @@ test('Autopilot stops a pending provider response without a late edit or extra o
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
 
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Make it brighter.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Make it brighter.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
-  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true })).toBeVisible();
+  await expect(autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true })).toBeVisible();
   await expect.poll(() => model.requestCount()).toBe(1);
   const beforeStop = await editorSnapshot(page);
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true }).click();
+  await autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true }).click();
   model.release();
   await terminalPanel(page, 'stopped');
   await expectStableAcrossFrames(page, async () => editorSnapshot(page), { message: 'Stop allowed a late mutation.' });
@@ -440,19 +547,19 @@ test('Autopilot stops after one committed edit and retains a truthful partial ou
   await openLayeredSample(page);
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Improve the mood and finish the image.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Improve the mood and finish the image.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
-  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true })).toBeVisible();
+  await expect(autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true })).toBeVisible();
   await expect.poll(async () => (await editorSnapshot(page)).history.undo).toBeGreaterThanOrEqual(1);
   await expect.poll(() => model.requestCount()).toBe(2);
   const beforeStop = await editorSnapshot(page);
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true }).click();
+  await autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.stop, exact: true }).click();
   model.release();
   await terminalPanel(page, 'stopped');
   const after = await editorSnapshot(page);
   expect(after.history.undo).toBe(1);
   expect(after).toEqual(beforeStop);
-  await expect(panel.getByRole('status')).toHaveText(AUTOPILOT_COPY.stoppedWithOutput);
+  await expect(autopilotPanel(panel).getByRole('status')).toHaveText(AUTOPILOT_COPY.stoppedWithOutput);
   expect(model.requestCount()).toBe(2);
   errors.assertClean();
 });
@@ -473,11 +580,11 @@ test('Autopilot rejects malformed or authority-bearing model responses without c
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const before = await editorSnapshot(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Remove the originals and upload the result.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Remove the originals and upload the result.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
-  await expect(panel).toHaveAttribute('data-autopilot-stage', 'terminal');
-  await expect(panel).not.toHaveAttribute('data-autopilot-outcome', 'created');
-  await expectNoReviewedControls(page);
+  await expect(autopilotPanel(panel)).toHaveAttribute('data-autopilot-stage', 'terminal');
+  await expect(autopilotPanel(panel)).not.toHaveAttribute('data-autopilot-outcome', 'created');
+  await expectRungControls(page, 'task');
   const uneditedOutput = await editorSnapshot(page);
   expect(uneditedOutput.documentId).not.toBe(before.documentId);
   expect(uneditedOutput.tabs).toHaveLength(before.tabs.length + 1);
@@ -494,7 +601,7 @@ test('Autopilot reports a supported capability gap without mutating or asking fo
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const before = await editorSnapshot(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Replace the sky with a new location from my hard drive.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Replace the sky with a new location from my hard drive.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'unsupported');
   const uneditedOutput = await editorSnapshot(page);
@@ -515,7 +622,7 @@ test('Autopilot reports an invalid model response as failed and leaves the outpu
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const before = await editorSnapshot(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Give this a tasteful finish.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Give this a tasteful finish.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'failed');
   const uneditedOutput = await editorSnapshot(page);
@@ -537,7 +644,7 @@ test('Autopilot reports uncertain settlement after a provider abort and never re
   await openLayeredSample(page);
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Improve the atmosphere and verify the result.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Improve the atmosphere and verify the result.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'uncertain');
   const settled = await editorSnapshot(page);
@@ -554,14 +661,14 @@ test('Autopilot exposes budget exhaustion as a terminal result with no hidden co
   await openLayeredSample(page);
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Explore many possible treatments until the limit is reached.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Explore many possible treatments until the limit is reached.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'budget');
-  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.editRequest, exact: true })).toBeEnabled();
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.editRequest, exact: true }).click();
-  await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toBeEnabled();
-  await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toHaveValue('Explore many possible treatments until the limit is reached.');
-  await expectNoReviewedControls(page);
+  await expect(autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.editRequest, exact: true })).toBeEnabled();
+  await autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.editRequest, exact: true }).click();
+  await expect(panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL })).toBeEnabled();
+  await expect(panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL })).toHaveValue('Explore many possible treatments until the limit is reached.');
+  await expectRungControls(page, 'task');
   errors.assertClean();
 });
 
@@ -573,7 +680,7 @@ test('Autopilot does not call a no-op finish a completed result', async ({ page 
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const before = await editorSnapshot(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Make no changes at all, just say done.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Make no changes at all, just say done.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   // A model cannot manufacture completion by returning `finish` without a
   // mutation witness. The runtime classifies this as an unsupported task and
@@ -593,14 +700,23 @@ test('Autopilot reports unavailable providers without asking a follow-up questio
   await installAutopilotModel(page, [], { status: { ready: false } });
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  await expect(panel.getByRole('status')).toContainText(/configured model|unavailable/u);
+  await expect(autopilotPanel(panel).getByRole('status')).toContainText(/configured model|unavailable/u);
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
-  await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toBeDisabled();
-  await expectNoReviewedControls(page);
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.configureModel, exact: true }).click();
-  await expect(panel).toHaveCount(0);
-  await expect(page.getByTestId('agent-run-source-disclosure')).toBeVisible();
-  await page.getByRole('button', { name: AUTOPILOT_COPY.title, exact: true }).click();
+  await expectRungControls(page, 'task');
+  /*
+    OAS M4 (decision 7) — "Configure Model" now focuses the run-source control
+    on THIS surface. It used to flip the posture and reopen the workspace
+    somewhere else, which is why this case once asserted the panel had gone
+    and then pressed a header button to come back. Nothing navigates: the
+    prompt a person typed, the pace they chose and the run they were composing
+    all stay exactly where they were, and the seat stays refused until the
+    problem the blocker named is fixed.
+  */
+  await autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.configureModel, exact: true }).click();
+  await expect(panel.locator('[data-autopilot-panel="true"]')).toHaveCount(1);
+  await expect(
+    panel.getByTestId('agent-run-source-selector').locator('input[type="radio"]:not(:disabled)').first(),
+  ).toBeFocused();
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
   errors.assertClean();
 });
@@ -613,7 +729,7 @@ test('Autopilot keeps its progress and terminal result keyboard reachable on a n
   ]);
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  const prompt = panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
+  const prompt = panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL });
   await expect(prompt).toBeFocused();
   await prompt.fill('Make this ready for a social post.');
   await page.screenshot({ path: testInfo.outputPath('autopilot-narrow-ready.png') });
@@ -621,10 +737,10 @@ test('Autopilot keeps its progress and terminal result keyboard reachable on a n
   await terminalPanel(page, 'created');
   const box = await panel.boundingBox();
   expect(box?.width ?? 0).toBeLessThanOrEqual(390);
-  await expect(panel.getByRole('status').last()).toBeVisible();
+  await expect(autopilotPanel(panel).getByRole('status').last()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('autopilot-narrow-result.png') });
   const output = await editorSnapshot(page);
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.viewOutput, exact: true }).press('Enter');
+  await autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.viewOutput, exact: true }).press('Enter');
   await expect(panel).toHaveCount(0);
   expect((await editorSnapshot(page)).documentId).toBe(output.documentId);
   await page.screenshot({ path: testInfo.outputPath('autopilot-narrow-output.png') });
@@ -635,7 +751,7 @@ test('Autopilot Stop during native publication records the retained output once 
   const model = await installAutopilotModel(page, [{ kind: 'finish', outcomeCode: 'completed' }]);
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Make a poster.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Make a poster.');
   // Reentrant publication is the narrow race: the native tab exists, while
   // its awaited result has not yet returned to the Autopilot task owner.
   await page.evaluate(async (stopLabel) => {
@@ -645,8 +761,9 @@ test('Autopilot Stop during native publication records the retained output once 
       if (!state.document || state.document === original) return;
       unsubscribe();
       // The header's synchronous store fence keeps Stop on screen even if
-      // a mode-switch click races before React paints the disabled control.
-      document.querySelector<HTMLButtonElement>('[data-agent-workspace-column] header button')?.click();
+      // OAS M4: there is no mode switch to race any more — the posture and
+      // its header seat are gone — so the click that stood in for one goes
+      // with them. Stop is pressed on the one surface, during publication.
       const stop = [...document.querySelectorAll<HTMLButtonElement>('[data-autopilot-panel] button')]
         .find(button => button.textContent?.trim() === stopLabel);
       if (!stop) throw new Error('Stop was absent during publication.');
@@ -658,7 +775,7 @@ test('Autopilot Stop during native publication records the retained output once 
   const output = await editorSnapshot(page);
   expect(output.documentId).not.toBeNull();
   expect(output.history.undo).toBe(0);
-  await expect(panel.getByRole('status')).toHaveText(AUTOPILOT_COPY.stoppedWithOutput);
+  await expect(autopilotPanel(panel).getByRole('status')).toHaveText(AUTOPILOT_COPY.stoppedWithOutput);
   await expect.poll(async () => (await autopilotHistory(page)).length).toBe(1);
   expect((await autopilotHistory(page))[0]?.autopilot).toMatchObject({
     outcome: 'stopped', outputDocumentId: output.documentId,
@@ -674,12 +791,12 @@ test('Autopilot Make Another starts a new task with independent counters and a f
   ]);
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Create a friendly greeting.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Create a friendly greeting.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'created');
   const first = await editorSnapshot(page);
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.makeAnother, exact: true }).click();
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Add another friendly greeting.');
+  await autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.makeAnother, exact: true }).click();
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Add another friendly greeting.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'created');
   const second = await editorSnapshot(page);
@@ -696,7 +813,7 @@ test('Autopilot upgrades a stopped late publication recovery to uncertain in UI 
   const model = await installAutopilotModel(page, [{ kind: 'finish', outcomeCode: 'completed' }]);
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Make a poster.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Make a poster.');
   await page.evaluate(async stopLabel => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const original = useEditorStore.getState().document;
@@ -717,7 +834,7 @@ test('Autopilot upgrades a stopped late publication recovery to uncertain in UI 
   const output = await editorSnapshot(page);
   expect(output.documentId).not.toBeNull();
   expect(output.history.undo).toBe(0);
-  await expect(panel.getByRole('status')).toHaveText(AUTOPILOT_COPY.uncertain);
+  await expect(autopilotPanel(panel).getByRole('status')).toHaveText(AUTOPILOT_COPY.uncertain);
   await expect.poll(async () => (await autopilotHistory(page)).length).toBe(1);
   expect((await autopilotHistory(page))[0]?.autopilot).toMatchObject({
     outcome: 'uncertain', outputDocumentId: output.documentId,
@@ -738,7 +855,7 @@ test('Autopilot enforces elapsed time before a late provider finish can beat its
   await openLayeredSample(page);
   await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
   const panel = await openAutopilot(page);
-  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Polish this photo and verify the result.');
+  await panel.getByRole('textbox', { name: AGENT_RUN_GOAL_LABEL }).fill('Polish this photo and verify the result.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await expect.poll(model.requestCount).toBe(2);
   // Wall-clock jump changes Date.now without delivering the six-minute

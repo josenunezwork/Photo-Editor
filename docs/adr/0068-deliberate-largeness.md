@@ -353,6 +353,38 @@ path only.
 > their home: `AgentRunDecisionRegion`, `AgentRunAuxiliaryRegions`, `agentRunCoreContext` and the
 > rest now take them from the same `workspace/types.ts` they already use.
 
+> *Addendum (OAS M4, 2026-09-16) — the ONE INTAKE seam, priced not extracted.*
+> ADR 0088's decisions 7–9 collapse two intakes into one: the reviewed goal field is the one
+> prompt, a session-only pace sits beside it, and a pure derivation
+> (`agentRun/autopilot/agentIntakeProofRule.ts`) answers which rung a press of the one seat would
+> declare. What the workspace assembles for that seat is one frozen record, `AgentOneIntakeV1`,
+> handed to `AgentRunIntakeRegion` as a single prop. Measured with
+> `scripts/measure-closure-ports.ts` over the component body (`:830–13702`) the record's seam
+> (`:13047–13114`) reads **29** closure identifiers, owns 7, and would cost **22 ports** to
+> extract:
+>
+> `actions, autopilotPreparationCount, autopilotRun, autopilotSubmitting, companionState,`
+> `currentDocument, effectiveRunSource, executionOwner, focus, goal, intakePace,`
+> `openRegionPauseRef, operationPolicy, providerTransportKind, regionMarked,`
+> `setAutopilotAdmissionFailed, setAutopilotDisclosure, setAutopilotRun, stepsIntakeOpen,`
+> `stepsPause, stopOrClear, updateGoal`
+>
+> That is over §4.6's twelve, and the price is recorded here rather than paid, exactly as
+> ADR 0088 invariant 6 allows. The number is not a sign of a tangle: it is the arity of the
+> question the seat asks. Nine of the twenty-two are the availability disclosure's own facts
+> (which document, which provider, which transport, whether the policy and the output service are
+> ready) and five are the run's terminal state; a hook taking all twenty-two would be the same
+> expression with a signature in front of it, and the union it publishes would still have to be
+> re-derived on every render because every one of its inputs changes on one. The derivation that
+> could be pure IS pure and does live outside the closure, tested four ways without standing a
+> workspace up; the ordered blocker line (`agentIntakeBlockerV1`) and the rung's Output sentence
+> (`agentIntakeOutputLineV1`) likewise. What is left in the closure is the wiring, and §1's
+> finding for this file holds for it: the coordinator core is the point.
+>
+> Two seams this milestone REMOVED are worth recording beside the one it added, because they were
+> the reason the file's ternary was hard to read: the `agentRunPosture` store field with its two
+> doors, and `initialPosture`. One surface, one door, one seat.
+
 ### `src/ui/canvas/hooks/useCanvasInteraction.ts` — mixed; improve in place
 Coordinator core (~2,200 lines): interaction union, three dispatch handlers (:3758, :4402,
 :4756), cancel path enumerating every live session ref to restore GPU backups, preview-lineage

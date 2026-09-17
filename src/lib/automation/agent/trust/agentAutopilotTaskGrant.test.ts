@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  agentAutopilotProviderTurnRefusalOutcomeV1,
   agentAutopilotTaskGrantBudgetV1,
   autopilotCallProofAdmitsGoalTermV1,
   consumeAgentAutopilotCallProofV1,
@@ -63,17 +64,26 @@ describe('Agent Autopilot task grants', () => {
     expect(createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'everything' as unknown as typeof base.proofRule })).toBeNull();
   });
 
-  it('refuses the model an exact-call proof under the marked-region and checked-local rungs', () => {
-    for (const proofRule of ['marked-region', 'checked-local'] as const) {
+  it('refuses the model an exact-call proof under every rung but task', () => {
+    /*
+     * OAS M4 decision 10 (ADR 0088 § Closed grammar as amended): `each-mutation`
+     * joined `marked-region` and `checked-local` here. Under all three a person
+     * witnesses an exact preview before the mutation, so the model's per-call
+     * proof is refused outright rather than narrowed — and a refusal costs the
+     * grant nothing, which is why the budget is asserted unspent beside it.
+     */
+    for (const proofRule of ['each-mutation', 'marked-region', 'checked-local'] as const) {
       const grant = createAgentAutopilotTaskGrantV1({ ...base, proofRule })!;
       expect(grant).not.toBeNull();
       expect(agentAutopilotCallProofRefusalV1(grant)).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
       expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
       expect(agentAutopilotTaskGrantBudgetV1(grant, 101)).toMatchObject({ active: true, remainingMutations: 8 });
     }
-    const watch = createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'each-mutation' })!;
-    expect(agentAutopilotCallProofRefusalV1(watch)).toBeNull();
-    expect(deriveAgentAutopilotCallProofV1(watch, proofInput)).not.toBeNull();
+    // `task` is the one rung with no human witness inside the run, so it is the
+    // one rung whose model-derived proof still stands.
+    const task = createAgentAutopilotTaskGrantV1({ ...base, proofRule: 'task' })!;
+    expect(agentAutopilotCallProofRefusalV1(task)).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(task, proofInput)).not.toBeNull();
     expect(agentAutopilotCallProofRefusalV1({})).toBe(AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1);
   });
 
@@ -124,6 +134,55 @@ describe('Agent Autopilot task grants', () => {
     const next = reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 2 })!;
     expect(settleAgentAutopilotProviderTurnV1(next, 'unknown')).toEqual({ chargedRequests: 2, observedRequests: null, terminal: true });
     expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 3 })).toBeNull();
+  });
+
+  it('buys no provider turn and no provider request for any rung but task', () => {
+    /*
+     * OAS M4 item 8a: M3's intake fence sat one caller up, at the site that
+     * arms the initial dispatch, and held only because the other arming sites
+     * happen to run downstream of it — a property of today's ordering, not of
+     * the code. The refusal now lives at the two sites that actually spend, so
+     * no path to them can be the path that gets through.
+     *
+     * The budget assertion beside each refusal is the half that matters: ADR
+     * 0088 invariant 2 says a pause consumes no turn and no request, so a
+     * refusal here must leave the grant exactly where it found it. Every
+     * counter is read once before and once after all six refusals.
+     */
+    const route = Object.freeze({ model: 'model', profile: 'autopilot', provider: 'provider', recipient: 'recipient', source: 'gemini' });
+    const request = { executionEpoch: 3, nowMs: 101, operationPolicySnapshot: base.operationPolicySnapshot, providerRecipient: 'configured-provider', request: 1, runId: 'run-a', runSource: 'gemini', turn: 1 };
+    for (const proofRule of ['each-mutation', 'marked-region', 'checked-local'] as const) {
+      const grant = createAgentAutopilotTaskGrantV1({ ...base, proofRule, resolvedRoute: route })!;
+      expect(grant).not.toBeNull();
+      const before = agentAutopilotTaskGrantBudgetV1(grant, 101);
+      expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).toBeNull();
+      expect(reserveAgentAutopilotProviderRequestV1(grant, request)).toBe(false);
+      // Unspent: still live, still its whole budget, and still refusing.
+      expect(agentAutopilotTaskGrantBudgetV1(grant, 101)).toEqual(before);
+      expect(before).toMatchObject({ active: true, remainingMutations: 8, remainingVisualObservations: 12 });
+      // And a second attempt is refused identically — no first-attempt latch.
+      expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).toBeNull();
+    }
+    // The same inputs on a `task` grant are admitted, so the refusals above are
+    // the rung's doing and not a malformed route or request.
+    const task = createAgentAutopilotTaskGrantV1({ ...base, resolvedRoute: route })!;
+    expect(reserveAgentAutopilotProviderTurnV1(task, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).not.toBeNull();
+    expect(reserveAgentAutopilotProviderRequestV1(task, request)).toBe(true);
+  });
+
+  it('reports a refused provider turn as the reason it was refused', () => {
+    /*
+     * Root's decision-16 note (i). A refusal at the turn-reservation site had
+     * one terminal for two unrelated causes, and `'budget'` was wrong for one
+     * of them: a non-task rung is refused before anything is spent and never
+     * had a model turn to exhaust, so the person was told they ran out of
+     * something they never had. `'unsupported'` is the terminal M3 already
+     * uses for "there is no model turn to fall back to".
+     */
+    expect(agentAutopilotProviderTurnRefusalOutcomeV1('task')).toBe('budget');
+    expect(agentAutopilotProviderTurnRefusalOutcomeV1(null)).toBe('budget');
+    for (const rule of ['each-mutation', 'marked-region', 'checked-local'] as const)
+      expect(agentAutopilotProviderTurnRefusalOutcomeV1(rule)).toBe('unsupported');
   });
 
 });

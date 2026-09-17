@@ -6,7 +6,7 @@ import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/pa
 import { manualChunkForPinnedSource } from '../../vite.config';
 import { isAgentExperienceOnDemandChunkName, isAgentLookOnDemandChunkName, isAgentRunOnDemandChunkName } from '../../scripts/chunk-policy';
 import { ccBytesHash, ccSourceFixture, expectCcHitTarget, readCcDocument } from './cc-fixtures';
-import { canvasArtifact } from './helpers';
+import { canvasArtifact, selectAgentIntakePace } from './helpers';
 
 /** Directory names include eager contracts; the reviewed chunk registry owns family membership. */
 export function cpIsAgentFamilyRequest(path: string): boolean {
@@ -87,7 +87,11 @@ export async function openLegacyAgentRunFromAsk(page: Page) {
   await expect(host).toBeHidden();
   // The legacy workspace's own region name is a literal in AgentRunWorkspace;
   // that surface exports no copy module at this baseline.
-  await expect(page.getByRole('region', { name: 'Interactive Agent Run', exact: true })).toBeVisible();
+  const workspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
+  await expect(workspace).toBeVisible();
+  // OAS M4 (decision 16): the one pace step, inside the shared opener, so the
+  // reviewed-flow specs that import it change by zero lines.
+  await selectAgentIntakePace(workspace, 'review');
   expect(await readCcDocument(page)).toEqual(before);
 }
 

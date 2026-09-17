@@ -728,6 +728,13 @@ describe('human-gesture isolation', () => {
       // is the whole point: it is what pins them to the DECISION region
       // rather than somewhere a person could hit one without meaning to.
       'src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts',
+      // OAS M4 — "reversal on every run". Like the two suites above it reads
+      // the region and workspace modules as *text*: it never imports the
+      // components, never mounts them, and holds no port. Naming the three
+      // reversal controls is the whole point — it is what pins them to ONE
+      // mount in the region every run renders, gated on what the run left
+      // behind rather than on which rung it declared.
+      'src/ui/automation/agentRun/run/agentRunReversal.everyRun.test.ts',
     ]);
     const referencing = sourceFiles(SRC_ROOT)
       .filter((path) =>

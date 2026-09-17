@@ -37,8 +37,7 @@ import {
 } from 'react';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { openAgentWorkspace, openAutopilotWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
@@ -76,7 +75,6 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
  * name that surface already publishes — the workspace dialog's own accessible
  * name and the command palette's alias title are both "Agent Run".
  */
-export const AGENT_WORKSPACE_RETURN_COPY = Object.freeze({ reviewedWorkspace: 'Agent Run' });
 
 /**
  * The first thing a person should be able to touch when the workspace opens is
@@ -364,7 +362,6 @@ export function AgentWorkspaceShell({
   const parkable = useAgentWorkspaceStore((state) => state.parkable);
   const parkRun = useAgentWorkspaceStore((state) => state.parkRun);
   const surface = useAgentWorkspaceStore((state) => state.surface);
-  const agentRunPosture = useAgentWorkspaceStore((state) => state.agentRunPosture);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const setSurface = useAgentWorkspaceStore((state) => state.setSurface);
   const [askMounted, setAskMounted] = useState(surface === 'ask');
@@ -620,24 +617,24 @@ export function AgentWorkspaceShell({
           }}>
           {CREATIVE_PARTNER_HOST_COPY.openPilot}
         </button>
-          {/* F6-2 — one seat, both directions. Autopilot replaces the reviewed
-              workspace whole (the pre-run chrome, the mode tabs and the run regions
-              all give way to `AutopilotPanel`), and this header withdraws the ledger
-              with them, so the posture used to render no way back. The return sits
-              in the seat the entry used, under the same guard as its sibling, and
-              calls the same `openAgentWorkspace()` the editor's own Automation
-              command calls — it grants, starts and stops nothing. */}
-          {agentRunPosture === 'reviewed' ? <button type="button"
-            className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
-            disabled={liveRunGuard} onClick={() => {
-              if (!useAgentWorkspaceStore.getState().liveRunGuard) openAutopilotWorkspace();
-            }}>{AUTOPILOT_COPY.title}</button> : <button type="button"
-            className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
-            data-agent-workspace-return="true"
-            disabled={liveRunGuard} onClick={() => {
-              if (!useAgentWorkspaceStore.getState().liveRunGuard) openAgentWorkspace();
-            }}>{AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace}</button>}
-          {agentRunPosture === 'reviewed' ? ledgerToggle : null}
+          {/*
+            OAS M4 (ADR 0088, decision 5 of the milestone) — the seat is empty
+            because there is nowhere else to go.
+
+            F6-2 put two buttons in one seat: an entry into the Autopilot
+            posture and, from inside it, a return. Both existed only because a
+            posture replaced this workspace whole — the pre-run chrome, the
+            mode tabs and every run region gave way to one panel, so a person
+            who entered needed a way back. One surface needs neither.
+          */}
+          {/*
+            OAS M4 (ADR 0088, decision 4 of the milestone): the ledger is the
+            RECEIPT for a run, and every run has one. It was withdrawn under
+            the one-prompt posture because that posture replaced the reviewed
+            workspace whole; now there is one surface, so the drawer and its
+            toggle stand for every rung.
+          */}
+          {ledgerToggle}
           <Tooltip content="Close the Agent workspace" side="bottom">
             <IconButton
               label="Close the Agent workspace"
@@ -663,7 +660,6 @@ export function AgentWorkspaceShell({
       >
         <div hidden={surface === 'ask'} className={surface === 'ask' ? 'hidden' : 'contents'}>
         <AgentRunWorkspace
-          initialPosture={agentRunPosture}
           onViewAutopilotOutput={requestClose}
           recipientActive={surface === 'legacy'}
           executionAvailable={executionAvailable}
@@ -681,7 +677,7 @@ export function AgentWorkspaceShell({
     <section
       aria-label="Run ledger"
       className={
-        peekActive || manualPresentation || surface === 'ask' || agentRunPosture === 'autopilot'
+        peekActive || manualPresentation || surface === 'ask'
           ? 'hidden'
           : presentation === 'sheet'
             ? 'shrink-0 border-t border-strong bg-panel'

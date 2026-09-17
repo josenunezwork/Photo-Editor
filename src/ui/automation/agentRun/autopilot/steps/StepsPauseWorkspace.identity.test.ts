@@ -96,30 +96,36 @@ describe('the steps pause reaches the shipped runner, not a fork (ADR 0088)', ()
   });
 
   it('offers the settlement control on the one-prompt run too', () => {
-    const workspace = source('src/ui/automation/agentRun/AgentRunWorkspace.tsx');
-    /*
-     * What gated it until this milestone: the whole reviewed chrome — the
-     * pre-run chrome, every `AgentRunRegion`, and with them
-     * `AgentRunDecisionRegion`, which is the only thing that renders
-     * `SaveRunAsProcedure` — sits in the ELSE arm of one ternary,
-     * `{autopilotPosture ? <AutopilotPanel …/> : <>…</>}`. A one-prompt run
-     * therefore reached no settlement control at all, however it ended. The
-     * control now renders in the THEN arm as well, on the run's terminal.
-     */
-    const autopilotArm = workspace.slice(
-      workspace.indexOf('{autopilotPosture ? <>'),
-      workspace.indexOf('      </> : <>'),
+    const workspace = codeOnly(
+      'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
     );
-    expect(autopilotArm).not.toBe('');
-    expect(autopilotArm).toContain('<LazyAutopilotSaveRunAsProcedure');
-    expect(autopilotArm).toContain("autopilotRun.kind === 'terminal' ?");
-    expect(autopilotArm).toContain("autopilotRun.outcome === 'created'");
-    // The reviewed posture's own mount is untouched: still one recorder.
+    /*
+     * What gated it until M3: the whole reviewed chrome — the pre-run chrome,
+     * every `AgentRunRegion`, and with them `AgentRunDecisionRegion`, which is
+     * the only thing that renders `SaveRunAsProcedure` — sat in the ELSE arm
+     * of one ternary, `{autopilotPosture ? <AutopilotPanel …/> : <>…</>}`. A
+     * one-prompt run therefore reached no settlement control at all, however
+     * it ended. M3 answered that by rendering a SECOND mount in the THEN arm.
+     *
+     * M4 answered it properly: there is no ternary and no second mount. The
+     * decision region renders for every run, so the one recorder the reviewed
+     * posture always had is the one a one-prompt run reaches too. This case
+     * now pins the fact that made M3's duplicate necessary — and pins that the
+     * duplicate is gone, so nobody re-adds a second settlement control beside
+     * the one that is always there.
+     */
+    expect(workspace).not.toContain('autopilotPosture');
+    expect(workspace).not.toContain('LazyAutopilotSaveRunAsProcedure');
+    // One recorder, in the region that renders for every run.
     expect(
       source('src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx'),
     ).toContain('<SaveRunAsProcedure');
-    expect(
-      workspace.match(/LazyAutopilotSaveRunAsProcedure/gu)?.length,
-    ).toBe(2);
+    const decisionMounts = sourceFiles('src').filter((path) =>
+      codeOnly(path).includes('<SaveRunAsProcedure'),
+    );
+    expect(decisionMounts).toEqual([
+      'src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx',
+    ]);
   });
+
 });

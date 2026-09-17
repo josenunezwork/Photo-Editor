@@ -21,18 +21,38 @@ export { AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS
 /**
  * ADR 0088's declared consent rung, fixed at the mint and never widened after it.
  *
- * `task` and `each-mutation` admit the per-call exact-call proof; `marked-region`
- * and `checked-local` refuse it outright, because under those rungs a human
- * gesture on an exact preview — not the model — mints the authority to mutate.
- * Per-rung ceilings live in `run/agentAutopilotProofRuleCeilings.ts`.
+ * `task` alone admits the per-call exact-call proof. `each-mutation`,
+ * `marked-region` and `checked-local` refuse it outright, because under those
+ * three rungs a human gesture on an exact preview — not the model — is what
+ * mints the authority to mutate. Per-rung ceilings live in
+ * `run/agentAutopilotProofRuleCeilings.ts`.
  */
 export type AgentAutopilotProofRuleV1 = 'task' | 'each-mutation' | 'marked-region' | 'checked-local';
 
-/** The reason `deriveAgentAutopilotCallProofV1` refuses a `marked-region` or `checked-local` grant. */
+/** The reason `deriveAgentAutopilotCallProofV1` refuses any grant but a `task` one. */
 export const AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1 = 'proof-rule-forbids-model-proof' as const;
 export type AgentAutopilotProofRuleRefusalV1 = typeof AGENT_AUTOPILOT_PROOF_RULE_REFUSAL_V1;
 
-const AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1: ReadonlySet<string> = new Set<AgentAutopilotProofRuleV1>(['task', 'each-mutation']);
+/*
+ * OAS M4 decision 10 (ADR 0088 § Closed grammar, amended 2026-09-16): the
+ * model's exact-call proof is refused under `each-mutation` too, not only
+ * under `marked-region` and `checked-local`.
+ *
+ * The reason is the same one that removed the other two: under `each-mutation`
+ * a person witnesses and consents to an exact preview of every single
+ * mutation, so the witness is already there and the per-call proof would be a
+ * second, weaker one standing beside it. Rung 3's goal-language policy — the
+ * reviewed run's own contract under ADR 0004 and 0024, unamended — is what
+ * governs such a run, verbatim, and it is reached without this proof. Leaving
+ * `each-mutation` in this set would have let a reviewed run's model
+ * substitute a literal goal-language or value requirement it should never be
+ * able to touch.
+ *
+ * `task` is alone here because it is the only rung with no human witness
+ * inside the run: the whole consent was the one gesture at the intake, and the
+ * exact-call proof is what stands in for the person afterwards.
+ */
+const AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1: ReadonlySet<string> = new Set<AgentAutopilotProofRuleV1>(['task']);
 const AGENT_AUTOPILOT_PROOF_RULES_V1: ReadonlySet<string> = new Set<AgentAutopilotProofRuleV1>(['task', 'each-mutation', 'marked-region', 'checked-local']);
 
 export interface AgentAutopilotDocumentFenceV1 {
@@ -184,11 +204,12 @@ export function revokeAgentAutopilotTaskGrantV1(grant: unknown): void {
 }
 
 /**
- * ADR 0088 invariant 1: under `marked-region` and `checked-local` the authority
- * to mutate is minted by a human gesture on an exact preview, so the model's
- * exact-call proof is refused outright rather than narrowed. Returns null only
- * for a live grant whose rung admits a model-derived proof; anything else —
- * including an object that is not a grant — reads as the refusal.
+ * ADR 0088 invariant 1: under `each-mutation`, `marked-region` and
+ * `checked-local` the authority to mutate is minted by a human gesture on an
+ * exact preview, so the model's exact-call proof is refused outright rather
+ * than narrowed. Returns null only for a live grant whose rung admits a
+ * model-derived proof — `task`, and only `task` — and anything else, including
+ * an object that is not a grant, reads as the refusal.
  */
 export function agentAutopilotCallProofRefusalV1(grant: unknown): AgentAutopilotProofRuleRefusalV1 | null {
   const state = typeof grant === 'object' && grant !== null ? grants.get(grant) : undefined;
@@ -248,9 +269,65 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
   return true;
 }
 
+/*
+ * OAS M4 item 8a (ADR 0088 invariant 2) — the turn a run spends on a model is
+ * reserved HERE, so this is where the rung is checked.
+ *
+ * M3 fenced the same property one caller up, at the site that arms the initial
+ * dispatch (`agentRunStepsDispatchSuppressionV1`). Its audit found that fence
+ * positional: it holds only because the other sites that arm a dispatch happen
+ * to run downstream of it, which is a fact about today's ordering rather than
+ * about the code. This predicate makes the property structural instead. A grant
+ * whose declared rung is not `task` cannot reserve a provider request or a
+ * provider turn at all, whatever path reached the reservation, and the refusal
+ * is taken before either function writes anything back into the grant's state —
+ * so nothing is spent and nothing is refunded (invariant 2: "a pause consumes
+ * no turn, request, observation or mutation attempt").
+ *
+ * It is the same fact `AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1` states one
+ * screen up and deliberately a second, independent expression of it: that set
+ * decides whether the MODEL's call may be proved, and this one decides whether
+ * a turn may be bought at all. M1's proof refusal stays the backstop behind
+ * both.
+ */
+function providerTurnAdmittedByRungV1(state: Readonly<{ input: Readonly<{ proofRule: AgentAutopilotProofRuleV1 }> }>): boolean {
+  return state.input.proofRule === 'task';
+}
+
+/**
+ * OAS M4 (root's decision-16 note i) — WHAT A REFUSED PROVIDER TURN MEANS.
+ *
+ * `reserveAgentAutopilotProviderTurnV1` answers `null` for two unrelated
+ * reasons, and the run's terminal outcome must say which one happened:
+ *
+ *   • the grant is `task` and one of its ceilings is spent, or its identity no
+ *     longer matches the run asking — the run reached its fixed task limit, and
+ *     `'budget'` is the honest ADR 0087 terminal for it;
+ *   • the grant's declared rung is not `task`, so `providerTurnAdmittedByRungV1`
+ *     refused it before anything was spent. Nothing was exhausted: this run has
+ *     NO model turn at all, by construction, and reporting a budget would tell
+ *     the person they ran out of something they never had. `'unsupported'` is
+ *     the terminal M3 already uses for "there is no model turn to fall back to"
+ *     when a steps surface cannot mount, and this is the same fact one fence
+ *     later.
+ *
+ * It takes the rule the host DECLARED at the minting site for the same reason
+ * `agentRunStepsDispatchSuppressionV1` does: a grant is an opaque branded token
+ * with no readable field. `null` — no rung declared, so no Autopilot task — is
+ * read as `'budget'`, the outcome that site reported before this rule existed.
+ */
+export function agentAutopilotProviderTurnRefusalOutcomeV1(
+  declaredProofRule: AgentAutopilotProofRuleV1 | null,
+): 'budget' | 'unsupported' {
+  return declaredProofRule === null || declaredProofRule === 'task'
+    ? 'budget'
+    : 'unsupported';
+}
+
 export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; runSource: string; providerRecipient: string | null; operationPolicySnapshot: object; turn: number; request: number; nowMs: number }>): boolean {
   if (typeof grant !== 'object' || grant === null) return false;
   const state = grants.get(grant);
+  if (state && !providerTurnAdmittedByRungV1(state)) return false;
   if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
     || input.runSource !== state.input.runSource || input.providerRecipient !== state.input.providerRecipient || input.operationPolicySnapshot !== state.input.operationPolicySnapshot
     || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
@@ -265,6 +342,8 @@ export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Re
 export function reserveAgentAutopilotProviderTurnV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; route: AgentAutopilotResolvedRouteV1; turn: number; nowMs: number }>): AgentAutopilotProviderTurnReservationV1 | null {
   if (typeof grant !== 'object' || grant === null) return null;
   const state = grants.get(grant);
+  // See `providerTurnAdmittedByRungV1`: refused before a turn number is taken.
+  if (state && !providerTurnAdmittedByRungV1(state)) return null;
   if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || !validRoute(input.route)
     || state.input.resolvedRoute === undefined || JSON.stringify(input.route) !== JSON.stringify(state.input.resolvedRoute)
     || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
