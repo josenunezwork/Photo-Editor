@@ -255,6 +255,18 @@ The rules, and none of them is negotiable for a speed-up:
 - **Gate on quiet ground.** Put readiness polls *before* the action that saturates the main
   thread, while the page is idle. The same poll placed after a heavy click cost ~6 s per serial
   spec (1.4 m → 3.3 m per file) and flaked a drift-sensitive spec in IMP13.
+- **The Linux runner's WebGL2 is real but software, and its clock is two cores.** GitHub's
+  hosted runner has no GPU; Playwright always passes `--enable-unsafe-swiftshader`, so headless
+  Chromium there hands the app a SwiftShader WebGL2 context — every parity and pixel canary passes
+  on it, and `--use-gl=angle --use-angle=swiftshader` would only restate what already happens
+  (and force software GL onto the Mac). What differs is time: the layered sample's open phase
+  (five 1600 x 1000 canvas-2D paints, then the first 7-layer effect-stack composite) saturates the
+  main thread for longer than the 10 s expect default there, which is why CI run 35170593916 failed
+  34 canaries at `openLayeredSample`'s `layerCount` gate and nowhere else. That phase now waits
+  under `DOCUMENT_OPEN_TIMEOUT_MS` in `tests/e2e/helpers.ts`; the assertion is unchanged. There is
+  no capability guard for it because nothing is missing — a guard would skip real tests on a
+  machine that can run them. Key chords are the other Linux divergence: `Meta+A` selects all on
+  macOS only; write `ControlOrMeta+A` for anything that must select on both.
 - Route-mock remote endpoints **before** `page.goto` — controllers pull on mount.
 - Locators for parameterized option copy should use the complete accessible
   name (for example, `Subtle, Opacity 75%`) so a nearby option cannot match by
