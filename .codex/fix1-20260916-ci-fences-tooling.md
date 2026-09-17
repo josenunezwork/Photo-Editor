@@ -251,7 +251,7 @@ reporter's per-task rendering on a two-core runner races the main thread's RPC s
 'github-actions']` under `CI`, the untouched local default otherwise, with a test per direction.
 Root judged the class by re-dispatch: the pre-CI4 tree reproduced the timeout on both its Linux runs
 (35139293215, 35155061752; the second at 67 minutes under coverage), and the first tree carrying CI4
-(35158990221, at `382c2a87`) passed the unit step. The second re-dispatch also surfaced one Linux-only
+(35158990221, at `382c2a87`) passed the unit step — and the next (35164234638, at `e025f7dd`) failed on the same lost ack with all 1,511 files green and the coverage report written in two seconds, so the pin reduced the stall and did not remove it: the 60 s block is on the main thread during the run. Lane CI5 (`scripts/ci-unit-gate.ts`) makes the gate decide from vitest's JSON report and the threshold lines: a lost `onTaskUpdate` ack is accepted only when every file passed and the thresholds held, and is announced; anything else keeps the child's exit. The second re-dispatch also surfaced one Linux-only
 flake with 19,027 green: `AgentRunWorkspace.localPlanner.test.tsx` captured a critic-voice node by
 one query and its region by a later one, and the CR8 section re-mounts when its two readings settle;
 fixed on main at `b1f0a4f2` by reading the voice within the region on one DOM snapshot (the same
@@ -281,7 +281,7 @@ says where a new feature in the seven big files lands; the negative bans stop fi
 every kept `exhaustive-deps` disable says why.
 
 **Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, live providers, the
-hosted control plane against a real Supabase project. CI on `main` is green end to end on Linux since run 35158990221 (the RPC timeout retired by CI4, one Linux-only flake fixed). Carried forward: the Linux census baseline; the
+hosted control plane against a real Supabase project. CI on `main` reaches its browser steps on Linux only when the lost-ack stall does not fire (run 35158990221 passed the unit step; 35164234638 did not, with every file green) — CI5 closes that. Carried forward: the Linux census baseline; the
 four low notes on the flake fix; the section-map reader-line check; `[::1]` in the capacity harness's
 local-host list; the 29 deferred hunt proposals; the two 3-megapixel qualifications CI3 sized at 900 s for the
 runner (a real perf tier for qualification-grade tests would be the honest home).
