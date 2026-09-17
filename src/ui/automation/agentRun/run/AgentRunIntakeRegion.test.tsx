@@ -367,6 +367,146 @@ describe('the disabled Prepare action states its reason exactly once', () => {
 });
 
 /**
+ * OAS M6 (root's decision 18 review, finding 2) — the first screen.
+ *
+ * The DOM order IS the gesture: prompt, Mark and Steps beside it, the pace,
+ * the one seat, the one blocker line and the disclosure directly under the
+ * seat, then Look, then everything secondary. Root's browser review found the
+ * prompt under two policy cards and a tab pair, the seat and its affordances
+ * below the fold, and the blocker three screens from the seat under a section
+ * titled "Autopilot"; this pins the order that review asked for, on a real
+ * render with every element present so no comparison can pass vacuously.
+ */
+describe('the first screen (OAS M6)', () => {
+  const idleKeylessCore: AgentRunCoreV1 = { ...core, activeRunSource: 'local-planner' };
+
+  function firstScreenIntake(
+    overrides: Partial<NonNullable<AgentRunIntakeRegionProps['oneIntake']>> = {},
+  ): NonNullable<AgentRunIntakeRegionProps['oneIntake']> {
+    return {
+      admissionFailed: false,
+      availability: {
+        providerLabel: null,
+        sourceDocumentName: 'Portrait',
+        unavailableReason: 'Choose a configured model before pressing Make It.',
+      },
+      canMakeIt: false,
+      entry: 'autopilot-task',
+      makeIt: vi.fn(),
+      markRegion: vi.fn(),
+      openSteps: vi.fn(),
+      outputLine: 'Output line',
+      pace: 'dont-stop',
+      proofRule: 'task',
+      regionMarked: false,
+      run: { kind: 'idle' },
+      setPace: vi.fn(),
+      startAnother: vi.fn(),
+      stepsAdmitted: false,
+      stop: vi.fn(),
+      submitting: false,
+      ...overrides,
+    };
+  }
+
+  function renderFirstScreen(oneIntake = firstScreenIntake()) {
+    return render(
+      <AgentRunCoreContext.Provider value={idleKeylessCore}>
+        <AgentRunIntakeRegion
+          {...intakeProps({
+            canPrepare: true,
+            draftRunSource: 'local-planner',
+            goal: '',
+            lookAvailable: true,
+            lookDocumentOpen: true,
+            oneIntake,
+            runSourceChoice: 'local-planner',
+            runSourceLive: 'local-planner',
+          })}
+        />
+      </AgentRunCoreContext.Provider>,
+    );
+  }
+
+  /** Every named element, in document order, or a named failure for the one that is missing. */
+  function documentOrder(container: HTMLElement, selectors: readonly (readonly [string, string])[]): string[] {
+    const found = selectors.map(([name, selector]) => {
+      const node = container.querySelector<HTMLElement>(selector);
+      expect(node, `${name} (${selector}) did not render`).not.toBeNull();
+      return [name, node!] as const;
+    });
+    return [...found]
+      .sort(([, a], [, b]) =>
+        a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      )
+      .map(([name]) => name);
+  }
+
+  it('reads prompt → Mark → Steps → pace → seat → blocker → disclosure → Look → run source → starters', () => {
+    const { container } = renderFirstScreen();
+    expect(
+      documentOrder(container, [
+        ['prompt', '#agent-run-goal'],
+        ['mark', '[data-agent-intake-affordance="mark"]'],
+        ['steps', '[data-agent-intake-affordance="steps"]'],
+        ['pace', '[data-testid="agent-run-intake-pace"]'],
+        ['seat', '[data-agent-run-primary-action="true"]'],
+        ['blocker', '[data-autopilot-panel="true"] [role="status"]'],
+        ['disclosure', '[data-autopilot-panel="true"] details'],
+        ['look', '[data-agent-look-door="true"]'],
+        ['run-source', '[data-testid="agent-run-source-selector"]'],
+        ['starters', '[data-testid="agent-run-goal-help"]'],
+      ]),
+    ).toEqual([
+      'prompt',
+      'mark',
+      'steps',
+      'pace',
+      'seat',
+      'blocker',
+      'disclosure',
+      'look',
+      'run-source',
+      'starters',
+    ]);
+  });
+
+  it('keeps the same order under the reviewed positions, where the seat is Prepare Exact Preview', () => {
+    const { container } = renderFirstScreen(
+      firstScreenIntake({
+        availability: { providerLabel: null, sourceDocumentName: 'Portrait', unavailableReason: null },
+        entry: 'reviewed-run',
+        pace: 'plan',
+        proofRule: 'each-mutation',
+      }),
+    );
+    const seat = container.querySelector('[data-agent-run-primary-action="true"]');
+    expect(seat?.textContent).toContain('Prepare Exact Preview');
+    expect(
+      documentOrder(container, [
+        ['prompt', '#agent-run-goal'],
+        ['pace', '[data-testid="agent-run-intake-pace"]'],
+        ['seat', '[data-agent-run-primary-action="true"]'],
+        ['disclosure', '[data-autopilot-panel="true"] details'],
+        ['look', '[data-agent-look-door="true"]'],
+        ['run-source', '[data-testid="agent-run-source-selector"]'],
+      ]),
+    ).toEqual(['prompt', 'pace', 'seat', 'disclosure', 'look', 'run-source']);
+  });
+
+  it('asks about tempo once, and titles no section "Autopilot"', () => {
+    const { container } = renderFirstScreen();
+    expect(container.querySelectorAll('[data-testid="agent-run-intake-pace"]')).toHaveLength(1);
+    expect(container.querySelector('[data-testid="agent-instant-posture"]')).toBeNull();
+    expect(container.querySelector('[data-testid="agent-run-plan-mode-toggle"]')).toBeNull();
+    for (const heading of container.querySelectorAll('h1, h2, h3, h4, summary'))
+      expect(heading.textContent?.trim()).not.toBe('Autopilot');
+    // ONE blocker line, under the seat, with no second warning anywhere.
+    expect(screen.getAllByText('Choose a configured model before pressing Make It.')).toHaveLength(1);
+  });
+});
+
+/**
  * CR6 — the Look door.
  *
  * The two things worth pinning here are exactly the two that a byte gate and a

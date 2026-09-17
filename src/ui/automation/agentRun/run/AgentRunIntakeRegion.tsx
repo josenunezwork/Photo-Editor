@@ -535,7 +535,64 @@ export function AgentRunIntakeRegion({
           {AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY}
         </p>
       ) : null}
+      {/*
+        ── OAS M6 (root's decision 18 review, finding 2) — THE FIRST SCREEN ──
+
+        The order is the gesture, top to bottom, and nothing that is not part
+        of the gesture sits inside it:
+
+          1. the prompt, with Mark a region and Steps beside it (inside the
+             composer, between the field and the pace);
+          2. the pace — one control, three positions;
+          3. the one seat (Make It, or Prepare Exact Preview under the
+             reviewed positions);
+          4. the ONE blocker line and the bounded disclosure, directly under
+             the seat, with no section title;
+          5. Look;
+          6. then everything secondary: the consent chips and notices, the
+             run source, the reference descriptions, the starters.
+
+        `AgentRunIntakeRegion.test.tsx` pins this order on the DOM.
+      */}
       <GoalComposer
+        affordances={
+          oneIntake && (oneIntake.markRegion || oneIntake.openSteps) ? (
+            /*
+              Mark and Steps are affordances, not modes: pressing either opens
+              an existing reviewed surface (M2's region pause, M3's steps
+              route) and settles back here. Neither mints anything — the rung
+              they declare is minted by Make It, at the one site.
+            */
+            <div className="flex flex-wrap gap-2" data-agent-intake-affordances="true">
+              {oneIntake.markRegion ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="mark"
+                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.markRegion}
+                  type="button"
+                >
+                  {oneIntake.regionMarked
+                    ? AGENT_INTAKE_MARK_DONE_COPY
+                    : AGENT_INTAKE_MARK_COPY}
+                </button>
+              ) : null}
+              {oneIntake.openSteps ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="steps"
+                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.openSteps}
+                  type="button"
+                >
+                  {AGENT_INTAKE_STEPS_COPY}
+                </button>
+              ) : null}
+            </div>
+          ) : null
+        }
         canSubmit={
           rendererRecoveryRequired
             ? canPrepare
@@ -607,8 +664,8 @@ export function AgentRunIntakeRegion({
       />
       {/*
         R6-H item 3 — the standing reason for the lock, rendered ONCE for the
-        whole column. `goalLocked` makes the goal read-only and disables Plan
-        Mode, the run-source fieldset, the provider control, the brief strip
+        whole column. `goalLocked` makes the goal read-only and disables the
+        pace, the run-source fieldset, the provider control, the brief strip
         and every chip; until now not one of them said why. One sentence with
         one id, referenced by the controls, rather than a reason per control.
       */}
@@ -622,17 +679,11 @@ export function AgentRunIntakeRegion({
         </p>
       ) : null}
       {/*
-        ── OAS M4 (ADR 0088, root's decisions 7, 9 and 16) — the one intake ──
+        ── OAS M4 (ADR 0088, root's decisions 7, 9 and 16) — the one seat ──
 
-        Everything a person supplies beside the one prompt, then the one seat,
-        then what the run says about itself. The order is the gesture: choose a
-        pace (in the composer above, beside the prompt it changes), optionally
-        mark a region or open a step list, press the one action, read the
-        bounded disclosure.
-
-        Mark and Steps are affordances, not modes: pressing either opens an
-        existing reviewed surface and settles back here. Neither mints anything
-        — the rung they declare is minted by Make It, at the one site.
+        Under `task`, `marked-region`, `checked-local` and the Instant entry
+        the seat is Make It; under `each-mutation` the seat is the reviewed
+        tempo's own Prepare Exact Preview, rendered below, verbatim.
       */}
       {oneIntake ? (
         <div
@@ -694,6 +745,98 @@ export function AgentRunIntakeRegion({
           ) : null}
         </div>
       ) : null}
+      {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
+        <>
+          {/*
+            CR4 § 3.4 — the visible Prepare control is omitted inside an
+            admitted Instant child, and nothing it PROVES is: the coordinator
+            performs the same `prepareExactPreview` as an internal awaited step,
+            so capture, hash, preview manifest, document binding, parser clamps,
+            checkpoint epoch and commit witness are unchanged.
+          */}
+          {!rendererRecoveryRequired &&
+          !admittedInstantChild &&
+          !oneIntakeTaskSeat ? (
+            <button
+              aria-describedby={
+                !companionReady && activeRunSource === 'gemini'
+                  ? 'agent-run-connection-status'
+                  : prepareReason
+                    ? 'agent-run-prepare-reason'
+                    : undefined
+              }
+              className={
+                'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
+                (renderedPreview
+                  ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
+                  : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
+              }
+              data-agent-run-primary-action={
+                renderedPreview ? undefined : 'true'
+              }
+              disabled={!canPrepare}
+              onClick={prepareFromButton}
+              ref={focus.bind('prepareButton')}
+              type="button"
+            >
+              <Play aria-hidden="true" className="h-3.5 w-3.5" />
+              {stage === 'preparing-preview'
+                ? 'Preparing Exact Preview…'
+                : renderedPreview
+                  ? 'Refresh Exact Preview'
+                  : 'Prepare Exact Preview'}
+            </button>
+          ) : null}
+          <AgentRunPrepareGuidance
+            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
+            reason={prepareReason}
+            rendererRecoveryRequired={rendererRecoveryRequired}
+            teachingVisible={prepareTeachingVisible}
+          />
+        </>
+      ) : null}
+      {/*
+        OAS M4 / M6 — the one intake's SECOND half, directly under the seat:
+        the ONE blocker line, the bounded disclosure (Output / Model / Shares /
+        Limit), the status line, Stop, the terminal block and "What this
+        authorizes". No section title (finding 7): the word named a place.
+        It renders for every rung, which is the whole point.
+      */}
+      {oneIntake ? (
+        <div className="mt-2 grid gap-2" data-agent-one-intake-details="true">
+          <AutopilotPanel
+            admissionFailed={oneIntake.admissionFailed}
+            availability={oneIntake.availability}
+            onConfigureModel={
+              oneIntake.configureModel === undefined
+                ? undefined
+                : focusRunSourceSeat
+            }
+            onStartAnother={oneIntake.startAnother}
+            onStop={oneIntake.stop}
+            onViewOutput={oneIntake.viewOutput}
+            outputLine={oneIntake.outputLine}
+            run={oneIntake.run}
+            submitting={oneIntake.submitting}
+          />
+        </div>
+      ) : null}
+      {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
+        <>
+          {/*
+            CR6 §1.10 — after the seat and its disclosure and before the run
+            source, never between the goal and the primary action: the landed
+            first-screen guarantee keeps the goal and the current next action
+            together (`agent-run.browser.spec.ts`), and cr4 Half A's 245 px
+            posture control already proved what a tall control above the fold
+            costs. Absent — not disabled — for every seat but a PROVEN keyless
+            one, so a provider intake renders the tree it renders today.
+          */}
+          {lookAvailable && stage === 'idle' && !goalLocked && !controllerRef.current && goal.trim().length === 0 ? (
+            <AgentLookDoor documentOpen={lookDocumentOpen} />
+          ) : null}
+        </>
+      ) : null}
       <AgentBriefScopePill
         goalLocked={goalLocked}
         onDismissedFocus={() => {
@@ -748,64 +891,6 @@ export function AgentRunIntakeRegion({
               focus.afterFrame('startersSummary');
             }}
           />
-          {/*
-            CR4 § 3.4 — the visible Prepare control is omitted inside an
-            admitted Instant child, and nothing it PROVES is: the coordinator
-            performs the same `prepareExactPreview` as an internal awaited step,
-            so capture, hash, preview manifest, document binding, parser clamps,
-            checkpoint epoch and commit witness are unchanged.
-          */}
-          {!rendererRecoveryRequired &&
-          !admittedInstantChild &&
-          !oneIntakeTaskSeat ? (
-            <button
-              aria-describedby={
-                !companionReady && activeRunSource === 'gemini'
-                  ? 'agent-run-connection-status'
-                  : prepareReason
-                    ? 'agent-run-prepare-reason'
-                    : undefined
-              }
-              className={
-                'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
-                (renderedPreview
-                  ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
-                  : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
-              }
-              data-agent-run-primary-action={
-                renderedPreview ? undefined : 'true'
-              }
-              disabled={!canPrepare}
-              onClick={prepareFromButton}
-              ref={focus.bind('prepareButton')}
-              type="button"
-            >
-              <Play aria-hidden="true" className="h-3.5 w-3.5" />
-              {stage === 'preparing-preview'
-                ? 'Preparing Exact Preview…'
-                : renderedPreview
-                  ? 'Refresh Exact Preview'
-                  : 'Prepare Exact Preview'}
-            </button>
-          ) : null}
-          <AgentRunPrepareGuidance
-            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
-            reason={prepareReason}
-            rendererRecoveryRequired={rendererRecoveryRequired}
-            teachingVisible={prepareTeachingVisible}
-          />
-          {/*
-            CR6 §1.10 — immediately after the primary action and before the
-            run source, never between the goal and the primary action: the landed
-            first-screen guarantee keeps the goal and the current next action
-            together (`agent-run.browser.spec.ts`), and cr4 Half A's 245 px
-            posture control already proved what a tall control above the fold
-            costs. Absent — not disabled — for every seat but a PROVEN keyless
-            one, so a provider intake renders the tree it renders today.
-          */}
-          {lookAvailable && stage === 'idle' && !goalLocked && !controllerRef.current && goal.trim().length === 0 ? (
-            <AgentLookDoor documentOpen={lookDocumentOpen} />
-          ) : null}
           {/*
             OAS M4 (decision 7) — "Configure Model" focuses THIS control, on
             this surface, instead of flipping a posture and reopening the
@@ -889,66 +974,7 @@ export function AgentRunIntakeRegion({
         </>
       ) : null}
       {/*
-        OAS M4 — the one intake's SECOND half, below the primary action for
-        the same reason the brief strip below it is: mounted above the seat it
-        pushed "Prepare Exact Preview" past the fold at 390x720 and broke the
-        shipped first-screen guarantee that the goal and the current next
-        action stay together (`agent-run.browser.spec.ts`). It is what the run
-        says about itself — the bounded disclosure, the status line, Stop and
-        the terminal block — and that belongs after the action, not in front
-        of it. It renders for every rung, which is the whole point.
-      */}
-      {oneIntake ? (
-        <div className="mt-2 grid gap-2" data-agent-one-intake-details="true">
-          {oneIntake.markRegion || oneIntake.openSteps ? (
-            <div className="flex flex-wrap gap-2">
-              {oneIntake.markRegion ? (
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-                  data-agent-intake-affordance="mark"
-                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
-                  disabled={goalLocked}
-                  onClick={oneIntake.markRegion}
-                  type="button"
-                >
-                  {oneIntake.regionMarked
-                    ? AGENT_INTAKE_MARK_DONE_COPY
-                    : AGENT_INTAKE_MARK_COPY}
-                </button>
-              ) : null}
-              {oneIntake.openSteps ? (
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-                  data-agent-intake-affordance="steps"
-                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
-                  disabled={goalLocked}
-                  onClick={oneIntake.openSteps}
-                  type="button"
-                >
-                  {AGENT_INTAKE_STEPS_COPY}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        <AutopilotPanel
-          admissionFailed={oneIntake.admissionFailed}
-          availability={oneIntake.availability}
-          onConfigureModel={
-            oneIntake.configureModel === undefined
-              ? undefined
-              : focusRunSourceSeat
-          }
-          onStartAnother={oneIntake.startAnother}
-          onStop={oneIntake.stop}
-          onViewOutput={oneIntake.viewOutput}
-          outputLine={oneIntake.outputLine}
-          run={oneIntake.run}
-          submitting={oneIntake.submitting}
-        />
-        </div>
-      ) : null}
-      {/*
-        Below the primary action, with every other intake disclosure. Mounted
+        Below the seat, with every other secondary intake disclosure. Mounted
         above it, this strip pushed "Prepare Exact Preview" ~35 px past the
         fold at 390x720 and broke the shipped first-screen guarantee that the
         goal and the current next action stay together

@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ComponentType,
+  type ReactNode,
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -185,6 +186,13 @@ export interface GoalComposerProps {
    * decides it.
    */
   readonly paceLocked?: boolean;
+  /**
+   * OAS M6 (root's review, finding 2) — the two intake affordances, Mark a
+   * region and Steps, rendered between the prompt and the pace. They are the
+   * host's (only the one Agent Run intake has them); the composer owns where
+   * they sit, which is beside the prompt they refine, never at the bottom.
+   */
+  readonly affordances?: ReactNode;
 }
 
 interface GhostStoryboardMountProps {
@@ -481,6 +489,7 @@ export function GoalComposer({
   continuationSeed = null,
   continuationUnservedClauses = null,
   onDismissContinuationSeed,
+  affordances = null,
   onPaceChange,
   onSubmit,
   pace = AGENT_INTAKE_DEFAULT_PACE_V1,
@@ -760,6 +769,7 @@ export function GoalComposer({
           value={value}
         />
       </div>
+      {affordances}
       {/*
         One row, deliberately. The landed first-screen guarantee keeps the goal
         and the current next action together at 390x720

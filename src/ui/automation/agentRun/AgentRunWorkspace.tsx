@@ -481,7 +481,7 @@ import {
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunSettingsDisclosure } from '@/ui/automation/agentRun/run/AgentRunSettingsDisclosure';
-import { AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
+import { AgentRunReferenceDisclosures, AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
   agentPresetPlanActMatchesV1,
@@ -13146,31 +13146,10 @@ export function AgentRunWorkspace({
       onKeyUp={keyboard.onKeyUp}
     >
       <AgentRunWorkspaceHeader
-        capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
-        capabilityBrowserOpen={capabilityBrowserOpen}
         companionState={companionState}
-        draftRunSource={draftRunSource}
         localAiCompanionEnabled={localAiCompanionEnabled}
-        onExploreCapabilities={() => {
-          if (!providerSourceOffered) {
-            setStartersOpen(true);
-            focus.afterFrame({
-              preventScroll: true,
-              scrollIntoView: { block: 'nearest' },
-              target: 'startersSummary',
-            });
-            return;
-          }
-          setCapabilityBrowserOpen(true);
-        }}
-        onOpenOperationPolicy={() => setOperationPolicyOpen(true)}
-        operationPolicyOpen={operationPolicyOpen}
-        operationPolicySummary={operationPolicySummary}
-        operationPolicyUnreadable={operationPolicy.status === 'unreadable'}
         presentation={presentation}
-        providerSourceOffered={providerSourceOffered}
         providerTransportKind={providerTransportKind}
-        startersOpen={startersOpen}
       />
       {/*
         OAS M4 (ADR 0088, root's decision 7) — the steps surface, on the ONE
@@ -13620,6 +13599,36 @@ export function AgentRunWorkspace({
           </AgentFanMountProvider>
         </AgentRunCoreContext.Provider>
       ) : null}
+      {/*
+        OAS M6 (root's decision 18 review, finding 2) — the two reference
+        disclosures sit below the regions, beside Run Settings & Privacy, so
+        the prompt is the first thing on the screen. Reference, not intake:
+        nothing here changes what the next press does.
+      */}
+      <AgentRunReferenceDisclosures
+        capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
+        capabilityBrowserOpen={capabilityBrowserOpen}
+        draftRunSource={draftRunSource}
+        onExploreCapabilities={() => {
+          if (!providerSourceOffered) {
+            setStartersOpen(true);
+            focus.afterFrame({
+              preventScroll: true,
+              scrollIntoView: { block: 'nearest' },
+              target: 'startersSummary',
+            });
+            return;
+          }
+          setCapabilityBrowserOpen(true);
+        }}
+        onOpenOperationPolicy={() => setOperationPolicyOpen(true)}
+        operationPolicyOpen={operationPolicyOpen}
+        operationPolicySummary={operationPolicySummary}
+        operationPolicyUnreadable={operationPolicy.status === 'unreadable'}
+        presentation={presentation}
+        providerSourceOffered={providerSourceOffered}
+        startersOpen={startersOpen}
+      />
       <AgentRunSettingsRegion
         agentRunSettings={agentRunSettings}
         presentation={presentation}
