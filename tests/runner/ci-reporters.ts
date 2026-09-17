@@ -36,6 +36,19 @@
  * finished test (`:1228-1231`), which is the cheapest per-update main-thread
  * path vitest ships.
  *
+ * ── WHAT THE PIN ACHIEVED, AND WHAT STILL GUARDS THE JOB ────────────────────
+ *
+ * Measured on CI (2026-09-16): with this reporter pin, one coverage run passed
+ * and one failed; without it, two of two failed. The stall is on the main
+ * thread DURING the run — the coverage report itself took 2 s after the summary
+ * — so a cheaper per-update path reduces the odds of losing an acknowledgement
+ * but cannot remove them while the ceiling is a constant. The mitigation that
+ * makes the job honest is `scripts/ci-unit-gate.ts`, which CI runs as
+ * `test:coverage:ci`: it accepts a non-zero exit ONLY when vitest's JSON report
+ * shows every collected file passed, no coverage threshold was breached, and
+ * the single unhandled error is exactly the lost `onTaskUpdate` acknowledgement
+ * — and it says so with a `::warning::`. Anything else keeps the failure.
+ *
  * ── WHY 'github-actions' IS ADDED EXPLICITLY ────────────────────────────────
  *
  * vitest appends the GitHub annotations reporter only when the user set none:
