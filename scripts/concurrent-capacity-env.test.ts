@@ -85,10 +85,9 @@ describe('concurrent capacity harness env resolution', () => {
       ANON_KEY: 'a',
       SERVICE_ROLE_KEY: 'b',
     })).toThrow(/non-local host project\.supabase\.co/u);
-    // `::1` is listed in the harness allowlist but `new URL()` reports the
-    // bracketed form, so only the two names below actually pass today; this
-    // asserts the shipped behaviour rather than widening the refusal.
-    for (const hostname of ['127.0.0.1', 'localhost']) {
+    // `new URL()` reports the IPv6 loopback as the bracketed `[::1]`; the
+    // allowlist carries that spelling so an IPv6-only local stack is local too.
+    for (const hostname of ['127.0.0.1', 'localhost', '[::1]']) {
       expect(resolveCapacityEnv({
         SUPABASE_URL: `http://${hostname}:54321`,
         ANON_KEY: 'a',

@@ -12,7 +12,9 @@ import { pathToFileURL } from "node:url";
 
 import { createClient } from "@supabase/supabase-js";
 
-const LOCAL_HOSTNAMES = ["127.0.0.1", "localhost", "::1"];
+// `new URL()` reports an IPv6 literal with its brackets (`[::1]`), so the
+// bracketed spelling is the one a parsed URL actually presents.
+const LOCAL_HOSTNAMES = ["127.0.0.1", "localhost", "::1", "[::1]"];
 
 export const CAPACITY_SUCCESS_MESSAGE =
   "Concurrent capacity proof passed: 20 simultaneous claims, exactly 10 granted and 10 denied.";
