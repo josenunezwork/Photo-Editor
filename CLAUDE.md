@@ -70,23 +70,24 @@ contract that other tests read.
 ## Verify a completed slice
 
 Lanes run the fast tier above plus the focused suites their change touches. The integration
-owner runs the final gate once on the combined, frozen tree, after checking that no competing
+owner runs the landing gate once on the combined, frozen tree, after checking that no competing
 heavy jobs are running:
 
 ```bash
-npm run verify
-npx vitest run --no-file-parallelism
-npm run test:e2e
-npm run test:e2e:agent-run
+npm run gate
 ```
 
-`verify` runs type checks, lint and import checks, documentation and UI contracts,
-automation and hosted-readiness checks, then the production build. The unit and browser
-commands are separate; run the two browser suites sequentially. Complete coverage may
-satisfy the unit gate under [AGENTS.md](AGENTS.md); do not repeat an equivalent ordinary
-pass solely for acceptance. Confirm that `npm run dev` boots. Reproduce any failure
-alone and against the appropriate baseline before attributing it. See the
-[README verification table](README.md#useful-scripts) and the applicable playbook.
+`gate` (`scripts/gate.mjs`) runs, in order and stopping at the first red: `verify` (type
+checks, lint and import checks, documentation and UI contracts, automation and
+hosted-readiness checks, then the production build), `test:parallel` (the complete unit
+corpus on the qualified fresh-worker runner — the same files and the same case count as the
+serial command), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget. It
+prints each step's wall time and ends with `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`;
+the whole proof takes about twelve minutes on the Mac. Nothing is skipped or weakened: a test
+that passes serially and fails here is a finding to reproduce, not a reason to drop it
+([baseline playbook](docs/agents/verify-baseline.md)). Confirm that `npm run dev` boots.
+Reproduce any failure alone and against the appropriate baseline before attributing it. See
+the [README verification table](README.md#useful-scripts) and the applicable playbook.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).
 

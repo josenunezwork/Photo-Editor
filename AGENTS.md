@@ -500,12 +500,13 @@ evidence about files you did not touch — that is what the landing gate is for.
 **Before landing — once, on the combined and frozen tree:**
 ```
 npm install
-npm run verify                          # type, lint, docs, UI, automation, hosted, and build gates
-npx vitest run --no-file-parallelism    # the complete unit corpus (or a complete `test:coverage`)
-npm run test:e2e                        # then the two browser suites, sequentially
-npm run test:e2e:agent-run
+npm run gate                            # verify, test:parallel (the complete unit corpus), test:e2e,
+                                        # test:e2e:agent-run, ui:census, bundle budget — in order,
+                                        # first red stops it; per-step times and GATE_RESULT=GREEN|RED:<step>
 npm run dev                             # app boots at the printed localhost URL
 ```
+`gate` is the only landing gate (owner decision, 2026-09-17: the fast version, about twelve
+minutes). It runs everything the serial gate ran; nothing is skipped or weakened.
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
 `npm run lint` proves it is written the way the rest of the repo is written. Both must be clean.
 Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the current
@@ -546,10 +547,10 @@ npm run hosted:test:db    # pinned supabase CLI (2.109.1); needs a running local
 ## Session hygiene (binding for every coding agent — Codex, Claude, or other)
 - **Never end a session with `main` red.** `npm run verify:quick` must be green before you
   stop — typecheck, lint, and the unit tests Vitest attributes to your uncommitted changes. The
-  complete unit corpus (`npx vitest run --no-file-parallelism`, or an equivalent complete
-  `npm run test:coverage` / qualified `npm run test:parallel -- --coverage`) and the browser
-  suites run **once, at the landing gate**, on the combined frozen tree — not per session and
-  not per lane (owner decision, 2026-09-05; see "Verification" above). Run the full corpus
+  complete unit corpus (`npm run test:parallel`, or an equivalent complete
+  `npm run test:coverage` / `npm run test:parallel -- --coverage`) and the browser
+  suites run **once, at the landing gate** (`npm run gate`), on the combined frozen tree — not
+  per session and not per lane (owner decision, 2026-09-05; see "Verification" above). Run the full corpus
   earlier only when your change touches shared state, a test runner, a store, or a contract
   that other tests read. If you cannot get green, say so explicitly in your final message —
   do not leave it silently broken.

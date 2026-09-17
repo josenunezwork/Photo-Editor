@@ -48,6 +48,11 @@ the mechanism directly (an open dialog, a disabled control):
 - **Too-short async timeouts under contention** — the project raises testing-library's
   `asyncUtilTimeout` in `src/test/setup.ts`; don't reintroduce per-test 1 s waits.
 
+The landing gate (`npm run gate`) runs the corpus on the parallel runner; a test that passes
+serially and fails there is a finding about the test or about shared state, never a skip. The
+serial command `npx vitest run --no-file-parallelism` stays available for exactly this: reproducing
+an order-dependent failure with one file at a time, then the seeded shuffle below.
+
 **Repro tool:** a seeded shuffle turns a rotating flake into a per-seed deterministic battery:
 
 ```
