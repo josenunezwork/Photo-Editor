@@ -14,6 +14,7 @@ import {
 } from './agentAutopilotLimits';
 import { AGENT_AUTHORITY_PROFILES } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import { LOCAL_SPATIAL_TREATMENTS } from '@/lib/automation/spatial/localSpatialGoalPreflight';
+import { LOCAL_REGION_CLEANUP_MAX_REGIONS } from '@/lib/automation/spatial/localRegionCountBound';
 import { SPATIAL_MASK_MAX_COVERAGE } from '@/lib/automation/spatial/spatialMaskStore';
 import { SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS } from '@/lib/automation/spatial/regionalBlurSourceBound';
 
@@ -46,6 +47,7 @@ describe('ADR 0088 per-rung ceilings', () => {
     const region = AGENT_AUTOPILOT_PROOF_RULE_CEILINGS_V1['marked-region'];
     if (region.rule !== 'marked-region') throw new Error('unreachable');
     expect(region.treatments).toBe(LOCAL_SPATIAL_TREATMENTS);
+    expect(region.maxRegions).toBe(LOCAL_REGION_CLEANUP_MAX_REGIONS);
     expect(region.maxCoverage).toBe(SPATIAL_MASK_MAX_COVERAGE);
     expect(region.maxRegionalBlurSourcePixels).toBe(SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS);
   });
@@ -58,9 +60,9 @@ describe('ADR 0088 per-rung ceilings', () => {
   it('states no ceiling as a literal of its own, in code but not in prose', () => {
     const source = readFileSync(join(process.cwd(), 'src', 'lib', 'automation', 'agent', 'run', 'agentAutopilotProofRuleCeilings.ts'), 'utf8');
     // A digit that does not continue an identifier (`…_V1`) is a literal. The
-    // prose explains the ≤ 8 rectangle bound and is exempt by design; the code
-    // half must carry every ceiling by import, so it holds no literal at all.
+    // code half must carry every ceiling by import — the rectangle count
+    // included, now that it has a `lib/` home — so it holds no literal at all.
     expect(codeOnly(source)).not.toMatch(/(?<![A-Za-z0-9_$])\d/u);
-    expect(source).toMatch(/≤ 8/u);
+    expect(source).not.toMatch(/LOCAL_REGION_CLEANUP_MAX_REGIONS` in the region UI model/u);
   });
 });
