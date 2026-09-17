@@ -269,9 +269,11 @@ describe('AgentWorkspaceShell Autopilot return', () => {
     cleanup();
     useAgentWorkspaceStore.setState({ open: true, surface: 'legacy', agentRunPosture: 'autopilot' });
     renderShell();
+    // OAS M4: the ledger is a run's receipt and every run has one, so the
+    // drawer's toggle no longer withdraws with the reviewed surface.
     expect(headerControls()).toEqual([
       CREATIVE_PARTNER_HOST_COPY.openPilot, AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace,
-      'Close the Agent workspace',
+      'Ledger', 'Close the Agent workspace',
     ]);
   });
 });

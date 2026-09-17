@@ -530,11 +530,7 @@ describe('the one intake seat dispatches by the derived rung', () => {
     return seats[0]!;
   };
 
-  it.each([
-    ['task', 'dont-stop'],
-    ['marked-region', 'dont-stop'],
-    ['checked-local', 'dont-stop'],
-  ] as const)(
+  it.each(['task', 'marked-region', 'checked-local'] as const)(
     'mints through the one site under %s: the seat is Make It',
     (proofRule) => {
       const makeIt = vi.fn();

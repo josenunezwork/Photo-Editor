@@ -637,7 +637,14 @@ export function AgentWorkspaceShell({
             disabled={liveRunGuard} onClick={() => {
               if (!useAgentWorkspaceStore.getState().liveRunGuard) openAgentWorkspace();
             }}>{AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace}</button>}
-          {agentRunPosture === 'reviewed' ? ledgerToggle : null}
+          {/*
+            OAS M4 (ADR 0088, decision 4 of the milestone): the ledger is the
+            RECEIPT for a run, and every run has one. It was withdrawn under
+            the one-prompt posture because that posture replaced the reviewed
+            workspace whole; now there is one surface, so the drawer and its
+            toggle stand for every rung.
+          */}
+          {ledgerToggle}
           <Tooltip content="Close the Agent workspace" side="bottom">
             <IconButton
               label="Close the Agent workspace"
@@ -680,7 +687,7 @@ export function AgentWorkspaceShell({
     <section
       aria-label="Run ledger"
       className={
-        peekActive || manualPresentation || surface === 'ask' || agentRunPosture === 'autopilot'
+        peekActive || manualPresentation || surface === 'ask'
           ? 'hidden'
           : presentation === 'sheet'
             ? 'shrink-0 border-t border-strong bg-panel'
