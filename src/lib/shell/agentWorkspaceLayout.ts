@@ -158,8 +158,6 @@ interface AgentWorkspaceLayoutState {
   open: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
-  /** Presentation preference only; Agent Run decides whether a live task may change it. */
-  agentRunPosture: 'reviewed' | 'autopilot';
   /** Restores the manual dock without unmounting the live Ask assignment. */
   editorPanelsVisible: boolean;
   /** Persisted column width in CSS px, always within the clamp. */
@@ -222,7 +220,6 @@ interface AgentWorkspaceLayoutState {
 
 interface AgentWorkspaceLayoutActions {
   openWorkspace: () => void;
-  setAgentRunPosture: (posture: 'reviewed' | 'autopilot') => void;
   closeWorkspace: () => void;
   setSurface: (surface: 'legacy' | 'ask') => void;
   showEditorPanels: () => void;
@@ -250,7 +247,6 @@ function effectiveLiveRunGuard(
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
   surface: 'legacy',
-  agentRunPosture: 'reviewed',
   editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
   ledgerOpen: loadAgentWorkspaceLedgerOpen(),
@@ -265,7 +261,6 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   openWorkspace: () =>
     set((state) => ({ open: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   closeWorkspace: () => set({ open: false, editorPanelsVisible: false }),
-  setAgentRunPosture: (agentRunPosture) => set({ agentRunPosture }),
   setSurface: (surface) => set((state) => ({ surface, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   showEditorPanels: () => set((state) => state.open && state.surface === 'ask' ? { editorPanelsVisible: true } : {}),
   returnToWorkspace: () => set((state) => ({ editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
@@ -342,22 +337,26 @@ export function acquireAgentAutopilotPreparationV1(): () => void {
  * `setExperienceMode`, no `togglePanels`, no `setAllPanelsCollapsed`, no toast
  * announcing a mode the person did not ask for. Closing the workspace hands the
  * right column straight back to whatever dock was already there.
+ *
+ * ── OAS M4 (ADR 0088, decision 5 of the milestone) — THE ONE DOOR ────────────
+ *
+ * There were two: this one, which reset `agentRunPosture` to `'reviewed'`, and
+ * `openAutopilotWorkspace()`, which set it to `'autopilot'`. The posture chose
+ * between two whole surfaces, so which door a person used decided what they
+ * could do — and "Focus Automation Panel" silently took one of them away by
+ * calling this function. There is one surface now, so there is one door, and
+ * it grants, starts and stops nothing (ADR 0088 invariant 5: the door reuses
+ * `editor.window.agent-run`; no command id is added or removed).
+ *
+ * It answers whether the workspace is now open: `false` only when a live Ask
+ * assignment refused to navigate. Every existing caller ignores the value and
+ * behaves exactly as before; Ask's own door reads it, because it is the one
+ * caller that has a refusal sentence to show.
  */
-export function openAgentWorkspace(): void {
-  const state = useAgentWorkspaceStore.getState();
-  if (state.surface === 'ask' && state.askLegacyNavigation && !state.askLegacyNavigation()) return;
-  const next = useAgentWorkspaceStore.getState();
-  next.setAgentRunPosture('reviewed');
-  if (next.surface !== 'legacy') next.setSurface('legacy');
-  next.openWorkspace();
-}
-
-/** Routes from Ask to the dedicated Autopilot composer; it grants no task. */
-export function openAutopilotWorkspace(): boolean {
+export function openAgentWorkspace(): boolean {
   const state = useAgentWorkspaceStore.getState();
   if (state.surface === 'ask' && state.askLegacyNavigation && !state.askLegacyNavigation()) return false;
   const next = useAgentWorkspaceStore.getState();
-  next.setAgentRunPosture('autopilot');
   if (next.surface !== 'legacy') next.setSurface('legacy');
   next.openWorkspace();
   return true;

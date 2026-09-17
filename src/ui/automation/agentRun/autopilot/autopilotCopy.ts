@@ -45,8 +45,6 @@ export const AUTOPILOT_COPY = Object.freeze({
   promptLabel: 'What should I make?',
   promptPlaceholder: 'Describe the result you want…',
   makeIt: 'Make It',
-  openWorkspace: 'End Ask & Open Autopilot',
-  askExitUnavailable: 'Finish or stop the current Ask run before opening Autopilot.',
   stop: 'Stop',
   details: 'What this authorizes',
   detailsSummary: 'One task, a protected source, and an editable result.',

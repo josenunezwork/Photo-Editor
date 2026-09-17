@@ -206,14 +206,37 @@ describe('opening the agent workspace', () => {
     const exit = vi.fn(() => false);
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true, askLegacyNavigation: exit });
     const focus = useAgentWorkspaceStore.getState().focusRequest;
-    openAgentWorkspace();
+    // OAS M4 — the one door answers whether it opened, so Ask's own exit can
+    // say why it did not. Every other caller ignores the value.
+    expect(openAgentWorkspace()).toBe(false);
     expect(exit).toHaveBeenCalledOnce();
     expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
     expect(useAgentWorkspaceStore.getState().focusRequest).toBe(focus);
     exit.mockReturnValue(true);
-    openAgentWorkspace();
+    expect(openAgentWorkspace()).toBe(true);
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
     expect(useAgentWorkspaceStore.getState().open).toBe(true);
+  });
+
+  it('has one door, and no posture behind it', () => {
+    /*
+     * OAS M4 (ADR 0088, decision 5 of the milestone). There were two doors —
+     * this one, which reset `agentRunPosture` to `'reviewed'`, and
+     * `openAutopilotWorkspace()`, which set it to `'autopilot'` — and the
+     * posture chose between two whole surfaces, so WHICH DOOR a person used
+     * decided what they could do. "Focus Automation Panel" silently took one
+     * of them away by calling this function, without saying so.
+     *
+     * The field is gone from the store, so this asserts its absence as a
+     * property of the state rather than of any one caller's discipline.
+     */
+    openAgentWorkspace();
+    const state = useAgentWorkspaceStore.getState();
+    const keys = Object.keys(state as object);
+    expect(keys).not.toContain('agentRunPosture');
+    expect(keys).not.toContain('setAgentRunPosture');
+    expect(state.open).toBe(true);
+    expect(state.surface).toBe('legacy');
   });
 
   it('closes back to whatever dock was already there', () => {
