@@ -51,6 +51,21 @@ test inventory.
   target or source and approves the exact preview.
 - **Manual-only / human-gesture-required:** a person performs the picker, save/download, or
   editability-changing action. An agent may explain the handoff but cannot perform it.
+- **One intake, four consent rungs** ([ADR 0088](adr/0088-one-agent-surface.md)): every Agent Run
+  is minted from the same goal field under a declared **proof rule**, read from what sits beside
+  the goal. `task` — **Make It** with the pace at **Don't stop** — is the
+  [ADR 0087](adr/0087-agent-autopilot-task.md) task grant over a new editable copy (24 turns, 2
+  provider requests per turn, 8 mutation attempts, 12 observations, 6 minutes; a per-call
+  exact-call proof). `each-mutation` — the pace at **Review each edit** — is the `interactive-s`
+  reviewed run on the open document, exact preview and approval per edit. `marked-region` —
+  **Mark a region** — admits at most eight rectangles and 50% coverage under a one-use mask
+  capability and a byte-exact outside-the-mask check. `checked-local` — **Steps** — runs the
+  Procedure V3 grammar under the `procedure-m` profile (16 mutations, spans of at most four)
+  under a one-use activation minted by an exact local preview. A rung narrows the grant and never
+  widens it; the model cannot reach `marked-region` or `checked-local`, and its exact-call proof
+  is refused under every rung but `task`. A run **pauses in place** for a region or a step list;
+  the pause spends no turn, request, observation, or mutation attempt. Reversal — checkpoints,
+  whole-run rollback, newest-first **Keep** / **Undo** — renders on every run.
 
 These are authority boundaries, not a Photoshop compatibility ranking.
 
@@ -459,14 +474,16 @@ History never uploads, records milliseconds—not cost/price—and cannot affect
 
 **Status:** shipped
 
-**What works:** The **Reviewed Procedure** tab imports literal `agent-procedure-v1` and
-`agent-procedure-v2` JSON. Version dispatch never upgrades or cross-binds formats and permits at
+**What works:** The steps pause of the Agent Run intake, opened by **Steps**, imports literal
+`agent-procedure-v1` and `agent-procedure-v2` JSON. Version dispatch never upgrades or cross-binds formats and permits at
 most four mutations. V1 freshly rebinds the active layer. V2 initially admits local status, bounded
 image inspection, and symbolic-role layer properties; a person assigns every role a distinct,
 compatible, unlocked, opaque `candidate-N`, confirms bindings, reviews an exact preview, and
 acknowledges the boundary.
 
-**Boundary:** Gemini and procedure execution are mutually exclusive. V1 is governed by
+**Boundary:** An admitted procedure declares the `checked-local` proof rule; the model's exact-call
+proof is refused under it, and one execution lease serialises a procedure with any other run. V1 is
+governed by
 [ADR 0005](adr/0005-reviewed-agent-procedures.md); V2 by
 [ADR 0006](adr/0006-reviewed-procedure-v2-symbolic-authority.md).
 
@@ -802,8 +819,10 @@ approval before any queued execution.
 
 **Status:** shipped
 
-**What works:** **Mark Regions Locally** starts before provider planning or from a strict regional
-**Choose a Regional Treatment** gap. One selected target is materialized locally; a person may draw
+**What works:** **Mark Regions Locally** starts from the AI Treatment first screen or from a strict
+regional **Choose a Regional Treatment** gap; inside Agent Run the same lane opens as the region
+pause — from **Mark a region** at the intake, or in place when a run's goal is spatial — and the
+run's identity, counters, and grant survive it ([ADR 0088](adr/0088-one-agent-surface.md)). One selected target is materialized locally; a person may draw
 up to eight rectangles with 50% combined coverage, producing a canonical full-resolution alpha8
 mask, then choose **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**. Coordinates must be
 valid and committed before preview; editing them revokes stale results.
@@ -1431,3 +1450,9 @@ and canary evidence remain the only execution authority.
   flattened-export claim · PSD styles export as editable effects, but only from raster layers · See
   [PSD Layer Effects Export](#psd-layer-effects-export) and
   [PSD Layer Effects Import](#psd-layer-effects-import).
+- 2026-09-16 · Reviewed Procedure was described as a tab and Local Region Treatment as a handoff
+  taken before provider planning, and the matrix never carried the Autopilot task grant · one Agent
+  Run intake mints every run under a declared proof rule, and a run pauses in place for a region or
+  a step list · See [How To Read Agent Run Availability And Authority](#how-to-read-agent-run-availability-and-authority),
+  [Reviewed Procedure](#reviewed-procedure), [Local Region Treatment](#local-region-treatment), and
+  [ADR 0088](adr/0088-one-agent-surface.md).
