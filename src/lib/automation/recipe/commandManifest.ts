@@ -279,7 +279,7 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     transports: ALL_TRANSPORTS,
   },
   // Durable local Library project group. Before the manifest existed these were
-  // wired into the window API only (a standing TODO in AutomationBridge.tsx), so
+  // wired into the window API only (nothing in the manifest named them), so
   // they were unreachable over DOM events and the visible Agent Command inbox and
   // invisible to the capability registry. They are ordinary serializable
   // read/metadata operations over IndexedDB with no transient-user-activation
