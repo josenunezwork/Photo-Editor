@@ -706,7 +706,7 @@ profile's meters:
 | Profile | Detail, as rendered |
 | --- | --- |
 | **Interactive S** | Standard run: "Standard run · 20 turns, 4 edits, 12 views · review after every edit". An approved plan instead shows "Current approved plan" with that plan's displayed turn, edit, and view allowance and "listed steps only". |
-| **Procedure M** | "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits" |
+| **Procedure M** | "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits" — declared by opening a step list with **Steps**, never chosen here |
 | **Project L** | "Durable Batch Treatment · route to Jobs · no interactive mutation" |
 
 Everything in this chapter's Ask/Watch/Decide flow is **Interactive S**. Under **Project L**, the

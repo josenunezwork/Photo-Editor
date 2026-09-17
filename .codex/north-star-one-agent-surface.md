@@ -309,3 +309,20 @@ glossary (new rows: Make It, Pace, Mark, Steps, Keep / Undo, pause, grant, proof
 PLAN and the spec index describe one surface with four rungs; the sweep's survivors are the
 trust-dial, run-source and delegation senses of "posture". Root widened one sentence at merge (the
 provider sources belong to the task, marked-region and reviewed-run rungs).
+
+**M4c — landed 2026-09-16 at `51671d3a`** (audit: accept-with-notes). Ruling 5b: all four reviewed
+spatial sites open M2's pause through one opener (`openRegionPauseForCurrentDocument(host)`, host
+`'pre-run' | 'run'`) and return the pause outcome; a retained `select_rect` proposal rides in as
+display-only advice; the Continue introduction, the capture controls, their handoff and six strings
+are gone; the reviewed run stays paused after the pause settles and the person's own Review &
+Continue / Stop decides (root accepts). Ruling 5c: the Procedure tab, `selectWorkspaceTab`,
+`AgentWorkspaceMode`, the mount and the mode-tab primitives are gone; the radio offers Interactive S
+and Project L; Review Saved Skill, the trust dial's setup and the skill library open the intake's
+Steps host, which stays mounted hidden + inert because the admission shell's handoff receiver
+claims synchronously at dispatch (the contract the tab mount carried). The marker: Make It carries
+`data-agent-run-primary-action` only while no preview is rendered, mirrored from the stream
+region's condition; seven cases count one marker per state. Ten further tab hunks in five specs
+re-pathed; two perturbations (a tab switch away and back) no longer exist and were dropped with
+their reason. Census lowered (lowContrast on 31 surfaces; phone inspector clipped 9→7). Bundle at
+merge: Agent Run on-demand 629.39 / 642 with the satellite lines. Still recorded, not scheduled: the
+two real-run counter cases are now in `autopilot-pauses.agent-run.browser.spec.ts` (PAUSES).

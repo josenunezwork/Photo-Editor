@@ -19,7 +19,7 @@ ADR 0005–0007), Agent Run's Ask / Watch / Decide (a planner proposes bounded o
 consent; ADR 0004, 0024, 0026, 0028, 0034, 0062, 0075), and Autopilot (one prompt to an editable
 copy under a memory-only task grant; ADR 0087). Read from the code rather than the manuals, the
 rungs are not four places: Reviewed Procedures is a tab panel inside the Agent Run workspace
-(`agentRun/reviewed/ReviewedProcedureWorkspaceMount.tsx`, gated on `workspaceMode === 'procedure'`),
+(then `agentRun/reviewed/ReviewedProcedureWorkspaceMount.tsx`, gated on `workspaceMode === 'procedure'`; removed by M4c — the shell's one host is `agentRun/autopilot/steps/StepsPauseWorkspace.tsx`),
 Autopilot is a two-value posture (`agentRunPosture: 'reviewed' | 'autopilot'` in
 `src/lib/shell/agentWorkspaceLayout.ts`) rendered by one ternary in the same workspace, and Local
 Region Cleanup is a full-screen early return inside AI Treatment's workspace with no route,

@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### One Agent Surface — M4c (2026-09-16)
+
+- A reviewed run that meets a region goal now pauses for the region in place — mark it, treat it, and return to the same run — instead of stopping at a "Continue in Local Region Review" handoff that left the run for a separate workspace. A provider's suggested rectangle rides into that pause as display-only advice.
+- The Reviewed Procedure tab and the Procedure M profile choice are gone: a step list is opened from the prompt with Steps, and Review Saved Skill, the trust dial's procedure setup and the capability browser's skill library all open it there. Interactive S and Project L remain the profiles you can pick.
+- Exactly one control is the primary action at every stage of a run: Make It hands the role to the run's own control once a preview is on screen, as Prepare Exact Preview always did.
+
 ### Carry-forwards and the pause receipts (2026-09-16)
 
 - The Linux browser canaries no longer fail at the layered-sample open: `openLayeredSample` waits under a named 60 s ceiling sized for the runner's two-core SwiftShader WebGL2 with its assertions unchanged, the inline-text canary uses the portable select-all chord, and `docs/agents/e2e-discipline.md` records the runner's capabilities and the `ControlOrMeta` rule.
@@ -43,7 +49,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### One Agent Surface — M3 (2026-09-16)
 
 - A procedure can now be opened beside the Autopilot prompt: pasting or loading a step list runs the same local admission and review it always did, and the run pauses on its steps instead of asking a model.
-- A run pauses for role binding and milestone approval in place, inside the run that needs them, rather than in a separate Reviewed Procedure tab; the tab keeps working unchanged until it is removed.
+- A run pauses for role binding and milestone approval in place, inside the run that needs them, rather than in a separate Reviewed Procedure tab; the tab was removed later the same day.
 - Every run's settlement offers Save This Run as a Procedure, including the one-prompt run, which previously left nothing the person could keep.
 - A paused run's steps cannot be finished by hand: the run records a created outcome only when the reviewed-procedure runner itself reports a complete, accepted local result, and the pause otherwise leaves the run where it was.
 
