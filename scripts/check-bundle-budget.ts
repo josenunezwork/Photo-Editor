@@ -1557,19 +1557,27 @@ export interface AgentSatelliteAttribution {
 }
 
 /**
- * Attributes each Agent root's chunk gzip bytes to the satellites by source
- * prefix. A chunk's gzip bytes are split pro rata over its sourcemap `sources`
- * (a chunk with ten sources, two under `regions/`, charges a fifth of its
- * bytes there): the sourcemap names the sources but not their compressed
- * size, so this is the attribution the report can make without a second
- * build. A chunk without a sourcemap contributes nothing and is not an error
- * here — the shape guards already fail on a missing map.
+ * Attributes each on-demand root's chunk gzip bytes — the Agent roots first,
+ * then the reviewed non-Agent roots — to the satellites by source prefix. The
+ * non-Agent roots matter because a satellite's files can be pinned there:
+ * `regions/` lives in the `project-automation-lazy` and `segmentation-lazy` roots, so
+ * an Agent-only walk reads it as 0.00. A chunk's gzip bytes are split pro rata
+ * over its sourcemap `sources` (a chunk with ten sources, two under
+ * `regions/`, charges a fifth of its bytes there): the sourcemap names the
+ * sources but not their compressed size, so this is the attribution the
+ * report can make without a second build. A chunk without a sourcemap
+ * contributes nothing and is not an error here — the shape guards already
+ * fail on a missing map.
  */
 export function summarizeAgentSatelliteAttribution(
-  report: Pick<BundleReport, 'onDemandChunkGzipBytes' | 'allChunkSources'>,
+  report: Pick<BundleReport, 'onDemandChunkGzipBytes' | 'allChunkSources'>
+    & Partial<Pick<BundleReport, 'nonAgentOnDemandChunkGzipBytes'>>,
   prefixes: readonly string[] = AGENT_SATELLITE_SOURCE_PREFIXES,
 ): AgentSatelliteAttribution[] {
-  return Object.entries(report.onDemandChunkGzipBytes).map(([root, chunks]) => {
+  return [
+    ...Object.entries(report.onDemandChunkGzipBytes),
+    ...Object.entries(report.nonAgentOnDemandChunkGzipBytes ?? {}),
+  ].map(([root, chunks]) => {
     const gzipBytesByPrefix = Object.fromEntries(prefixes.map((prefix) => [prefix, 0]));
     for (const [name, bytes] of Object.entries(chunks)) {
       const sources = report.allChunkSources?.[`${root}/${name}`];
@@ -1584,7 +1592,7 @@ export function summarizeAgentSatelliteAttribution(
   });
 }
 
-/** One sub-line per Agent root that holds satellite bytes; the report prints them under the budget line. */
+/** One sub-line per on-demand root that holds satellite bytes; the report prints them under the budget line. */
 export function formatAgentSatelliteLines(attributions: readonly AgentSatelliteAttribution[]): string[] {
   const shortName = (prefix: string): string => prefix.replace(/^src\/ui\/automation\/agentRun\//u, '');
   return attributions

@@ -285,6 +285,38 @@ describe('summarizeAgentSatelliteAttribution', () => {
     ]);
   });
 
+  it('attributes satellite bytes pinned under a non-Agent root, after the Agent roots', () => {
+    const report = cleanReport({
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'a-abc.js': 400 } },
+      nonAgentOnDemandChunkGzipBytes: {
+        // Half under regions/: 200.
+        'project-automation-lazy': { 'regionPause-mno.js': 400 },
+        // Every source under regions/: all 120.
+        'segmentation-lazy': { 'segmentation-pqr.js': 120 },
+        'editor-chrome-lazy': { 'chrome-stu.js': 900 },
+      },
+      allChunkSources: {
+        'agent-lazy/a-abc.js': ['src/ui/automation/agentRun/AgentRunWorkspace.tsx'],
+        'project-automation-lazy/regionPause-mno.js': [
+          `${regions}LocalRegionCleanupWorkspace.tsx`,
+          'src/lib/automation/project/projectIntentPlan.ts',
+        ],
+        'segmentation-lazy/segmentation-pqr.js': [`${regions}localSegmentationPanel.tsx`],
+        'editor-chrome-lazy/chrome-stu.js': ['src/ui/layout/EditorChrome.tsx'],
+      },
+    });
+    expect(summarizeAgentSatelliteAttribution(report)).toEqual([
+      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+      { root: 'project-automation-lazy', gzipBytesByPrefix: { [regions]: 200, [steps]: 0 } },
+      { root: 'segmentation-lazy', gzipBytesByPrefix: { [regions]: 120, [steps]: 0 } },
+      { root: 'editor-chrome-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+    ]);
+    expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([
+      '  project-automation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.20 kB, autopilot/steps/ 0.00 kB',
+      '  segmentation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.12 kB, autopilot/steps/ 0.00 kB',
+    ]);
+  });
+
   it('prints no satellite line for a root that holds no satellite bytes', () => {
     const report = cleanReport({
       onDemandChunkGzipBytes: { 'agent-lazy': { 'a-abc.js': 400 } },
