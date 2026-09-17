@@ -1120,7 +1120,6 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
               Add files…
             </DisabledProjectAction> : <button
-              aria-label="Add files"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
               data-project-ingest-add-files="true"
               onClick={() => void handleAddFiles()}
@@ -1139,7 +1138,6 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
               Add folder…
             </DisabledProjectAction> : <button
-              aria-label="Add folder"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
               data-project-ingest-add-folder="true"
               onClick={() => void handleAddFolder()}
