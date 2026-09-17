@@ -1,6 +1,10 @@
 /**
  * The UI census: a five-viewport headless tour of the whole product, compared against a
- * committed per-platform baseline.
+ * committed per-platform baseline. The five contexts are toured two at a time (FAST, 2026-09-17):
+ * each context is its own browser context with its own storage and page, sharing only the Vite
+ * server, so the counters do not depend on the order or the company in which contexts run — the
+ * committed baseline was produced serially and passes unchanged under the pair. `--concurrency 1`
+ * restores the serial tour when a difference needs to be attributed.
  *
  * WHY THIS EXISTS. Geometry is only true in a real browser at a real viewport, and neither browser
  * suite measures it: `docs/agents/ui-census.md` § "Why it exists" has the two regressions that
@@ -108,6 +112,7 @@ function parseArgs(argv) {
     update: false,
     out: '.artifacts/ui-census',
     contexts: Object.keys(CONTEXTS),
+    concurrency: 2,
     shots: 'all',
     fromReport: null,
     outBaseline: null,
@@ -127,6 +132,7 @@ function parseArgs(argv) {
       case '--out': options.out = value(); break;
       case '--contexts': options.contexts = value().split(',').map((name) => name.trim()).filter(Boolean); break;
       case '--shots': options.shots = value(); break;
+      case '--concurrency': options.concurrency = Number(value()); break;
       case '--from-report': options.fromReport = value(); break;
       case '--out-baseline': options.outBaseline = value(); break;
       case '--help': options.help = true; break;
@@ -135,6 +141,9 @@ function parseArgs(argv) {
   }
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65_535) {
     throw new Error('--port must be an integer between 1024 and 65535.');
+  }
+  if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > Object.keys(CONTEXTS).length) {
+    throw new Error(`--concurrency must be an integer between 1 and ${Object.keys(CONTEXTS).length.toString()}.`);
   }
   if (!['all', 'key', 'none'].includes(options.shots)) {
     throw new Error('--shots must be all, key, or none.');
@@ -157,6 +166,8 @@ const HELP = `ui-census — the five-viewport UI regression census.
   --out <dir>        Report and screenshot directory (default .artifacts/ui-census).
   --contexts <csv>   Subset of ${Object.keys(CONTEXTS).join(',')}.
   --shots <mode>     all (default) | key (one per context) | none.
+  --concurrency <n>  Tour this many contexts at once (default 2; 1 is the serial tour, for
+                     attributing a counter that differs between the two).
   --from-report <p>  With --update: build the baseline from an existing report.json (e.g. CI's
                      browser-canary-diagnostics/ui-census/report.json) WITHOUT touring. The
                      platform and commit come from the report. Refused when the target is this
@@ -1208,18 +1219,32 @@ async function main() {
     server = await startDevServer(options.port);
     baseUrl = server.url;
   }
-  console.log(`UI census: touring ${baseUrl} — ${options.contexts.join(', ')}.`);
+  console.log(`UI census: touring ${baseUrl} — ${options.contexts.join(', ')} (${options.concurrency.toString()} at a time).`);
 
   const report = { base: baseUrl, at: new Date().toISOString(), commit, platform: process.platform, contexts: {} };
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const key of options.contexts) {
-      await runContext(browser, key, { baseUrl, outDir, shots: options.shots }, report);
-    }
+    // A small pool: each tour pulls the next context off the shared queue, so two contexts
+    // are in flight at once and a fast one is not held to a slow one's pace. `allSettled` lets
+    // every tour finish before the browser closes; the first failure is then rethrown.
+    const queue = [...options.contexts];
+    const tour = async () => {
+      for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
+        await runContext(browser, key, { baseUrl, outDir, shots: options.shots }, report);
+      }
+    };
+    const outcomes = await Promise.allSettled(Array.from({ length: Math.min(options.concurrency, queue.length) }, tour));
+    const failure = outcomes.find((outcome) => outcome.status === 'rejected');
+    if (failure) throw failure.reason;
   } finally {
     await browser.close();
     stopServer();
   }
+  // Completion order is the pool's; the report and any baseline written from it keep the
+  // declared context order so a rewritten baseline diffs cleanly against the committed one.
+  report.contexts = Object.fromEntries(
+    options.contexts.filter((key) => key in report.contexts).map((key) => [key, report.contexts[key]]),
+  );
 
   const reportPath = resolve(outDir, 'report.json');
   writeFileSync(reportPath, JSON.stringify(report, null, 2));
