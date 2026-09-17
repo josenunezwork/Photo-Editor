@@ -85,6 +85,10 @@ The root Playwright configs and their project names below are the supported rout
 **A spec filename that matches no `testMatch` regex silently never runs.** There is no warning,
 no "0 tests" complaint attributable to your file — the suite just goes green without it.
 
+A spec file is also a CI shard: `ci.yml` shards the browser suites whole-file (the server helper
+refuses `--fully-parallel`), so no file may carry more than about 7 minutes of Linux time — split
+it by whole `test(...)` blocks into `<topic>.editor-canary.spec.ts` siblings before it does.
+
 The agent config's regex is the sharpest edge, because the alternation is followed by a **literal
 `\.browser\.`**:
 
@@ -272,7 +276,7 @@ The rules, and none of them is negotiable for a speed-up:
   shows the journey finishing late — a test cut at 132 s of a 120 s ceiling with the last step
   in sight, a poll cut at 10 s while the same phase passes on hardware GL — the fix is
   `test.slow()` or a phase ceiling named for what it waits on (`GPU_PHASE_TIMEOUT_MS`,
-  `FUSION_TIMEOUT_MS` in `editor-canary.spec.ts`), and the comment quotes the run and the
+  `FUSION_TIMEOUT_MS` in `editor-canary-fixtures.ts`), and the comment quotes the run and the
   number. Where the log only bounds the cost from below — the CR8 clipping corpus, 130
   screenshot-and-inspect trials per family, cut at 300 s three times with no family finishing —
   a tripled ceiling is a guess that costs the job 45 minutes to test; that spec instead times
