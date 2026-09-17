@@ -719,8 +719,8 @@ Branch protection rules** (or a ruleset) for the `main` branch:
 1. **Require status checks to pass before merging**, and mark these two CI jobs
    as required by name:
    - `build-and-test` — the verdict job of `.github/workflows/ci.yml`: it
-     needs the static checks, the six unit shards, every browser shard of both
-     Playwright suites, and `hosted-database`, and fails when any of them did.
+     needs the static checks, the eight unit shards and `hosted-database`, and
+     fails when any of them did.
    - `hosted-database` — the local-Supabase pgTAP suite and the 20-client
      ten-seat concurrency race.
 
@@ -729,7 +729,9 @@ Branch protection rules** (or a ruleset) for the `main` branch:
    green before a merge, and `deploy.yml`'s `workflow_run` gate keys on that
    same CI run's conclusion. Coverage thresholds, the production-build
    qualification and the bundle budget run nightly (`nightly.yml`), not per
-   push, since CI10.
+   push, since CI10; both Playwright suites run there too since CI11, so the
+   browser proof behind a merge is the Mac's `npm run gate` on the frozen
+   tree, not a Linux job of the required check.
 2. **Require branches to be up to date before merging** so a merge cannot land
    against a stale base that CI never tested.
 3. **Do not allow force pushes** and **do not allow deletions** on `main`. A
@@ -826,9 +828,11 @@ builds for untrusted branches.
 
 Push a reviewed commit to `main`. The entire CI workflow must finish first,
 including dependency audit, documentation validation, hosted wiring, Edge
-Function verification, coverage thresholds, browser E2E, production build, and
-the local-Supabase pgTAP and 20-client capacity-race jobs. Only a successful
-`push` run can trigger production;
+Function verification, the sharded unit corpus, and the local-Supabase pgTAP
+and 20-client capacity-race jobs (coverage thresholds, browser E2E and the
+production-build qualification run nightly; the Mac gate runs the browser
+suites before the push, and `deploy.yml` itself builds, budgets and inspects
+the release bytes). Only a successful `push` run can trigger production;
 there is no `workflow_dispatch` or direct push deploy path. The release job then:
 
 1. validates all production release inputs, then builds and inspects the exact
