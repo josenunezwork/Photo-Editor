@@ -40,6 +40,7 @@ import {
   collectBrowserErrors,
   expectHitTarget,
   getStatus,
+  libraryApi,
   openFreshEditor,
   openLayeredSample,
 } from './helpers';
@@ -369,6 +370,30 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     test.slow();
     const browserErrors = collectBrowserErrors(page);
     await openFreshEditor(page);
+
+    // The COLD open cannot be measured on the runner, so it is paid first and
+    // the toast is measured on a WARM open of the same sample. CI run
+    // 35208424979's trace: the click lands at 2.40 s, `showToast('Opened
+    // layered sample project')` arms its 4.2 s dismiss timer at ~2.5 s
+    // (`src/ui/canvas/CanvasView.tsx`, `notificationAutoDismissDelay`), and the
+    // first SwiftShader composite then holds the main thread until 23.7 s —
+    // no screencast frame, console line or action between 2.62 s and 23.70 s.
+    // The lazy `NotificationCenter.tsx` chunk is only requested at 23.68 s (the
+    // network trace), by which time the dismiss timer is 17 s overdue: it runs
+    // before the chunk commits, so `[data-canvas-toast-stack]` never enters the
+    // DOM (no DOM snapshot in the trace has it; the 24.32 s frame shows the bell
+    // and no card) and the observer below waited the whole 360 s ceiling. A
+    // warm open finds the chunk resident and the programs compiled, so the
+    // toast outlives the composite that follows it. The first toast expiring
+    // is awaited as a DOM signal so the stack the observer finds holds only the
+    // measured card.
+    await openLayeredSample(page);
+    await expect(
+      page.locator('[data-canvas-toast-stack="true"]'),
+      'the cold open\'s toast has expired',
+    ).toHaveCount(0);
+    await libraryApi(page).runEditorCommand('editor.window.project-hub');
+    await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
 
     // Armed on quiet ground, BEFORE the open: a success toast lives 4.2s, so a
     // retrying matcher is racing an expiry rather than waiting for a signal.
