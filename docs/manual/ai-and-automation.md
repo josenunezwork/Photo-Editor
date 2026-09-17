@@ -122,10 +122,11 @@ The dialog is titled **Automate Project**, and it announces on open:
 > Batch Treatment is the primary guided workflow. Freeze a local scope, review a plan, test one
 > photo, then approve new copies.
 
-There is no dedicated keyboard shortcut for this workspace; reach it through the Hub. The one other
-way in is a handoff: Agent Run can open this same dialog directly on the local-region lane, in which
-case it is titled **Local Region Review** and announces that *"no mask, treatment, consent, approval,
-provider output, or execution authority was transferred."*
+There is no dedicated keyboard shortcut for this workspace; reach it through the Hub. Agent Run
+does not open it: a spatial goal in Agent Run pauses that run in place into the same
+[Local Region Treatment](#mark-regions-locally--local-region-treatment) lane (see
+[When a goal needs a region](agent-run.md#when-a-goal-needs-a-region)), and nothing about that
+pause enters this dialog.
 
 ### Closing it
 
@@ -738,7 +739,9 @@ previewing.** until every value is valid and committed with Enter or focus loss.
 revision, target, or local source immediately withdraws the approval, download, saved-confirmation,
 and draft-reuse actions. **Skip Target** and **Close Local Treatment** confirm before discarding
 unapproved regions and results; already requested downloads are unchanged, and closing creates no
-resumable job — reopen the lane, reload the source, and review afresh.
+resumable job — reopen the lane, reload the source, and review afresh. Inside Agent Run — from
+**Mark a region** at the intake, or when a spatial goal pauses a run — the same lane opens as a
+pause and its settle control reads **Return to This Run** rather than **Return to AI Treatment**.
 
 Filenames follow the treatment: `…-cleaned.png` for Content-Aware Fill, `…-covered.png` for Opaque
 Cover, `…-blurred.png` for Regional Blur.
@@ -1056,8 +1059,8 @@ where to save" setting, then read the report in **Jobs**.
 
 - [Automation, recipes, and batches](automation-recipes.md) — the reusable-recipe lane, project
   batches, and the **Jobs** ledger this workspace queues into.
-- [Agent Run](agent-run.md) — the separate natural-language surface, which can hand a reviewed goal
-  into **Local Region Review** here.
+- [Agent Run](agent-run.md) — the one automation intake, whose region pause hosts this same
+  **Local Region Treatment** lane inside a run.
 - [Performance, memory, and privacy](performance-and-privacy.md) — what leaves your device in each
   build, and the three payloads fetched on first use rather than at install.
 - [The Project Hub](project-hub.md) — the projects this workspace operates on.
