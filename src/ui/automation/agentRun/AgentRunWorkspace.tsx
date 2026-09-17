@@ -4581,8 +4581,22 @@ export function AgentRunWorkspace({
     const needsConsent = previewPendingRef.current;
     const autopilotTask = autopilotTaskRef.current;
     const settleThisAutopilot = (outcome: Extract<AutopilotRunStateV1, { kind: 'terminal' }>['outcome']) => settleAutopilot(outcome, autopilotTask?.epoch ?? -1);
+    /*
+     * OAS M4 (ADR 0088, root's decision 9): this keys on the RUNG, never on
+     * the grant's presence. It is the switch for every autopilot-only branch
+     * in the run loop — the task transport, the autopilot budget, the
+     * `interactionMode` on the wire, the settlement rows — and all of them
+     * describe ADR 0087's one-prompt run, which is rung A alone. Today no
+     * other rung can reach this loop (a `checked-local` grant pauses at the
+     * intake fence, and no non-task grant can reserve a provider turn at
+     * all), so the clause changes no behaviour; it makes the property
+     * structural instead of a consequence of where the other fences happen to
+     * sit — the same correction item 8a made at the reservation sites.
+     */
     const autopilotActive =
-      autopilotTask !== null && reviewedPreview?.document === autopilotTask.output;
+      autopilotTask !== null &&
+      autopilotProofRuleRef.current === 'task' &&
+      reviewedPreview?.document === autopilotTask.output;
     // IMP15 lane E — a continuing run keeps its locked source; a fresh run
     // resolves the selector. Only the Gemini source needs a ready companion.
     const sourceForRun = autopilotTask?.runSource ??
