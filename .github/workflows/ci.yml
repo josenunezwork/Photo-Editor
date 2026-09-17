@@ -44,10 +44,11 @@ concurrency:
 # deterministically — the static checks, the six unit shards, the hosted
 # database — and the two browser suites run nightly and on demand in
 # nightly.yml (`workflow_dispatch` input `suite`), with every lane, artifact
-# name and diagnostics upload they had here. Recorded critical path of the jobs
-# that stay (run 35242012258): static 3.1 min, unit shards 3.6–9.6 min,
-# hosted-database 4.3 min — a verdict in about ten minutes, bounded by the
-# slowest unit shard.
+# name and diagnostics upload they had here. Recorded durations of the jobs
+# that stay (run 35242012258): static 3.1 min, unit shards 3.6–9.6 min at six
+# shards, hosted-database 4.3 min — a verdict in about ten minutes, bounded by
+# the slowest unit shard, which the eight-way split below is meant to bring to
+# about eight.
 #
 # Runner size: every job below runs on ubuntu-latest (2 vCPU, software WebGL).
 # The commented alternative is a 4-core larger runner; the owner enables it in
@@ -265,22 +266,30 @@ jobs:
       - name: Evidence ladder with cassette replay tier (0 recorded, tier empty)
         run: npm run automation:agent-eval-ladder:cassettes
 
-  # The unit corpus, sharded six ways WITHOUT coverage, through the same gate
+  # The unit corpus, sharded eight ways WITHOUT coverage, through the same gate
   # script the nightly coverage run uses (`scripts/ci-unit-gate.ts`, here as
-  # `test:ci`). Sizing, from the three recorded runs: 2,457–4,074 s of wall time
-  # for the whole corpus under coverage, so 6 shards put the slowest shard at
-  # 4,074 / 6 ≈ 11.3 min before the coverage instrumentation is removed, and
-  # 2,457 / 6 ≈ 6.8 min on the fastest recorded runner. vitest assigns files to
-  # shards by a hash of their path (`BaseSequencer.shard`), so the split is
-  # stable across runs and balanced by count. Coverage thresholds are checked
-  # once a night on the whole corpus in nightly.yml; a shard cannot check them.
+  # `test:ci`). CI10 sized it at six shards from the three recorded coverage
+  # runs (2,457–4,074 s for the whole corpus → 6.8–11.3 min per shard). The
+  # first six-shard run (35242012258) measured 3.6–9.6 min per shard against
+  # static 3.1 min and hosted-database 4.3 min, so the slowest unit shard was
+  # the whole workflow's floor once the browser matrices left (CI11): about a
+  # minute of setup plus 9.6 min. Eight shards put ¾ of the files on each
+  # runner — the slowest at roughly 7.2 min if its mix holds — for two more
+  # jobs' worth of fixed cost (checkout, `npm ci`, the browser cache: under a
+  # minute each) and still eleven jobs in the run, under the plan's concurrency.
+  # vitest assigns files to shards by a hash of their path
+  # (`BaseSequencer.shard`), so the split is stable across runs and balanced by
+  # count, not by time — which is why the shards spread 3.6–9.6 min and why
+  # more shards, not a different split, is the lever. Coverage thresholds are
+  # checked once a night on the whole corpus in nightly.yml; a shard cannot
+  # check them.
   unit:
     needs: [setup]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
 
@@ -310,8 +319,8 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
 
-      - name: Unit tests (shard ${{ matrix.shard }} of 6, no coverage)
-        run: npm run test:ci -- --shard=${{ matrix.shard }}/6
+      - name: Unit tests (shard ${{ matrix.shard }} of 8, no coverage)
+        run: npm run test:ci -- --shard=${{ matrix.shard }}/8
 
       - name: Upload unit shard report
         if: always()
