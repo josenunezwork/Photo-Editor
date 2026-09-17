@@ -718,14 +718,18 @@ Branch protection rules** (or a ruleset) for the `main` branch:
 
 1. **Require status checks to pass before merging**, and mark these two CI jobs
    as required by name:
-   - `build-and-test` — type-check, coverage, automation, browser canaries,
-     production build, and the bundle-size budget.
+   - `build-and-test` — the verdict job of `.github/workflows/ci.yml`: it
+     needs the static checks, the six unit shards, every browser shard of both
+     Playwright suites, and `hosted-database`, and fails when any of them did.
    - `hosted-database` — the local-Supabase pgTAP suite and the 20-client
      ten-seat concurrency race.
 
-   These are the two job ids in `.github/workflows/ci.yml`; both must be green
-   before a merge, and `deploy.yml`'s `workflow_run` gate keys on that same CI
-   run's conclusion.
+   `build-and-test` is the display name of the `verdict` job (kept so this
+   rule and the digest-pinned browser-proof helper stay valid); both must be
+   green before a merge, and `deploy.yml`'s `workflow_run` gate keys on that
+   same CI run's conclusion. Coverage thresholds, the production-build
+   qualification and the bundle budget run nightly (`nightly.yml`), not per
+   push, since CI10.
 2. **Require branches to be up to date before merging** so a merge cannot land
    against a stale base that CI never tested.
 3. **Do not allow force pushes** and **do not allow deletions** on `main`. A
