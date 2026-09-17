@@ -656,36 +656,6 @@ export function AgentRunIntakeRegion({
       */}
       {oneIntake ? (
         <div className="mt-2 grid gap-2" data-agent-one-intake="true">
-          {oneIntake.markRegion || oneIntake.openSteps ? (
-            <div className="flex flex-wrap gap-2">
-              {oneIntake.markRegion ? (
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-                  data-agent-intake-affordance="mark"
-                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
-                  disabled={goalLocked}
-                  onClick={oneIntake.markRegion}
-                  type="button"
-                >
-                  {oneIntake.regionMarked
-                    ? AGENT_INTAKE_MARK_DONE_COPY
-                    : AGENT_INTAKE_MARK_COPY}
-                </button>
-              ) : null}
-              {oneIntake.openSteps ? (
-                <button
-                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-                  data-agent-intake-affordance="steps"
-                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
-                  disabled={goalLocked}
-                  onClick={oneIntake.openSteps}
-                  type="button"
-                >
-                  {AGENT_INTAKE_STEPS_COPY}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
           {oneIntakeTaskSeat ? (
             <button
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -699,21 +669,6 @@ export function AgentRunIntakeRegion({
               {AUTOPILOT_COPY.makeIt}
             </button>
           ) : null}
-          <AutopilotPanel
-            admissionFailed={oneIntake.admissionFailed}
-            availability={oneIntake.availability}
-            onConfigureModel={
-              oneIntake.configureModel === undefined
-                ? undefined
-                : focusRunSourceSeat
-            }
-            onStartAnother={oneIntake.startAnother}
-            onStop={oneIntake.stop}
-            onViewOutput={oneIntake.viewOutput}
-            outputLine={oneIntake.outputLine}
-            run={oneIntake.run}
-            submitting={oneIntake.submitting}
-          />
         </div>
       ) : null}
       <AgentBriefScopePill
@@ -918,6 +873,65 @@ export function AgentRunIntakeRegion({
             </>
           ) : null}
         </>
+      ) : null}
+      {/*
+        OAS M4 — the one intake's SECOND half, below the primary action for
+        the same reason the brief strip below it is: mounted above the seat it
+        pushed "Prepare Exact Preview" past the fold at 390x720 and broke the
+        shipped first-screen guarantee that the goal and the current next
+        action stay together (`agent-run.browser.spec.ts`). It is what the run
+        says about itself — the bounded disclosure, the status line, Stop and
+        the terminal block — and that belongs after the action, not in front
+        of it. It renders for every rung, which is the whole point.
+      */}
+      {oneIntake ? (
+        <div className="mt-2 grid gap-2" data-agent-one-intake-details="true">
+          {oneIntake.markRegion || oneIntake.openSteps ? (
+            <div className="flex flex-wrap gap-2">
+              {oneIntake.markRegion ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="mark"
+                  data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.markRegion}
+                  type="button"
+                >
+                  {oneIntake.regionMarked
+                    ? AGENT_INTAKE_MARK_DONE_COPY
+                    : AGENT_INTAKE_MARK_COPY}
+                </button>
+              ) : null}
+              {oneIntake.openSteps ? (
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+                  data-agent-intake-affordance="steps"
+                  data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
+                  disabled={goalLocked}
+                  onClick={oneIntake.openSteps}
+                  type="button"
+                >
+                  {AGENT_INTAKE_STEPS_COPY}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        <AutopilotPanel
+          admissionFailed={oneIntake.admissionFailed}
+          availability={oneIntake.availability}
+          onConfigureModel={
+            oneIntake.configureModel === undefined
+              ? undefined
+              : focusRunSourceSeat
+          }
+          onStartAnother={oneIntake.startAnother}
+          onStop={oneIntake.stop}
+          onViewOutput={oneIntake.viewOutput}
+          outputLine={oneIntake.outputLine}
+          run={oneIntake.run}
+          submitting={oneIntake.submitting}
+        />
+        </div>
       ) : null}
       {/*
         Below the primary action, with every other intake disclosure. Mounted

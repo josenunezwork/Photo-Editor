@@ -741,22 +741,31 @@ export function GoalComposer({
           value={value}
         />
       </div>
+      {/*
+        One row, deliberately. The landed first-screen guarantee keeps the goal
+        and the current next action together at 390x720
+        (`agent-run.browser.spec.ts`), and a two-line-per-choice block spends
+        that budget on words a `title` already carries. The choice a person
+        makes is two words either way.
+      */}
       {onPaceChange ? (
         <fieldset
-          className="grid gap-1 rounded border border-border bg-panel p-2"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1"
           data-testid="agent-run-intake-pace"
         >
-          <legend className="px-1 text-[12px] font-medium text-primary">
+          <legend className="sr-only">{AGENT_INTAKE_PACE_LEGEND_COPY}</legend>
+          <span aria-hidden="true" className="text-[12px] font-medium text-primary">
             {AGENT_INTAKE_PACE_LEGEND_COPY}
-          </legend>
+          </span>
           {AGENT_INTAKE_PACE_CHOICES_V1.map((choice) => (
             <label
-              className="flex items-start gap-2 text-[12px] leading-4 text-secondary"
+              className="flex items-center gap-1.5 text-[12px] leading-4 text-secondary"
               key={choice.pace}
+              title={choice.description}
             >
               <input
                 checked={pace === choice.pace}
-                className="focus-ring mt-0.5"
+                className="focus-ring"
                 data-agent-run-pace={choice.pace}
                 disabled={readOnly}
                 name="agent-run-intake-pace"
@@ -764,10 +773,7 @@ export function GoalComposer({
                 type="radio"
                 value={choice.pace}
               />
-              <span>
-                <span className="font-medium text-primary">{choice.label}</span>
-                <span className="block">{choice.description}</span>
-              </span>
+              {choice.label}
             </label>
           ))}
         </fieldset>

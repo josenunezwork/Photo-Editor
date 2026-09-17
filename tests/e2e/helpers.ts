@@ -594,6 +594,16 @@ export async function selectAgentIntakePace(
   await expect(radio).toBeVisible();
   await radio.check();
   await expect(radio).toBeChecked();
+  /*
+    Hand focus back to the one prompt. Checking a radio focuses it, and the
+    specs that follow this step assert what the workspace does on OPEN — that
+    the goal field takes focus, that it is on the first screen beside the
+    current next action, that the modal scope contains it. Leaving focus on a
+    control this helper pressed would make those assertions about the helper
+    rather than about the surface. It is where the surface itself puts focus
+    when it opens, so nothing is being arranged that a person would not see.
+  */
+  await workspace.locator('#agent-run-goal').focus();
 }
 
 export async function endAskAndOpenLegacyAgentRun(page: Page): Promise<Locator> {
