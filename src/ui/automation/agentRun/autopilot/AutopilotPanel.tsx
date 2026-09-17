@@ -155,7 +155,7 @@ export function AutopilotPanel({
 
   return (
     <section
-      aria-label={AUTOPILOT_COPY.title}
+      aria-label={AUTOPILOT_COPY.disclosureLabel}
       className="grid gap-2"
       data-autopilot-outcome={terminal?.outcome}
       data-autopilot-panel="true"

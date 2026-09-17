@@ -1367,7 +1367,7 @@ export const AGENT_STEP_PREDICTION_ATTRIBUTION_COPY =
 export const AGENT_RUN_ATTEMPT_JOURNAL_COPY =
   'Every attempt, including each reverted one, is still recorded in this run’s step journal.';
 export const AGENT_RUN_HEADER_SUMMARY_COPY =
-  'Describe an outcome, then review the exact preview and every edit.';
+  'Describe an outcome. The pace beside it says how much you review.';
 export const AGENT_OUTCOME_ADVISORY_COPY =
   'This check is advisory. It never keeps or reverts an edit by itself.';
 export const AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY =

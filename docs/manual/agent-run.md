@@ -166,7 +166,7 @@ provider, entering a key, or opening Agent Run does not start a task.
 When the intake cannot start a run, one line under **Make It** says why — the first that applies,
 in this order: "Finishing the previous task…", "Local automation is not ready yet.", "Operation
 policy is unavailable. Reopen Agent Run and try again.", "The editable-output service is not ready
-yet.", and "Choose a configured model before starting Autopilot." With no provider the disclosure's
+yet.", and "Choose a configured model before pressing Make It." With no provider the disclosure's
 model line reads **None configured**, and **Configure Model** moves you to the **Run source** seat
 in the same workspace; it does not start or continue a task. When a human-selected provider route
 is available, its route label keeps the exact model visible rather than reducing it to a generic
@@ -274,7 +274,7 @@ and every edit.") there are three stacked regions, top to bottom, plus the drawe
 
 | Region | Heading | Its one-line summary, as rendered |
 | --- | --- | --- |
-| Intake | **Ask** | "Say what you want. Nothing runs and nothing is shared until you approve it." |
+| Intake | *(no visible heading; named "Agent Run" for assistive technology)* | "Say what you want. Nothing runs and nothing is shared until you approve it." |
 | Stream | **Watch** | "Progress, the exact preview, and the live account of each step." |
 | Decision | **Decide** | "Every edit is reviewable and reversible from here." |
 | Ledger | **Run ledger** | No summary line — the drawer is named "Run ledger" for assistive technology and holds receipts and history. |
@@ -398,7 +398,7 @@ answer, not a downgrade.
 
 ### Look: checking this photo before you ask for anything
 
-A secondary button labelled **Look**, sitting after the primary action and before Plan Mode. It
+A secondary button labelled **Look**, sitting under the primary action and its disclosure. It
 appears only on a workspace whose seat is *proven* to be the on-device planner, only while the goal
 field is empty and no run is live, and only when a document is open — otherwise it is not there at
 all, and a provider intake renders exactly what it renders today. With no document open the button
@@ -471,16 +471,16 @@ on one — first, second, or twentieth — changes the document, keeps an edit, 
 appear on the keyless seat only: a run driven by a provider gets exactly the post-commit review it
 got before.
 
-### Plan Mode
+### Review the plan, then run
 
-A checkbox labelled **Plan Mode**:
+The pace's middle position (it was a checkbox labelled **Plan Mode**):
 
 > Let the agent describe two to eight ordered, operation-named steps first, and approve them once.
 > Approving re-times review for exactly those steps in reversible edit classes (selections, masks,
 > text, non-destructive effects, layer properties); reads and everything else still pause, and any
 > departure tears the plan down
 
-Arming Plan Mode grants nothing and starts nothing. It sits with the goal because it describes *how
+Choosing that position grants nothing and starts nothing. It sits with the goal because it describes *how
 this run will be reviewed*, not what it will do. The toggle locks while a run is live.
 
 You do not need to arm it for a plan to be offered. When the on-device planner matches one of its

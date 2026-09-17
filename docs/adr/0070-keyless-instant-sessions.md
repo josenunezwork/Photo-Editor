@@ -29,6 +29,14 @@ The deterministic local planner has no provider egress, but it currently inherit
 
 ## Decision
 
+> **AMENDED by [ADR 0088](0088-one-agent-surface.md) decision 18 (2026-09-17, milestone M6).** The
+> intake asks about tempo once, with a pace of three positions. On the keyless local seat the
+> default position, *Don't stop*, is Instant: Make It saves the restore point first and applies the
+> same bounded work; the explicit gesture is Make It, not a separate *Run Instantly* control, and the
+> visible exit is the pace's *Review each edit* position, kept operable while a window is live.
+> Clauses 1–4 and 7 are unchanged: the seat, the work, the durable admission, the child windows and
+> the persisted-policy rule stand verbatim; only the control that reaches them is one.
+
 1. **Narrow — exact eligible seat.** Instant exists only after an explicit operator gesture in a workspace whose locked run source is local-planner and whose browser-provider, hosted-proxy, and companion transports are absent. It never becomes a build default. Ask before each edit remains the default on every workspace open.
 2. **Narrow — exact work.** Instant admits only non-destructive-effects, layer-properties, selection-algebra, layer-mask-authoring, and text-creation, the five plan-scoped classes already enumerated by ADR 0021, plus closed inspect reads needed by the accepted plan. It admits no export, file, browser, network, UI, treatment, spatial/destructive-region, generic command, script, or provider authority. Existing parsers, command allowlists, mutation checkpoints, commit witnesses, and document fences remain live.
 3. **Count — durable admission.** Before the first unreviewed mutation, and before each later window, the client must atomically save exactly one editable Library version without evicting an existing version. Admission awaits proof of a changed write, then revalidates exact document object, id, revision, publication generation, and window epoch. Any refusal or drift applies zero unreviewed edits and falls back to Ask.

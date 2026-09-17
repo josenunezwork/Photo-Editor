@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### One Agent Surface — M6 (2026-09-17)
+
+- One pace control with three positions — Don't stop, Review the plan then run, Review each edit — replaces the apply-edits choice (Ask before each edit / Instant with Run Instantly) and the Plan Mode checkbox. On the on-device planner with no model configured, Don't stop is Instant: Make It saves a Library restore point first and applies up to four supported local edits; moving the pace to Review each edit is the exit, and the pace stays reachable while a window is live.
+- The prompt is the first thing on the Agent Run screen: Mark a region and Steps sit beside it, the pace under it, then Make It (or Prepare Exact Preview), one blocker line and the Output / Model disclosure directly under the seat with no section titled Autopilot, then Look. Explore Local Planner / Capabilities and Agent Operation Policy moved below the regions beside Run Settings & Privacy, and the blank band under the header is gone.
+- The words follow the pace: the Output line says which of the four things will happen before the press, the exact-snapshot sentence appears under the reviewed seat only, the Run Settings & Privacy footer names the task rung's editable copy and 24-turn ceiling or Instant's four edits, the blocker reads '…before pressing Make It', and the intake no longer carries an 'Ask' heading.
+- Look, Run source, Local Reference Descriptions and Starters read one visual weight below the seat.
+
 ### One Agent Surface — M4c (2026-09-16)
 
 - A reviewed run that meets a region goal now pauses for the region in place — mark it, treat it, and return to the same run — instead of stopping at a "Continue in Local Region Review" handoff that left the run for a separate workspace. A provider's suggested rectangle rides into that pause as display-only advice.

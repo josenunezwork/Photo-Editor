@@ -98,7 +98,7 @@ Supersedes nothing. Amends **0008** (surface names only; budgets, Mask Authority
 `srgb8-rgba-absolute-v1` untouched), **0087** (adds the pause clause; export receipts and rollback
 enter the grant's run; the spatial carve-out survives as mode-gated admission rather than
 model-requested autonomy), **0068** (§2 records the intake, region-pause and steps-pause seams;
-§4.6 governs where they land), and **0024** (the agent-lazy root now carries the region and steps
+§4.6 governs where they land), **0070** (decision 18: the keyless Instant seat is reached by the pace's *Don't stop* position and exited by *Review each edit*; its admission, work and persisted-policy clauses are verbatim), **0013** (Plan Mode is the pace's middle position, not a checkbox; the plan still gates), and **0024** (the agent-lazy root now carries the region and steps
 surfaces; its root is re-priced by measurement, never relaxed by category). **0004, 0005, 0006 and
 0007** stay in force unamended — their execution contracts do not change; only where a person
 reaches them does.

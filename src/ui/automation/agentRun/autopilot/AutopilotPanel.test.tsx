@@ -174,8 +174,8 @@ describe('AutopilotPanel', () => {
   it('places a settled result before any new task action and never offers an uncertain retry', async () => {
     const { rerender } = render(panel({ run: { kind: 'terminal', outcome: 'failed', outputAvailable: true } }));
     expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.failedWithOutput);
-    expect(screen.getByRole('region', { name: AUTOPILOT_COPY.title }).dataset['autopilotStage']).toBe('terminal');
-    expect(screen.getByRole('region', { name: AUTOPILOT_COPY.title }).dataset['autopilotOutcome']).toBe('failed');
+    expect(screen.getByRole('region', { name: AUTOPILOT_COPY.disclosureLabel }).dataset['autopilotStage']).toBe('terminal');
+    expect(screen.getByRole('region', { name: AUTOPILOT_COPY.disclosureLabel }).dataset['autopilotOutcome']).toBe('failed');
     expect(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeTruthy();
     rerender(panel({ run: { kind: 'working', operation: null, stage: 'interpreting-task' } }));
     rerender(panel({ run: { kind: 'terminal', outcome: 'uncertain', outputAvailable: true } }));

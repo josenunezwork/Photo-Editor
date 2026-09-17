@@ -326,3 +326,26 @@ re-pathed; two perturbations (a tab switch away and back) no longer exist and we
 their reason. Census lowered (lowContrast on 31 surfaces; phone inspector clipped 9→7). Bundle at
 merge: Agent Run on-demand 629.39 / 642 with the satellite lines. Still recorded, not scheduled: the
 two real-run counter cases are now in `autopilot-pauses.agent-run.browser.spec.ts` (PAUSES).
+
+**M6 — landed 2026-09-17 at `0b24c007`** (audit: accept-with-notes; root ran the Autopilot and pauses
+specs on the merged tree as the Playwright receipt). Decision 18 as written: one pace with three
+positions (`dont-stop | plan | review`), `instant` derived from the pace and the route, the
+apply-edits radio, Run Instantly, the exit button and the Plan Mode checkbox gone; the prompt is the
+first thing on the screen with Mark a region and Steps beside it, the pace, the seat, one blocker
+line and the disclosure under the seat (no section titled Autopilot — root also renamed its
+accessible name), then Look; the two reference disclosures moved below the regions; the blank band
+closed. The words follow the pace: the Output line says which of four things happens before the
+press, the exact-snapshot sentence renders under the reviewed seat only, the footer names the task
+rung's copy and 24 turns or Instant's four edits, the blocker names Make It, and the intake has no
+visible heading (its accessible name is Agent Run). ADR 0070 amended (the default position on the
+keyless seat is Instant; the gesture is Make It; the exit is the pace). Follow-ups recorded: no
+direct 1440 × 900 first-screen measurement (the 390 × 720 pin is stricter); `AgentInstantPostureV1`
+survives in lib with no UI reader.
+
+## Closeout (2026-09-17)
+
+The program's thesis holds on main: one door, one prompt, one pace, one seat whose label follows
+the rung, pauses in place for a region and for a step list, reversal on every run, the files of the
+folded rungs re-homed as satellites, the manuals in one vocabulary. Open after closeout: the
+Linux browser canaries (CI7, in flight), a desktop first-screen pin, `AgentInstantPostureV1`'s
+removal from lib, and the M2/M3 counter cases now proven in the browser by PAUSES.

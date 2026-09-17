@@ -14,7 +14,7 @@ upload authority. Agent Run's separate `agentic` artifact boundary is described 
 Two neighbouring surfaces are deliberately *not* covered here:
 
 - **Agent Run** is a separate, natural-language surface with its own full-height workspace
-  (Ask / Watch / Decide plus a Ledger drawer). The Automation panel keeps a link to it, but opening
+  (the one intake, Watch / Decide, plus a Ledger drawer). The Automation panel keeps a link to it, but opening
   it no longer switches the workspace to Pro. See the Agent Run chapter.
 - **AI Treatment**, **Full Project Request**, **Mark Regions Locally**, and **Adaptive Batch
   Treatment** are the provider-planned and human-region lanes of the **AI & Automation** workspace.

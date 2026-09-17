@@ -46,6 +46,8 @@ const AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING = 'Choose a configured model bef
 
 export const AUTOPILOT_COPY = Object.freeze({
   title: 'Autopilot',
+  /** The accessible name of the seat's disclosure section; it names what the section says, not a place. */
+  disclosureLabel: 'What this run will do',
   promptLabel: 'What should I make?',
   promptPlaceholder: 'Describe the result you want…',
   makeIt: 'Make It',

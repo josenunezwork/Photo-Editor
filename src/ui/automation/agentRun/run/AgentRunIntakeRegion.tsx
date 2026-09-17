@@ -469,7 +469,7 @@ export function AgentRunIntakeRegion({
       region="intake"
       summary={
         activeRunSource === 'local-planner'
-          ? 'Say what you want. The exact preview and planning stay on this device.'
+          ? 'Say what you want. Planning stays on this device; the pace says how much you review.'
           : 'Say what you want. Nothing runs and nothing is shared until you approve it.'
       }
     >

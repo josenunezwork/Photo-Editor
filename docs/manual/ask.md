@@ -558,7 +558,7 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 
 It ends the Ask session — its draft is not carried across — and opens the
 [Agent Run](agent-run.md) intake, where **Make It**, the pace, **Mark a region** and **Steps** sit
-beside the goal with the **Ask / Watch / Decide** regions, Ledger drawer and trust dial. It refuses
+beside the goal with the Agent Run intake and the **Watch / Decide** regions, Ledger drawer and trust dial. It refuses
 while a Keep is still settling: *Wait for this Keep to settle before ending Ask*.
 
 If Ask itself cannot load, it says so without touching your work — *Ask could not load. Your

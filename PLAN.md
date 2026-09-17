@@ -1126,8 +1126,19 @@ name the satellites, and rewrote the three manuals, the capability matrix, the a
 the glossary and the indexes into one vocabulary: Make It, Pace, Mark, Steps, Keep / Undo, pause,
 grant, proof rule. ADR 0089 was declined: no receipt writer changed.
 
-**Verification.** Each milestone landed under the one gate with its receipts named in the north
-star's integration record; M5's gate line is recorded there.
+M4c re-homed the reviewed run's spatial path onto the same pause (the "Continue in Local Region
+Review" handoff is gone), removed the Procedure tab, the profile radio's Procedure M choice and the
+tab's mount, and made exactly one control the primary action at every stage. M6 folded the
+apply-edits choice and the Plan Mode checkbox into the one pace (**Don't stop** / **Review the
+plan, then run** / **Review each edit**; Instant is what Don't stop means on the keyless local seat,
+restore point first), put the prompt first with Mark and Steps beside it and the blocker and
+disclosure under the seat, and made the words follow the pace. ADR 0070 and ADR 0013 are amended
+accordingly.
 
-**Not newly qualified.** Live providers, native VoiceOver, physical touch. Carried forward: the
-manuals' wording sites re-checked against the merged tree's copy constants at M5's merge.
+**Verification.** M1–M3 landed under the full local gate; from M4 the owner's direction was to test
+less and push sooner, so each later milestone landed under its audit, the fast tier, its scoped
+suites and CI. Receipts are named in the north star's integration record.
+
+**Not newly qualified.** Live providers, native VoiceOver, physical touch. Carried forward: a
+desktop first-screen pin at 1440 × 900; `AgentInstantPostureV1`'s removal from lib; the Linux
+browser canaries (CI7).
