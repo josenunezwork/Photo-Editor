@@ -517,6 +517,7 @@ separate evidence.
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
+| `npm run gate` | The landing gate, fast version — the only gate: `verify`, `test:parallel` (the complete unit corpus), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget, in order, stopping at the first red; prints each step's wall time and `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`. About twelve minutes |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
@@ -526,7 +527,7 @@ separate evidence.
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
-| `npm run test:parallel` | Run the complete unit corpus with two fresh source workers and exclusive process-boundary tests on a qualified runtime ([limits and qualification](./tests/runner/README.md)) |
+| `npm run test:parallel` | Run the complete unit corpus with the qualified fresh source workers and exclusive process-boundary tests on a qualified runtime — the unit step of `npm run gate` ([limits and qualification](./tests/runner/README.md)) |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
 | `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
