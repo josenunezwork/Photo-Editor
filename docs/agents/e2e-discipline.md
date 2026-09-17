@@ -265,7 +265,24 @@ The rules, and none of them is negotiable for a speed-up:
   34 canaries at `openLayeredSample`'s `layerCount` gate and nowhere else. That phase now waits
   under `DOCUMENT_OPEN_TIMEOUT_MS` in `tests/e2e/helpers.ts`; the assertion is unchanged. There is
   no capability guard for it because nothing is missing — a guard would skip real tests on a
-  machine that can run them. Key chords are the other Linux divergence: `Meta+A` selects all on
+  machine that can run them. The next run there (35181774551) failed sixteen more of the same
+  class, and the rule grew: **size a ceiling from the log, never from a guess.** Where the log
+  shows the journey finishing late — a test cut at 132 s of a 120 s ceiling with the last step
+  in sight, a poll cut at 10 s while the same phase passes on hardware GL — the fix is
+  `test.slow()` or a phase ceiling named for what it waits on (`GPU_PHASE_TIMEOUT_MS`,
+  `FUSION_TIMEOUT_MS` in `editor-canary.spec.ts`), and the comment quotes the run and the
+  number. Where the log only bounds the cost from below — the CR8 clipping corpus, 130
+  screenshot-and-inspect trials per family, cut at 300 s three times with no family finishing —
+  a tripled ceiling is a guess that costs the job 45 minutes to test; that spec instead times
+  its first trial, skips the family by name with the measured number when 130 of them cannot
+  fit, and prints the guarded count (`CR8_CORPUS_GUARDED_COUNT`) so the record says how many
+  it declined. Never a blanket skip, never on a machine that can run the test. Two of the sixteen
+  were not time at all but state the slow machine reaches and the fast one does not: a dirty tab
+  checkpoints after 2.5 s of quiet, so a reload on Linux met "Restore Previous Tabs?" over the hub
+  (`home-library.spec.ts` now waits for the checkpoint and discards it on both machines), and a
+  hosted retry's checking screen sits over the still-mounted, `inert` workspace long enough for a
+  frozen-animation capture to photograph it (`hosted-access.spec.ts` now waits for the gate to
+  release the workspace). Key chords are the other Linux divergence: `Meta+A` selects all on
   macOS only; write `ControlOrMeta+A` for anything that must select on both.
 - Route-mock remote endpoints **before** `page.goto` — controllers pull on mount.
 - Locators for parameterized option copy should use the complete accessible
