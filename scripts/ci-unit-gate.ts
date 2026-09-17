@@ -218,12 +218,15 @@ async function runChild(args: readonly string[], onChunk: (chunk: string) => voi
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+  // `vite-node --script` keeps the caller's `--` separator in argv; the plain
+  // `vite-node` entry (what the npm alias uses) has already removed it.
+  const passthrough = argv[0] === '--' ? argv.slice(1) : argv;
   const reportPath = resolve(ROOT, REPORT_PATH);
   const logPath = resolve(ROOT, RUN_LOG_PATH);
   mkdirSync(dirname(reportPath), { recursive: true });
   if (existsSync(reportPath)) writeFileSync(reportPath, '');
 
-  const args = buildChildArgs(process.env, argv);
+  const args = buildChildArgs(process.env, passthrough);
   let output = '';
   const exitCode = await runChild(args, (chunk) => {
     output += chunk;

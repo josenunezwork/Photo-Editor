@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -22,7 +23,7 @@ const FIXTURES = fileURLToPath(new URL('./fixtures/ci-unit-gate/', import.meta.u
  * the classifier must read through.
  */
 function fixture(name: string): string {
-  return readFileSync(FIXTURES + name, 'utf8');
+  return readFileSync(join(FIXTURES, name), 'utf8');
 }
 
 const GREEN_WITH_LOST_ACK = fixture('run-35164234638-green-with-lost-ack.log');

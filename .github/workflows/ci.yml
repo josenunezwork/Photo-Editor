@@ -178,7 +178,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Unit tests + coverage
-        run: npm run test:coverage
+        run: npm run test:coverage:ci
 
       - name: Validate automation contract
         run: npm run automation:check

@@ -22,6 +22,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --no-file-parallelism",
+    "test:coverage:ci": "vite-node scripts/ci-unit-gate.ts",
     "test:parallel": "vitest run --config vitest.parallel.config.ts --file-parallelism",
     "test:runner:qualify": "node tests/runner/qualify.mjs",
     "test:e2e": "playwright test",
