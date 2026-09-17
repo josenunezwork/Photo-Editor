@@ -4,6 +4,7 @@ import {
   type GeminiThinkingLevel,
 } from './providerDefaults';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
+import { isCancellation, validOpaqueProviderValue } from './providerValueHygiene';
 
 /** The external CLI defaults here; no Gemini code or credential reaches the browser bundle. */
 export { GEMINI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
@@ -286,14 +287,6 @@ function requiredFunctionArguments(value: unknown, label: string): Record<string
   throw new Error(label + ' must contain a JSON object of arguments.');
 }
 
-function validOpaqueProviderValue(value: unknown): value is string {
-  return typeof value === 'string'
-    && value.length > 0
-    && value.trim() === value
-    && value.length <= 4096
-    && !/[\p{Cc}\p{Cf}]/u.test(value);
-}
-
 /** Bytes fields are base64, not provider IDs: permit their documented size and alphabet separately. */
 function validThoughtSignature(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > GEMINI_JSON_MAX_SIZE) return false;
@@ -333,10 +326,6 @@ function terminalFinishReason(value: unknown): GeminiProviderTerminalClassificat
 function validPromptBlockReason(value: unknown): value is string {
   return value === 'BLOCK_REASON_UNSPECIFIED' || value === 'SAFETY' || value === 'OTHER'
     || value === 'BLOCKLIST' || value === 'PROHIBITED_CONTENT' || value === 'IMAGE_SAFETY';
-}
-
-function isCancellation(error: unknown): boolean {
-  return error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError');
 }
 
 function requestContents(request: OpenAiResponsesRequest, replayVault?: GeminiReplayVault): GeminiContent[] {

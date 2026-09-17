@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
-import { bindAutomationRecipeParameters } from './recipeVariables';
+import { automationVariablesFromUnknown, bindAutomationRecipeParameters } from './recipeVariables';
 import type { AutomationDesignerLoopTaskPack, AutomationRecipeParameter, AutomationRecipeVariables, AutomationTaskPackCommand, AutomationTaskPackDocument } from './recipeTypes';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
@@ -82,30 +82,6 @@ export interface AutomationTaskPackConfig {
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function automationVariablesFromUnknown(value: unknown, path: string, errors: string[]): AutomationRecipeVariables | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (!isRecord(value)) {
-    errors.push(path + ' must be an object.');
-    return undefined;
-  }
-
-  const variables: AutomationRecipeVariables = {};
-
-  Object.entries(value).forEach(([key, item]) => {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      variables[key] = item;
-      return;
-    }
-
-    errors.push(path + '.' + key + ' must be a string, number, or boolean.');
-  });
-
-  return variables;
 }
 
 function automationJobOverridesFromUnknown(value: unknown, errors: string[]): AutomationTaskPackJobOverride[] | undefined {

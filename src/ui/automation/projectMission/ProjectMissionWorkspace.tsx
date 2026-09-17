@@ -17,6 +17,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 import { formatProjectTargetCriteriaReview } from './projectTargetCriteriaReview';
 import { normalizeProjectMissionGoal, PROJECT_MISSION_GOAL_MAX_CHARS, projectMissionTextHasUnsafeControls } from './projectMissionModel';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export { normalizeProjectMissionGoal } from './projectMissionModel';
 
@@ -184,15 +185,6 @@ function documentState(document: LibraryDocumentRef | undefined): string {
   if (!projectMissionPreviewIsAvailable(document.thumbnail))
     return 'Missing preview';
   return document.source.kind === 'handle' ? 'Original file' : 'Local snapshot';
-}
-
-function fnv1a64(source: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < source.length; index += 1) {
-    hash ^= BigInt(source.charCodeAt(index));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
 }
 
 /**

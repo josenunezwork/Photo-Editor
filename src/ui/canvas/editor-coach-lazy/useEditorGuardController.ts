@@ -104,11 +104,6 @@ export function loadEditorGuardEvaluatorV1(): Promise<EditorGuardEvaluatorModule
   return evaluatorPromise;
 }
 
-/** @internal Test-only: drops the memoised evaluator promise. */
-export function resetEditorGuardEvaluatorV1(): void {
-  evaluatorPromise = null;
-}
-
 export interface EditorGuardPortsV1 {
   /** Bounded document-scope inspection of the exact committed canvas. */
   readonly inspectCommitted: (

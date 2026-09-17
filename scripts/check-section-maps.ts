@@ -1,5 +1,5 @@
-import { readFile, readdir } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -12,6 +12,12 @@ const SECTION_MAP_HEADER =
 const SECTION_MAP_HEADER_DIAGNOSTIC = '// SECTION MAP (ADR 0068';
 const SECTION_MAP_ENTRY_PATTERN = /^\s*\/\/\s+(\d+)\.\s+(.+?)\s+—(?:\s+.*)?$/u;
 const SECTION_BANNER_PATTERN = /^\s*\/\/\s*──\s+(\d+)\.\s+(.+?)\s+─+\s*$/u;
+const SECTION_MAP_TERMINATOR_PATTERN = /^\s*\/\/ Search for "── N\." to jump\./u;
+const SECTION_MAP_READERS_PREFIX = 'Readers that parse this file as text:';
+// A reader is named as a file (`Foo.test.tsx`, `../bar.test.ts`, `@/lib/x.test.ts`)
+// or as a directory that ends in `/`; prose around the name is ignored. The
+// lookahead lets a sentence-ending period follow a name without joining it.
+const SECTION_MAP_READER_TOKEN_PATTERN = /(?:@\/|\.\.?\/)?[\w@./-]+(?:\.tsx?|\/)(?![\w/-]|\.\w)/gu;
 
 interface SectionMapItem {
   number: number;
@@ -32,7 +38,20 @@ export interface CheckSectionMapsOptions {
   repositoryRoot?: string;
   lineThreshold?: number;
   sourceRoots?: readonly string[];
+  readerBacklog?: ReadonlyMap<string, readonly string[]>;
 }
+
+/**
+ * Reader names known to be stale, per declaring file. A row here is a debt,
+ * not an exemption: the check goes red again the moment the name resolves or
+ * disappears from the terminator, so the row must leave with the fix.
+ */
+export const SECTION_MAP_READER_BACKLOG: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx',
+    ['shared/qr1ExhaustiveDeps.behavior.test.ts'],
+  ],
+]);
 
 function sourceLineCount(source: string): number {
   if (source.length === 0) return 0;
@@ -97,13 +116,82 @@ function itemLabel(item: SectionMapItem | undefined): string {
   return item ? `${item.number.toString()}. ${item.title}` : '(missing)';
 }
 
+/**
+ * The reader names a SECTION MAP terminator declares, as written. `none` (or
+ * a terminator with no path-shaped token) declares no readers.
+ */
+export function sectionMapReaderNames(source: string): string[] {
+  const terminator = source
+    .split(/\r?\n/u)
+    .find((line) => SECTION_MAP_TERMINATOR_PATTERN.test(line));
+  if (!terminator) return [];
+  const prefixIndex = terminator.indexOf(SECTION_MAP_READERS_PREFIX);
+  if (prefixIndex < 0) return [];
+  const declaration = terminator.slice(prefixIndex + SECTION_MAP_READERS_PREFIX.length);
+  return [...declaration.matchAll(SECTION_MAP_READER_TOKEN_PATTERN)].map((match) => match[0]);
+}
+
+async function pathKind(absolutePath: string): Promise<'file' | 'directory' | null> {
+  try {
+    const entry = await stat(absolutePath);
+    if (entry.isDirectory()) return 'directory';
+    return entry.isFile() ? 'file' : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reader names that resolve to nothing. A name resolves against the declaring
+ * file's directory first, then the repository root; `@/` is the `src/` alias.
+ * A name ending in `/` must be a directory, any other name a file.
+ */
+export async function missingSectionMapReaders(
+  repositoryPath: string,
+  source: string,
+  repositoryRoot: string = root,
+): Promise<string[]> {
+  const missing: string[] = [];
+  for (const name of sectionMapReaderNames(source)) {
+    const expectedKind = name.endsWith('/') ? 'directory' : 'file';
+    const candidates = name.startsWith('@/')
+      ? [resolve(repositoryRoot, 'src', name.slice(2))]
+      : [
+        resolve(repositoryRoot, dirname(repositoryPath), name),
+        resolve(repositoryRoot, name),
+      ];
+    let found = false;
+    for (const candidate of candidates) {
+      if ((await pathKind(candidate)) === expectedKind) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) missing.push(name);
+  }
+  return missing;
+}
+
+export function sectionMapReadersViolationReason(
+  missing: readonly string[],
+  backlog: readonly string[] = [],
+): string | null {
+  const unlisted = missing.filter((name) => !backlog.includes(name));
+  const settled = backlog.filter((name) => !missing.includes(name));
+  if (settled.length > 0) {
+    return `SECTION MAP reader backlog is stale — remove the settled entries: ${settled.join(', ')}`;
+  }
+  if (unlisted.length === 0) return null;
+  return `SECTION MAP names readers that do not exist: ${unlisted.join(', ')}`;
+}
+
 export function sectionMapViolationReason(source: string): string | null {
   const lines = source.split(/\r?\n/u);
   const headerIndex = lines.findIndex((line) => line.trim() === SECTION_MAP_HEADER);
   if (headerIndex < 0) return `missing literal ${SECTION_MAP_HEADER_DIAGNOSTIC} header`;
 
   const mapEndIndex = lines.findIndex(
-    (line, index) => index > headerIndex && /^\s*\/\/ Search for "── N\." to jump\./u.test(line),
+    (line, index) => index > headerIndex && SECTION_MAP_TERMINATOR_PATTERN.test(line),
   );
   if (mapEndIndex < 0) return 'SECTION MAP is missing its Search for "── N." terminator';
 
@@ -131,6 +219,7 @@ export async function sectionMapViolations(
 ): Promise<{ checkedFileCount: number; violations: SectionMapViolation[] }> {
   const repositoryRoot = options.repositoryRoot ?? root;
   const lineThreshold = options.lineThreshold ?? SECTION_MAP_LINE_THRESHOLD;
+  const readerBacklog = options.readerBacklog ?? SECTION_MAP_READER_BACKLOG;
   const paths = await checkedSourcePaths(
     repositoryRoot,
     options.sourceRoots ?? ['src', 'scripts'],
@@ -142,7 +231,11 @@ export async function sectionMapViolations(
     const source = await readFile(resolve(repositoryRoot, path), 'utf8');
     if (sourceLineCount(source) < lineThreshold) continue;
     checkedFileCount += 1;
-    const reason = sectionMapViolationReason(source);
+    const reason = sectionMapViolationReason(source)
+      ?? sectionMapReadersViolationReason(
+        await missingSectionMapReaders(path, source, repositoryRoot),
+        readerBacklog.get(path),
+      );
     if (reason) violations.push({ path, reason });
   }
 

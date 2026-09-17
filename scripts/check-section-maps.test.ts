@@ -10,6 +10,8 @@ import {
   assertSectionMapViolations,
   checkSectionMaps,
   isDirectSectionMapsEntry,
+  missingSectionMapReaders,
+  sectionMapReaderNames,
   sectionMapViolationReason,
   sectionMapViolations,
 } from './check-section-maps';
@@ -37,12 +39,13 @@ function paddedSource(source: string, lineCount = SECTION_MAP_LINE_THRESHOLD): s
 function mappedSource(
   mapItems: readonly string[] = ['1. Contracts', '2. Runtime'],
   bannerItems: readonly string[] = mapItems,
+  readers = 'none',
 ): string {
   return paddedSource([
     "import type { ReactNode } from 'react';",
     '// SECTION MAP (ADR 0068 — deliberately large; do not split for size)',
     ...mapItems.map((item) => `//   ${item} — Fixture purpose stays cohesive.`),
-    '// Search for "── N." to jump. Readers that parse this file as text: fixture.test.ts.',
+    `// Search for "── N." to jump. Readers that parse this file as text: ${readers}.`,
     '// ─────────────────────────────────────────────────────────────────────────────',
     '',
     ...bannerItems.flatMap((item) => [
@@ -149,8 +152,8 @@ describe('section map source inventory', () => {
 
   it('rejects a map with no Search terminator', () => {
     const source = mappedSource().replace(
-      '// Search for "── N." to jump. Readers that parse this file as text: fixture.test.ts.',
-      '// Readers that parse this file as text: fixture.test.ts.',
+      '// Search for "── N." to jump. Readers that parse this file as text: none.',
+      '// Readers that parse this file as text: none.',
     );
 
     expect(sectionMapViolationReason(source)).toBe(
@@ -185,6 +188,75 @@ describe('section map source inventory', () => {
     expect(sectionMapViolationReason(source)).toBe(
       'SECTION MAP entry 1. Contracts does not match banner 1. Contract drift',
     );
+  });
+
+  it('reads every reader name a terminator declares, including the last one before the period', () => {
+    expect(sectionMapReaderNames(mappedSource())).toEqual([]);
+    expect(sectionMapReaderNames(mappedSource(
+      undefined,
+      undefined,
+      'Foo.test.tsx, ../bar.test.ts, @/lib/x.test.ts, and the boundary contract in src/ui/look/',
+    ))).toEqual(['Foo.test.tsx', '../bar.test.ts', '@/lib/x.test.ts', 'src/ui/look/']);
+  });
+
+  it('accepts readers that exist beside the file, at the root, under the alias, or as a directory', async () => {
+    await Promise.all([
+      writeFixture('src/ui/Mapped.tsx', mappedSource(
+        undefined,
+        undefined,
+        'Mapped.test.tsx, ../lib/deep.test.ts, src/state/store.test.ts, @/lib/deep.test.ts, src/ui/look/',
+      )),
+      writeFixture('src/ui/Mapped.test.tsx', 'export {};'),
+      writeFixture('src/lib/deep.test.ts', 'export {};'),
+      writeFixture('src/state/store.test.ts', 'export {};'),
+      writeFixture('src/ui/look/contract.test.ts', 'export {};'),
+    ]);
+
+    const result = await sectionMapViolations({ repositoryRoot: fixtureRoot });
+    expect(result.violations).toEqual([]);
+    expect(result.checkedFileCount).toBe(1);
+  });
+
+  it('rejects a reader name that resolves to nothing', async () => {
+    await Promise.all([
+      writeFixture('src/ui/Mapped.tsx', mappedSource(
+        undefined,
+        undefined,
+        'Mapped.test.tsx, moved.test.ts, gone/',
+      )),
+      writeFixture('src/ui/Mapped.test.tsx', 'export {};'),
+    ]);
+
+    await expect(missingSectionMapReaders(
+      'src/ui/Mapped.tsx',
+      mappedSource(undefined, undefined, 'Mapped.test.tsx, moved.test.ts, gone/'),
+      fixtureRoot,
+    )).resolves.toEqual(['moved.test.ts', 'gone/']);
+
+    const result = await sectionMapViolations({ repositoryRoot: fixtureRoot });
+    expect(result.violations).toEqual([{
+      path: 'src/ui/Mapped.tsx',
+      reason: 'SECTION MAP names readers that do not exist: moved.test.ts, gone/',
+    }]);
+  });
+
+  it('tolerates a backlogged stale reader and goes red once the backlog row is settled', async () => {
+    const stale = mappedSource(undefined, undefined, 'Mapped.test.tsx, moved.test.ts');
+    await Promise.all([
+      writeFixture('src/ui/Mapped.tsx', stale),
+      writeFixture('src/ui/Mapped.test.tsx', 'export {};'),
+    ]);
+    const backlog = new Map([['src/ui/Mapped.tsx', ['moved.test.ts']]]);
+
+    await expect(sectionMapViolations({ repositoryRoot: fixtureRoot, readerBacklog: backlog }))
+      .resolves.toMatchObject({ violations: [] });
+
+    await writeFixture('src/ui/moved.test.ts', 'export {};');
+    await expect(sectionMapViolations({ repositoryRoot: fixtureRoot, readerBacklog: backlog }))
+      .resolves.toMatchObject({ violations: [{
+        path: 'src/ui/Mapped.tsx',
+        reason: 'SECTION MAP reader backlog is stale — remove the settled entries: moved.test.ts',
+      }] });
   });
 
   it('supports a custom threshold for focused fixture checks', async () => {

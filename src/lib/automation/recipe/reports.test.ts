@@ -157,6 +157,13 @@ describe('OpenAI AI Edit reports', () => {
     expect(redacted).toBe('Authorization: Bearer ...redacted with sk-...redacted');
   });
 
+  it('redacts the x-api-key and x-goog-api-key header forms the live transports send', () => {
+    expect(redactOpenAiAutomationSecrets('x-api-key: abcdefghijklmnopqrstuvwx'))
+      .toBe('x-api-key: ...redacted');
+    expect(redactOpenAiAutomationSecrets('request failed (X-Goog-Api-Key=AbCdEfGhIjKlMnOp, status 401)'))
+      .toBe('request failed (X-Goog-Api-Key=...redacted, status 401)');
+  });
+
   it('normalizes multiline OpenAI harness errors', () => {
     const lines = openAiAutomationErrorLines(new Error(' first line \n\n sk-live-secret-1234567890 '), 'fallback');
 

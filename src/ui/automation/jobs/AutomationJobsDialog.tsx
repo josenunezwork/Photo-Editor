@@ -144,7 +144,7 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
 //   3. Artifact and Mission Details    — Artifact lists and mission revalidation present one job's durable evidence.
 //   4. Job Row Orchestration           — Controls, progress, review, continuation, and exports remain correlated per job.
 //   5. Dialog Store and Render Closure — Store aggregation, focus recovery, health refresh, history, and JSX share one shell.
-// Search for "── N." to jump. Readers that parse this file as text: agentShift/AgentShiftPanel.test.tsx, shared/qr1abExhaustiveDeps.behavior.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: ../agentShift/AgentShiftPanel.test.tsx, ../shared/qr1abExhaustiveDeps.behavior.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Dialog and Recovery Contracts ──────────────────────────────────────────

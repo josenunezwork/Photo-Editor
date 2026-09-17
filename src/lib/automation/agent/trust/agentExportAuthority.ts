@@ -9,9 +9,18 @@ import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson, readDenseDataArray, readE
  */
 export const AGENT_EXPORT_GRANT_V1 = 'agent-export-grant-v1' as const;
 const HASH = /^[a-f0-9]{64}$/;
-const FORMATS = ['png', 'jpeg', 'webp', 'avif', 'tiff'] as const;
-const BACKGROUNDS = ['transparent', 'white', 'black'] as const;
-const SCOPES = ['document', 'active-layer', 'selection'] as const;
+/**
+ * The closed export vocabularies. Element order is part of the contract: the
+ * request parser's `includes` checks and the declared provider schema both
+ * read these arrays, so `agentExportRequest.ts` imports them rather than
+ * restating them.
+ */
+export const AGENT_EXPORT_FORMATS_V1 = ['png', 'jpeg', 'webp', 'avif', 'tiff'] as const;
+export const AGENT_EXPORT_BACKGROUNDS_V1 = ['transparent', 'white', 'black'] as const;
+export const AGENT_EXPORT_SCOPES_V1 = ['document', 'active-layer', 'selection'] as const;
+const FORMATS = AGENT_EXPORT_FORMATS_V1;
+const BACKGROUNDS = AGENT_EXPORT_BACKGROUNDS_V1;
+const SCOPES = AGENT_EXPORT_SCOPES_V1;
 const DESCRIPTOR_KEYS = ['version', 'grantDigest', 'runId', 'documentId', 'revision', 'generation', 'allowedFormats', 'filenamePrefix', 'filenamePattern', 'maxCount', 'scaleMin', 'scaleMax', 'qualityMin', 'qualityMax', 'allowedBackgrounds', 'allowedScopes', 'maxPixels', 'maxEncodedBytes'] as const;
 
 export type AgentExportFormatV1 = typeof FORMATS[number];

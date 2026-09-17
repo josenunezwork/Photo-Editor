@@ -207,7 +207,7 @@ import type {
 //   6. Publication identity registries      — WeakMaps bind exact documents to command witnesses and published lineage.
 //   7. Atomic store implementation          — One Zustand closure publishes document, history, resource, and slice state atomically; placement and style actions commit from their slices through a port.
 //   8. Publication lineage queries          — Read-only helpers expose evidence only for the exact current document.
-// Search for "── N." to jump. Readers that parse this file as text: creativeStudioCanvasPublication.test.ts, selectionMemoryBilling.contract.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.test.ts, selectionMemoryBilling.contract.test.ts.
 // 2026-09-16 (ADR 0068 §2 addendum): the nine layer-placement actions are slices/layerPlacementSlice.ts
 // and the seven layer-style actions are slices/layerStyleSlice.ts; both commit through a
 // commitDocumentChange port over runDocumentCommand. flipLayer, cropLayerToBounds and

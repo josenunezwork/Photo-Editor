@@ -48,6 +48,7 @@ import {
   type AgentTrustModeV1,
   type AgentTrustPolicyChangeV1,
 } from '@/lib/automation/agent/trust/agentTrustPolicy';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export const AGENT_DELEGATION_PROFILE_VERSION = 'agent-delegation-profile-v1' as const;
 export const AGENT_DELEGATION_PROFILE_DOCUMENT_VERSION =
@@ -377,14 +378,6 @@ function recordData(record: AgentDelegationProfileRecordV1): Record<string, unkn
  * `project/projectIntentPlan.ts`), mirrored rather than exported from a file
  * this lane does not own. Corruption detection only.
  */
-function fnv1a64(source: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < source.length; index += 1) {
-    hash ^= BigInt(source.charCodeAt(index));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
-}
 
 function documentChecksum(records: readonly AgentDelegationProfileRecordV1[]): string {
   const canonical = canonicalStableJson(

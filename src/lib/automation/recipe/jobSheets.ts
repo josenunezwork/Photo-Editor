@@ -1,5 +1,6 @@
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
+import { automationVariablesFromUnknown } from './recipeVariables';
 import {
   automationTaskPackAgentHandoff,
   automationTaskPackBundle,
@@ -142,30 +143,6 @@ function cloneJson<T>(value: T): T {
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
-function automationVariablesFromUnknown(value: unknown, path: string, errors: string[]): AutomationRecipeVariables | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (!isRecord(value)) {
-    errors.push(path + ' must be an object.');
-    return undefined;
-  }
-
-  const variables: AutomationRecipeVariables = {};
-
-  Object.entries(value).forEach(([key, item]) => {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      variables[key] = item;
-      return;
-    }
-
-    errors.push(path + '.' + key + ' must be a string, number, or boolean.');
-  });
-
-  return variables;
 }
 
 function automationJobOverridesFromUnknown(value: unknown, path: string, errors: string[]): AutomationTaskPackJobOverride[] | undefined {

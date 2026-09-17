@@ -264,8 +264,6 @@ export const DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'design-delivery',
 ] as const);
 
-export type DesignerTeamOnDemandChunkName = (typeof DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES)[number];
-
 /**
  * Agent Experience (AX3) first-use roots — reserved on the DT0 precedent above,
  * one root per family (intake / decision / project scale / learning) so an
@@ -282,9 +280,6 @@ export const AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-project',
   'agent-learn',
 ] as const);
-
-export type AgentExperienceOnDemandChunkName =
-  (typeof AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES)[number];
 
 /**
  * Canvas Reply (CR) first-use roots, reserved on the DT0 precedent above
@@ -312,11 +307,7 @@ export type AgentExperienceOnDemandChunkName =
  */
 export const AGENT_LOOK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-look'] as const);
 
-export type AgentLookOnDemandChunkName = (typeof AGENT_LOOK_ON_DEMAND_CHUNK_NAMES)[number];
-
 export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach'] as const);
-
-export type EditorCoachOnDemandChunkName = (typeof EDITOR_COACH_ON_DEMAND_CHUNK_NAMES)[number];
 
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
@@ -347,9 +338,6 @@ export type EditorCoachOnDemandChunkName = (typeof EDITOR_COACH_ON_DEMAND_CHUNK_
  * so they are not "modules only the registry imports" and do not move.
  */
 export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-layer-filters'] as const);
-
-export type WholeLayerFiltersOnDemandChunkName =
-  (typeof WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES)[number];
 
 
 /**
@@ -386,9 +374,6 @@ export type WholeLayerFiltersOnDemandChunkName =
  */
 export const PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-automation'] as const);
 
-export type ProjectAutomationOnDemandChunkName =
-  (typeof PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES)[number];
-
 /**
  * The OpenAI-shaped provider seat: the Responses protocol, its mock smoke
  * fixtures, the browser mock runner, the derived browser-run result, and the
@@ -412,9 +397,6 @@ export type ProjectAutomationOnDemandChunkName =
  * charge Agent Run for a harness it does not own.
  */
 export const AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-provider'] as const);
-
-export type AgentProviderOnDemandChunkName =
-  (typeof AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES)[number];
 
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
@@ -627,7 +609,6 @@ export type WorkerOutputFileKind = (typeof WORKER_OUTPUT_FILE_KINDS)[number];
 export function workerOutputFileName(kind: WorkerOutputFileKind): string {
   return `${WORKER_ON_DEMAND_OUTPUT_ROOT}/[name]-[hash].${kind === 'asset' ? '[ext]' : 'js'}`;
 }
-
 
 interface WalkResult {
   eager: boolean;

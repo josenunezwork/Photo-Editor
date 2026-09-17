@@ -1,4 +1,11 @@
-import type { AgentExportBackgroundV1, AgentExportFormatV1, AgentExportScopeV1 } from './trust/agentExportAuthority';
+import {
+  AGENT_EXPORT_BACKGROUNDS_V1 as BACKGROUNDS,
+  AGENT_EXPORT_FORMATS_V1 as FORMATS,
+  AGENT_EXPORT_SCOPES_V1 as SCOPES,
+  type AgentExportBackgroundV1,
+  type AgentExportFormatV1,
+  type AgentExportScopeV1,
+} from './trust/agentExportAuthority';
 
 /** Strict, non-authorizing DTO for `gimpshop.request_export`. */
 export interface AgentExportRequestV1 {
@@ -16,9 +23,6 @@ export interface AgentExportRequestV1 {
 
 const OWN = Object.prototype.hasOwnProperty;
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
-const FORMATS = ['png', 'jpeg', 'webp', 'avif', 'tiff'] as const;
-const BACKGROUNDS = ['transparent', 'white', 'black'] as const;
-const SCOPES = ['document', 'active-layer', 'selection'] as const;
 const KEYS = ['background', 'count', 'filenamePattern', 'filenamePrefix', 'format', 'maxBytes', 'maxPixels', 'quality', 'scale', 'scope'] as const;
 const REQUIRED_KEYS = ['background', 'format', 'scope'] as const;
 

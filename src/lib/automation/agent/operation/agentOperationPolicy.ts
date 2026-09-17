@@ -24,6 +24,7 @@ import {
   parseAgentOperationClassV1,
   type AgentOperationClassV1,
 } from './agentOperationAllowlist';
+import { fnv1a64 } from '@/lib/automation/core/fnv1a64';
 
 export const AGENT_OPERATION_POLICY_VERSION = 'agent-operation-policy-v1' as const;
 export const AGENT_OPERATION_POLICY_DOCUMENT_VERSION = 'agent-operation-policy-document-v1' as const;
@@ -264,14 +265,6 @@ function canonicalClassesJson(classes: AgentOperationPolicyClassMapV1): string {
  * Non-cryptographic 64-bit FNV-1a, matching the in-repo precedent
  * (`project/projectIntentPlan.ts`). Corruption detection only — see ADR 0014.
  */
-function fnv1a64(source: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < source.length; index += 1) {
-    hash ^= BigInt(source.charCodeAt(index));
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  return hash.toString(16).padStart(16, '0');
-}
 
 export function agentOperationPolicyChecksumV1(classes: AgentOperationPolicyClassMapV1): string {
   return AGENT_OPERATION_POLICY_DOCUMENT_VERSION + ':' + fnv1a64(canonicalClassesJson(classes));

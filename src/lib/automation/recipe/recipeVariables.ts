@@ -19,6 +19,36 @@ export function automationRecipeDefaultVariables(recipe: Pick<AutomationRecipe, 
   return variables;
 }
 
+/**
+ * The recipe-variables parser the task-pack and job-sheet readers share: an
+ * absent value is `undefined`, a non-object pushes `<path> must be an object.`
+ * and yields `undefined`, a non-scalar entry is reported by key. The error
+ * strings are pinned by both readers' tests.
+ */
+export function automationVariablesFromUnknown(value: unknown, path: string, errors: string[]): AutomationRecipeVariables | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (!isRecord(value)) {
+    errors.push(path + ' must be an object.');
+    return undefined;
+  }
+
+  const variables: AutomationRecipeVariables = {};
+
+  Object.entries(value).forEach(([key, item]) => {
+    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
+      variables[key] = item;
+      return;
+    }
+
+    errors.push(path + '.' + key + ' must be a string, number, or boolean.');
+  });
+
+  return variables;
+}
+
 export function automationRecipeParameterIds(recipe: Pick<AutomationRecipe, 'parameters'>): string[] {
   return recipe.parameters?.map((parameter) => parameter.id) ?? [];
 }

@@ -154,7 +154,7 @@ import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
-import { historyThumbnailKey } from '@/lib/history/historyVisuals';
+import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
@@ -5494,7 +5494,7 @@ export function CanvasView() {
       expectedRevision: documentAtRequest.revision,
       includeDataUrl: true,
       maxBytes: 48 * 1024,
-      maxEdge: 112,
+      maxEdge: HISTORY_THUMBNAIL_MAX_EDGE,
       minEdge: 64,
       scope: 'document',
     }, 'history-thumbnail');
