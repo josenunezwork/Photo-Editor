@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import type { KeyboardEvent, ReactNode, Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 /**
  * IMP31 item 13 — the agent pre-run header, in one control language.
@@ -14,7 +14,8 @@ import type { KeyboardEvent, ReactNode, Ref } from 'react';
  * They are not four of a kind, so the fix is not to make them look identical.
  * It is to say what each one *is* and let the shared vocabulary carry the rest:
  *
- *   1. **Mode** (`AgentRunModeTabList` / `AgentRunModeTab`) — the consequential
+ *   1. **Mode** — retired with the Procedure tab (OAS M4c, ruling 5c); the one
+ *      surface has nothing to switch between. What was the consequential
  *      choice on this surface: which execution workspace you are in. It is the
  *      only full-width control, and the only one whose selected state is a
  *      fill. Heaviest of the four.
@@ -165,69 +166,3 @@ export function AgentRunHeaderDisclosure({
   );
 }
 
-/** The mode control's frame. One per surface. */
-export function AgentRunModeTabList({
-  ariaLabel,
-  children,
-}: {
-  readonly ariaLabel: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div
-      aria-label={ariaLabel}
-      className="mt-2 grid grid-cols-2 gap-1 rounded border border-border bg-panel p-1"
-      role="tablist"
-    >
-      {children}
-    </div>
-  );
-}
-
-/**
- * One segment of the mode control.
- *
- * `tabIndex` is derived from `selected` rather than passed: the roving
- * tabindex of a single-select tablist is by definition the selection, and the
- * two call sites previously restated that derivation by hand.
- */
-export function AgentRunModeTab({
-  buttonRef,
-  children,
-  controls,
-  describedBy,
-  disabled,
-  id,
-  onClick,
-  onKeyDown,
-  selected,
-}: {
-  readonly buttonRef?: Ref<HTMLButtonElement>;
-  readonly children: ReactNode;
-  readonly controls: string;
-  readonly describedBy?: string | undefined;
-  readonly disabled: boolean;
-  readonly id: string;
-  readonly onClick: () => void;
-  readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
-  readonly selected: boolean;
-}) {
-  return (
-    <button
-      aria-controls={controls}
-      aria-describedby={describedBy}
-      aria-selected={selected}
-      className="focus-ring flex min-h-11 min-w-0 items-center justify-center rounded px-3 text-[12px] leading-4 text-secondary hover:bg-hover hover:text-primary disabled:opacity-45 aria-selected:bg-active aria-selected:font-medium aria-selected:text-primary"
-      disabled={disabled}
-      id={id}
-      onClick={onClick}
-      onKeyDown={onKeyDown}
-      ref={buttonRef}
-      role="tab"
-      tabIndex={selected ? 0 : -1}
-      type="button"
-    >
-      {children}
-    </button>
-  );
-}

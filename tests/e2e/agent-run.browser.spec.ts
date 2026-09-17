@@ -31,7 +31,6 @@ import {
   CRITIC_VOICE_COPY_V1,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
-  AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
   AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
   AGENT_OUTCOME_ADVISORY_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,
@@ -49,11 +48,11 @@ import {
   PROPOSAL_PREVIEW_COPY,
   STATUS_COPY,
   agentCanvasReplyShownSentenceV1,
-  agentLocalRegionSuggestedRectSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   askEntryButton,
   canvasArtifact,
@@ -383,6 +382,23 @@ function primaryAgentAction(workspace: ReturnType<Page['getByRole']>) {
   // The primary action has a stable contract because its accessible name
   // changes with the run stage and it shares labels with other controls.
   return workspace.locator('[data-agent-run-primary-action]');
+}
+
+/*
+  OAS M4c (ADR 0088, ruling 5c) — the Procedure tab is gone; a step list is
+  opened from the prompt. The intake's Steps affordance mounts the same
+  admission shell the tab mounted, in place, so every assertion about the
+  shell (`Reviewed Procedure` region, its JSON field, its controls) is
+  unchanged; only the door moved. Opening Steps changes no profile and no
+  consent — `procedure-m` is declared by an admitted step list on Make It.
+*/
+async function openSteps(
+  workspace: ReturnType<Page['getByRole']>,
+): Promise<ReturnType<Page['getByRole']>> {
+  await workspace.locator('[data-agent-intake-affordance="steps"]').click();
+  const host = workspace.getByTestId('agent-run-steps-pause');
+  await expect(host).toBeVisible();
+  return host;
 }
 
 async function expectFreshPreviewRecapture(
@@ -1088,7 +1104,13 @@ test('runs an imported reviewed procedure locally with an exact review between n
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  // A goal beside the steps, so the intake's own action is something the
+  // procedure's lease can be seen to hold and release.
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Inspect the active layer without changing pixels.');
+  await expect(primaryAgentAction(workspace)).toBeEnabled();
+  await openSteps(workspace);
   const procedure = workspace.getByRole('region', {
     name: 'Reviewed Procedure',
   });
@@ -1162,9 +1184,9 @@ test('runs an imported reviewed procedure locally with an exact review between n
   );
   await expect(procedure).toHaveAttribute('data-agent-procedure-step', '2');
   await expect(procedure).toContainText('Step hide: revision 1 → 2');
-  await expect(
-    workspace.getByRole('tab', { name: 'Interactive Run' }),
-  ).toBeDisabled();
+  // The shared execution lease: while the procedure holds it, the intake's
+  // own action is unavailable (what the retired mode tab used to show).
+  await expect(primaryAgentAction(workspace)).toBeDisabled();
   await expect
     .poll(async () =>
       page.evaluate(async () => {
@@ -1220,9 +1242,7 @@ test('runs an imported reviewed procedure locally with an exact review between n
   await expect(procedure).toContainText(
     'Procedure complete. All local steps finished.',
   );
-  await expect(
-    workspace.getByRole('tab', { name: 'Interactive Run' }),
-  ).toBeEnabled();
+  await expect(primaryAgentAction(workspace)).toBeEnabled();
 
   await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -1292,24 +1312,15 @@ test('recaptures consent on authority-profile changes and returns focus from Pro
   await expect(consent).toHaveAccessibleName(AGENT_CONSENT);
   await consent.check();
 
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
-  await expect(consent).toHaveCount(0);
+  // OAS M4c (ruling 5c): opening a step list beside the prompt is not a
+  // profile change — the consent stands. The profile change a person can
+  // still make is Project L, and that is what recaptures.
+  await openSteps(workspace);
+  await expect(consent).toHaveCount(1);
   const recaptureStatus = workspace.locator(
     '[data-agent-run-status-code="profile-changed-recapture-required"]',
   );
-  // IMP30 status panel: the container carries the closed state label
-  // ("Waiting for you") beside the status sentence, so assert the exact
-  // sentence by containment rather than whole-node text.
-  await expect(recaptureStatus).toContainText(
-    STATUS_COPY['profile-changed-recapture-required'],
-  );
-  await expect(recaptureStatus).toBeVisible();
-  await workspace.getByRole('tab', { name: 'Interactive Run' }).click();
-  await expect(goal).toHaveValue(goalText);
-  await expect(recaptureStatus).toHaveCount(1);
-  await expect(recaptureStatus).toContainText(
-    STATUS_COPY['profile-changed-recapture-required'],
-  );
+  await expect(recaptureStatus).toHaveCount(0);
 
   await workspace
     .getByTestId('agent-run-settings')
@@ -1317,6 +1328,15 @@ test('recaptures consent on authority-profile changes and returns focus from Pro
     .click();
   const projectL = workspace.getByRole('button', { name: /Project L/u });
   await projectL.click();
+  await expect(consent).toHaveCount(0);
+  // IMP30 status panel: the container carries the closed state label
+  // ("Waiting for you") beside the status sentence, so assert the exact
+  // sentence by containment rather than whole-node text.
+  await expect(recaptureStatus).toContainText(
+    STATUS_COPY['profile-changed-recapture-required'],
+  );
+  await expect(recaptureStatus).toBeVisible();
+  await expect(recaptureStatus).toHaveCount(1);
   await expect(workspace).toContainText(
     AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
   );
@@ -1621,11 +1641,25 @@ test('keeps the Agent Run goal and current next action together on the first scr
   await expect(goal).toHaveValue(
     AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   );
+  /*
+    OAS M4c (ruling 5b) — no separate "Continue in Local Region Review"
+    affordance: the starter's spatial goal is announced beside the prompt, and
+    the region review is M2's pause, opened in place by the intake's Mark.
+    Cancelling it puts the intake back exactly where it was, goal intact, with
+    nothing sent.
+  */
   await expect(
-    workspace.getByRole('heading', {
-      name: 'Continue in Local Region Review',
-    }),
-  ).toBeVisible();
+    workspace.getByRole('heading', { name: 'Continue in Local Region Review' }),
+  ).toHaveCount(0);
+  await workspace.getByRole('button', { name: AGENT_INTAKE_MARK_COPY, exact: true }).click();
+  const regionPause = page.getByRole('region', { name: 'Local Region Treatment' });
+  await expect(regionPause).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await regionPause.getByRole('button', { name: 'Close Local Treatment' }).click();
+  await expect(regionPause).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await expect(goal).toHaveValue(AGENT_LOCAL_REGION_STARTER_GOAL_COPY);
+  await expect(workspace.locator('[data-agent-run-stage="paused"]')).toHaveCount(0);
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
 });
@@ -1998,7 +2032,7 @@ test('Agent whole-document geometry quarantines real GPU recovery when apply and
   browserErrors.assertClean();
 });
 
-test('keeps the settled Procedure M recapture status visible at 390px', async ({
+test('keeps the settled profile recapture status visible at 390px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -2013,7 +2047,13 @@ test('keeps the settled Procedure M recapture status visible at 390px', async ({
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  // OAS M4c (ruling 5c): the profile change a person can make is Project L
+  // (the Procedure M choice is declared by a step list, not picked here).
+  await workspace
+    .getByTestId('agent-run-settings')
+    .locator(':scope > summary')
+    .click();
+  await workspace.getByRole('button', { name: /Project L/u }).click();
   await expect(
     workspace.locator(
       '[data-agent-run-status-code="profile-changed-recapture-required"]',
@@ -2039,7 +2079,7 @@ test('revokes an imported procedure preview on exact-object replacement and does
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  await openSteps(workspace);
   let procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await procedure
     .getByRole('textbox', { name: 'Reviewed procedure JSON' })
@@ -2092,7 +2132,7 @@ test('revokes an imported procedure preview on exact-object replacement and does
     exact: true,
     name: 'Interactive Agent Run',
   });
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  await openSteps(workspace);
   procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await expect(
     procedure.getByRole('textbox', { name: 'Reviewed procedure JSON' }),
@@ -2743,14 +2783,16 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     workspace,
     'Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.',
   );
-  await expect(workspace).toContainText(
-    STATUS_COPY['local-region-review-required'],
-  );
-  await expect(
-    workspace.getByTestId('agent-select-rect-suggestion'),
-  ).toHaveText(
-    agentLocalRegionSuggestedRectSentenceV1({ height: 24, width: 32, x: 8, y: 8 }),
-  );
+  /*
+    OAS M4c (ruling 5b) — the reviewed run does not stop at a "Continue in
+    Local Region Review" affordance: it pauses in place into M2's region pause,
+    the same way a task run does, with the provider's rectangle riding along
+    as display-only advice. The run is not settled and nothing else is sent.
+  */
+  const local = page.getByRole('region', { name: 'Local Region Treatment' });
+  await expect(local).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await expect(local).toContainText('Target 1 of 1');
   expect(requestCount()).toBe(1);
   const after = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -2762,18 +2804,10 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     };
   });
   expect(after).toEqual(before);
-  await workspace
-    .getByRole('button', {
-      name: AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
-    })
-    .click();
-  const localReview = page.getByRole('dialog', { name: 'Local Region Review' });
-  await expect(localReview).toBeVisible();
-  await expect(localReview).toContainText('Target 1 of 1');
-  const local = localReview.getByRole('region', {
-    name: 'Local Region Treatment',
-  });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
+  await expect(local.getByLabel('Agent Suggested Region')).toContainText(
+    'Agent suggestion: x 8, y 8, width 32, height 24.',
+  );
   await expect(local.getByLabel('Agent Suggested Region')).toContainText(
     'display-only advice, not a selection, mask, treatment, approval, or execution authority.',
   );
@@ -2845,6 +2879,20 @@ test('routes a provider rectangle selection to Local Region Review without mutat
   });
   expect(undoneState).toEqual(approvedState);
   await expect(local).not.toContainText('Automation Jobs');
+  // Finish the lane (the one target is skipped after its review), then settle
+  // the pause: it returns to the same run, still paused where the rectangle
+  // left it, and no turn was spent by the pause.
+  await local.getByRole('button', { name: 'Skip Target', exact: true }).click();
+  const skipConfirm = page.getByRole('alertdialog', { name: 'Skip This Target?' });
+  await expect(skipConfirm).toBeVisible();
+  await skipConfirm.getByRole('button', { name: 'Skip Target', exact: true }).click();
+  await expect(page.getByText(/Local review complete/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Return to This Run', exact: true }).click();
+  await expect(page.getByText(/Local review complete/u)).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await expect(workspace).toContainText(
+    STATUS_COPY['local-region-review-settled'],
+  );
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
@@ -4214,8 +4262,9 @@ test('keeps an in-flight post-commit capture as an exact local-only Stop review'
     workspace.getByRole('button', { name: 'Keep Result' }),
   ).toHaveCount(0);
   await expect(workspace.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  // The cleared run holds no lease: a step list can be opened again.
   await expect(
-    workspace.getByRole('tab', { name: 'Reviewed Procedure' }),
+    workspace.locator('[data-agent-intake-affordance="steps"]'),
   ).toBeEnabled();
   browserErrors.assertClean();
 });
@@ -4392,9 +4441,15 @@ test('routes a multiline spatial goal into the exact human-owned local review wi
     .fill(
       'Remove all red logos or text from the background.\nPreserve the subject.',
     );
+  /*
+    OAS M4c (ruling 5b) — a spatial goal offers no provider transfer, no exact
+    preview and no consent, and no separate "Continue in Local Region Review"
+    affordance either: the region review is M2's pause, opened in place by the
+    intake's Mark. Cancelling it leaves the intake exactly where it was.
+  */
   await expect(
     workspace.getByRole('heading', { name: 'Continue in Local Region Review' }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     workspace.getByText('Google Gemini Transfer', { exact: true }),
   ).toHaveCount(0);
@@ -4408,12 +4463,24 @@ test('routes a multiline spatial goal into the exact human-owned local review wi
   ).toHaveCount(0);
   expect(requestCount()).toBe(0);
 
-  await workspace
-    .getByRole('button', {
-      name: AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
-    })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Local Region Review' });
+  const mark = workspace.getByRole('button', { name: AGENT_INTAKE_MARK_COPY, exact: true });
+  await mark.click();
+  const dialog = page.getByRole('region', { name: 'Local Region Treatment' });
+  await expect(dialog).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close Local Treatment' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await expect(mark).toHaveAccessibleName(AGENT_INTAKE_MARK_COPY);
+  await expect(workspace.locator('[data-agent-run-stage="paused"]')).toHaveCount(0);
+  await expect(
+    workspace.getByRole('textbox', { name: 'Agent Run goal' }),
+  ).toHaveValue(
+    'Remove all red logos or text from the background.\nPreserve the subject.',
+  );
+  expect(requestCount()).toBe(0);
+
+  await mark.click();
   await expect(dialog).toBeVisible();
   await expect(
     dialog.getByRole('heading', { name: 'Local Region Treatment' }),
@@ -7049,11 +7116,11 @@ test('saves a completed local edit as a device-only Procedure Skill and reopens 
   // Saving and loading are separate gestures. Review crosses only an opaque
   // locator; the destination starts with no role binding, preview, or run.
   await reuse.getByRole('button', { name: 'Review Saved Skill' }).click();
-  const procedureTab = workspace.getByRole('tab', {
-    name: 'Reviewed Procedure',
-  });
-  await expect(procedureTab).toHaveAttribute('aria-selected', 'true');
-  await expect(procedureTab).toBeFocused();
+  // OAS M4c (ruling 5c): the saved skill lands in the intake's Steps host,
+  // which takes focus, instead of a Procedure tab.
+  const stepsHost = workspace.getByTestId('agent-run-steps-pause');
+  await expect(stepsHost).toBeVisible();
+  await expect(stepsHost).toBeFocused();
   await expect(
     workspace.getByRole('heading', { name: 'Reviewed Procedure V3' }),
   ).toBeVisible();

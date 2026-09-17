@@ -119,7 +119,6 @@ src/
         plan/         # reviewed plan cards, scorecards, and tighten-only plan editing
         proposal/     # proposal review controls, confidence, and outcome-memory presentation
         repair/       # repair offers, retry outlook, and repair-ledger copy
-        reviewed/     # the reviewed-procedure tab mount
         provider/     # browser-provider controls and bounded transport selection
         ghost/        # first-use on-device Ghost storyboard surface
         autopilot/    # the one-prompt posture's panel, copy, and reviewed pauses

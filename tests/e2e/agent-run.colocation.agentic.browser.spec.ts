@@ -151,7 +151,32 @@ async function openLegacy(page: Page): Promise<Locator> {
   await host.getByRole('button', { name: 'End Ask & Open Agent Run', exact: true }).click();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();
+  /*
+    OAS M4 (ADR 0088, root's decision 16) — the one pace step. The one intake
+    has one seat and its label follows the rung; the default pace is
+    `dont-stop`, which reads "Make It". The cases in this file that prepare an
+    exact preview and approve each mutation exercise ADR 0004/0024's reviewed
+    tempo, which IS rung B, so the pace this opener wants is `review`.
+  */
+  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
+  await expect(reviewPace).toBeVisible();
+  await reviewPace.check();
+  await expect(reviewPace).toBeChecked();
+  await workspace.locator('#agent-run-goal').focus();
   return workspace;
+}
+
+/*
+  OAS M4c (ADR 0088, ruling 5c) — the Procedure tab is gone; a step list is
+  opened from the prompt. The intake's Steps affordance mounts the same
+  admission shell the tab mounted, in place, so every assertion about the
+  shell below is unchanged; only the door moved.
+*/
+async function openSteps(workspace: Locator): Promise<Locator> {
+  await workspace.locator('[data-agent-intake-affordance="steps"]').click();
+  const host = workspace.getByTestId('agent-run-steps-pause');
+  await expect(host).toBeVisible();
+  return host;
 }
 
 async function chooseLocalPlanner(workspace: Locator): Promise<void> {
@@ -348,7 +373,7 @@ test('built artifact executes a Reviewed Procedure with exact mutation and final
   const toggle = page.locator('button[data-experience-mode="essentials"]');
   await toggle.click();
   const workspace = await openLegacy(page);
-  await workspace.getByRole('tab', { name: 'Reviewed Procedure' }).click();
+  await openSteps(workspace);
   const procedure = workspace.getByRole('region', { name: 'Reviewed Procedure' });
   await procedure.getByRole('textbox', { name: 'Reviewed procedure JSON' }).fill(JSON.stringify({
     version: 'agent-procedure-v3', title: 'Built colocation procedure',
@@ -425,8 +450,11 @@ test('built artifact saves a completed local run as a Procedure Skill and reopen
   await reuse.getByRole('button', { name: 'Save to Skill Library' }).click();
   await expect(reuse).toContainText('Saved “built-colocation-skill” version 1 locally.');
   await reuse.getByRole('button', { name: 'Review Saved Skill' }).click();
-  const procedureTab = workspace.getByRole('tab', { name: 'Reviewed Procedure' });
-  await expect(procedureTab).toHaveAttribute('aria-selected', 'true');
+  // OAS M4c (ruling 5c): the saved skill lands in the intake's Steps host,
+  // which takes focus, instead of a Procedure tab.
+  const stepsHost = workspace.getByTestId('agent-run-steps-pause');
+  await expect(stepsHost).toBeVisible();
+  await expect(stepsHost).toBeFocused();
   await expect(workspace.getByRole('heading', { name: 'Reviewed Procedure V3' })).toBeVisible();
   await expect(workspace.getByLabel('Bind Target layer 1')).toHaveValue('');
   await expect(workspace.locator('[data-agent-procedure-v3-primary-action]')).toBeDisabled();

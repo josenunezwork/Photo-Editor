@@ -22,22 +22,18 @@ import {
 } from '@/lib/automation/agent/run/agentRunRollback';
 import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import type { LibraryProject } from '@/lib/library/types';
-import type { ProjectSyncAuthorityProjection } from '@/state/libraryStore';
 
 import type {
   AgentRepairOfferV1,
   PendingPlanReview,
   ProposalOptionComparison,
 } from '@/ui/automation/agentRun/AgentRunWorkspace';
-import type { AgentSelectRectAdvisoryBindingV2 } from '@/ui/automation/agentRun/agentSelectRectAdvisoryBinding';
 import { AgentRepairOfferCard } from '@/ui/automation/agentRun/repair/AgentRepairOfferCard';
 import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import {
   AgentPlanningExampleOptIn,
   AgentRepairPreauthorizationOptIn,
-  LocalRegionReviewCaptureControls,
-  LocalRegionReviewIntroduction,
   ProposalConfidenceChip,
   ProposalExpectationNotice,
   ProposalReviewDetailsBody,
@@ -73,10 +69,7 @@ import type { AvailableRunRollbackPlan } from './RunRollbackControl';
 import type { RunCheckpointOfferV1 } from './RunCheckpointList';
 import type { RunRollbackWorkspaceContext } from './runRollback';
 import { StepExplanationCard } from '@/ui/automation/agentRun/workspace/StepExplanationCard';
-import {
-  AGENT_RUN_DECISION_REGION_SUMMARY_COPY,
-  statusMessage,
-} from '@/ui/automation/agentRun/workspace/copy';
+import { AGENT_RUN_DECISION_REGION_SUMMARY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import type {
   DeferredMilestoneResult,
   ProposalDecision,
@@ -336,9 +329,6 @@ function AgentInstantCanvasReplyHost({
 export interface AgentRunDecisionRegionProps {
   readonly acceptRepairOffer: () => void;
   readonly acceptedMutationLedger: AgentAcceptedMutationLedgerV1;
-  readonly addCurrentToProjectAndOpen: (
-    projectId: string | null,
-  ) => Promise<void>;
   readonly allowlistStateRef: MutableRefObject<AgentOperationAllowlistStateV1 | null>;
   readonly compareProposalOptions: () => Promise<void>;
   readonly declineRepairOffer: () => void;
@@ -346,7 +336,6 @@ export interface AgentRunDecisionRegionProps {
   readonly discardProposalOptions: () => void;
   readonly feedbackNotice: string | null;
   readonly handoffBusy: boolean;
-  readonly handoffProjectId: string;
   readonly hasRunReceipt: boolean;
   /*
    * ── CR9b — the two seam values the rollout branch is gated on ────────────
@@ -376,7 +365,6 @@ export interface AgentRunDecisionRegionProps {
   readonly keepDeferredResult: (card: DeferredMilestoneResult) => void;
   readonly keepReviewedResult: () => Promise<void>;
   readonly libraryProjects: LibraryProject[];
-  readonly localReviewReason: string | null;
   readonly mutations: number;
   /**
    * AX25 / ADR 0062 — the pre-authorization seam, all four optional so the
@@ -445,7 +433,6 @@ export interface AgentRunDecisionRegionProps {
   readonly proposalPreviewNotice: string | null;
   readonly rememberKeptResult: boolean;
   readonly renderedResultConversation: AgentConversationInputV1 | null;
-  readonly renderedSelectRectAdvisory: AgentSelectRectAdvisoryBindingV2 | null;
   readonly repairOffer: AgentRepairOfferV1 | null;
   readonly repairShortfall: readonly AgentRepairFailureContextEntryV1[];
   readonly resolvePendingPlanReview: (
@@ -470,8 +457,6 @@ export interface AgentRunDecisionRegionProps {
    * keeps today's Preview / Compare Options surface byte-for-byte.
    */
   readonly strengthBinding: AgentProposalStrengthBindingV1 | null;
-  readonly selectedProjectCloudBackupAuthority: ProjectSyncAuthorityProjection;
-  readonly setHandoffProjectId: (projectId: string) => void;
   /**
    * CR3c — the plan card seat's rail binding, or `null` for every plan the
    * handle may not touch: a provider seat, a plan with more than one mutating
@@ -489,7 +474,6 @@ export interface AgentRunDecisionRegionProps {
     SetStateAction<PendingPlanReview | null>
   >;
   readonly setRememberKeptResult: (remember: boolean) => void;
-  readonly showLocalRegionReview: boolean;
   readonly stopOrClear: () => void;
   readonly stopRequestedRef: MutableRefObject<boolean>;
   readonly submitOperatorFeedback: (text: string) => void;
@@ -502,7 +486,6 @@ export interface AgentRunDecisionRegionProps {
 export function AgentRunDecisionRegion({
   acceptRepairOffer,
   acceptedMutationLedger,
-  addCurrentToProjectAndOpen,
   allowlistStateRef,
   canvasReply,
   canvasReplyApprove,
@@ -519,7 +502,6 @@ export function AgentRunDecisionRegion({
   discardProposalOptions,
   feedbackNotice,
   handoffBusy,
-  handoffProjectId,
   hasRunReceipt,
   // ── CR9b seam ────────────────────────────────────────────────────────────
   keptCanaryWitness = null,
@@ -528,7 +510,6 @@ export function AgentRunDecisionRegion({
   keepDeferredResult,
   keepReviewedResult,
   libraryProjects,
-  localReviewReason,
   mutations,
   onPreauthorizeRepairChange,
   onRewind,
@@ -550,7 +531,6 @@ export function AgentRunDecisionRegion({
   proposalPreviewNotice,
   rememberKeptResult,
   renderedResultConversation,
-  renderedSelectRectAdvisory,
   repairOffer,
   repairShortfall,
   resolvePendingPlanReview,
@@ -563,11 +543,8 @@ export function AgentRunDecisionRegion({
   rollbackPlan,
   selectStrengthVariant,
   strengthBinding,
-  selectedProjectCloudBackupAuthority,
-  setHandoffProjectId,
   setPendingPlanReview,
   setRememberKeptResult,
-  showLocalRegionReview,
   stopOrClear,
   stopRequestedRef,
   submitOperatorFeedback,
@@ -584,7 +561,6 @@ export function AgentRunDecisionRegion({
     pendingProposalReview,
     rendererRecoveryRequired,
     runIdRef,
-    spatialGoal,
     stage,
     statusCode,
   } = useAgentRunCore();
@@ -897,43 +873,6 @@ export function AgentRunDecisionRegion({
       ) : null}
       {!repairOffer && repairShortfall.length > 0 ? (
         <RevertedAttemptShortfall shortfall={repairShortfall} />
-      ) : null}
-      {showLocalRegionReview ? (
-        <section
-          className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4"
-          aria-labelledby="agent-run-local-review-title"
-        >
-          <LocalRegionReviewIntroduction
-            spatialGoal={spatialGoal}
-            suggestedRect={
-              renderedSelectRectAdvisory?.proposal.rect ?? null
-            }
-          />
-          {statusCode === 'local-review-project-add-failed' ||
-          statusCode === 'local-review-handoff-failed' ? (
-            <div
-              className="mt-2 rounded border border-danger bg-danger-surface p-2 text-primary"
-              ref={focus.bind('localRegionRecovery')}
-              role="alert"
-              tabIndex={-1}
-            >
-              {statusMessage(statusCode)} Review the selected project and
-              current document, then try capturing the snapshot again.
-            </div>
-          ) : null}
-          <LocalRegionReviewCaptureControls
-            busy={handoffBusy}
-            cloudBackupAuthority={selectedProjectCloudBackupAuthority}
-            onCaptureSelected={() =>
-              void addCurrentToProjectAndOpen(handoffProjectId)
-            }
-            onCreateAndCapture={() => void addCurrentToProjectAndOpen(null)}
-            onProjectChange={setHandoffProjectId}
-            projects={libraryProjects}
-            reason={localReviewReason}
-            selectedProjectId={handoffProjectId}
-          />
-        </section>
       ) : null}
       {hasRunReceipt || rollbackContext !== null ? (
         <>

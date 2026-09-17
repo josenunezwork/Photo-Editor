@@ -910,8 +910,6 @@ export const AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY =
   'The run source is different from the previous segment’s, so continuing was stopped before anything was sent. Start the run again to use the source now selected, or switch back first.';
 export const AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY =
   'This goal requires Local Region Review; nothing was sent to Gemini';
-export const AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY =
-  'Region processing stays local. This workflow starts with no mask, treatment, approval, or execution authority from Gemini.';
 
 export function agentPlanApprovalAuthoritySentenceV1(
   stepCount: number,
@@ -981,20 +979,6 @@ export const AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY =
 export const AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_DETAIL_COPY =
   'Optional and off by default. If this misses the prediction above, the edit is undone and the planner tries once more — the new attempt still comes back to you for review. Applies to this one proposal only and never carries over.';
 
-export function agentLocalRegionSuggestedRectSentenceV1({
-  height,
-  width,
-  x,
-  y,
-}: {
-  readonly height: number;
-  readonly width: number;
-  readonly x: number;
-  readonly y: number;
-}): string {
-  return `Suggested review outline: x ${x.toString()}, y ${y.toString()}, width ${width.toString()}, height ${height.toString()}. Redraw or explicitly accept it in Local Region Review before any selection or treatment.`;
-}
-
 export const AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY =
   'A guess from local evidence only; it approves nothing and blocks nothing.';
 export const AGENT_RUN_DECISION_REGION_SUMMARY_COPY =
@@ -1056,8 +1040,6 @@ export function agentExportPreparedArtifactAuthoritySentenceV1(
 ): string {
   return `Exact local artifact prepared for “${filename ?? ''}”. A browser download request is not proof of disk persistence.`;
 }
-export const AGENT_RUN_MODE_LEASE_AUTHORITY_COPY =
-  'The other automation mode is unavailable while the current action holds the shared execution lease.';
 export const AGENT_PROJECT_L_EXECUTION_ROUTE_COPY =
   'Project L is a durable Jobs route. Interactive Gemini and Reviewed Procedure execution are unavailable here. Open Jobs to plan or monitor Batch Treatment.';
 export const AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY =
@@ -1366,14 +1348,6 @@ export const AGENT_PROCEDURE_JSON_COPIED_COPY =
   'Procedure JSON copied locally. Nothing was imported or run.';
 export const AGENT_PROCEDURE_JSON_COPY_FAILED_COPY =
   'Could not copy the procedure JSON. You can download it instead.';
-export const AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY =
-  'Create Project, Capture Current Snapshot & Open Local Review';
-export const AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY =
-  'Cloud backup status is still loading. Wait before capturing the current snapshot.';
-export const AGENT_LOCAL_REVIEW_BACKUP_ENABLED_COPY =
-  'Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously.';
-export const AGENT_LOCAL_REVIEW_BACKUP_LOCAL_ONLY_COPY =
-  'Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device.';
 export function agentDeferredMilestoneWaitingSentenceV1(
   decisionCount: number,
 ): string {
@@ -1404,8 +1378,6 @@ export const AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY =
   'On-device preview is unavailable right now. Change the goal to try loading it again.';
 
 /** Multiline authority copy found by QR1b's residual JSX scan. */
-export const AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY =
-  'Region processing stays local. This creates a new local-only project and durable snapshot, then opens the human-only region and treatment workflow.';
 export const AGENT_RUN_REFINE_AUTHORITY_COPY =
   'Draft a follow-up that carries your previous goal word for word, with the kept edits’ exact values listed beside it — say what should change instead of retyping what already worked. This only seeds a new goal draft: a follow-up is a new run with a fresh budget, and you will review a new exact preview and consent again before anything changes.';
 export const AGENT_CONTINUATION_FRESH_CONSENT_COPY =

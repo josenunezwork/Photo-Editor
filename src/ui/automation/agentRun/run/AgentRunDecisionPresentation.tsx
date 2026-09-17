@@ -5,8 +5,6 @@ import {
 import { agentPreauthorizedRepairOfferableV1 } from '@/lib/automation/agent/review/agentPreauthorizedRepair';
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
-import type { LibraryProject } from '@/lib/library/types';
-import type { ProjectSyncAuthorityProjection } from '@/state/libraryStore';
 
 import {
   agentShortfallSummary,
@@ -19,13 +17,6 @@ import {
   type ProposalConfidenceV1,
 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
 import {
-  AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY,
-  AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
-  AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
-  AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY,
-  AGENT_LOCAL_REVIEW_BACKUP_ENABLED_COPY,
-  AGENT_LOCAL_REVIEW_BACKUP_LOCAL_ONLY_COPY,
-  AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY,
   AGENT_PLANNING_EXAMPLE_OPT_IN_DETAIL_COPY,
   AGENT_PLANNING_EXAMPLE_OPT_IN_LABEL_COPY,
   AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY,
@@ -33,7 +24,6 @@ import {
   AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_DETAIL_COPY,
   AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY,
   AGENT_RUN_REFINE_AUTHORITY_COPY,
-  agentLocalRegionSuggestedRectSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { buildRunRefineSeedV1, type RunRefineSeedV1 } from './runRefineSeed';
 import type { ProposalReviewDetails } from '@/ui/automation/agentRun/workspace/types';
@@ -253,151 +243,6 @@ export function RevertedAttemptShortfall({
           ))}
         </ul>
       </details>
-    </>
-  );
-}
-
-export interface LocalRegionReviewSuggestedRect {
-  readonly height: number;
-  readonly width: number;
-  readonly x: number;
-  readonly y: number;
-}
-
-export interface LocalRegionReviewIntroductionProps {
-  readonly spatialGoal: boolean;
-  readonly suggestedRect: LocalRegionReviewSuggestedRect | null;
-}
-
-/** Local-only handoff explanation and optional advisory outline. */
-export function LocalRegionReviewIntroduction({
-  spatialGoal,
-  suggestedRect,
-}: LocalRegionReviewIntroductionProps) {
-  return (
-    <>
-      {spatialGoal ? (
-        <p
-          aria-live="polite"
-          className="sr-only"
-          id="agent-run-local-region-review-announcement"
-          role="status"
-        >
-          {AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY}
-        </p>
-      ) : null}
-      <h3
-        className="font-medium text-primary"
-        id="agent-run-local-review-title"
-      >
-        Continue in Local Region Review
-      </h3>
-      <p className="mt-1 text-secondary">
-        {AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY}
-      </p>
-      {suggestedRect ? (
-        <p
-          className="mt-1 text-secondary"
-          data-testid="agent-select-rect-suggestion"
-        >
-          {agentLocalRegionSuggestedRectSentenceV1(suggestedRect)}
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-export interface LocalRegionReviewCaptureControlsProps {
-  readonly busy: boolean;
-  readonly cloudBackupAuthority: ProjectSyncAuthorityProjection;
-  readonly onCaptureSelected: () => void;
-  readonly onCreateAndCapture: () => void;
-  readonly onProjectChange: (projectId: string) => void;
-  readonly projects: readonly Pick<LibraryProject, 'id' | 'name'>[];
-  readonly reason: string | null;
-  readonly selectedProjectId: string;
-}
-
-/** Existing-project and create-project capture choices for Local Region Review. */
-export function LocalRegionReviewCaptureControls({
-  busy,
-  cloudBackupAuthority,
-  onCaptureSelected,
-  onCreateAndCapture,
-  onProjectChange,
-  projects,
-  reason,
-  selectedProjectId,
-}: LocalRegionReviewCaptureControlsProps) {
-  return projects.length > 0 ? (
-    <>
-      <label
-        className="mt-2 block text-secondary"
-        htmlFor="agent-run-local-review-project"
-      >
-        Capture the current editor state in a local project
-      </label>
-      <select
-        className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
-        id="agent-run-local-review-project"
-        onChange={(event) => onProjectChange(event.currentTarget.value)}
-        value={selectedProjectId}
-      >
-        {projects.map((project) => (
-          <option key={project.id} value={project.id}>
-            {project.name}
-          </option>
-        ))}
-      </select>
-      <p className="mt-2 text-[10px] text-muted">
-        {cloudBackupAuthority === 'unknown'
-          ? AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY
-          : cloudBackupAuthority === 'enabled'
-            ? AGENT_LOCAL_REVIEW_BACKUP_ENABLED_COPY
-            : AGENT_LOCAL_REVIEW_BACKUP_LOCAL_ONLY_COPY}
-      </p>
-      <button
-        aria-describedby={reason ? 'agent-run-local-review-reason' : undefined}
-        className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-        disabled={busy || Boolean(reason)}
-        onClick={onCaptureSelected}
-        type="button"
-      >
-        {busy ? 'Preparing Current Snapshot…' : 'Capture & Open Local Review'}
-      </button>
-      {reason ? (
-        <p
-          className="mt-1 text-[10px] leading-4 text-muted"
-          id="agent-run-local-review-reason"
-        >
-          {reason}
-        </p>
-      ) : null}
-    </>
-  ) : (
-    <>
-      <button
-        aria-describedby={reason ? 'agent-run-local-review-reason' : undefined}
-        className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-        disabled={busy || Boolean(reason)}
-        onClick={onCreateAndCapture}
-        type="button"
-      >
-        {busy
-          ? 'Creating Local Review Project…'
-          : AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY}
-      </button>
-      {reason ? (
-        <p
-          className="mt-1 text-[10px] leading-4 text-muted"
-          id="agent-run-local-review-reason"
-        >
-          {reason}
-        </p>
-      ) : null}
-      <p className="mt-1 text-[10px] text-muted">
-        {AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY}
-      </p>
     </>
   );
 }

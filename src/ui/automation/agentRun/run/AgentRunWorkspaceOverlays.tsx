@@ -17,7 +17,7 @@ import type { AgentRunFocusTarget } from '@/ui/automation/agentRun/AgentRunWorks
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import { AGENT_LOCAL_REGION_STARTER_GOAL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import type { FocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
-import type { AgentWorkspaceMode, TimelineOutcome } from '@/ui/automation/agentRun/workspace/types';
+import type { TimelineOutcome } from '@/ui/automation/agentRun/workspace/types';
 
 const AgentCapabilityBrowser = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/AgentCapabilityBrowser')).AgentCapabilityBrowser,
@@ -49,7 +49,8 @@ interface AgentRunWorkspaceOverlaysProps {
   readonly operationPolicy: AgentOperationPolicyResolutionV1;
   readonly operationPolicyOpen: boolean;
   readonly operationPolicyStates: AgentCapabilityBrowserProps['policyStates'];
-  readonly selectWorkspaceTab: (next: AgentWorkspaceMode) => void;
+  /** OAS M4c (ruling 5c): opens the intake's Steps host, where a saved skill lands. */
+  readonly openSteps: () => void;
   readonly setCandidateSession: (
     session: ActiveLayerOpacityCandidateSession | null,
   ) => void;
@@ -73,7 +74,7 @@ export function AgentRunWorkspaceOverlays({
   operationPolicy,
   operationPolicyOpen,
   operationPolicyStates,
-  selectWorkspaceTab,
+  openSteps,
   setCandidateSession,
   setCapabilityBrowserOpen,
   setOperationPolicyOpen,
@@ -81,11 +82,7 @@ export function AgentRunWorkspaceOverlays({
   updateGoal,
 }: AgentRunWorkspaceOverlaysProps) {
   return (
-    <div
-      aria-labelledby="agent-run-gemini-tab"
-      id="agent-run-gemini-workspace"
-      role="tabpanel"
-    >
+    <div id="agent-run-gemini-workspace">
       {/* Overlays, not a region: the capability browser and the operation
           policy editor are dialogs the regions open, so they sit above the
           three-region stack rather than inside any one of them. */}
@@ -116,7 +113,7 @@ export function AgentRunWorkspaceOverlays({
                   }),
                 );
               } else if (route === 'procedure-skill-library') {
-                selectWorkspaceTab('procedure');
+                openSteps();
               }
             }}
             onOpenChange={(open) => {
@@ -134,7 +131,7 @@ export function AgentRunWorkspaceOverlays({
                       target: 'candidateGenerateButton',
                     };
                   if (handoff === 'procedure')
-                    return { preventScroll: true, target: 'procedureTab' };
+                    return { preventScroll: true, target: 'stepsHost' };
                   // A route that left this workspace ("external") keeps focus
                   // where that route put it; only an unrouted close returns.
                   if (!handoff)

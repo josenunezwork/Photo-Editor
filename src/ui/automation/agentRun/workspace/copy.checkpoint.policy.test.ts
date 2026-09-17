@@ -36,7 +36,6 @@ const EXTRACTED_PRESENTATION_ROOTS = [
   'proposal',
   'provider',
   'repair',
-  'reviewed',
   'run',
 ].map((directory) => join(AGENT_RUN_ROOT, directory));
 

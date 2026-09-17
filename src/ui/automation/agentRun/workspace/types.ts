@@ -43,7 +43,6 @@ export type CompanionState = 'checking' | 'ready' | 'unavailable' | 'incompatibl
 export type PreviewTransferState =
   'awaiting-consent' | 'sent-or-may-have-been-sent' | 'local-only';
 export type AgentExecutionOwner = 'gemini' | 'procedure' | null;
-export type AgentWorkspaceMode = 'gemini' | 'procedure';
 
 export interface TimelineEntry {
   readonly code: string;
@@ -228,13 +227,10 @@ export type AgentRunFocusTarget =
   | 'decisionHeading'
   // IMP15 lane H
   | 'feedbackField'
-  | 'geminiTab'
   | 'goalInput'
-  | 'localRegionRecovery'
   | 'prepareButton'
   // IMP18 lane C
   | 'planReviewHeading'
-  | 'procedureTab'
   | 'projectLProfile'
   | 'proposalDetailsHeading'
   | 'rendererWarning'
@@ -243,6 +239,9 @@ export type AgentRunFocusTarget =
   // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
   // "Show What It Can Do" redirect can hand focus to the capability list.
   | 'startersSummary'
+  // OAS M4c (ruling 5c): the intake's Steps host, where the trust dial's
+  // procedure setup and the skill-library handoff now land.
+  | 'stepsHost'
   | 'proposalOptionInitial';
 
 export interface ProposalOptionComparison {

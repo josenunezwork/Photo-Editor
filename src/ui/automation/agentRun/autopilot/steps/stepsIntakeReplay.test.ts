@@ -51,21 +51,17 @@ describe('the four-format fixture replay (ADR 0088 § Receipt)', () => {
 
   it('gives one verdict per file, whichever route reaches the shell', async () => {
     /*
-     * The intake route and the tab are two hosts of one module: the satellite
-     * and `ReviewedProcedureWorkspaceMount` both render
-     * `ReviewedProcedureWorkspace`, whose import fence, envelope unwrap and
-     * version dispatch are the only admission path in `src/`. So "identical
+     * The intake route and the in-run pause are two phases of one host: the
+     * satellite renders `ReviewedProcedureWorkspace`, whose import fence,
+     * envelope unwrap and version dispatch are the only admission path in
+     * `src/` (OAS M4c retired the Procedure tab's second mount). So "identical
      * to each other" is a structural fact, and it is asserted as one — the
-     * dispatcher has exactly these two production hosts and no third.
+     * dispatcher has exactly this production host and no second.
      */
     const hosts = [
       'src/ui/automation/agentRun/autopilot/steps/StepsPauseWorkspace.tsx',
-      'src/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount.tsx',
     ];
     expect(source(hosts[0])).toContain("from './ReviewedProcedureWorkspace'");
-    expect(source(hosts[1])).toContain(
-      "from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace'",
-    );
     expect(
       source('src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace.tsx'),
     ).toContain('admitAgentProcedureVersionedWorkspacePolicy(');

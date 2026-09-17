@@ -161,7 +161,8 @@ describe('the region pause (ADR 0088)', () => {
     // for that case rather than leaving the run waiting for a surface.
     for (const branch of spatialGoalBranches()) {
       expect(branch).toContain(
-        'const opened = (await openRegionPauseRef.current?.()) ?? false;',
+        // OAS M4c (ruling 5b): the opener names its host; a live run is `'run'`.
+        "const opened = (await openRegionPauseRef.current?.('run')) ?? false;",
       );
       expect(branch).toMatch(/if \(!opened\) \{\n\s+settle\w+\('unsupported'\)/u);
       expect(branch.indexOf('!opened')).toBeLessThan(

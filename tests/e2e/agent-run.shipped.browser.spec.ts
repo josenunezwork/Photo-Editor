@@ -4,6 +4,7 @@ import { join, sep } from 'node:path';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { inspectLibraryProjectBriefGoalBlockV1 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
@@ -391,10 +392,13 @@ test('keeps the keyless starter disclosure controlled and focusable during a spa
   await workspace
     .getByRole('textbox', { name: 'Agent Run goal' })
     .fill('Remove the background.');
+  // OAS M4c (ruling 5b): a spatial goal has no separate "Continue in Local
+  // Region Review" affordance; its route is the intake's Mark into M2's pause.
   await expect(
-    workspace.getByRole('heading', {
-      name: 'Continue in Local Region Review',
-    }),
+    workspace.getByRole('heading', { name: 'Continue in Local Region Review' }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole('button', { name: AGENT_INTAKE_MARK_COPY, exact: true }),
   ).toBeVisible();
   expect(
     await originalTarget!.evaluate(

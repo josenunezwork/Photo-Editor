@@ -49,6 +49,7 @@ import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
   agentRunProviderRecipientLabelV1,
@@ -553,6 +554,23 @@ export function AgentRunIntakeRegion({
           {AGENT_INSTANT_EXIT_ACTION_COPY}
         </button>
       ) : null}
+      {/*
+        OAS M4c (ruling 5b) — the spatial-goal announcement the retired
+        "Continue in Local Region Review" block used to carry. The goal field's
+        `aria-describedby` below still names it, so it lives beside the prompt:
+        a recognised spatial goal is routed to the region pause before any
+        provider dispatch, and this is the sentence that says so.
+      */}
+      {spatialGoal ? (
+        <p
+          aria-live="polite"
+          className="sr-only"
+          id="agent-run-local-region-review-announcement"
+          role="status"
+        >
+          {AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY}
+        </p>
+      ) : null}
       <GoalComposer
         canSubmit={
           rendererRecoveryRequired
@@ -659,7 +677,18 @@ export function AgentRunIntakeRegion({
           {oneIntakeTaskSeat ? (
             <button
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
-              data-agent-run-primary-action="true"
+              /*
+                OAS M4c (decision 16) — exactly one element carries the
+                primary-action marker at every stage. The stream region's
+                control takes it while a preview is rendered or the renderer
+                needs recovery (`AgentRunStreamRegion.tsx`, the same
+                condition, inverted), so Make It yields it then — exactly as
+                the Prepare button did before M4, which hid itself under
+                recovery and dropped the marker once a preview rendered.
+              */
+              data-agent-run-primary-action={
+                renderedPreview || rendererRecoveryRequired ? undefined : 'true'
+              }
               disabled={!oneIntake.canMakeIt}
               onClick={oneIntake.makeIt}
               ref={focus.bind('prepareButton')}

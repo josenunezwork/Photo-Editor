@@ -1,3 +1,5 @@
+import type { Ref } from 'react';
+
 import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/procedure/procedureTerminalOutcomeProofV3';
 import {
   ReviewedProcedureWorkspace,
@@ -9,23 +11,21 @@ import {
  *
  * This is a HOST, not a runner. It renders `ReviewedProcedureWorkspace` — the
  * one import/admission shell, which dispatches by admitted version to the V1
- * runner, the in-file V2 workspace or `ReviewedProcedureWorkspaceV3` — with
- * the same props `ReviewedProcedureWorkspaceMount` passes it. There is no
- * second copy of the shell, no second copy of the V3 runner, and no second
+ * runner, the in-file V2 workspace or `ReviewedProcedureWorkspaceV3`. There is
+ * no second copy of the shell, no second copy of the V3 runner, and no second
  * minting site: the one-use activation is still minted by
  * `mintAgentProcedureReviewActivationV3` inside the runner's exact preview,
  * and the role candidate session and milestone permits are the unchanged
  * contracts of ADR 0006 and ADR 0007.
  *
- * What changes is only where a person reaches them. The tab mounts the shell
- * behind a `workspaceMode`/`authorityProfile` gate; this mounts the same shell
- * beside the Autopilot prompt (`phase: 'intake'`) and then in place inside the
- * paused run (`phase: 'paused'`), so pasting a step list, binding a role and
- * approving a span all happen in the one run rather than in a separate
- * destination. Both paths reach the same module —
- * `StepsPauseWorkspace.identity.test.ts` proves it by comparing the imported
- * component identities against the tab mount's, which is why "the runner was
- * forked" cannot become true silently.
+ * What changes is only where a person reaches them. Until OAS M4c a Procedure
+ * tab mounted the shell behind a `workspaceMode`/`authorityProfile` gate; this
+ * is now the shell's only production host. It mounts beside the prompt
+ * (`phase: 'intake'`) and then in place inside the paused run
+ * (`phase: 'paused'`), so pasting a step list, binding a role and approving a
+ * span all happen in the one run rather than in a separate destination.
+ * `StepsPauseWorkspace.identity.test.ts` pins that this host and the shell are
+ * one module, which is why "the runner was forked" cannot become true silently.
  */
 export interface StepsPauseWorkspaceProps {
   /** Synchronous cross-workspace exclusion; never defer this authority to React state. */
@@ -44,6 +44,12 @@ export interface StepsPauseWorkspaceProps {
   readonly onTerminalOutcomeProof?: (
     proof: AgentProcedureTerminalOutcomeProofV3,
   ) => void;
+  /**
+   * OAS M4c (ruling 5c) — the host's own element, so a route that used to
+   * select the Procedure tab (the trust dial's setup, a settled run's saved
+   * skill, the capability browser's skill-library handoff) can hand focus here.
+   */
+  readonly hostRef?: Ref<HTMLElement>;
   /** Beside the prompt before a run, in place inside a paused one. */
   readonly phase: 'intake' | 'paused';
 }
@@ -56,6 +62,7 @@ const PAUSED_SENTENCE =
 export function StepsPauseWorkspace({
   acquireExecutionLease,
   executionAvailable,
+  hostRef,
   onAdmissionChange,
   onPauseCancelled,
   onTerminalOutcomeProof,
@@ -68,6 +75,8 @@ export function StepsPauseWorkspace({
       className="grid gap-3 rounded border border-border bg-panel p-3"
       data-testid="agent-run-steps-pause"
       id="agent-run-steps-pause"
+      ref={hostRef}
+      tabIndex={-1}
     >
       <h3
         className="text-[13px] font-medium text-primary"
