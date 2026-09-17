@@ -98,7 +98,14 @@ export function IntakeDisclosure({
           className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 ease-pro group-open:rotate-180 motion-reduce:transition-none"
         />
         <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-primary">
+          {/*
+            OAS M6 (root's review, finding 6) — one visual weight below the
+            seat: every intake disclosure title (Run source, Starters & Recent
+            Goals, Run Settings & Privacy, the provider and region pickers) is
+            12 px secondary, the same weight as Look and the reference strip,
+            so the seat is the only thing on the screen that reads as primary.
+          */}
+          <span className="block text-[12px] font-medium text-secondary">
             {title}
           </span>
           {supporting ? (

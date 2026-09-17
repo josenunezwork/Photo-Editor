@@ -494,6 +494,36 @@ describe('the first screen (OAS M6)', () => {
     ).toEqual(['prompt', 'pace', 'seat', 'disclosure', 'look', 'run-source']);
   });
 
+  /*
+   * OAS M6 (root's review, finding 6) — weight. The seat is the only
+   * primary-styled control on the first screen; Look, Run source, Local
+   * Reference Descriptions and Starters are one visual weight below it (12 px
+   * secondary), and none of them is a second wide button under Make It.
+   */
+  it('gives the seat alone the primary weight, and the rest one weight below', () => {
+    const { container } = renderFirstScreen(firstScreenIntake({ canMakeIt: true }));
+    const primaryStyled = [...container.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (button) => button.className.includes('bg-action'),
+    );
+    expect(primaryStyled.map((button) => button.textContent?.trim())).toEqual(['Make It']);
+    const look = container.querySelector<HTMLElement>('[data-agent-look-door="true"]')!;
+    expect(look.className).not.toContain('w-full');
+    expect(look.className).not.toContain('bg-action');
+    expect(look.className).toContain('text-secondary');
+    // Local Reference Descriptions is mocked to null in this file; its summary
+    // weight is pinned in `AgentBriefAttachmentStrip.test.tsx`.
+    const secondaryTitles = [
+      container.querySelector('[data-testid="agent-run-source-disclosure"] summary span span'),
+      container.querySelector('[data-testid="agent-run-goal-help"] summary span span'),
+    ];
+    for (const title of secondaryTitles) {
+      expect(title, 'a secondary disclosure title did not render').toBeTruthy();
+      expect(title!.className).toContain('text-[12px]');
+      expect(title!.className).toContain('text-secondary');
+      expect(title!.className).not.toContain('text-primary');
+    }
+  });
+
   it('asks about tempo once, and titles no section "Autopilot"', () => {
     const { container } = renderFirstScreen();
     expect(container.querySelectorAll('[data-testid="agent-run-intake-pace"]')).toHaveLength(1);

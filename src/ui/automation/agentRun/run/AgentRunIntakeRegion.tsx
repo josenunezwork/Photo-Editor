@@ -309,7 +309,12 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
       ) : (
         <button
           aria-describedby={documentOpen ? 'agent-look-door-explanation' : 'agent-look-door-explanation agent-look-door-reason'}
-          className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+          /*
+            OAS M6 (root's review, finding 6) — one weight below the seat:
+            the same 44 px bordered chip Mark and Steps are, never a second
+            wide button under Make It.
+          */
+          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           data-agent-look-door="true"
           data-testid="agent-look-door"
           disabled={!documentOpen || pending}

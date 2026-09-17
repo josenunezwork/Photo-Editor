@@ -132,6 +132,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('AgentBriefAttachmentStrip weight (OAS M6)', () => {
+  it('reads one visual weight below the seat: a 12 px secondary summary, never primary', () => {
+    render(<Harness initialGoal="" />);
+    const summary = screen.getByTestId('agent-brief-attachment-strip').querySelector('summary');
+    expect(summary?.className).toContain('text-[12px]');
+    expect(summary?.className).toContain('text-secondary');
+    // Anchored on whitespace: `hover:text-primary` is allowed, a resting `text-primary` is not.
+    expect(summary?.className).not.toMatch(/(?:^|\s)text-primary(?:\s|$)/u);
+  });
+});
+
 describe('AgentBriefAttachmentStrip goal insertion', () => {
   it('appends while preserving every prior goal byte', () => {
     const candidate = attachment();
