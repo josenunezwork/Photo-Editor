@@ -155,6 +155,32 @@ describe('clean script', () => {
     expect(existsSync(join(root, 'coverage'))).toBe(true);
   });
 
+  it('removes the unit gate\'s two report files and keeps every other file under .artifacts', () => {
+    const root = createFixture();
+    mkdirSync(join(root, '.artifacts'), { recursive: true });
+    writeFileSync(join(root, '.artifacts', 'vitest-report.json'), '{}');
+    writeFileSync(join(root, '.artifacts', 'vitest-run.log'), 'run');
+    writeFileSync(join(root, '.artifacts', 'sentinel.txt'), 'keep');
+
+    const result = runClean(root);
+
+    expect(result.status).toBe(0);
+    expect(existsSync(join(root, '.artifacts', 'vitest-report.json'))).toBe(false);
+    expect(existsSync(join(root, '.artifacts', 'vitest-run.log'))).toBe(false);
+    expect(existsSync(join(root, '.artifacts', 'sentinel.txt'))).toBe(true);
+  });
+
+  it('refuses a directory at an owned file path', () => {
+    const root = createFixture();
+    mkdirSync(join(root, '.artifacts', 'vitest-run.log'), { recursive: true });
+    writeFileSync(join(root, '.artifacts', 'vitest-run.log', 'inside.txt'), 'keep');
+
+    const result = runClean(root);
+
+    expect(result.status).not.toBe(0);
+    expect(existsSync(join(root, '.artifacts', 'vitest-run.log', 'inside.txt'))).toBe(true);
+  });
+
   it('refuses path arguments', () => {
     const root = createFixture();
 

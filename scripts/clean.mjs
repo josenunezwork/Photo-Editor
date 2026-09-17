@@ -22,6 +22,14 @@ const artifactDirectories = [
   'ui-census',
 ];
 
+// The unit gate (`scripts/ci-unit-gate.ts`) writes two files, not directories,
+// directly under `.artifacts/`; they are generated evidence like the children
+// above and are removed with them.
+const artifactFiles = [
+  'vitest-report.json',
+  'vitest-run.log',
+];
+
 function isDirectChild(parent, target) {
   return dirname(target) === parent;
 }
@@ -49,6 +57,19 @@ async function removeOwnedDirectory(path) {
 
   // fs.rm unlinks a symbolic-link leaf instead of traversing its target.
   await rm(path, { force: false, recursive: entry.isDirectory() });
+}
+
+async function removeOwnedFile(path) {
+  const entry = await lstatOrMissing(path);
+  if (entry === null) {
+    return;
+  }
+
+  if (!entry.isFile() && !entry.isSymbolicLink()) {
+    throw new Error(`Refusing to remove non-file artifact path: ${path}`);
+  }
+
+  await rm(path, { force: false, recursive: false });
 }
 
 async function cleanLegacyArtifacts() {
@@ -89,6 +110,14 @@ async function cleanRelocatedArtifacts() {
       throw new Error(`Refusing an invalid relocated artifact path: ${name}`);
     }
     await removeOwnedDirectory(target);
+  }
+
+  for (const name of artifactFiles) {
+    const target = resolve(physicalArtifactRoot, name);
+    if (!isDirectChild(physicalArtifactRoot, target)) {
+      throw new Error(`Refusing an invalid relocated artifact path: ${name}`);
+    }
+    await removeOwnedFile(target);
   }
 }
 

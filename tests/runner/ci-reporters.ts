@@ -38,7 +38,7 @@
  *
  * ── WHAT THE PIN ACHIEVED, AND WHAT STILL GUARDS THE JOB ────────────────────
  *
- * Measured on CI (2026-09-16): with this reporter pin, one coverage run passed
+ * Measured on CI (runs 35158990221 and 35164234638): with this reporter pin, one coverage run passed
  * and one failed; without it, two of two failed. The stall is on the main
  * thread DURING the run — the coverage report itself took 2 s after the summary
  * — so a cheaper per-update path reduces the odds of losing an acknowledgement
