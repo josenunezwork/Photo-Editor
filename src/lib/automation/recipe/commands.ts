@@ -5,6 +5,7 @@ import { automationCommandDescriptor } from './commandManifest';
 import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';
+import { automationVariablesFromUnknown } from './recipeVariables';
 import type {
   AutomationEditorCommandListRequest,
   AutomationEditorCommandRequest,
@@ -99,28 +100,9 @@ export type AutomationPanelCommand =
   | { command: 'run-task-pack-by-id'; id: string }
   | { command: 'validate-recipe'; json: string };
 
+/** The command surface reads an absent or rejected variables block as `{}`, never `undefined`. */
 function variablesFromUnknown(value: unknown, errors: string[], path: string): AutomationRecipeVariables {
-  if (value === undefined) {
-    return {};
-  }
-
-  if (!isRecord(value)) {
-    errors.push(path + ' must be an object.');
-    return {};
-  }
-
-  const variables: AutomationRecipeVariables = {};
-
-  Object.entries(value).forEach(([key, item]) => {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      variables[key] = item;
-      return;
-    }
-
-    errors.push(path + '.' + key + ' must be a string, number, or boolean.');
-  });
-
-  return variables;
+  return automationVariablesFromUnknown(value, path, errors) ?? {};
 }
 
 function jobsFromUnknown(value: unknown, errors: string[]): AutomationVariantJob[] {
