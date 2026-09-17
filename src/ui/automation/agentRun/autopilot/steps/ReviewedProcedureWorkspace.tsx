@@ -2,9 +2,10 @@
  * WHY THIS FILE AND `ReviewedProcedureWorkspaceV3.tsx` BOTH EXIST.
  *
  * They are not two versions of one screen and neither is dead. This file is the
- * single mounted entry point — `agentRun/reviewed/ReviewedProcedureWorkspaceMount`
- * renders only `ReviewedProcedureWorkspace`, and nothing else in `src/` imports
- * the V3 file except this one (its other importers are its own tests).
+ * single mounted entry point — `autopilot/steps/StepsPauseWorkspace` (the
+ * intake's Steps host, OAS M4c) renders only `ReviewedProcedureWorkspace`, and
+ * nothing else in `src/` imports the V3 file except this one (its other
+ * importers are its own tests).
  *
  * What this file is: the import/admission shell. It holds the untrusted JSON
  * import, the size fence, the versioned admission call, and the skill-library

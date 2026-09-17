@@ -548,8 +548,16 @@ describe('Agent Run local planner wiring', () => {
       screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     );
     await screen.findByTestId('agent-run-interactive-s-consent');
-    await user.click(screen.getByRole('tab', { name: 'Reviewed Procedure' }));
-    await user.click(screen.getByRole('tab', { name: 'Interactive Run' }));
+    // OAS M4c (ruling 5c): the Procedure tab is gone, so the profile round
+    // trip that invalidates the preview goes through the remaining profile
+    // choice, Project L, and back.
+    await user.click(screen.getByText('Run Settings & Privacy'));
+    await user.click(
+      screen.getByRole('button', { name: /^Project L Durable Batch/i }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: /^Interactive S Standard run/i }),
+    );
     await waitFor(() =>
       expect(
         screen.getAllByText(

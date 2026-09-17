@@ -64,7 +64,6 @@ describe('AgentReviewInboxPanel authority boundary', () => {
       'proposal',
       'provider',
       'repair',
-      'reviewed',
       'run',
     ] as const;
     expect(

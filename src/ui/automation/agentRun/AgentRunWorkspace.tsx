@@ -10,7 +10,6 @@ import { compileCreativeInitialIntentV1 } from '@/lib/automation/agent/creative/
 import { creativeDraftBindingsMatchV1, type CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativeDraftBindingV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import {
-  type KeyboardEvent,
   lazy,
   Suspense,
   useCallback,
@@ -525,7 +524,6 @@ import {
   type AgentRunStage,
   type AgentRunWorkspaceHistoryStore,
   type AgentToolCallProposalV1,
-  type AgentWorkspaceMode,
   type CanvasReplyOfferV1,
   type CompanionState,
   type DeferredMilestoneResult,
@@ -1376,8 +1374,6 @@ export function AgentRunWorkspace({
   const [receiptCopyBusy, setReceiptCopyBusy] = useState(false);
   const [capabilityBrowserOpen, setCapabilityBrowserOpen] = useState(false);
   const [operationPolicyOpen, setOperationPolicyOpen] = useState(false);
-  const [workspaceMode, setWorkspaceMode] =
-    useState<AgentWorkspaceMode>('gemini');
   const [executionOwner, setExecutionOwner] =
     useState<AgentExecutionOwner>(null);
   const [procedureRecoveryBusy, setProcedureRecoveryBusy] = useState(false);
@@ -9845,47 +9841,19 @@ export function AgentRunWorkspace({
                   : activeRunSource === 'local-planner'
                     ? 'Ask Local Planner For A Proposal'
                     : `Ask ${providerShortLabel} For A Proposal`;
-  // Stable so the trust dial's callback effects never churn on unrelated
-  // workspace re-renders (its allowlist grants would otherwise re-register).
-  const selectWorkspaceTab = useCallback(
-    (next: AgentWorkspaceMode) => {
-      if (
-        (next === 'gemini' && executionOwnerRef.current === 'procedure') ||
-        (next === 'procedure' && executionOwnerRef.current === 'gemini')
-      )
-        return;
-      selectRectReviewProposalRef.current = null;
-      selectRectReviewLiveRef.current = null;
-      const profileForWorkspace: AgentAuthorityProfileId =
-        next === 'gemini' ? 'interactive-s' : 'procedure-m';
-      if (authorityProfile !== profileForWorkspace) {
-        if (executionOwnerRef.current !== null || controllerRef.current) return;
-        providerExecutionGenerationRef.current += 1;
-        procedureExecutionGenerationRef.current += 1;
-        invalidatePreviewAuthority();
-        consentProfileRef.current = null;
-        // ADR 0061: an authority-profile change is a hazard this lane closes
-        // structurally — a segment (or plan) grant must never auto-consent
-        // back in under a profile switch it never named.
-        revokePreviewConsentGrants();
-        addTimeline('profile-changed-recapture-required', 'ok');
-        setAuthorityProfile(profileForWorkspace);
-      }
-      setWorkspaceMode(next);
-      focus.afterFrame(next === 'gemini' ? 'geminiTab' : 'procedureTab');
-    },
-    [
-      addTimeline,
-      authorityProfile,
-      focus,
-      invalidatePreviewAuthority,
-      revokePreviewConsentGrants,
-    ],
-  );
-  const openProcedureSetup = useCallback(
-    () => selectWorkspaceTab('procedure'),
-    [selectWorkspaceTab],
-  );
+  /*
+   * OAS M4c (ruling 5c) — the Procedure tab is gone; a step list is opened
+   * from the prompt. Every route that used to select the tab (the trust
+   * dial's "set up a procedure", the settled run's "Review Saved Skill", the
+   * capability browser's skill-library handoff) now opens the intake's Steps
+   * host and hands it focus. `procedure-m` is declared by an admitted step
+   * list at the one minting site (M3), never chosen here. Stable so the trust
+   * dial's callback effects never churn on unrelated workspace re-renders.
+   */
+  const openStepsFromIntake = useCallback(() => {
+    setStepsIntakeOpen(true);
+    focus.afterFrame({ preventScroll: true, target: 'stepsHost' });
+  }, [focus]);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {
       trustDialModeRef.current = change.availability.available
@@ -9942,38 +9910,13 @@ export function AgentRunWorkspace({
     // A consent check binds both the exact preview generation and surface.
     invalidatePreviewAuthority();
     consentProfileRef.current = null;
-    // ADR 0061: see the identical comment in `selectWorkspaceTab` above.
+    // ADR 0061: an authority-profile change is a hazard this lane closes
+    // structurally — a segment (or plan) grant must never auto-consent
+    // back in under a profile switch it never named.
     revokePreviewConsentGrants();
     addTimeline('profile-changed-recapture-required', 'ok');
     setAuthorityProfile(next);
-    if (next === 'procedure-m') {
-      selectWorkspaceTab('procedure');
-      return;
-    }
-    if (next === 'project-l') {
-      openProjectLJobs();
-      return;
-    }
-    selectWorkspaceTab('gemini');
-  };
-  const onWorkspaceTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const next =
-      event.key === 'Home'
-        ? 'gemini'
-        : event.key === 'End'
-          ? 'procedure'
-          : event.key === 'ArrowLeft'
-            ? workspaceMode === 'gemini'
-              ? 'procedure'
-              : 'gemini'
-            : event.key === 'ArrowRight'
-              ? workspaceMode === 'procedure'
-                ? 'gemini'
-                : 'procedure'
-              : null;
-    if (!next) return;
-    event.preventDefault();
-    selectWorkspaceTab(next);
+    if (next === 'project-l') openProjectLJobs();
   };
   const copyRunReceipt = async () => {
     if (!runReceipt || receiptCopyBusy) return;
@@ -12278,7 +12221,7 @@ export function AgentRunWorkspace({
       hasActiveLease={executionOwner !== null || Boolean(controllerRef.current)}
       mutations={mutations}
       onAllowlistChange={handleAllowlistChange}
-      onOpenProcedureSetup={openProcedureSetup}
+      onOpenProcedureSetup={openStepsFromIntake}
       onRecheckCompanion={() => void checkCompanion()}
       onSaveCheckpoint={() => void saveInteractiveCheckpoint()}
       onSelectAuthorityProfile={selectAuthorityProfile}
@@ -13180,6 +13123,7 @@ export function AgentRunWorkspace({
           <LazyStepsPauseWorkspace
             acquireExecutionLease={acquireProcedureExecutionLease}
             executionAvailable={executionAvailable && executionOwner !== 'gemini'}
+            hostRef={focus.bind('stepsHost')}
             onAdmissionChange={(admitted) => {
               stepsAdmittedRef.current = admitted;
               setStepsAdmitted(admitted);
@@ -13190,27 +13134,20 @@ export function AgentRunWorkspace({
           />
         </Suspense>
       ) : null}
-      {/* Pre-run chrome: recovery notices, the authority profile, the
-          Gemini/Procedure mode tabs, and the procedure mount. In the
-          dedicated workspace the regions below supply their own 16 px
-          padding, so this block supplies its own; in the boxed presentation
-          the wrapper is `display: contents` and changes nothing. */}
+      {/* Pre-run chrome: recovery notices, the authority profile and the
+          Project L route notice. In the dedicated workspace the regions
+          below supply their own 16 px padding, so this block supplies its
+          own; in the boxed presentation the wrapper is `display: contents`
+          and changes nothing. */}
       <AgentRunPreRunChrome
-        acquireProcedureExecutionLease={acquireProcedureExecutionLease}
         authorityProfile={authorityProfile}
-        executionAvailable={executionAvailable}
-        executionOwner={executionOwner}
-        focus={focus}
-        onWorkspaceTabKeyDown={onWorkspaceTabKeyDown}
         presentation={presentation}
         procedureRecoveryBusy={procedureRecoveryBusy}
         procedureRunPresentation={procedureRunPresentation}
         revertDetachedProcedure={revertDetachedProcedure}
-        selectWorkspaceTab={selectWorkspaceTab}
         statusCode={statusCode}
-        workspaceMode={workspaceMode}
       />
-      {workspaceMode === 'gemini' && authorityProfile === 'interactive-s' ? (
+      {authorityProfile === 'interactive-s' ? (
         <AgentRunCoreContext.Provider value={runCore}>
           {/*
             CR5a — the fan's mount, published rather than drilled.
@@ -13236,7 +13173,7 @@ export function AgentRunWorkspace({
             operationPolicy={operationPolicy}
             operationPolicyOpen={operationPolicyOpen}
             operationPolicyStates={operationPolicyStates}
-            selectWorkspaceTab={selectWorkspaceTab}
+            openSteps={openStepsFromIntake}
             setCandidateSession={setCandidateSession}
             setCapabilityBrowserOpen={setCapabilityBrowserOpen}
             setOperationPolicyOpen={setOperationPolicyOpen}
@@ -13485,7 +13422,7 @@ export function AgentRunWorkspace({
               openAutomateProjectForMintedRecipe={
                 openAutomateProjectForMintedRecipe
               }
-              openProcedureSetup={openProcedureSetup}
+              openProcedureSetup={openStepsFromIntake}
               pendingPlanSharePreviewsRef={pendingPlanSharePreviewsRef}
               planUnservedClausesRef={planUnservedClausesRef}
               preauthorizeRepairChecked={preauthorizeRepairChecked}

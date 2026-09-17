@@ -190,11 +190,6 @@ export function AgentRunSettingsDisclosure({
                       : `Standard run · ${countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns, 'turn')}, ${countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxMutations, 'edit')}, ${countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations, 'view')} · review after every edit`,
                   ],
                   [
-                    'procedure-m',
-                    'Procedure M',
-                    'Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits',
-                  ],
-                  [
                     'project-l',
                     'Project L',
                     'Durable Batch Treatment · route to Jobs · no interactive mutation',

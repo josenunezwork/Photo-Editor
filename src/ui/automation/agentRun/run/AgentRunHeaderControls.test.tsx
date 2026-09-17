@@ -8,12 +8,7 @@ import {
   AgentRunHeaderDisclosure,
   AgentRunHeaderRail,
   AgentRunHeaderStatus,
-  AgentRunModeTab,
-  AgentRunModeTabList,
 } from '@/ui/automation/agentRun/run/AgentRunHeaderControls';
-import { AgentRunModeSwitcher } from '@/ui/automation/agentRun/run/AgentRunModeSwitcher';
-import { AGENT_RUN_MODE_LEASE_AUTHORITY_COPY } from '@/ui/automation/agentRun/workspace/copy';
-import type { AgentExecutionOwner } from '@/ui/automation/agentRun/workspace/types';
 
 import { codeOnly } from '@/test/sourceText';
 
@@ -198,75 +193,6 @@ describe('AgentRunHeaderDisclosure', () => {
   });
 });
 
-describe('AgentRunModeTab', () => {
-  const tabs = (selected: 'gemini' | 'procedure', disabled = false) => (
-    <AgentRunModeTabList ariaLabel="Agent automation mode">
-      <AgentRunModeTab
-        controls="agent-run-gemini-workspace"
-        disabled={false}
-        id="agent-run-gemini-tab"
-        onClick={() => undefined}
-        onKeyDown={() => undefined}
-        selected={selected === 'gemini'}
-      >
-        {/* J1: the visible label names the mode, not the vendor; the element
-            id `agent-run-gemini-tab` is wire/test identity and stays. */}
-        Interactive Run
-      </AgentRunModeTab>
-      <AgentRunModeTab
-        controls="agent-run-procedure-workspace"
-        describedBy={disabled ? 'agent-run-mode-lease-reason' : undefined}
-        disabled={disabled}
-        id="agent-run-procedure-tab"
-        onClick={() => undefined}
-        onKeyDown={() => undefined}
-        selected={selected === 'procedure'}
-      >
-        Reviewed Procedure
-      </AgentRunModeTab>
-    </AgentRunModeTabList>
-  );
-
-  it('rovings tabindex with the selection and keeps both targets at 44 px', () => {
-    render(tabs('gemini'));
-
-    const [gemini, procedure] = screen.getAllByRole('tab');
-    expect(gemini?.getAttribute('aria-selected')).toBe('true');
-    expect(gemini?.tabIndex).toBe(0);
-    expect(procedure?.getAttribute('aria-selected')).toBe('false');
-    expect(procedure?.tabIndex).toBe(-1);
-    expect(gemini?.className).toContain('min-h-11');
-    expect(procedure?.className).toContain('min-h-11');
-  });
-
-  it('marks the selection with a fill and a weight, not with a hue', () => {
-    render(tabs('procedure'));
-
-    const [gemini] = screen.getAllByRole('tab');
-    expect(gemini?.className).toContain('aria-selected:bg-active');
-    expect(gemini?.className).toContain('aria-selected:font-medium');
-    expect(gemini?.className).toContain('aria-selected:text-primary');
-  });
-
-  it('explains a leased-out mode instead of only dimming it', () => {
-    render(tabs('gemini', true));
-
-    const procedure = screen.getByRole('tab', { name: 'Reviewed Procedure' });
-    expect((procedure as HTMLButtonElement).disabled).toBe(true);
-    expect(procedure.getAttribute('aria-describedby')).toBe(
-      'agent-run-mode-lease-reason',
-    );
-  });
-
-  it('names the mode control for assistive technology', () => {
-    render(tabs('gemini'));
-
-    expect(
-      screen.getByRole('tablist', { name: 'Agent automation mode' }),
-    ).toBeTruthy();
-  });
-});
-
 describe('AgentRunHeaderRail', () => {
   it('puts the indicator on its own row above the controls', () => {
     render(
@@ -298,65 +224,5 @@ describe('AgentRunHeaderRail', () => {
     // overflow-x: the controls must be free to fall into a stack.
     expect(button.parentElement?.className).toContain('flex-wrap');
     expect(status.parentElement?.className).not.toContain('shrink-0');
-  });
-});
-
-/*
- * F6-3 — the switcher had no test of its own, and the guard above ("explains a
- * leased-out mode instead of only dimming it") could not catch the defect: it
- * asserts the `aria-describedby` ATTRIBUTE, which jsdom reports on a disabled
- * control whether or not the element it names is readable by anyone. The
- * sentence it named was `sr-only` inside `role="tablist"`, attached solely to a
- * tab that is natively `disabled` with `tabIndex={-1}` — so no sighted operator
- * saw it, and no focus ever reached it to have it read out.
- *
- * These cases assert the two things the attribute cannot: that the sentence is
- * ON SCREEN exactly while a lease is held, and that it is not a non-tab child of
- * the tablist.
- */
-describe('AgentRunModeSwitcher lease reason', () => {
-  const switcher = (executionOwner: AgentExecutionOwner) => (
-    <AgentRunModeSwitcher
-      authorityProfile="interactive-s"
-      executionOwner={executionOwner}
-      geminiTabRef={() => undefined}
-      onKeyDown={() => undefined}
-      onSelectGemini={() => undefined}
-      onSelectProcedure={() => undefined}
-      procedureTabRef={() => undefined}
-      workspaceMode="gemini"
-    />
-  );
-
-  it('shows the reason on screen, outside the tablist, while a lease is held', () => {
-    render(switcher('gemini'));
-
-    const reason = screen.getByText(AGENT_RUN_MODE_LEASE_AUTHORITY_COPY);
-    expect(reason.className).not.toContain('sr-only');
-    const tablist = screen.getByRole('tablist', { name: 'Agent automation mode' });
-    expect(tablist.contains(reason)).toBe(false);
-    // Every child the tablist owns is a tab, which is what the role promises.
-    expect(
-      Array.from(tablist.children).every(child => child.getAttribute('role') === 'tab'),
-    ).toBe(true);
-    // The sentence sits directly beneath the control it explains.
-    expect(
-      tablist.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    // The relationship that shipped is unchanged: the leased-out tab still names it.
-    const procedure = screen.getByRole('tab', { name: 'Reviewed Procedure' });
-    expect((procedure as HTMLButtonElement).disabled).toBe(true);
-    expect(procedure.getAttribute('aria-describedby')).toBe(reason.id);
-  });
-
-  it('says nothing when no mode holds the lease', () => {
-    render(switcher(null));
-
-    expect(screen.queryByText(AGENT_RUN_MODE_LEASE_AUTHORITY_COPY)).toBeNull();
-    for (const tab of screen.getAllByRole('tab')) {
-      expect((tab as HTMLButtonElement).disabled).toBe(false);
-      expect(tab.getAttribute('aria-describedby')).toBeNull();
-    }
   });
 });

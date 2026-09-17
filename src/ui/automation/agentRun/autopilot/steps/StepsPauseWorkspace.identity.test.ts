@@ -35,29 +35,27 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe('the steps pause reaches the shipped runner, not a fork (ADR 0088)', () => {
-  it('renders the same shell module the tab mount renders', async () => {
+  it('is the shell’s one production host, and renders the one shell module', async () => {
     const satellite = source(
       'src/ui/automation/agentRun/autopilot/steps/StepsPauseWorkspace.tsx',
     );
-    const mount = source(
-      'src/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount.tsx',
-    );
-    // Both hosts import the shell module by name (the satellite as a sibling,
-    // the mount by alias), so the component identity below is the identity
-    // both render.
+    // The host imports the shell module by name, so the component identity
+    // below is the identity it renders.
     expect(satellite).toContain("from './ReviewedProcedureWorkspace'");
-    expect(mount).toContain(
-      "from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace'",
-    );
     const satelliteModule = await import('./StepsPauseWorkspace');
-    const mountModule = await import(
-      '@/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount'
-    );
     expect(typeof satelliteModule.StepsPauseWorkspace).toBe('function');
-    expect(typeof mountModule.ReviewedProcedureWorkspaceMount).toBe('function');
-    // One module instance of the shell for both hosts: a second copy of the
-    // admission shell (and therefore of the V3 runner it dispatches into)
-    // would make these two imports different objects.
+    // OAS M4c (ruling 5c): the Procedure tab's mount is gone, so the shell
+    // has exactly one production mount in `src/` — this host. A second mount
+    // would be a second door into the admission path.
+    const mounts = sourceFiles('src')
+      .filter((path) => /<ReviewedProcedureWorkspace\b/u.test(codeOnly(path)))
+      .sort();
+    expect(mounts).toEqual([
+      'src/ui/automation/agentRun/autopilot/steps/StepsPauseWorkspace.tsx',
+    ]);
+    // One module instance of the shell: a second copy of the admission shell
+    // (and therefore of the V3 runner it dispatches into) would make these
+    // two imports different objects.
     const shellAgain = await import('./ReviewedProcedureWorkspace');
     expect(shellAgain.ReviewedProcedureWorkspace).toBe(
       ReviewedProcedureWorkspace,

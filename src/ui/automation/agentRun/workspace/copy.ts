@@ -1040,8 +1040,6 @@ export function agentExportPreparedArtifactAuthoritySentenceV1(
 ): string {
   return `Exact local artifact prepared for “${filename ?? ''}”. A browser download request is not proof of disk persistence.`;
 }
-export const AGENT_RUN_MODE_LEASE_AUTHORITY_COPY =
-  'The other automation mode is unavailable while the current action holds the shared execution lease.';
 export const AGENT_PROJECT_L_EXECUTION_ROUTE_COPY =
   'Project L is a durable Jobs route. Interactive Gemini and Reviewed Procedure execution are unavailable here. Open Jobs to plan or monitor Batch Treatment.';
 export const AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY =

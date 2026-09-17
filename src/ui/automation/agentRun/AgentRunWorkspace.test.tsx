@@ -1595,8 +1595,10 @@ describe('Agent Run operational authority', () => {
       ).disabled,
     ).toBe(false);
     await user.click(screen.getByText('Run Settings & Privacy'));
+    // OAS M4c (ruling 5c): Procedure M is declared by an admitted step list,
+    // not chosen here; Project L is the profile a person can still pick.
     await user.click(
-      screen.getByRole('button', { name: /^Procedure M Runs locally/i }),
+      screen.getByRole('button', { name: /^Project L Durable Batch/i }),
     );
 
     expect(

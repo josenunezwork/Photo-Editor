@@ -1,51 +1,36 @@
-import type { KeyboardEvent } from 'react';
-
 import type { ReviewedProcedureV3RunPresentation } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 
-import type {
-  AgentRunFocusTarget,
-} from '@/ui/automation/agentRun/AgentRunWorkspace';
-import type { ReviewedProcedureExecutionLease } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace';
 import { AgentAuthorityProfileNotice } from '@/ui/automation/agentRun/workspace/AgentAuthorityProfileNotice';
-import { AgentRunModeSwitcher } from './AgentRunModeSwitcher';
-import type { FocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
+import { AGENT_PROJECT_L_EXECUTION_ROUTE_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ReviewedProcedureRecoveryNotice } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureRecoveryNotice';
-import { ReviewedProcedureWorkspaceMount } from '@/ui/automation/agentRun/reviewed/ReviewedProcedureWorkspaceMount';
-import type { AgentExecutionOwner, AgentWorkspaceMode } from '@/ui/automation/agentRun/workspace/types';
 
 interface AgentRunPreRunChromeProps {
-  readonly acquireProcedureExecutionLease: () => ReviewedProcedureExecutionLease | null;
   readonly authorityProfile: AgentAuthorityProfileId;
-  readonly executionAvailable: boolean;
-  readonly executionOwner: AgentExecutionOwner;
-  readonly focus: FocusHandoffs<AgentRunFocusTarget>;
-  readonly onWorkspaceTabKeyDown: (
-    event: KeyboardEvent<HTMLButtonElement>,
-  ) => void;
   readonly presentation: 'boxed' | 'workspace';
   readonly procedureRecoveryBusy: boolean;
   readonly procedureRunPresentation: ReviewedProcedureV3RunPresentation;
   readonly revertDetachedProcedure: () => Promise<void>;
-  readonly selectWorkspaceTab: (next: AgentWorkspaceMode) => void;
   readonly statusCode: string;
-  readonly workspaceMode: AgentWorkspaceMode;
 }
 
+/**
+ * The pre-run chrome: the procedure recovery notice, the authority-profile
+ * notice, and the Project L route notice.
+ *
+ * OAS M4c (ADR 0088, ruling 5c) — the Interactive Run / Reviewed Procedure
+ * tabs and the procedure tab mount used to render here. A step list is now
+ * opened from the prompt (the intake's Steps host, M3's route), so there is
+ * one surface and nothing to switch between; `procedure-m` is declared by an
+ * admitted step list at the one minting site, never chosen from a control.
+ */
 export function AgentRunPreRunChrome({
-  acquireProcedureExecutionLease,
   authorityProfile,
-  executionAvailable,
-  executionOwner,
-  focus,
-  onWorkspaceTabKeyDown,
   presentation,
   procedureRecoveryBusy,
   procedureRunPresentation,
   revertDetachedProcedure,
-  selectWorkspaceTab,
   statusCode,
-  workspaceMode,
 }: AgentRunPreRunChromeProps) {
   return (
     <div
@@ -64,23 +49,15 @@ export function AgentRunPreRunChrome({
         authorityProfile={authorityProfile}
         statusCode={statusCode}
       />
-      <AgentRunModeSwitcher
-        authorityProfile={authorityProfile}
-        executionOwner={executionOwner}
-        geminiTabRef={focus.bind('geminiTab')}
-        onKeyDown={onWorkspaceTabKeyDown}
-        onSelectGemini={() => selectWorkspaceTab('gemini')}
-        onSelectProcedure={() => selectWorkspaceTab('procedure')}
-        procedureTabRef={focus.bind('procedureTab')}
-        workspaceMode={workspaceMode}
-      />
-      <ReviewedProcedureWorkspaceMount
-        acquireExecutionLease={acquireProcedureExecutionLease}
-        authorityProfile={authorityProfile}
-        executionAvailable={executionAvailable}
-        executionOwner={executionOwner}
-        workspaceMode={workspaceMode}
-      />
+      {authorityProfile === 'project-l' ? (
+        <section
+          aria-label="Project L authority profile"
+          className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
+          role="status"
+        >
+          {AGENT_PROJECT_L_EXECUTION_ROUTE_COPY}
+        </section>
+      ) : null}
     </div>
   );
 }
