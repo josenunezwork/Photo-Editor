@@ -473,7 +473,6 @@ src/ui/automation/agentRun/run/                run regions, controls, receipts, 
 src/ui/automation/agentRun/plan/               reviewed plans, scorecards, tighten-only edits
 src/ui/automation/agentRun/proposal/           proposal review and outcome presentation
 src/ui/automation/agentRun/repair/             repair offers, outlook, and ledger copy
-src/ui/automation/agentRun/reviewed/           the reviewed-procedure tab mount
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/ghost/              first-use on-device Ghost storyboard
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
