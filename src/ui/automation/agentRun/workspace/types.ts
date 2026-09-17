@@ -230,7 +230,6 @@ export type AgentRunFocusTarget =
   | 'feedbackField'
   | 'geminiTab'
   | 'goalInput'
-  | 'localRegionRecovery'
   | 'prepareButton'
   // IMP18 lane C
   | 'planReviewHeading'

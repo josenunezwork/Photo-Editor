@@ -112,6 +112,12 @@ interface RegionPauseTarget {
   readonly projectId: string;
 }
 
+/**
+ * OAS M4c (ruling 5b) — who opened the region pause: M4's pre-run Mark with
+ * no run live, or a spatial goal met inside a live run (reviewed or task).
+ */
+type RegionPauseHostV1 = 'pre-run' | 'run';
+
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
 const CreativePlannerWorkspace = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__
@@ -231,11 +237,8 @@ import type {
   AgentImageInspectionMetric,
   AgentImageInspectionV1,
 } from '@/lib/automation/agent/agentImageInspection';
-import {
-  stageAgentLocalRegionHandoffV1,
-  stageAgentSelectRectLocalRegionReviewV2,
-} from '@/lib/automation/agent/local/agentLocalRegionHandoff';
 import { executeAgentLocalToolV1 } from '@/lib/automation/agent/local/agentLocalToolExecution';
+import { dispatchAgentSelectRectProposalV2 } from '@/lib/automation/agent/selection/agentSelectionProposalV2';
 import {
   deriveAgentFanRefusalPresentationV1,
   type AgentFanRefusalPresentationV1,
@@ -309,7 +312,7 @@ import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import {
   publishEditorCoachKeylessSessionV1,
   useCanvasActions,
@@ -468,7 +471,6 @@ import {
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
   AGENT_INSTANT_EXIT_IN_FLIGHT_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
-  AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY,
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
@@ -1243,8 +1245,8 @@ export function AgentRunWorkspace({
       // Never silent, and never a settlement: the run is put back exactly
       // where the spatial goal found it — paused, with its identity, counters
       // and grant — and the person's own Stop control remains the only thing
-      // that can end it.
-      setStage('paused');
+      // that can end it. A pre-run Mark has no run to put back.
+      if (regionPauseHostRef.current === 'run') setStage('paused');
       addTimeline('local-region-review-cancelled', 'skipped');
     },
     onSettled: () => {
@@ -1255,9 +1257,15 @@ export function AgentRunWorkspace({
        * is minted here: the rung it declares is minted by Make It, at the one
        * site, from the derivation that reads it. A cancelled pause never
        * reaches this callback, so cancelling leaves nothing behind either.
+       *
+       * OAS M4c (ruling 5b) — a REVIEWED run pauses here too, with no task
+       * grant live. Its settlement marks nothing: the regions were treated
+       * inside the pause through the reviewed-mask canvas actions, and the
+       * run stays `paused` where the spatial goal left it, so the person's
+       * own Review & Continue and Stop remain the only ways on.
        */
       if (autopilotTaskRef.current === null) {
-        setRegionMarked(true);
+        if (regionPauseHostRef.current === 'pre-run') setRegionMarked(true);
         return;
       }
       // The pause consumed no turn, so the run resumes on the turn it paused
@@ -1352,7 +1360,16 @@ export function AgentRunWorkspace({
    * controllers' dependency arrays — which `qr1ExhaustiveDeps.behavior.test.ts`
    * pins — unchanged, and a ref read cannot make the pause a render input.
    */
-  const openRegionPauseRef = useRef<(() => Promise<boolean>) | null>(null);
+  const openRegionPauseRef = useRef<
+    ((host: RegionPauseHostV1) => Promise<boolean>) | null
+  >(null);
+  /**
+   * OAS M4c (ruling 5b) — who opened the pause. `'pre-run'` is M4's Mark with
+   * no run live; `'run'` is a spatial goal met inside a live run, reviewed or
+   * task. The settlement and cancel callbacks read it to tell the two apart,
+   * because both have no task grant when the run is reviewed.
+   */
+  const regionPauseHostRef = useRef<RegionPauseHostV1>('pre-run');
   const [rendererRecoveryRequired, setRendererRecoveryRequired] =
     useState(false);
   const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
@@ -3312,15 +3329,6 @@ export function AgentRunWorkspace({
   }, [focus, rendererRecoveryRequired]);
 
   useEffect(() => {
-    const newest = timeline[timeline.length - 1];
-    if (
-      newest?.code === 'local-review-project-add-failed' ||
-      newest?.code === 'local-review-handoff-failed'
-    ) {
-      focus.now('localRegionRecovery');
-    }
-  }, [focus, timeline]);
-  useEffect(() => {
     const restoreProjectLFocus = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const detail = event.detail;
@@ -3650,6 +3658,25 @@ export function AgentRunWorkspace({
         runGoalRef.current === runGoal;
       if (stoppedBeforeExecution()) return 'stop';
       const revisionBefore = observedStatus.document?.revision ?? 0;
+      /*
+        OAS M4c (ruling 5b) — the REVIEWED run's spatial path pauses in place
+        exactly as M2 made the task run's do: the same opener, the same
+        retained advice, the same `region-pause` outcome the settlement rule
+        answers `null` for. The reviewed-mask execution runs inside the pause
+        through the reviewed-mask canvas actions; on settlement or cancel the
+        run is still `paused` here, and the person's own Review & Continue and
+        Stop are the ways on. When the pause cannot open (no Library target)
+        the run still pauses, with the failure named in the timeline, rather
+        than settling or offering a control that would refuse.
+      */
+      const pauseReviewedRunForLocalRegionReview = async (): Promise<
+        'pause' | 'region-pause'
+      > => {
+        addTimeline('local-region-review-required', 'ok', turn);
+        const opened = (await openRegionPauseRef.current?.('run')) ?? false;
+        setStage('paused');
+        return opened ? AGENT_RUN_REGION_PAUSE_OUTCOME_V1 : 'pause';
+      };
 
       let currentStatus: AutomationEditorStatus;
       let staleReason: Awaited<
@@ -3731,7 +3758,7 @@ export function AgentRunWorkspace({
           // only once the pause has actually opened; when it cannot, the base
           // `unsupported` settlement stands rather than a run left waiting for
           // a surface that will not mount.
-          const opened = (await openRegionPauseRef.current?.()) ?? false;
+          const opened = (await openRegionPauseRef.current?.('run')) ?? false;
           if (!opened) {
             settleAutopilot('unsupported');
             return 'finish';
@@ -3752,9 +3779,7 @@ export function AgentRunWorkspace({
           'review-required',
           null,
         );
-        addTimeline('local-region-review-required', 'ok', turn);
-        setStage('paused');
-        return 'pause';
+        return pauseReviewedRunForLocalRegionReview();
       }
       if (proposal.kind === 'visual-check') {
         // ADR 0033: an optional close-up rect frames a 1:1 crop part on the
@@ -3813,9 +3838,7 @@ export function AgentRunWorkspace({
           'review-required',
           null,
         );
-        addTimeline('local-region-review-required', 'ok', turn);
-        setStage('paused');
-        return 'pause';
+        return pauseReviewedRunForLocalRegionReview();
       }
       if (proposal.kind === 'finish') {
         if (
@@ -4023,9 +4046,7 @@ export function AgentRunWorkspace({
           'review-required',
           null,
         );
-        addTimeline('local-region-review-required', 'ok', turn);
-        setStage('paused');
-        return 'pause';
+        return pauseReviewedRunForLocalRegionReview();
       }
       if (policy.disposition === 'visual-check-required') {
         return requireVisualReview(proposal.tool);
@@ -4962,7 +4983,7 @@ export function AgentRunWorkspace({
         // moves only after the pause has opened; an opener that cannot mount
         // leaves the base `unsupported` settlement in place. The opener names
         // the opening in the timeline, so this branch adds no second entry.
-        const opened = (await openRegionPauseRef.current?.()) ?? false;
+        const opened = (await openRegionPauseRef.current?.('run')) ?? false;
         if (!opened) {
           settleThisAutopilot('unsupported');
           return;
@@ -4973,10 +4994,14 @@ export function AgentRunWorkspace({
         setStage('paused');
         return;
       }
+      // OAS M4c (ruling 5b): the reviewed run pauses in place through the
+      // same opener. It has no grant to settle, so an opener that cannot
+      // mount leaves the run paused with the failure named in the timeline.
       previewPendingRef.current = false;
       setPreviewTransferState('local-only');
       setConsented(false);
       addTimeline('local-region-review-required', 'ok');
+      await openRegionPauseRef.current?.('run');
       setStage('paused');
       return;
     }
@@ -9229,11 +9254,29 @@ export function AgentRunWorkspace({
       });
   };
 
-  const stageCurrentSnapshotForLocalRegionReview = (
-    projectId: string,
-    documentRefId: string,
-    reviewedGoal: string,
-  ) => {
+  /**
+   * OAS M2 (ADR 0088) — open the region pause on the document this run is
+   * working on. It adds the current document to a local project, exactly as
+   * the retired "Continue in Local Region Review" handoff did, but it stops
+   * one step short of leaving: instead of `openProjectAutomation`, the
+   * satellite mounts here, inside this run.
+   *
+   * OAS M4c (ruling 5b) — every host reaches the pause through this one door:
+   * M4's pre-run Mark (`'pre-run'`), the task run's spatial sites (M2) and the
+   * reviewed run's spatial sites (`'run'`). A provider `select_rect` review
+   * proposal retained for this run rides along as the pause's display-only
+   * suggested region — the same bound advice the retired affordance carried —
+   * and is consumed here so the next pause starts without stale coordinates.
+   *
+   * Everything this touches is Library state and display-only advice. It
+   * never reads or writes a turn, request, observation or mutation counter,
+   * never revokes or re-mints the task grant, and never settles the run.
+   */
+  const openRegionPauseForCurrentDocument = async (
+    host: RegionPauseHostV1,
+  ): Promise<boolean> => {
+    if (!currentDocument || !actions || handoffBusy) return false;
+    const reviewedGoal = goal.trim();
     const advisory = resolveAgentSelectRectAdvisoryBindingV2(
       selectRectReviewProposalRef.current,
       {
@@ -9249,49 +9292,14 @@ export function AgentRunWorkspace({
         previewGeneration: preview?.generation ?? null,
       },
     );
-    // This is display-only advice. A successful or failed handoff consumes it
-    // so the next local review starts without stale provider coordinates.
     selectRectReviewProposalRef.current = null;
     selectRectReviewLiveRef.current = null;
-    if (
-      !(advisory && currentDocument
-        ? stageAgentSelectRectLocalRegionReviewV2({
-            proposal: advisory.proposal,
-            bounds: {
-              width: currentDocument.width,
-              height: currentDocument.height,
-            },
-            documentRefId,
-            projectId,
-            reviewedGoal,
-          })
-        : stageAgentLocalRegionHandoffV1({
-            documentRefId,
-            projectId,
-            reviewedGoal,
-          }))
-    ) {
-      addTimeline('local-review-handoff-failed', 'failed');
-      return;
-    }
-    useLibraryStore.getState().openProjectAutomation(projectId);
-    addTimeline('local-region-review-opened', 'ok');
-  };
-
-  /**
-   * OAS M2 (ADR 0088) — open the region pause on the document this run is
-   * working on. It reuses the handoff path the "Continue in Local Region
-   * Review" affordance already used (add the current document to a local
-   * project), but it stops one step short of leaving: instead of
-   * `openProjectAutomation`, the satellite mounts here, inside this run.
-   *
-   * Everything this touches is Library state and display-only advice. It
-   * never reads or writes a turn, request, observation or mutation counter,
-   * never revokes or re-mints the task grant, and never settles the run.
-   */
-  const openRegionPauseForCurrentDocument = async (): Promise<boolean> => {
-    if (!currentDocument || !actions || handoffBusy) return false;
-    const reviewedGoal = goal.trim();
+    const suggestedRegion = advisory
+      ? dispatchAgentSelectRectProposalV2(advisory.proposal, {
+          width: currentDocument.width,
+          height: currentDocument.height,
+        })
+      : null;
     setHandoffBusy(true);
     try {
       const target = await openRegionPauseTargetV1({
@@ -9320,11 +9328,17 @@ export function AgentRunWorkspace({
         addTimeline('local-review-project-add-failed', 'failed');
         return false;
       }
+      regionPauseHostRef.current = host;
       setRegionPauseProject({
         documentRefIds: target.documentRefIds,
         projectId: target.projectId,
       });
-      regionPause.openPause({ reviewedGoal: reviewedGoal || null });
+      regionPause.openPause({
+        reviewedGoal: reviewedGoal || null,
+        suggestedRegion: suggestedRegion
+          ? { rect: suggestedRegion.rect, selectionMutation: false }
+          : null,
+      });
       addTimeline('local-region-review-opened', 'ok');
       return true;
     } finally {
@@ -9364,39 +9378,6 @@ export function AgentRunWorkspace({
     return AGENT_RUN_STEPS_PAUSE_OUTCOME_V1;
   };
   openStepsPauseRef.current = openStepsPauseForCurrentRun;
-
-  const addCurrentToProjectAndOpen = async (projectId: string | null) => {
-    if (!currentDocument || !actions || handoffBusy) return;
-    // Bind the local handoff to the exact goal visible at this click. An old
-    // terminal run must never supply stale intent after the user edits it.
-    const reviewedGoal = goal.trim();
-    setHandoffBusy(true);
-    try {
-      const library = useLibraryStore.getState();
-      const project = projectId
-        ? (library.projects.find((candidate) => candidate.id === projectId) ??
-          null)
-        : await library.createProject(
-            (currentDocument.name.trim() || 'Untitled') + ' Local Review',
-          );
-      if (!project) throw new Error('project-unavailable');
-      const documentRef = await addCurrentDocument({
-        actions,
-        addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
-        document: currentDocument,
-        projectId: project.id,
-      });
-      stageCurrentSnapshotForLocalRegionReview(
-        project.id,
-        documentRef.id,
-        reviewedGoal,
-      );
-    } catch {
-      addTimeline('local-review-project-add-failed', 'failed');
-    } finally {
-      setHandoffBusy(false);
-    }
-  };
 
   /**
    * ADR 0028 — the settled-run → Jobs bridge handoff. The card has already
@@ -9492,24 +9473,6 @@ export function AgentRunWorkspace({
       Boolean(actions),
   };
   const spatialGoal = agentGoalRequiresLocalRegionReview(goal);
-  const selectedHandoffProject =
-    libraryProjects.find((project) => project.id === handoffProjectId) ?? null;
-  const selectedProjectCloudBackupAuthority = useLibraryStore((state) => (
-    selectedHandoffProject === null
-      ? 'local-only'
-      : projectSyncAuthorityProjection(state, selectedHandoffProject.id, hostedAccess?.userId ?? null)
-  ));
-  const localReviewReason = !currentDocument
-    ? 'Open or create a document before starting Local Region Review.'
-    : !actions
-      ? 'Local canvas actions are not ready yet. Wait for the editor, then try Local Region Review again.'
-      : libraryProjects.length === 0 && !libraryHydrated
-        ? 'Your local projects are still loading. Wait before creating Local Region Review.'
-      : libraryProjects.length > 0 && !handoffProjectId
-          ? 'Choose a local project before capturing the current snapshot.'
-          : selectedHandoffProject !== null && selectedProjectCloudBackupAuthority === 'unknown'
-            ? AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY
-          : null;
   // Never render a preview from a replaced document object, even during the
   // render/effect gap where the revocation effect is about to clear its state.
   // The same fence binds the source and exact provider route named by consent.
@@ -9523,21 +9486,6 @@ export function AgentRunWorkspace({
       : null;
   const renderedResultConversation =
     runDocumentRef.current === currentDocument ? resultConversation : null;
-  const renderedSelectRectAdvisory = resolveAgentSelectRectAdvisoryBindingV2(
-    selectRectReviewProposalRef.current,
-    {
-      document: currentDocument,
-      runId: runIdRef.current,
-      runGoal: runGoalRef.current,
-      visibleGoal: goal,
-      actionId: selectRectReviewLiveRef.current?.actionId ?? null,
-      actionDigest: selectRectReviewLiveRef.current?.actionDigest ?? null,
-      observationDigest:
-        selectRectReviewLiveRef.current?.observationDigest ?? null,
-      previewDigest: renderedPreview?.input.sha256 ?? null,
-      previewGeneration: renderedPreview?.generation ?? null,
-    },
-  );
   /** The receipt/telemetry projections over the run journal (IMP61D E2). */
   const {
     budgetMeterVisible,
@@ -9869,8 +9817,6 @@ export function AgentRunWorkspace({
     stage === 'requesting' ||
     stage === 'executing' ||
     stage === 'preparing-preview';
-  const showLocalRegionReview =
-    spatialGoal || statusCode === 'local-region-review-required';
   const pausePending =
     Boolean(controllerRef.current) && pauseRequestedRef.current;
   // IMP30 regionization puts plan and proposal cards BELOW this button, in
@@ -13097,7 +13043,7 @@ export function AgentRunWorkspace({
     configureModel: intakeBlocker === null ? undefined : () => undefined,
     makeIt,
     markRegion: () => {
-      void openRegionPauseRef.current?.();
+      void openRegionPauseRef.current?.('pre-run');
     },
     openSteps:
       stepsIntakeOpen || stepsPause.open
@@ -13501,7 +13447,6 @@ export function AgentRunWorkspace({
               instantKeep={instantStripKeep}
               instantExit={instantGrant !== null ? exitInstantToAsk : null}
               acceptedMutationLedger={acceptedMutationLedger}
-              addCurrentToProjectAndOpen={addCurrentToProjectAndOpen}
               allowlistStateRef={allowlistStateRef}
               canvasReply={canvasReplyPresentation}
               canvasReplyApprove={approveFromCanvasReply}
@@ -13526,7 +13471,6 @@ export function AgentRunWorkspace({
               discardProposalOptions={discardProposalOptions}
               feedbackNotice={feedbackNotice}
               handoffBusy={handoffBusy}
-              handoffProjectId={handoffProjectId}
               hasRunReceipt={hasRunReceipt}
               /* ── CR9b seam — the two published values, side by side ── */
               keptCanaryWitness={keptCanaryWitnessV1}
@@ -13534,7 +13478,6 @@ export function AgentRunWorkspace({
               keepDeferredResult={keepDeferredResult}
               keepReviewedResult={keepReviewedResult}
               libraryProjects={libraryProjects}
-              localReviewReason={localReviewReason}
               mutations={mutations}
               onPreauthorizeRepairChange={onPreauthorizeRepairChange}
               onRewind={executeRunRewind}
@@ -13560,7 +13503,6 @@ export function AgentRunWorkspace({
               proposalPreviewNotice={proposalPreviewNotice}
               rememberKeptResult={rememberKeptResult}
               renderedResultConversation={renderedResultConversation}
-              renderedSelectRectAdvisory={renderedSelectRectAdvisory}
               repairOffer={repairOffer}
               repairShortfall={repairShortfall}
               resolvePendingPlanReview={resolvePendingPlanReview}
@@ -13575,11 +13517,8 @@ export function AgentRunWorkspace({
               planReleasedStrength={planReleasedStrengthRow}
               planStrengthBinding={planStrengthBinding}
               strengthBinding={proposalStrengthBinding}
-              selectedProjectCloudBackupAuthority={selectedProjectCloudBackupAuthority}
-              setHandoffProjectId={setHandoffProjectId}
               setPendingPlanReview={setPendingPlanReview}
               setRememberKeptResult={setRememberKeptResult}
-              showLocalRegionReview={showLocalRegionReview}
               stopOrClear={stopOrClear}
               stopRequestedRef={stopRequestedRef}
               submitOperatorFeedback={submitOperatorFeedback}

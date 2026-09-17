@@ -31,7 +31,6 @@ import {
   CRITIC_VOICE_COPY_V1,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
-  AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
   AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
   AGENT_OUTCOME_ADVISORY_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,
@@ -49,11 +48,11 @@ import {
   PROPOSAL_PREVIEW_COPY,
   STATUS_COPY,
   agentCanvasReplyShownSentenceV1,
-  agentLocalRegionSuggestedRectSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   askEntryButton,
   canvasArtifact,
@@ -1621,11 +1620,25 @@ test('keeps the Agent Run goal and current next action together on the first scr
   await expect(goal).toHaveValue(
     AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   );
+  /*
+    OAS M4c (ruling 5b) — no separate "Continue in Local Region Review"
+    affordance: the starter's spatial goal is announced beside the prompt, and
+    the region review is M2's pause, opened in place by the intake's Mark.
+    Cancelling it puts the intake back exactly where it was, goal intact, with
+    nothing sent.
+  */
   await expect(
-    workspace.getByRole('heading', {
-      name: 'Continue in Local Region Review',
-    }),
-  ).toBeVisible();
+    workspace.getByRole('heading', { name: 'Continue in Local Region Review' }),
+  ).toHaveCount(0);
+  await workspace.getByRole('button', { name: AGENT_INTAKE_MARK_COPY, exact: true }).click();
+  const regionPause = page.getByRole('region', { name: 'Local Region Treatment' });
+  await expect(regionPause).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await regionPause.getByRole('button', { name: 'Close Local Treatment' }).click();
+  await expect(regionPause).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await expect(goal).toHaveValue(AGENT_LOCAL_REGION_STARTER_GOAL_COPY);
+  await expect(workspace.locator('[data-agent-run-stage="paused"]')).toHaveCount(0);
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
 });
@@ -2743,14 +2756,16 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     workspace,
     'Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.',
   );
-  await expect(workspace).toContainText(
-    STATUS_COPY['local-region-review-required'],
-  );
-  await expect(
-    workspace.getByTestId('agent-select-rect-suggestion'),
-  ).toHaveText(
-    agentLocalRegionSuggestedRectSentenceV1({ height: 24, width: 32, x: 8, y: 8 }),
-  );
+  /*
+    OAS M4c (ruling 5b) — the reviewed run does not stop at a "Continue in
+    Local Region Review" affordance: it pauses in place into M2's region pause,
+    the same way a task run does, with the provider's rectangle riding along
+    as display-only advice. The run is not settled and nothing else is sent.
+  */
+  const local = page.getByRole('region', { name: 'Local Region Treatment' });
+  await expect(local).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await expect(local).toContainText('Target 1 of 1');
   expect(requestCount()).toBe(1);
   const after = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -2762,18 +2777,10 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     };
   });
   expect(after).toEqual(before);
-  await workspace
-    .getByRole('button', {
-      name: AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
-    })
-    .click();
-  const localReview = page.getByRole('dialog', { name: 'Local Region Review' });
-  await expect(localReview).toBeVisible();
-  await expect(localReview).toContainText('Target 1 of 1');
-  const local = localReview.getByRole('region', {
-    name: 'Local Region Treatment',
-  });
   await local.getByRole('button', { name: 'Load Source Locally' }).click();
+  await expect(local.getByLabel('Agent Suggested Region')).toContainText(
+    'Agent suggestion: x 8, y 8, width 32, height 24.',
+  );
   await expect(local.getByLabel('Agent Suggested Region')).toContainText(
     'display-only advice, not a selection, mask, treatment, approval, or execution authority.',
   );
@@ -2845,6 +2852,14 @@ test('routes a provider rectangle selection to Local Region Review without mutat
   });
   expect(undoneState).toEqual(approvedState);
   await expect(local).not.toContainText('Automation Jobs');
+  // Settling the pause returns to the same run, still paused where the
+  // rectangle left it; no turn was spent by the pause.
+  await local.getByRole('button', { name: 'Return to This Run', exact: true }).click();
+  await expect(local).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await expect(workspace).toContainText(
+    STATUS_COPY['local-region-review-settled'],
+  );
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
@@ -4392,9 +4407,15 @@ test('routes a multiline spatial goal into the exact human-owned local review wi
     .fill(
       'Remove all red logos or text from the background.\nPreserve the subject.',
     );
+  /*
+    OAS M4c (ruling 5b) — a spatial goal offers no provider transfer, no exact
+    preview and no consent, and no separate "Continue in Local Region Review"
+    affordance either: the region review is M2's pause, opened in place by the
+    intake's Mark. Cancelling it leaves the intake exactly where it was.
+  */
   await expect(
     workspace.getByRole('heading', { name: 'Continue in Local Region Review' }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     workspace.getByText('Google Gemini Transfer', { exact: true }),
   ).toHaveCount(0);
@@ -4408,12 +4429,24 @@ test('routes a multiline spatial goal into the exact human-owned local review wi
   ).toHaveCount(0);
   expect(requestCount()).toBe(0);
 
-  await workspace
-    .getByRole('button', {
-      name: AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
-    })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Local Region Review' });
+  const mark = workspace.getByRole('button', { name: AGENT_INTAKE_MARK_COPY, exact: true });
+  await mark.click();
+  const dialog = page.getByRole('region', { name: 'Local Region Treatment' });
+  await expect(dialog).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close Local Treatment' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(workspace).toBeVisible();
+  await expect(mark).toHaveAccessibleName(AGENT_INTAKE_MARK_COPY);
+  await expect(workspace.locator('[data-agent-run-stage="paused"]')).toHaveCount(0);
+  await expect(
+    workspace.getByRole('textbox', { name: 'Agent Run goal' }),
+  ).toHaveValue(
+    'Remove all red logos or text from the background.\nPreserve the subject.',
+  );
+  expect(requestCount()).toBe(0);
+
+  await mark.click();
   await expect(dialog).toBeVisible();
   await expect(
     dialog.getByRole('heading', { name: 'Local Region Treatment' }),

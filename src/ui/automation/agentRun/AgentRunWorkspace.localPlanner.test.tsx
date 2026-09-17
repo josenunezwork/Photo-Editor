@@ -27,6 +27,7 @@ import { proposalPreviewableRequest } from '@/ui/automation/agentRun/proposal/pr
 import {
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
   AGENT_CRITIC_NO_ALTERNATIVE_COPY,
+  AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   CRITIC_VOICE_COPY_V1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { useEditorStore } from '@/state/editorStore';
@@ -506,10 +507,10 @@ describe('Agent Run local planner wiring', () => {
     goal.focus();
     await user.paste('Remove every red logo from the background and preserve the subject.');
     expect(goal.value).toBe('Remove every red logo from the background and preserve the subject.');
+    // OAS M4c (ruling 5b): the spatial goal is announced beside the prompt;
+    // the retired "Continue in Local Region Review" affordance is gone.
     expect(
-      await screen.findByRole('heading', {
-        name: 'Continue in Local Region Review',
-      }),
+      await screen.findByText(AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY),
     ).toBeTruthy();
 
     const helpers = screen.getByTestId('agent-run-goal-help');
@@ -525,9 +526,7 @@ describe('Agent Run local planner wiring', () => {
     expect(goal.value).toBe('Give this a warm vintage look.');
     await waitFor(() => expect(document.activeElement).toBe(goal));
     expect(
-      screen.queryByRole('heading', {
-        name: 'Continue in Local Region Review',
-      }),
+      screen.queryByText(AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY),
     ).toBeNull();
     expect(previewCoordinator.create).not.toHaveBeenCalled();
     expect(localExecution.execute).not.toHaveBeenCalled();

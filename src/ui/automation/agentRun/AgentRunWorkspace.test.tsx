@@ -49,6 +49,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,
+  AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_PROPOSAL_PREVIEW_ALT_COPY,
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
@@ -1052,9 +1053,13 @@ describe('Agent Run operational authority', () => {
     expect(goal.value).toBe(
       AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
     );
+    // OAS M4c (ruling 5b): no separate affordance any more — the spatial goal
+    // is announced beside the prompt and the run itself pauses into the
+    // region review, so the intake shows the Mark affordance and no heading.
+    expect(screen.getByText(AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY)).toBeTruthy();
     expect(
-      screen.getByRole('heading', { name: 'Continue in Local Region Review' }),
-    ).toBeTruthy();
+      screen.queryByRole('heading', { name: 'Continue in Local Region Review' }),
+    ).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(localExecution.execute).not.toHaveBeenCalled();
   });

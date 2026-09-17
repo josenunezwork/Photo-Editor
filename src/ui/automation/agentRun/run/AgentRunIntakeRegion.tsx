@@ -49,6 +49,7 @@ import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
+  AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
   agentRunProviderRecipientLabelV1,
@@ -552,6 +553,23 @@ export function AgentRunIntakeRegion({
         >
           {AGENT_INSTANT_EXIT_ACTION_COPY}
         </button>
+      ) : null}
+      {/*
+        OAS M4c (ruling 5b) — the spatial-goal announcement the retired
+        "Continue in Local Region Review" block used to carry. The goal field's
+        `aria-describedby` below still names it, so it lives beside the prompt:
+        a recognised spatial goal is routed to the region pause before any
+        provider dispatch, and this is the sentence that says so.
+      */}
+      {spatialGoal ? (
+        <p
+          aria-live="polite"
+          className="sr-only"
+          id="agent-run-local-region-review-announcement"
+          role="status"
+        >
+          {AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY}
+        </p>
       ) : null}
       <GoalComposer
         canSubmit={
