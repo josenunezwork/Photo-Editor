@@ -69,8 +69,8 @@ Measured on the 2026-09-11 standalone build, quoting the gate's own figures:
 | | gzip | chunks |
 |---|---:|---:|
 | BOOT, as fenced | 533.15 kB | 13 |
-| `+` `AutomationRoot`'s static closure (`AppShell.tsx:102`, rendered ungated at `:642`) | +140.13 kB | +15 |
-| `+` `prefetchEditorChrome`'s idle warm (`AppShell.tsx:461`, a bare `useEffect(…, [])`) | +130.77 kB | +9 |
+| `+` `AutomationRoot`'s static closure (`AppShell.tsx:108`, rendered ungated at `:811`) | +140.13 kB | +15 |
+| `+` `prefetchEditorChrome`'s idle warm (`AppShell.tsx:127`, called at `:572` from a bare `useEffect(…, [])`) | +130.77 kB | +9 |
 | **fetched on every cold load** | **804.04 kB** | **37** |
 
 That is **+50.8 % over the fenced figure, and 104.04 kB above the 700 kB BOOT cap itself**. An idle
