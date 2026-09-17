@@ -6,6 +6,15 @@
  * and then decides the job's exit code from that evidence rather than from the
  * child's status alone.
  *
+ * `test:ci` is the same gate in its per-push, sharded mode (CI10): the alias
+ * passes `--no-coverage`, the workflow appends `--shard=N/M`, and the child runs
+ * `vitest run --no-file-parallelism --shard=N/M` with the JSON report but with
+ * no coverage at all — so there are no thresholds to hold and the gate says so
+ * on stdout. Every other fence (a failed file, a second unhandled error, a
+ * missing or empty report) applies to a shard exactly as to the whole corpus.
+ * Thresholds are still enforced, once a night, by `test:coverage:ci` in
+ * `.github/workflows/nightly.yml`.
+ *
  * The one contract a reader cannot infer: this is a NARROW amnesty, not a retry.
  * vitest's worker-side birpc call `onTaskUpdate` has a hard-coded 60 s ceiling
  * with no configuration knob (`tests/runner/ci-reporters.ts` reads the vitest
@@ -69,6 +78,28 @@ export interface UnitRunFacts {
   readonly output: string;
   readonly report: VitestJsonReport | null;
   readonly summaryExists: boolean;
+  /** False only in the sharded `test:ci` mode, where no coverage summary can exist. */
+  readonly coverage?: boolean;
+}
+
+/** The gate's own arguments, split from what it forwards to the vitest child. */
+export interface GateOptions {
+  readonly coverage: boolean;
+  readonly passthrough: readonly string[];
+}
+
+/**
+ * `--no-coverage` is the gate's only own flag; everything else — `--shard=N/M`,
+ * a path — reaches the child untouched, in order. `vite-node --script` keeps
+ * the caller's `--` separator in argv; the plain `vite-node` entry (what the
+ * npm aliases use) has already removed it.
+ */
+export function parseGateArgv(argv: readonly string[]): GateOptions {
+  const withoutSeparator = argv[0] === '--' ? argv.slice(1) : argv;
+  return {
+    coverage: !withoutSeparator.includes('--no-coverage'),
+    passthrough: withoutSeparator.filter((argument) => argument !== '--no-coverage'),
+  };
 }
 
 /** Accepted runs carry the file count the warning names; refusals carry the reason. */
@@ -139,7 +170,7 @@ export function classifyUnitRun(facts: UnitRunFacts): UnitGateVerdict {
       reason: `exit ${facts.exitCode} with unhandled errors beyond the lost acknowledgement.`,
     };
   }
-  if (!facts.summaryExists) {
+  if ((facts.coverage ?? true) && !facts.summaryExists) {
     return {
       accepted: false,
       reason: `exit ${facts.exitCode} without ${COVERAGE_SUMMARY_PATH}: coverage never completed.`,
@@ -155,12 +186,17 @@ export function classifyUnitRun(facts: UnitRunFacts): UnitGateVerdict {
  * acknowledgement is a `::warning::` naming the run — the amnesty is never
  * silent. An ordinary green run says nothing.
  */
-export function verdictAnnotation(verdict: UnitGateVerdict): string | null {
+export function verdictAnnotation(verdict: UnitGateVerdict, coverage = true): string | null {
   if (!verdict.accepted) return `::error::Unit gate refused this run: ${verdict.reason}`;
   if (!verdict.lostAck) return null;
   return `::warning::Unit gate accepted: lost ${LOST_ACK_CALL} ack with `
-    + `${verdict.files}/${verdict.files} files green, coverage thresholds held.`;
+    + `${verdict.files}/${verdict.files} files green, `
+    + (coverage ? 'coverage thresholds held.' : 'no coverage in this run (no thresholds to hold).');
 }
+
+/** The one stdout line a no-coverage run prints before vitest starts, so a log reader cannot miss it. */
+export const NO_COVERAGE_NOTICE = 'Unit gate: coverage is off for this run, so no coverage threshold is '
+  + 'checked here; the nightly `test:coverage:ci` corpus enforces the thresholds.';
 
 /**
  * The child's argument list: today's command, plus the two reporters that make
@@ -174,19 +210,22 @@ export function verdictAnnotation(verdict: UnitGateVerdict): string | null {
 export function buildChildArgs(
   env: NodeJS.ProcessEnv = process.env,
   passthrough: readonly string[] = [],
+  coverage = true,
 ): string[] {
   const consoleReporters = resolveCiReporters(env) ?? ['default'];
   return [
     'vitest',
     'run',
-    '--coverage',
+    ...(coverage ? ['--coverage'] : []),
     '--no-file-parallelism',
     ...consoleReporters.map((reporter) => `--reporter=${reporter}`),
     '--reporter=json',
     `--outputFile.json=${REPORT_PATH}`,
-    '--coverage.reporter=text-summary',
-    '--coverage.reporter=html',
-    '--coverage.reporter=json-summary',
+    ...(coverage ? [
+      '--coverage.reporter=text-summary',
+      '--coverage.reporter=html',
+      '--coverage.reporter=json-summary',
+    ] : []),
     ...passthrough,
   ];
 }
@@ -218,15 +257,14 @@ async function runChild(args: readonly string[], onChunk: (chunk: string) => voi
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
-  // `vite-node --script` keeps the caller's `--` separator in argv; the plain
-  // `vite-node` entry (what the npm alias uses) has already removed it.
-  const passthrough = argv[0] === '--' ? argv.slice(1) : argv;
+  const { coverage, passthrough } = parseGateArgv(argv);
   const reportPath = resolve(ROOT, REPORT_PATH);
   const logPath = resolve(ROOT, RUN_LOG_PATH);
   mkdirSync(dirname(reportPath), { recursive: true });
   if (existsSync(reportPath)) writeFileSync(reportPath, '');
 
-  const args = buildChildArgs(process.env, passthrough);
+  const args = buildChildArgs(process.env, passthrough, coverage);
+  if (!coverage) process.stdout.write(`${NO_COVERAGE_NOTICE}\n`);
   let output = '';
   const exitCode = await runChild(args, (chunk) => {
     output += chunk;
@@ -239,12 +277,16 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     output,
     report: readReport(reportPath),
     summaryExists: existsSync(resolve(ROOT, COVERAGE_SUMMARY_PATH)),
+    coverage,
   });
-  const annotation = verdictAnnotation(verdict);
+  const annotation = verdictAnnotation(verdict, coverage);
   if (annotation !== null) process.stdout.write(`${annotation}\n`);
   if (!verdict.accepted) return exitCode === 0 ? 1 : exitCode;
   return 0;
 }
+
+/** The two npm aliases that run this file: the nightly corpus and the per-push shard. */
+export const GATE_LIFECYCLE_EVENTS: ReadonlySet<string> = new Set(['test:coverage:ci', 'test:ci']);
 
 export function isCliInvocation(
   moduleUrl: string = import.meta.url,
@@ -256,7 +298,7 @@ export function isCliInvocation(
   return resolve(entryPath) === fileURLToPath(moduleUrl)
     || (
       /^vite-node(?:\.[a-z]+)?$/iu.test(basename(entryPath))
-      && lifecycleEvent === 'test:coverage:ci'
+      && GATE_LIFECYCLE_EVENTS.has(lifecycleEvent ?? '')
     );
 }
 
