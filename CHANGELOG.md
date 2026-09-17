@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Carry-forwards and the pause receipts (2026-09-16)
+
+- Added browser proof that a cancelled region pause and a steps pause spend none of an Autopilot run's budget: the settlement row's turns, provider requests, mutation attempts and proven successes are unchanged by either pause, and the companion route receives zero turn requests while a step list is reviewed (`tests/e2e/autopilot-pauses.agent-run.browser.spec.ts`).
+- The capacity harness (`supabase/tests/concurrent_capacity.mjs`) accepts an IPv6-only local stack: `[::1]`, the form a parsed URL presents, is in the local-host allowlist.
+- `docs/GLOSSARY.md` § Mechanical vocabulary defines Fuse and Burndown.
+- The section-map gate (`docs:check:section-maps`) checks that every reader a SECTION MAP terminator names exists; seven stale reader names were re-pointed and one carries a two-way backlog row.
+- The bundle report's satellite sub-lines now cover the non-Agent on-demand roots, so `autopilot/regions/` bytes are attributed to `project-automation-lazy` and `segmentation-lazy` instead of reading 0.00.
+- The Projects browser's Add files… and Add folder… buttons take their accessible name from their visible text, ellipsis included.
+- The automation-report redactor also strips `x-api-key` and `x-goog-api-key` header values.
+- A `.gimpshoproj` archive with a damaged manifest.json is refused with a clear message instead of the raw JSON error.
+- `scripts/README.md` names the real caller of the four bundle-guard scripts; `AGENTS.md`'s hosted checklist notes `hosted:check` already runs inside `verify` and routes database tests through the pinned `hosted:test:db` alias; `docs/agents/bundle-audit.md` cites current AppShell lines.
+
 ### One Agent Surface — M4 and M5 (2026-09-16)
 
 - One Agent Run surface: one prompt, one Make It, and everything the run says about itself beside it. The separate Autopilot posture, its door out of Ask and the header switch between them are gone.
