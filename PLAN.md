@@ -113,10 +113,13 @@ owner on 2026-09-10; they are recorded in [archive 15](docs/plan/15-september-08
 Other dated follow-ups remain with their owning records until reviewed; this list
 is not an assertion that every historical proposal has been implemented.
 
-Autopilot implementation and planned qualification are complete under
+The one-prompt Autopilot task landed under
 [the one-prompt mode specification](.codex/autopilot1-one-prompt-mode.md) and
-[ADR 0087](docs/adr/0087-agent-autopilot-task.md). Delivery evidence and its
-qualification limits are recorded in the latest round below.
+[ADR 0087](docs/adr/0087-agent-autopilot-task.md); the One Agent Surface program then moved
+the consent ladder into that task's grant under
+[ADR 0088](docs/adr/0088-one-agent-surface.md) and
+[its north star](.codex/north-star-one-agent-surface.md), whose integration record holds each
+milestone's receipts. Delivery evidence and qualification limits are recorded in the rounds below.
 
 ---
 
@@ -1096,3 +1099,35 @@ after a Keep; a manual recheck after a Keep no longer shows `checking-companion`
 reader-line check; `LOCAL_HOSTNAMES` never matched `[::1]` in the capacity harness; the 29 hunt
 proposals deferred as owned or design-level (`fix1/hunt-decisions.md` in the evidence directory).
 
+
+## OAS — One Agent Surface: the consent ladder moves into the grant (2026-09-16)
+
+Owner: "rung 1–3 aren't as good as 4 and 4 can replace them but inherit some qualities; they can be
+more cohesive and work with each other better, not needing their own workspace." Decision
+[ADR 0088](docs/adr/0088-one-agent-surface.md); program
+[north star](.codex/north-star-one-agent-surface.md), whose § Integration record carries each
+milestone's landing sha, audits and receipts.
+
+**What landed.** One Agent Run intake. The goal field is the one prompt; **Pace** beside it
+(**Don't stop** / **Review each edit**), **Mark a region** and **Steps** declare the run's proof
+rule — `task`, `each-mutation`, `marked-region`, `checked-local` — at the single minting site
+(M1: the grant declares it; the ceilings are one frozen table importing every bound by reference;
+the model's exact-call proof is refused under every rung but `task`). A run pauses in place for a
+region (M2: the Local Region Treatment lane re-hosted as `autopilot/regions/`, eight ports) or a
+step list (M3: the import and admission shell hosted as `autopilot/steps/`, nine ports; the pause
+settles only on the V3 runner's terminal proof); a pause spends no turn, request, observation or
+mutation attempt and mints its own one-use capability beside the grant. M4 removed the posture, the
+header toggle, the Procedure tab and profile radio, the "End Ask & Open Autopilot" door and the
+"Continue in Local Region Review" affordance; one door (`editor.window.agent-run`), one primary
+seat (**Make It**, or **Prepare Exact Preview** under the reviewed pace), a pre-run Mark, and
+reversal (checkpoints, rollback, newest-first Keep / Undo) on every run. M5 moved the steps rung's
+files home under the one surface, gave the rectangle bound its lib home, taught the bundle report to
+name the satellites, and rewrote the three manuals, the capability matrix, the automation reference,
+the glossary and the indexes into one vocabulary: Make It, Pace, Mark, Steps, Keep / Undo, pause,
+grant, proof rule. ADR 0089 was declined: no receipt writer changed.
+
+**Verification.** Each milestone landed under the one gate with its receipts named in the north
+star's integration record; M5's gate line is recorded there.
+
+**Not newly qualified.** Live providers, native VoiceOver, physical touch. Carried forward: the
+manuals' wording sites re-checked against the merged tree's copy constants at M5's merge.

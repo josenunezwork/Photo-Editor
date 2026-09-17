@@ -303,12 +303,19 @@ top-level architecture when directories move.
   deliberately unminted (cost disclosure ships figure-free and inverts no guard
   test), and 0063/0064 were released unused. A lane implementing one of these ADRs
   records its deviations in its own `.codex/` spec, never by editing the ADR.
-- **Autopilot (ADR 0087)** is a separate initial-submit task grant over a new
+- **Autopilot (ADR 0087)** is an initial-submit task grant over a new
   editable output. It permits bounded model-chosen local edits and automatic
   checks; ordinary Ask, Instant and reviewed-run consent remain unchanged.
   Persisted Block, exact native execution fences, provider-recipient binding,
   Stop revocation and fixed budgets remain mandatory. No generic execution,
   file/export, Cloud backup or unrelated external authority is implied.
+  **ADR 0088 (One Agent Surface)** amends it: the grant carries a declared
+  proof rule (`task`, `each-mutation`, `marked-region`, `checked-local`) derived
+  at the one intake from the pace, a marked region or an admitted step list; a
+  run may pause in place into a reviewed moment that mints its own one-use
+  capability and never widens the grant; reversal renders on every run; the
+  spatial carve-out survives as mode-gated admission, never model-requested
+  autonomy.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
