@@ -677,7 +677,18 @@ export function AgentRunIntakeRegion({
           {oneIntakeTaskSeat ? (
             <button
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
-              data-agent-run-primary-action="true"
+              /*
+                OAS M4c (decision 16) — exactly one element carries the
+                primary-action marker at every stage. The stream region's
+                control takes it while a preview is rendered or the renderer
+                needs recovery (`AgentRunStreamRegion.tsx`, the same
+                condition, inverted), so Make It yields it then — exactly as
+                the Prepare button did before M4, which hid itself under
+                recovery and dropped the marker once a preview rendered.
+              */
+              data-agent-run-primary-action={
+                renderedPreview || rendererRecoveryRequired ? undefined : 'true'
+              }
               disabled={!oneIntake.canMakeIt}
               onClick={oneIntake.makeIt}
               ref={focus.bind('prepareButton')}
