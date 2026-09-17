@@ -539,9 +539,9 @@ in [`docs/plan/16-agents-md-decision-history.md`](docs/plan/16-agents-md-decisio
 
 Hosted-control-plane changes additionally require:
 ```
-npm run hosted:check
+npm run hosted:check          # already run inside `npm run verify`; standalone only if you skipped the landing gate
 npm run hosted:functions:verify
-supabase test db      # from a running local Supabase stack
+npm run hosted:test:db    # pinned supabase CLI (2.109.1); needs a running local stack
 ```
 
 ## Session hygiene (binding for every coding agent — Codex, Claude, or other)
