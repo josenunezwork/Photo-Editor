@@ -130,7 +130,10 @@ const CORPUS: Trial[] = [];
 const FAMILY_CEILING_MS = 300_000;
 const TRIALS_PER_FAMILY = 130;
 /** The share of the ceiling a projected sweep may use; the rest is the fixture open and the scorer's own reads. */
-const PROJECTION_BUDGET = 0.8;
+// 0.5, not 0.8: the first trial under-estimates the per-trial cost (Mac: 127–146 ms first,
+// ≥ 175 ms average over a family), and the runner's log puts a family right at the ceiling, so a
+// higher budget could fail to trip and replay the 20-minute red instead of guarding it.
+const PROJECTION_BUDGET = 0.5;
 
 interface GuardedFamily {
   readonly family: FixtureFamily;

@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Linux browser canaries — CI7 (2026-09-17)
+
+- Sized the browser canaries' software-GL ceilings from CI run 35181774551 (test.slow() and named phase ceilings on eight editor and UX7 canaries) and gave the CR8 clipping corpus a measured speed probe that skips each family by name, with its number, on a runner that cannot finish 130 trials, printing the guarded count.
+- The home-library reload canary now waits for the dirty quick canvas's recovery checkpoint and discards it after the reload, and the hosted lease-retry canary captures the picture only after the access gate has released the workspace, so both journeys reach the same state on a two-core Linux runner as on the Mac.
+
 ### One Agent Surface — M6 (2026-09-17)
 
 - One pace control with three positions — Don't stop, Review the plan then run, Review each edit — replaces the apply-edits choice (Ask before each edit / Instant with Run Instantly) and the Plan Mode checkbox. On the on-device planner with no model configured, Don't stop is Instant: Make It saves a Library restore point first and applies up to four supported local edits; moving the pace to Review each edit is the exit, and the pace stays reachable while a window is live.
