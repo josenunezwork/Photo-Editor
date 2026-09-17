@@ -127,6 +127,15 @@ closed version dispatch, the profile budgets verbatim. ADR 0088 lists them.
     narrows decision 9's "every rung mints"). Under `each-mutation` the reviewed run's own consent
     governs and nothing reads a grant, so none is minted; `task`, `marked-region` and
     `checked-local` mint through the one site. ADR 0088 § Decision says so.
+18. **One pace with three positions** (root's browser review of the shipped surface, 2026-09-16
+    21:10 — for M6). The intake asks about tempo once: Review each edit (rung B verbatim), Review
+    the plan, then run (Plan Mode, ADR 0013, verbatim — a position, not a checkbox), Don't stop
+    (Make It: the task rung with a model and a copy; today's Instant — ≤ 4 local edits on the open
+    document behind a Library restore point — when the route is local and no model is configured;
+    the Output line says which before the press). The apply-edits radio goes and `instant` is
+    derived. Consent per mechanism is unchanged; only the control that reaches it is one. The
+    review also found the prompt below two policy cards, two blockers in two places, rung-B copy
+    under the task pace and two things called Ask — all M6's.
 
 ## Milestones (one lane each unless stated; every one under ADR 0068 §4.6 and the moving-files playbook)
 
