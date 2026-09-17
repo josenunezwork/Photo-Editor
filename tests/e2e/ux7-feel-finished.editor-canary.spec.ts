@@ -360,9 +360,12 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
   });
 
   test('the first toast is as wide as its sentence and sits clear of the picture', async ({ page }) => {
-    // The measurement below waits up to sixty animation frames, and on the
-    // two-core Linux runner each frame carries a SwiftShader composite of the
-    // freshly opened sample: CI run 35181774551 cut this journey at 121 s.
+    // On the two-core Linux runner every animation frame after the open
+    // carries a SwiftShader composite of the freshly opened sample: CI run
+    // 35181774551 cut this journey at 121 s, and 35194179133 at 360 s with
+    // `test.slow()` — the measurement then counted frames, and sixty of them
+    // cost more than the whole ceiling. It now spends frames only on the two
+    // that must agree; the ceiling stays raised for the composites those carry.
     test.slow();
     const browserErrors = collectBrowserErrors(page);
     await openFreshEditor(page);
@@ -370,8 +373,11 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     // Armed on quiet ground, BEFORE the open: a success toast lives 4.2s, so a
     // retrying matcher is racing an expiry rather than waiting for a signal.
     // The card's own `getAnimations()` promises say when its slide-up has
-    // finished, and the rects are then resampled until two frames agree — the
-    // editor's chrome is still mounting around the toast that announces it.
+    // finished; the editor's lazy chrome is then awaited as a DOM signal (its
+    // `data-document-state="ready"` landing, observed rather than polled per
+    // frame); and only then are the rects resampled until two consecutive
+    // frames agree — the chrome is still mounting around the toast that
+    // announces it, and the stage gives the workspace no area before it lands.
     const toastGeometry = page.evaluate(() => new Promise<{
       canvas: Box | null;
       card: Box;
@@ -400,6 +406,32 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
         observer.disconnect();
         void (async () => {
           await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
+
+          // The editor's lazy chrome, as a signal rather than a frame budget:
+          // before it lands the stage gives the workspace no area, and a
+          // *stable* collapsed canvas would otherwise be measured as if it
+          // were the picture. Observing the attribute costs no frames while
+          // the chunk resolves; the frames below are the only ones spent.
+          const chromeReadySelector = '[data-document-state="ready"]';
+          await new Promise<void>((ready) => {
+            if (document.querySelector(chromeReadySelector) !== null) {
+              ready();
+              return;
+            }
+            const chrome = new MutationObserver(() => {
+              if (document.querySelector(chromeReadySelector) !== null) {
+                chrome.disconnect();
+                ready();
+              }
+            });
+            chrome.observe(document.documentElement, {
+              attributeFilter: ['data-document-state'],
+              attributes: true,
+              childList: true,
+              subtree: true,
+            });
+          });
+
           const canvas = workspace.querySelector('canvas[data-effect-comparison-active]');
           const sample = (): string => JSON.stringify([
             rectOf(card),
@@ -409,18 +441,21 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
           let previous = sample();
           let identical = 0;
 
-          // Bounded well inside the toast's own 4.2s life, so the card cannot
-          // expire underneath the measurement. A frame only counts once the
-          // editor's lazy chrome has landed: before that the stage gives the
-          // workspace no area, and a *stable* collapsed canvas would otherwise
-          // satisfy the loop and be measured as if it were the picture.
-          for (let frame = 0; frame < 60 && identical < 2; frame += 1) {
+          // Quiet ground: the rects agree across two consecutive frames. No
+          // frame count bounds this — the test's own ceiling does — because a
+          // frame here is a composite whose cost is the machine's, not the
+          // measurement's. The card's expiry is named rather than measured:
+          // a detached card has a zero rect, which is stable and meaningless.
+          while (identical < 2) {
             await new Promise<void>((next) => {
               window.requestAnimationFrame(() => { next(); });
             });
+            if (!card.isConnected) {
+              reject(new Error('The toast expired before the workspace geometry settled.'));
+              return;
+            }
             const current = sample();
-            const chromeReady = document.querySelector('[data-document-state="ready"]') !== null;
-            identical = chromeReady && current === previous ? identical + 1 : 0;
+            identical = current === previous ? identical + 1 : 0;
             previous = current;
           }
 
