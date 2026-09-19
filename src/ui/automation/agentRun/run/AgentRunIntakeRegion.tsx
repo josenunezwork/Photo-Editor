@@ -70,9 +70,12 @@ import {
 import {
   AGENT_INTAKE_MARK_COPY,
   AGENT_INTAKE_MARK_DONE_COPY,
-  AGENT_INTAKE_STEPS_COPY,
   AUTOPILOT_COPY,
 } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import {
+  AGENT_INTAKE_STEPS_COPY,
+  AGENT_INTAKE_STEPS_REVIEW_COPY,
+} from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
 import type {
   AgentIntakeEntryV1,
   AgentIntakePaceV1,
@@ -600,7 +603,9 @@ export function AgentRunIntakeRegion({
                   onClick={oneIntake.openSteps}
                   type="button"
                 >
-                  {AGENT_INTAKE_STEPS_COPY}
+                  {oneIntake.stepsAdmitted
+                    ? AGENT_INTAKE_STEPS_REVIEW_COPY
+                    : AGENT_INTAKE_STEPS_COPY}
                 </button>
               ) : null}
             </div>

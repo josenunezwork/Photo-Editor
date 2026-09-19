@@ -72,6 +72,10 @@ import {
   AGENT_INTAKE_DEFAULT_PACE_V1,
   type AgentIntakePaceV1,
 } from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
+import {
+  AGENT_INTAKE_PACE_CHOICES_V1,
+  AGENT_INTAKE_PACE_LEGEND_COPY,
+} from './agentIntakePresentationCopy';
 
 /**
  * The Agent Run goal input, plus the local help that keeps a person from
@@ -466,30 +470,10 @@ const EMPTY_SAVED_SELECTIONS: readonly SavedSelection[] = Object.freeze([]);
  * words say what the existing reviewed run already does rather than
  * promising a new contract. Nothing else on the intake asks about tempo.
  */
-export const AGENT_INTAKE_PACE_LEGEND_COPY = 'Pace';
-
-export const AGENT_INTAKE_PACE_CHOICES_V1: readonly Readonly<{
-  pace: AgentIntakePaceV1;
-  label: string;
-  description: string;
-}>[] = Object.freeze([
-  Object.freeze({
-    pace: 'dont-stop' as const,
-    label: "Don't stop",
-    description: 'Work through the whole request, then show me the result.',
-  }),
-  Object.freeze({
-    pace: 'plan' as const,
-    label: 'Review the plan, then run',
-    description:
-      'Show me an ordered plan first. Once I approve it, its listed reversible edits run without stopping; everything else still waits for me.',
-  }),
-  Object.freeze({
-    pace: 'review' as const,
-    label: 'Review each edit',
-    description: 'Show me an exact preview of every edit and wait for me.',
-  }),
-]);
+export {
+  AGENT_INTAKE_PACE_CHOICES_V1,
+  AGENT_INTAKE_PACE_LEGEND_COPY,
+} from './agentIntakePresentationCopy';
 
 export function GoalComposer({
   canSubmit,
@@ -789,41 +773,44 @@ export function GoalComposer({
       */}
       {onPaceChange ? (
         <fieldset
-          className="flex flex-wrap items-center gap-x-3 gap-y-1"
+          className="grid gap-2"
           data-testid="agent-run-intake-pace"
         >
-          <legend className="sr-only">{AGENT_INTAKE_PACE_LEGEND_COPY}</legend>
-          <span aria-hidden="true" className="text-[12px] font-medium text-primary">
+          <legend className="text-[12px] font-medium text-primary">
             {AGENT_INTAKE_PACE_LEGEND_COPY}
-          </span>
-          {AGENT_INTAKE_PACE_CHOICES_V1.map((choice) => (
-            <label
-              className="flex items-center gap-1.5 text-[12px] leading-4 text-secondary"
-              key={choice.pace}
-            >
-              <input
-                checked={pace === choice.pace}
-                className="focus-ring"
-                data-agent-run-pace={choice.pace}
-                disabled={
-                  paceLocked ||
-                  (paceExitOnly ? choice.pace === 'plan' : readOnly)
-                }
-                name="agent-run-intake-pace"
-                onChange={() => onPaceChange(choice.pace)}
-                type="radio"
-                value={choice.pace}
-              />
-              {choice.label}
-            </label>
-          ))}
+          </legend>
+          <div className="grid grid-cols-3 gap-1" data-agent-run-pace-segments="true">
+            {AGENT_INTAKE_PACE_CHOICES_V1.map((choice) => (
+              <label
+                className="relative flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded border border-border bg-input px-1.5 py-1.5 text-center text-[12px] leading-4 text-secondary hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:checked]:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent disabled:cursor-not-allowed"
+                key={choice.pace}
+              >
+                <input
+                  aria-label={choice.label}
+                  checked={pace === choice.pace}
+                  className="sr-only"
+                  data-agent-run-pace={choice.pace}
+                  disabled={
+                    paceLocked ||
+                    (paceExitOnly ? choice.pace === 'plan' : readOnly)
+                  }
+                  name="agent-run-intake-pace"
+                  onChange={() => onPaceChange(choice.pace)}
+                  type="radio"
+                  value={choice.pace}
+                />
+                <span className="sr-only">{choice.label}</span>
+                <span aria-hidden="true">{choice.visibleLabel}</span>
+              </label>
+            ))}
+          </div>
           {/*
             The chosen pace's own sentence, visible and in one line. It was
             briefly a `title`, and `ui:census` was right to refuse that: a
             control whose meaning lives only in a tooltip has no meaning on a
             phone, and `titleOnly` is exactly the counter that says so.
           */}
-          <p className="w-full text-[11px] leading-4 text-muted">
+          <p className="text-[11px] leading-4 text-muted">
             {AGENT_INTAKE_PACE_CHOICES_V1.find((choice) => choice.pace === pace)
               ?.description ?? ''}
           </p>

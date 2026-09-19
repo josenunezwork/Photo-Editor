@@ -571,6 +571,21 @@ describe('the first screen (OAS M6)', () => {
     // ONE blocker line, under the seat, with no second warning anywhere.
     expect(screen.getAllByText('Choose a configured model before pressing Make It.')).toHaveLength(1);
   });
+
+  it('renders Pace as three equal native-radio targets and keeps the full pace names available', () => {
+    const { container } = renderFirstScreen();
+    const segments = container.querySelector('[data-agent-run-pace-segments="true"]');
+    expect(segments).not.toBeNull();
+    expect(segments!.className).toContain('grid-cols-3');
+    const labels = [...segments!.querySelectorAll('label')];
+    expect(labels).toHaveLength(3);
+    for (const label of labels) {
+      expect(label.className).toContain('min-h-11');
+      expect(label.querySelector('input[type="radio"]')).not.toBeNull();
+    }
+    expect(screen.getByLabelText('Review the plan, then run')).toBeTruthy();
+    expect(screen.getByText('Review plan').getAttribute('aria-hidden')).toBe('true');
+  });
 });
 
 /**
@@ -835,6 +850,16 @@ describe('the one intake seat dispatches by the derived rung', () => {
         '[data-agent-intake-affordance="mark"]',
       )!.dataset['agentIntakeMarked'],
     ).toBe('true');
+
+    cleanup();
+    const reviewedSteps = renderIntake(
+      intakeProps({ oneIntake: oneIntake({ openSteps, stepsAdmitted: true }) }),
+    );
+    expect(
+      reviewedSteps.container.querySelector<HTMLButtonElement>(
+        '[data-agent-intake-affordance="steps"]',
+      )?.textContent,
+    ).toBe('Review Steps');
   });
 
   it('renders no intake seat at all on a surface that is not the one intake', () => {

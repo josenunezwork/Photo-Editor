@@ -10,7 +10,6 @@ import {
   AgentRunHeaderDisclosure,
   AgentRunHeaderStatus,
 } from './AgentRunHeaderControls';
-import { AGENT_RUN_HEADER_SUMMARY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { GOAL_HELP_DISCLOSURE_ID } from '@/ui/automation/agentRun/workspace/GoalComposer';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
@@ -47,11 +46,8 @@ export function AgentRunWorkspaceHeader({
           : 'flex items-start justify-between gap-2'
       }
     >
-      <div className="min-w-0">
+      <div className="min-w-0 py-0.5">
         <h2 className="text-[12px] font-medium text-primary">Agent Run</h2>
-        <p className="mt-0.5 text-[11px] leading-4 text-muted">
-          {AGENT_RUN_HEADER_SUMMARY_COPY}
-        </p>
       </div>
       {/* IMP31 item 13 — the status readout is an indicator with no control
           chrome at all; see `AgentRunHeaderControls.tsx`. */}
