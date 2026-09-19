@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
 import {
+  consumeLocalSegmentationSelectionAcceptanceToken,
   createLocalSegmentationSelectionCandidate,
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
@@ -336,6 +337,22 @@ describe('Circle It candidate host — sky is opt-in and labelled', () => {
 });
 
 describe('Circle It candidate host — staleness and the one-way latch', () => {
+  function deferredAcceptanceConsumer() {
+    let release = () => {};
+    let settle = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    const consumeAcceptanceToken = vi.fn(async (...args: Parameters<typeof consumeLocalSegmentationSelectionAcceptanceToken>) => {
+      await released;
+      try {
+        return await consumeLocalSegmentationSelectionAcceptanceToken(...args);
+      } finally {
+        settle();
+      }
+    });
+    return { consumeAcceptanceToken, release, settled };
+  }
+
   it('refuses acceptance once the bound document has moved under the candidate', async () => {
     const user = userEvent.setup();
     let revision = 1;
@@ -384,5 +401,84 @@ describe('Circle It candidate host — staleness and the one-way latch', () => {
     view.rerender(<CircleItCandidateHost {...props({ createRuntime: () => fakeRuntime().runtime, ringKey: 'ring-2' })} />);
     await waitFor(() => expect(screen.queryByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) })).toBeNull());
     expect(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL })).toBeTruthy();
+  });
+
+  it('never publishes a deferred semantic acceptance after Draw Again unmounts its review', async () => {
+    const user = userEvent.setup();
+    const deferred = deferredAcceptanceConsumer();
+    const onAccept = vi.fn(() => true);
+    const onDrawAgain = vi.fn();
+    const view = render(<CircleItCandidateHost {...props({
+      consumeAcceptanceToken: deferred.consumeAcceptanceToken,
+      createRuntime: () => fakeRuntime().runtime,
+      onAccept,
+      onDrawAgain,
+    })} />);
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(deferred.consumeAcceptanceToken).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_DRAW_AGAIN_LABEL }));
+    view.unmount();
+    deferred.release();
+    await deferred.settled;
+    await Promise.resolve();
+    expect(onDrawAgain).toHaveBeenCalledTimes(1);
+    expect(onAccept).not.toHaveBeenCalled();
+  });
+
+  it('does not deliver an old semantic acceptance to a replacement ring or callback', async () => {
+    const user = userEvent.setup();
+    const deferred = deferredAcceptanceConsumer();
+    const oldAccept = vi.fn(() => true);
+    const newAccept = vi.fn(() => true);
+    const view = render(<CircleItCandidateHost {...props({
+      consumeAcceptanceToken: deferred.consumeAcceptanceToken,
+      createRuntime: () => fakeRuntime().runtime,
+      onAccept: oldAccept,
+    })} />);
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(deferred.consumeAcceptanceToken).toHaveBeenCalledTimes(1));
+
+    view.rerender(<CircleItCandidateHost {...props({
+      consumeAcceptanceToken: deferred.consumeAcceptanceToken,
+      createRuntime: () => fakeRuntime().runtime,
+      onAccept: newAccept,
+      ringKey: 'ring-2',
+    })} />);
+    deferred.release();
+    await deferred.settled;
+    await Promise.resolve();
+    expect(oldAccept).not.toHaveBeenCalled();
+    expect(newAccept).not.toHaveBeenCalled();
+  });
+
+  it('does not publish after Cancel while token consumption is pending', async () => {
+    const user = userEvent.setup();
+    const deferred = deferredAcceptanceConsumer();
+    const onAccept = vi.fn(() => true);
+    const onCancel = vi.fn();
+    render(<CircleItCandidateHost {...props({
+      consumeAcceptanceToken: deferred.consumeAcceptanceToken,
+      createRuntime: () => fakeRuntime().runtime,
+      onAccept,
+      onCancel,
+    })} />);
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(deferred.consumeAcceptanceToken).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_CANCEL_LABEL }));
+    deferred.release();
+    await deferred.settled;
+    await Promise.resolve();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onAccept).not.toHaveBeenCalled();
   });
 });

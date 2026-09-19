@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   consumeLocalSegmentationSelectionAcceptanceToken,
   mintLocalSegmentationSelectionAcceptanceToken,
+  readAcceptedLocalSegmentationSelectionAlpha8,
   readLocalSegmentationSelectionCandidateAlpha8,
   type LocalSegmentationSelectionCandidate,
   type LocalSegmentationSelectionCandidateKind,
@@ -105,6 +106,8 @@ export interface CircleItCandidateHostProps {
   readonly createRuntime?: () => LocalSegmentationRuntime;
   /** Test seam only; production computes the fixed local-selection source digest. */
   readonly digestSource?: (rgba: Uint8Array) => Promise<string>;
+  /** Test seam only; production consumes the opaque local acceptance token. */
+  readonly consumeAcceptanceToken?: typeof consumeLocalSegmentationSelectionAcceptanceToken;
 }
 
 interface DerivedCandidate {
@@ -133,6 +136,7 @@ export function CircleItCandidateHost({
   announce,
   createRuntime,
   digestSource = (rgba) => sha256Bytes(rgba, { domain: 'gimpshop-web:local-selection-source:v1' }),
+  consumeAcceptanceToken = consumeLocalSegmentationSelectionAcceptanceToken,
 }: CircleItCandidateHostProps) {
   const ringAlpha8 = useMemo(() => {
     if (ringPoints) return circleItRingAlpha8V1(ringPoints, width, height);
@@ -159,6 +163,7 @@ export function CircleItCandidateHost({
   const acceptRef = useRef(onAccept);
   const captureRef = useRef(captureSource);
   const digestRef = useRef(digestSource);
+  const acceptanceEpochRef = useRef(0);
   announceRef.current = announce;
   acceptRef.current = onAccept;
   captureRef.current = captureSource;
@@ -170,6 +175,13 @@ export function CircleItCandidateHost({
     runtimeRef.current?.dispose();
     runtimeRef.current = null;
   }, []);
+
+  // An accepted mask belongs only to the review ring that minted its token.
+  // Cleanup runs before a replacement ring commits and on unmount, so an
+  // older asynchronous token completion cannot publish into either surface.
+  useLayoutEffect(() => () => {
+    acceptanceEpochRef.current += 1;
+  }, [ringKey]);
 
   // A ring that changes invalidates everything derived from the previous one.
   useEffect(() => {
@@ -264,6 +276,8 @@ export function CircleItCandidateHost({
   }, []);
 
   const accept = useCallback(() => {
+    const acceptanceEpoch = acceptanceEpochRef.current + 1;
+    acceptanceEpochRef.current = acceptanceEpoch;
     const width = binding?.width ?? 0;
     const height = binding?.height ?? 0;
     if (!chosenCandidate) {
@@ -279,17 +293,31 @@ export function CircleItCandidateHost({
     if (!binding || !bindingStillCurrent(binding)) { setStatus('stale'); return; }
     const token = mintLocalSegmentationSelectionAcceptanceToken(chosenCandidate.candidate, binding);
     if (!token) { setStatus('stale'); return; }
-    void consumeLocalSegmentationSelectionAcceptanceToken(token, chosenCandidate.candidate, binding)
+    const publish = acceptRef.current;
+    void consumeAcceptanceToken(token, chosenCandidate.candidate, binding)
       .then((accepted) => {
+        if (acceptanceEpochRef.current !== acceptanceEpoch || !bindingStillCurrent(binding)) return;
         if (!accepted) { setStatus('stale'); return; }
-        const alpha8 = readLocalSegmentationSelectionCandidateAlpha8(chosenCandidate.candidate);
+        const alpha8 = readAcceptedLocalSegmentationSelectionAlpha8(accepted);
         if (!alpha8) { setStatus('stale'); return; }
         const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: alpha8, width, height });
         if (!preview) { setStatus('stale'); return; }
-        acceptRef.current(preview, CIRCLE_IT_CANDIDATE_LABELS[chosenCandidate.kind]);
+        publish(preview, CIRCLE_IT_CANDIDATE_LABELS[chosenCandidate.kind]);
       })
-      .catch(() => { setStatus('stale'); });
-  }, [binding, bindingStillCurrent, chosenCandidate, ringAlpha8]);
+      .catch(() => {
+        if (acceptanceEpochRef.current === acceptanceEpoch && bindingStillCurrent(binding)) setStatus('stale');
+      });
+  }, [binding, bindingStillCurrent, chosenCandidate, consumeAcceptanceToken, ringAlpha8]);
+
+  const drawAgain = useCallback(() => {
+    acceptanceEpochRef.current += 1;
+    onDrawAgain?.();
+  }, [onDrawAgain]);
+
+  const cancel = useCallback(() => {
+    acceptanceEpochRef.current += 1;
+    onCancel();
+  }, [onCancel]);
 
   const rows: readonly { readonly kind: CircleItCandidateKindV1; readonly score: CircleItCandidateScoreV1 | null }[] = useMemo(() => {
     const semantic = derived.map((entry) => ({ kind: entry.kind as CircleItCandidateKindV1, score: entry.score }));
@@ -388,11 +416,11 @@ export function CircleItCandidateHost({
           {CIRCLE_IT_ACCEPT_LABEL}
         </button>
         {onDrawAgain ? (
-          <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={onDrawAgain} type="button">
+          <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={drawAgain} type="button">
             {CIRCLE_IT_DRAW_AGAIN_LABEL}
           </button>
         ) : null}
-        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={onCancel} type="button">
+        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancel} type="button">
           {CIRCLE_IT_CANCEL_LABEL}
         </button>
       </div>
