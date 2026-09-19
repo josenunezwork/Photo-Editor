@@ -14,6 +14,7 @@ import {
   AUTOPILOT_BLOCKER_DESCRIPTION_ID,
   AUTOPILOT_OPERATION_COPY,
   AUTOPILOT_OUTPUT_DESCRIPTION_ID,
+  AUTOPILOT_PREREQUISITE_ACTION_COPY,
   AUTOPILOT_PROVIDER_ROUTE_LABEL,
   AUTOPILOT_STAGE_COPY,
   agentIntakeBlockerV1,
@@ -129,6 +130,59 @@ describe('AutopilotPanel', () => {
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.configureModel }));
     expect(configureModel).toHaveBeenCalledOnce();
   });
+
+  it.each(['document', 'project'] as const)(
+    'offers the %s prerequisite route only as an idle navigation action',
+    async (kind) => {
+      const user = userEvent.setup();
+      const open = vi.fn();
+      const stop = vi.fn();
+      const unavailable = {
+        ...available,
+        unavailableReason: 'A local prerequisite is missing.',
+      };
+      const { rerender } = render(panel({
+        availability: unavailable,
+        onStop: stop,
+        prerequisiteAction: { kind, onOpen: open },
+      }));
+
+      const action = screen.getByRole('button', {
+        name: AUTOPILOT_PREREQUISITE_ACTION_COPY[kind],
+      });
+      expect(action.className).toContain('min-h-11');
+      await user.click(action);
+      expect(open).toHaveBeenCalledOnce();
+      expect(stop).not.toHaveBeenCalled();
+
+      rerender(panel({
+        availability: unavailable,
+        prerequisiteAction: { kind, onOpen: open },
+        submitting: true,
+      }));
+      expect(screen.queryByRole('button', {
+        name: AUTOPILOT_PREREQUISITE_ACTION_COPY[kind],
+      })).toBeNull();
+
+      rerender(panel({
+        availability: unavailable,
+        prerequisiteAction: { kind, onOpen: open },
+        run: { kind: 'working', operation: 'verify-output', stage: 'checking-output' },
+      }));
+      expect(screen.queryByRole('button', {
+        name: AUTOPILOT_PREREQUISITE_ACTION_COPY[kind],
+      })).toBeNull();
+
+      rerender(panel({
+        availability: unavailable,
+        prerequisiteAction: { kind, onOpen: open },
+        run: { kind: 'terminal', outcome: 'failed', outputAvailable: false },
+      }));
+      expect(screen.queryByRole('button', {
+        name: AUTOPILOT_PREREQUISITE_ACTION_COPY[kind],
+      })).toBeNull();
+    },
+  );
 
   it('asks one ordered question at a time about what is in the way', () => {
     /*

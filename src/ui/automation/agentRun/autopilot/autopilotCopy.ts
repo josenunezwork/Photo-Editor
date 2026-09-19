@@ -100,6 +100,12 @@ export const AUTOPILOT_COPY = Object.freeze({
 export const AUTOPILOT_OUTPUT_DESCRIPTION_ID = 'agent-run-output-description';
 export const AUTOPILOT_BLOCKER_DESCRIPTION_ID = 'agent-run-blocker-description';
 
+/** Copy for navigation-only recovery from a known local Instant prerequisite. */
+export const AUTOPILOT_PREREQUISITE_ACTION_COPY = Object.freeze({
+  document: 'Open or Create a Document…',
+  project: 'Open Library Projects…',
+});
+
 export const AUTOPILOT_STAGE_COPY = Object.freeze({
   'preparing-output': 'Preparing editable output',
   'interpreting-task': 'Interpreting task',

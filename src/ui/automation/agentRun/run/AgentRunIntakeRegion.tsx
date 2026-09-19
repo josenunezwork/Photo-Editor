@@ -65,6 +65,7 @@ import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 import {
   AutopilotPanel,
   type AutopilotAvailabilityV1,
+  type AutopilotPrerequisiteActionV1,
   type AutopilotRunStateV1,
 } from '@/ui/automation/agentRun/autopilot/AutopilotPanel';
 import {
@@ -111,6 +112,8 @@ const AGENT_GOAL_LOCKED_REASON_ID = 'agent-run-goal-locked-reason';
 export interface AgentOneIntakeV1 {
   /** The panel's bounded disclosure facts, and its one ordered blocker line. */
   readonly availability: AutopilotAvailabilityV1;
+  /** A root-derived navigation-only recovery for a missing Instant prerequisite. */
+  readonly prerequisiteAction?: AutopilotPrerequisiteActionV1;
   /** The Output sentence for this rung (`agentIntakeOutputLineV1`). */
   readonly outputLine: string;
   readonly run: AutopilotRunStateV1;
@@ -851,6 +854,7 @@ export function AgentRunIntakeRegion({
             onStop={oneIntake.stop}
             onViewOutput={oneIntake.viewOutput}
             outputLine={oneIntake.outputLine}
+            prerequisiteAction={oneIntake.prerequisiteAction}
             run={oneIntake.run}
             submitting={oneIntake.submitting}
           />

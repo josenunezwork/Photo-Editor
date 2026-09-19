@@ -6,6 +6,7 @@ import {
   AUTOPILOT_COPY,
   AUTOPILOT_OPERATION_COPY,
   AUTOPILOT_OUTPUT_DESCRIPTION_ID,
+  AUTOPILOT_PREREQUISITE_ACTION_COPY,
   AUTOPILOT_STAGE_COPY,
 } from './autopilotCopy';
 
@@ -16,6 +17,12 @@ export type AutopilotAvailabilityV1 = Readonly<{
   providerLabel: string | null;
   /** A concrete setup problem discovered before a task is submitted. */
   unavailableReason: string | null;
+}>;
+
+export type AutopilotPrerequisiteActionV1 = Readonly<{
+  readonly kind: 'document' | 'project';
+  /** Navigation only. It never creates, persists, admits, or starts a run. */
+  readonly onOpen: () => void;
 }>;
 
 export type AutopilotWorkingStageV1 =
@@ -81,6 +88,8 @@ export interface AutopilotPanelProps {
   readonly onViewOutput?: () => void;
   /** Focuses the existing run-source control on this same surface. */
   readonly onConfigureModel?: () => void;
+  /** Optional host-derived navigation for a known missing local prerequisite. */
+  readonly prerequisiteAction?: AutopilotPrerequisiteActionV1;
 }
 
 function terminalMessage(run: Extract<AutopilotRunStateV1, { kind: 'terminal' }>): string {
@@ -142,6 +151,7 @@ export function AutopilotPanel({
   onStop,
   onViewOutput,
   outputLine,
+  prerequisiteAction,
   run,
   submitting,
 }: AutopilotPanelProps) {
@@ -213,6 +223,9 @@ export function AutopilotPanel({
         {unavailable ? <div className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" id={AUTOPILOT_BLOCKER_DESCRIPTION_ID} role="status">
           <p>{availability.unavailableReason}</p>
           {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
+          {prerequisiteAction && run.kind === 'idle' && !submitting ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" data-autopilot-prerequisite-action={prerequisiteAction.kind} onClick={prerequisiteAction.onOpen} type="button">
+            {AUTOPILOT_PREREQUISITE_ACTION_COPY[prerequisiteAction.kind]}
+          </button> : null}
         </div> : null}
         <div className="space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
           <p className="break-words" id={AUTOPILOT_OUTPUT_DESCRIPTION_ID}><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {outputLine}</p>

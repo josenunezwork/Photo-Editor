@@ -13,6 +13,7 @@ import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
+import { AUTOPILOT_PREREQUISITE_ACTION_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
@@ -821,6 +822,31 @@ describe('the one intake seat dispatches by the derived rung', () => {
     const action = seat(container);
     expect(action.disabled).toBe(true);
     fireEvent.click(action);
+    expect(makeIt).not.toHaveBeenCalled();
+  });
+
+  it('passes a root-derived local prerequisite route through without invoking Make It', () => {
+    const makeIt = vi.fn();
+    const open = vi.fn();
+    renderIntake(
+      intakeProps({
+        oneIntake: oneIntake({
+          availability: {
+            providerLabel: null,
+            sourceDocumentName: 'Portrait',
+            unavailableReason: 'Add this document to a Library project before starting an on-device run.',
+          },
+          canMakeIt: false,
+          makeIt,
+          prerequisiteAction: { kind: 'project', onOpen: open },
+        }),
+      }),
+    );
+    const action = screen.getByRole('button', {
+      name: AUTOPILOT_PREREQUISITE_ACTION_COPY.project,
+    });
+    fireEvent.click(action);
+    expect(open).toHaveBeenCalledOnce();
     expect(makeIt).not.toHaveBeenCalled();
   });
 
