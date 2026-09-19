@@ -129,4 +129,27 @@ replacement. Removing only the exact document publication guard makes the new
 browser regression fail with an incorrectly published selection; the guard was
 restored automatically. The phone case now checks that peek and an operable
 canvas persist after pointer-up, before accepting exactly one History entry.
-Final landing-gate receipt pending.
+## Final landing receipt
+
+Frozen source `6d1264f9`, Node 24.20.0, `npm run gate`:
+
+- Verify/static checks/production build: green, 57 seconds.
+- Complete unit corpus: 1518 files, 19148 passed, 32 skipped; 3 minutes 24 seconds.
+- Default editor browser suite: 175 passed; 3 minutes 22 seconds.
+- Agent Run browser suite: 259 passed; 8 minutes 7 seconds.
+- Five-viewport UI census: PASS, no differences from the committed macOS baseline;
+  2 minutes 34 seconds.
+- Bundle/shape/WASM/precache checks: green with unchanged caps. Entry 207.48 kB,
+  boot 542.79 kB, install-precache 1111.12 kB, on-demand Agent Run 631.11 kB,
+  other on-demand 346.54 kB gzip.
+- Final line `GATE_RESULT=GREEN`; total 18 minutes 26 seconds.
+
+Receipt log: `/private/tmp/ux10-gate-qualified.log`. Final precommit quick checks
+also passed (27 files, 451 tests). The remaining commit only records these
+results in documentation; product source remains the qualified source. Delivery
+is a local main fast-forward. No remote push is part of this task.
+
+Follow-up investigation from review, not a newly reproduced failure: the semantic
+candidate acceptance path reads its latest callback after asynchronous token
+consumption. A redraw during that await deserves its own bounded race regression;
+the verified raw-ring lifetime and exact-document fixes do not alter that path.

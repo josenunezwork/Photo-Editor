@@ -1155,5 +1155,10 @@ empty-document copy, and one factual outcome card. Protected plan/proposal arriv
 waiting review and provide focus-only navigation. The existing task grants, Stop, recipient
 sharing, checked execution and history semantics remain the authority boundaries.
 
-**Verification in progress.** Focused lane tests and combined quick checks passed; responsive
-browser checks, independent review fixes and the combined landing gate are being completed.
+**Complete.** The Node 24.20.0 landing gate passed on `6d1264f9`: 1518 unit files
+(19148 passed, 32 skipped), 175 editor browser cases, 259 Agent Run browser cases, the
+five-viewport UI census with no baseline differences, and every unchanged bundle limit.
+The gate also exposed and verified a region-review lifetime fix: unrelated canvas status
+updates preserve the phone review, while exact document replacement revokes it. Focused
+regressions and a failing guard-removal mutation prove the publication boundary. The
+specification records the manual-review scope and full receipt.

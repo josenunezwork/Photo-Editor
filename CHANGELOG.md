@@ -20,6 +20,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Agent Run uses three equal, keyboard-accessible Pace choices, acknowledges admitted steps with Review Steps, and explains missing-document blockers accurately. Back to Request closes the pre-run Steps form without losing the admitted procedure or the prompt.
 - A review arriving while you type or use a dialog leaves focus where it is and announces Review waiting. Go to review navigates to the current decision without accepting it.
 - Completed, partial, stopped, failed and uncertain outcomes group their factual status with the available next actions. The run disclosure names the output and any provider sharing before Make It, without repeating its output promise.
+- Circle Region keeps its phone review reachable while canvas status updates. A staged region cannot be applied to a replacement document, even when its dimensions match.
 
 ### Linux per push, browser suites nightly — CI11 (2026-09-17)
 
