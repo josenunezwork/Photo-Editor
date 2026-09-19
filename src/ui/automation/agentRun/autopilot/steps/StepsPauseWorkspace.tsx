@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 
 import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/procedure/procedureTerminalOutcomeProofV3';
+import { STEPS_PAUSE_COPY } from './stepsPauseCopy';
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
@@ -35,6 +36,8 @@ export interface StepsPauseWorkspaceProps {
   readonly onAdmissionChange?: (admitted: boolean) => void;
   /** Present only while a run is paused on its steps. */
   readonly onPauseCancelled?: () => void;
+  /** Present only before a run; returns to the checked request without changing admission. */
+  readonly onCloseIntake?: () => void;
   /**
    * The runner's own terminal-outcome proof, observed. This host renders NO
    * control that could settle a run: a paused run ends as a success on this
@@ -64,6 +67,7 @@ export function StepsPauseWorkspace({
   executionAvailable,
   hostRef,
   onAdmissionChange,
+  onCloseIntake,
   onPauseCancelled,
   onTerminalOutcomeProof,
   phase,
@@ -94,7 +98,8 @@ export function StepsPauseWorkspace({
         onTerminalOutcomeProof={paused ? onTerminalOutcomeProof : undefined}
       />
       {/*
-        The ONLY control this host adds, and it cannot settle anything: it puts
+        Neither host control can settle anything: the intake return only changes
+        presentation, while the paused control puts
         the run back where the intake found it. There is deliberately no finish
         button beside it — a run ends as a success only on the runner's own
         terminal proof, emitted after its final exact local review, because a
@@ -103,13 +108,22 @@ export function StepsPauseWorkspace({
         V2 procedure emits no such proof, so those runs leave here by this
         control or by the person's own Stop.
       */}
+      {!paused && onCloseIntake ? (
+        <button
+          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
+          onClick={onCloseIntake}
+          type="button"
+        >
+          {STEPS_PAUSE_COPY.backToRequest}
+        </button>
+      ) : null}
       {paused && onPauseCancelled ? (
         <button
           className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
           onClick={onPauseCancelled}
           type="button"
         >
-          Close Steps
+          {STEPS_PAUSE_COPY.closeSteps}
         </button>
       ) : null}
     </section>

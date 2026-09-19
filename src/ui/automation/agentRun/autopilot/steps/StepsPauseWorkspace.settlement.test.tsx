@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/procedure/procedureTerminalOutcomeProofV3';
+import { STEPS_PAUSE_COPY } from './stepsPauseCopy';
 
 /**
  * OAS M3 (ADR 0088) — the host adds no control that can settle a run.
@@ -59,7 +60,7 @@ describe('the steps pause host (ADR 0088)', () => {
     // Every button the host renders in the pause, pressed. None reaches the
     // settlement: the only one there puts the run back where it was.
     const buttons = within(host).getAllByRole('button');
-    expect(buttons.map((button) => button.textContent)).toEqual(['Close Steps']);
+    expect(buttons.map((button) => button.textContent)).toEqual([STEPS_PAUSE_COPY.closeSteps]);
     for (const button of buttons) await userEvent.click(button);
     expect(onTerminalOutcomeProof).not.toHaveBeenCalled();
     expect(onPauseCancelled).toHaveBeenCalledTimes(1);
@@ -73,19 +74,42 @@ describe('the steps pause host (ADR 0088)', () => {
     expect(onTerminalOutcomeProof).toHaveBeenCalledWith(PROOF);
   });
 
-  it('withholds the observer at intake, where there is no paused run to settle', () => {
+  it('returns from intake through its optional presentation callback without changing admission or settlement', async () => {
     shellProps.mockClear();
+    const onAdmissionChange = vi.fn();
+    const onCloseIntake = vi.fn();
     const onTerminalOutcomeProof = vi.fn();
     const { container: host } = render(
       <StepsPauseWorkspace
         acquireExecutionLease={() => null}
         executionAvailable
+        onAdmissionChange={onAdmissionChange}
+        onCloseIntake={onCloseIntake}
         onTerminalOutcomeProof={onTerminalOutcomeProof}
         phase="intake"
       />,
     );
-    expect(within(host).queryAllByRole('button')).toEqual([]);
+
+    await userEvent.click(
+      within(host).getByRole('button', { name: STEPS_PAUSE_COPY.backToRequest }),
+    );
+    expect(onCloseIntake).toHaveBeenCalledTimes(1);
+    expect(onAdmissionChange).not.toHaveBeenCalled();
+    expect(onTerminalOutcomeProof).not.toHaveBeenCalled();
+    expect(shellProps).toHaveBeenCalledTimes(1);
     const forwarded = shellProps.mock.calls.at(-1)![0] as Record<string, unknown>;
     expect(forwarded.onTerminalOutcomeProof).toBeUndefined();
+  });
+
+  it('keeps intake compatible when its host has no return callback', () => {
+    shellProps.mockClear();
+    const { container: host } = render(
+      <StepsPauseWorkspace
+        acquireExecutionLease={() => null}
+        executionAvailable
+        phase="intake"
+      />,
+    );
+    expect(within(host).queryAllByRole('button')).toEqual([]);
   });
 });
