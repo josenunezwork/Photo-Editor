@@ -38,6 +38,8 @@ export interface AskProgressiveDisplay {
 export interface AskSlots {
   /** Explicit source/history review actions; the host owns their eligibility and lifetime. */
   readonly sourceActions?: ReactNode;
+  /** A host-owned route to another workspace; rendering it never changes the assignment. */
+  readonly workspaceSwitch?: ReactNode;
   readonly context?: ReactNode;
   readonly activity?: ReactNode;
   /** Reviewed series body. Rendering it neither creates a runtime nor prepares anything. */

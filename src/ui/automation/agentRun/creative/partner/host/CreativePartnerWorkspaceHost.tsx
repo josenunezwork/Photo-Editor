@@ -412,7 +412,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+        slots={{ workspaceSwitch: <section className="mt-3 grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.legacy}>
+          <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
+          <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
+            title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined}
+            onClick={endAndOpenLegacy}>{COPY.legacy}</button>
+        </section>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
@@ -424,13 +429,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedDependencies={consumedContext?.dependencies ?? []}
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <ProtectedAreaControls controls={session.protection} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
-          onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
+          onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <><button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           aria-describedby={!view.actions['start-taste'].enabled ? `${askIds}-compare-reason` : undefined}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>
-          {/* Mark Area's greyed-control + named-reason pattern, one card over: adjacent controls
-              refused for the same missing checked draft now teach the same thing. */}
           {!view.actions['start-taste'].enabled
-            ? <p id={`${askIds}-compare-reason`} className="text-[11px] leading-4 text-secondary">{COPY.compareUnavailable}</p> : null}
+            ? <p id={`${askIds}-compare-reason`} className="text-[11px] leading-4 text-secondary">{COPY.compareUnavailable}</p> : null}</> : null}
           {view.publication === 'committed' ? <div className="grid gap-1">
             <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.seriesFromKept}</button>
             <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
@@ -472,14 +475,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           content: <CreativePartnerProviderControls controls={session.provider} assignment={view} sourceLabel={sourceLabel.current} mode="review"
             onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
-          sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}
-          {/* OAS M4 (ADR 0088, decision 5 of the milestone) — ONE door out of Ask.
-              There were two here, side by side: one into the Autopilot posture and one
-              into the reviewed workspace, for what is now a single surface. The one
-              that survives is the one whose guard is about this session's own state —
-              a committing or uncertain publication refuses to navigate, and says so. */}
-          <button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
-          title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined} onClick={endAndOpenLegacy}>{COPY.legacy}</button></div> }} />
+          sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
     </>}
   </div>;

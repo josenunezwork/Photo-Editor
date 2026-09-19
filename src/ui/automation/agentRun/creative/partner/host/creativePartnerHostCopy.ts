@@ -31,6 +31,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   unavailable: 'Ask could not load. Your current photo and edits are unchanged.',
   retry: 'Try Again',
   legacy: 'End Ask & Open Agent Run',
+  legacyMeaning: 'For a multi-step edit with pace and review controls, use Agent Run.',
   legacyUnavailable: 'Wait for this Keep to settle before ending Ask',
   admitFailed: 'This photo could not be prepared for Ask. Your current photo and edits are unchanged.',
   actionFailed: 'This action could not finish. Review the current photo before continuing.',

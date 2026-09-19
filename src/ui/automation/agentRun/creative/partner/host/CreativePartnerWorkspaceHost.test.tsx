@@ -363,7 +363,8 @@ describe('Ask production workspace host', () => {
    * reason: a named sibling paragraph, never a tooltip over a disabled child.
    */
   it('explains the greyed Compare Two Treatments the way its greyed sibling does', async () => {
-    sessionFixture();
+    const assigned = creativeAssignmentViewFixtureV1();
+    sessionFixture(null, { brief: assigned.brief });
     const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     const compare = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
     expect(compare.disabled).toBe(true);
@@ -373,7 +374,7 @@ describe('Ask production workspace host', () => {
     mounted.unmount();
 
     // Available again, the sentence and its idref both go: nothing explains an offered control.
-    sessionFixture(null, { actions: { ...unboundView().actions, 'start-taste': { enabled: true } } });
+    sessionFixture(null, { brief: assigned.brief, actions: { ...unboundView().actions, 'start-taste': { enabled: true } } });
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     const offered = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
     expect(offered.disabled).toBe(false);
@@ -382,7 +383,8 @@ describe('Ask production workspace host', () => {
   });
 
   it('gives every mounted host its own Compare reason id', async () => {
-    sessionFixture();
+    const assigned = creativeAssignmentViewFixtureV1();
+    sessionFixture(null, { brief: assigned.brief });
     render(<><CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />
       <CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} /></>);
     await waitFor(() => { expect(screen.getAllByRole('button', { name: HOST_COPY.compareTaste })).toHaveLength(2); });
@@ -445,39 +447,27 @@ describe('Ask production workspace host', () => {
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
   });
 
-  /**
-   * The exit into Autopilot led the column — first in reading order, first in tab order, the
-   * whole top band on the phone — for a surface the manual never named, while its sibling exit
-   * already sat in Advanced Details. Both now stand there together, in reading order, with the
-   * guard, the navigation and the refusal sentence carried over unchanged.
-   */
-  /*
-   * OAS M4 (ADR 0088, decision 5 of the milestone) — one door out of Ask.
-   *
-   * There were two here, side by side in Advanced Details: one into the
-   * Autopilot posture and one into the reviewed workspace, for what is now a
-   * single surface. The survivor is the one whose guard is about this
-   * session's own state, and the assertions below are the ones that were
-   * always about THAT door: it sits behind the disclosure, it is not the
-   * column's first focusable control, and it refuses while a publication is
-   * committing or uncertain.
-   */
-  it('carries its one exit out of Ask in Advanced Details, behind the disclosure', async () => {
+  it('carries one guarded Agent Run exit beside the Ask conversation', async () => {
     sessionFixture();
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
-    const { container } = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
 
     const legacy = screen.getByRole('button', { name: HOST_COPY.legacy });
     const disclosure = legacy.closest('details');
-    expect(disclosure).not.toBeNull();
-    expect(disclosure!.open).toBe(false);
-    expect(within(disclosure!).getByText(ASK_COPY.advanced)).not.toBeNull();
-    // Exactly one: the posture door is gone, not merely reordered.
+    expect(disclosure).toBeNull();
+    expect(screen.getByText(HOST_COPY.legacyMeaning)).not.toBeNull();
+    expect(legacy.compareDocumentPosition(screen.getByText(ASK_COPY.advanced)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByRole('button', { name: HOST_COPY.legacy })).toHaveLength(1);
-    // With the shell's header seat gone, the column opens on its own body switcher.
-    const focusable = container.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])');
-    expect(focusable[0]?.textContent).toBe(ASK_COPY.conversation);
+  });
+
+  it('keeps pre-request area and treatment controls out of the initial Ask view', async () => {
+    sessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
+    expect(screen.queryByRole('button', { name: HOST_COPY.compareTaste })).toBeNull();
+    expect(screen.queryByText(HOST_COPY.compareUnavailable)).toBeNull();
   });
 
   it('routes the public Ask surface through its one safe exit into the workspace', async () => {

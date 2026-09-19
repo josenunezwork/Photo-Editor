@@ -184,6 +184,12 @@ describe('Ask controlled continuity and admission', () => {
     expect(onMarkArea).not.toHaveBeenCalled();
   });
 
+  it('does not offer area marking before the first request', () => {
+    const onMarkArea = vi.fn();
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onMarkArea })} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
+  });
+
   it('shows a refused short reply without dropping text or pretending new work happened', () => {
     const view = creativeAssignmentViewFixtureV1();
     const input = props({ view, draft: { text: 'that one', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })) });

@@ -74,7 +74,7 @@ export function AskExperience(props: AskExperienceProps) {
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
   };
   const changeBody = (body: AskBodyView) => onBodyChange(body);
-  const showMarkArea = Boolean(onMarkArea) && view.decision?.kind !== 'target';
+  const showMarkArea = view.brief !== null && Boolean(onMarkArea) && view.decision?.kind !== 'target';
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
   // The strip's predicate is the floor — work actually in flight — and the column adds the one
@@ -140,6 +140,7 @@ export function AskExperience(props: AskExperienceProps) {
       </div>
       <div id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={activeBody !== 'conversation'} className={activeBody === 'conversation' ? 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <AskConversation view={view} messages={messages} onWithdrawClause={emit} />
+        {slots?.workspaceSwitch}
         {slots?.advanced ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="border-t border-border p-3">{slots.advanced}</div></details> : null}
       </div>
