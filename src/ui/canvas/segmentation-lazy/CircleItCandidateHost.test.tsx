@@ -15,6 +15,7 @@ import type { PointShape, Selection } from '@/model/Selection';
 import { CircleItCandidateHost } from './CircleItCandidateHost';
 import {
   CIRCLE_IT_ACCEPT_LABEL,
+  CIRCLE_IT_BACKGROUND_LABEL,
   CIRCLE_IT_CANCEL_LABEL,
   CIRCLE_IT_COLD_FAILURE_MESSAGE,
   CIRCLE_IT_DRAW_AGAIN_LABEL,
@@ -479,6 +480,27 @@ describe('Circle It candidate host — staleness and the one-way latch', () => {
     await deferred.settled;
     await Promise.resolve();
     expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onAccept).not.toHaveBeenCalled();
+  });
+
+  it('does not publish a candidate that was replaced while acceptance was pending', async () => {
+    const user = userEvent.setup();
+    const deferred = deferredAcceptanceConsumer();
+    const onAccept = vi.fn(() => true);
+    render(<CircleItCandidateHost {...props({
+      consumeAcceptanceToken: deferred.consumeAcceptanceToken,
+      createRuntime: () => fakeRuntime().runtime,
+      onAccept,
+    })} />);
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await screen.findByRole('radio', { name: new RegExp(CIRCLE_IT_SUBJECT_LABEL) });
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(deferred.consumeAcceptanceToken).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('radio', { name: new RegExp(CIRCLE_IT_BACKGROUND_LABEL) }));
+    deferred.release();
+    await deferred.settled;
+    await Promise.resolve();
     expect(onAccept).not.toHaveBeenCalled();
   });
 });

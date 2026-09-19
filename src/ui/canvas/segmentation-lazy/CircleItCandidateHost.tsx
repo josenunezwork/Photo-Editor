@@ -319,6 +319,11 @@ export function CircleItCandidateHost({
     onCancel();
   }, [onCancel]);
 
+  const chooseCandidate = useCallback((kind: CircleItCandidateKindV1) => {
+    acceptanceEpochRef.current += 1;
+    setChosen(kind);
+  }, []);
+
   const rows: readonly { readonly kind: CircleItCandidateKindV1; readonly score: CircleItCandidateScoreV1 | null }[] = useMemo(() => {
     const semantic = derived.map((entry) => ({ kind: entry.kind as CircleItCandidateKindV1, score: entry.score }));
     return [...semantic, { kind: 'ring' as const, score: null }];
@@ -391,7 +396,7 @@ export function CircleItCandidateHost({
                 // Choosing is not accepting. This changes what the preview shows
                 // and nothing else — the cr6 lesson that a press must never
                 // resolve its own audition.
-                onChange={() => setChosen(row.kind)}
+                onChange={() => chooseCandidate(row.kind)}
                 type="radio"
                 value={row.kind}
               />
