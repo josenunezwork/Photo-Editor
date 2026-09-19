@@ -54,6 +54,16 @@ export function agentBriefAttachmentDisclosureV1({
   ) {
     throw new RangeError('Inserted description count must be a non-negative integer.');
   }
+  if (attachmentCount === 0 && insertedDescriptionCount === 0) {
+    const previewClause = recipientLabel === null
+      ? preparedPreview
+        ? 'The prepared active-document preview stays on this device.'
+        : 'If you prepare an active-document preview, its pixels stay on this device.'
+      : preparedPreview
+        ? 'The prepared active-document preview is governed by the separate image consent shown for this review.'
+        : 'If you prepare an active-document preview, its pixels use a separate image consent.';
+    return `References: none. No attachment pixels or descriptions are included. ${previewClause}`;
+  }
   const workedExampleCount = attachmentCount - imageAttachmentCount;
   const imageBreakdown =
     `${imageAttachmentCounts.fileDrop.toString()} ${imageAttachmentCounts.fileDrop === 1 ? 'file' : 'files'}, ` +

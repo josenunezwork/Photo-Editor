@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunCoreV1 } from './agentRunCoreContext';
@@ -12,6 +13,7 @@ import {
   AgentRunStreamRegion,
   type AgentRunStreamRegionProps,
 } from './AgentRunStreamRegion';
+import { AGENT_RUN_STREAM_COPY } from './agentRunStreamCopy';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 
 /*
@@ -251,5 +253,44 @@ describe('one primary-action marker at every stage (decision 16)', () => {
     const markers = container.querySelectorAll('[data-agent-run-primary-action]');
     expect(markers.length).toBe(1);
     expect(markers[0]!.closest('[data-agent-one-intake]')).toBeNull();
+  });
+
+  it('discards a preview-only review through the existing clear handler and keeps the review heading above it', async () => {
+    const user = userEvent.setup();
+    const stopOrClear = vi.fn();
+    const { container } = render(
+      <AgentRunCoreContext.Provider value={{ ...core('terminal'), runIdRef: { current: null }, statusCode: 'exact-preview-prepared' }}>
+        <AgentRunStreamRegion {...streamProps('terminal')} stopOrClear={stopOrClear} />
+      </AgentRunCoreContext.Provider>,
+    );
+    expect(screen.getByRole('heading', { name: AGENT_RUN_STREAM_COPY.reviewRequired })).toBeTruthy();
+    expect(container.querySelectorAll('[data-agent-run-primary-action]')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.discardPreview }));
+    expect(stopOrClear).toHaveBeenCalledOnce();
+    expect(screen.getByText(AGENT_RUN_STREAM_COPY.discardPreviewDetail)).toBeTruthy();
+  });
+
+  it('keeps failure actions in the standard row and prepares a fresh exact preview once', async () => {
+    const user = userEvent.setup();
+    const prepareFromButton = vi.fn();
+    const stopOrClear = vi.fn();
+    render(
+      <AgentRunCoreContext.Provider value={{ ...core('terminal'), statusCode: 'timeout' }}>
+        <AgentRunStreamRegion
+          {...streamProps('terminal')}
+          canPrepare
+          prepareFromButton={prepareFromButton}
+          primaryActionLabel="Review & Continue"
+          renderedPreview={null}
+          stopOrClear={stopOrClear}
+        />
+      </AgentRunCoreContext.Provider>,
+    );
+    const story = screen.getByTestId('agent-run-failure-story');
+    expect(story.querySelectorAll('button')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.prepareNewExactPreview }));
+    expect(prepareFromButton).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.clearRunAndReceipts }));
+    expect(stopOrClear).toHaveBeenCalledOnce();
   });
 });

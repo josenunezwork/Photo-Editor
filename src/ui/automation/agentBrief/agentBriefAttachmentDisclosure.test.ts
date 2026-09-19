@@ -6,7 +6,7 @@ const PROVIDER_A = ['Google', ['Gem', 'ini'].join('')].join(' ');
 const PROVIDER_B = ['Open', 'AI'].join('');
 
 describe('Agent brief attachment disclosure', () => {
-  it('pins the exact 0-attachment disclosure', () => {
+  it('uses a concise no-reference disclosure while retaining the separate preview-consent fact', () => {
     expect(
       agentBriefAttachmentDisclosureV1({
         attachmentCount: 0,
@@ -20,10 +20,21 @@ describe('Agent brief attachment disclosure', () => {
         recipientLabel: PROVIDER_A,
       }),
     ).toBe(
-      'This brief has 0 local reference attachments: 0 images (0 files, 0 Library thumbnails, and 0 locally held previews) and 0 worked examples. ' +
-        'Prior-run data in worked examples contains outcome numbers only and no pixels; any caption you add is current goal text. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
-        'If you prepare an active-document preview, its pixels use a separate image consent. ' +
-        `0 local descriptions currently in your goal are sent to ${PROVIDER_A} as part of your goal text, like anything else you type.`,
+      'References: none. No attachment pixels or descriptions are included. If you prepare an active-document preview, its pixels use a separate image consent.',
+    );
+  });
+
+  it('keeps a prepared local preview on-device in the concise no-reference disclosure', () => {
+    expect(
+      agentBriefAttachmentDisclosureV1({
+        attachmentCount: 0,
+        imageAttachmentCounts: { activeDocument: 0, fileDrop: 0, libraryThumbnail: 0 },
+        insertedDescriptionCount: 0,
+        preparedPreview: true,
+        recipientLabel: null,
+      }),
+    ).toBe(
+      'References: none. No attachment pixels or descriptions are included. The prepared active-document preview stays on this device.',
     );
   });
 

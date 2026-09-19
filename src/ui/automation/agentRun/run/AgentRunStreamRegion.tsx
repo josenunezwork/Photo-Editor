@@ -23,6 +23,7 @@ import {
   AgentRunPrimaryActionDetail,
 } from './AgentRunStreamPresentation';
 import { agentRunFailureStoryV1 } from './runFailureStory';
+import { AGENT_RUN_STREAM_COPY } from './agentRunStreamCopy';
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
 import {
   AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY,
@@ -191,6 +192,16 @@ export function AgentRunStreamRegion({
     stage,
     statusCode,
   } = useAgentRunCore();
+  const failureStory = controllerRef.current
+    ? null
+    : agentRunFailureStoryV1({
+        canRetry: canPrepare,
+        mutations,
+        runSource: activeRunSource,
+        statusCode,
+        turns: telemetryLive?.turns ?? null,
+      });
+  const previewOnly = renderedPreview !== null && runIdRef.current === null;
   return (
     <AgentRunRegion
       region="stream"
@@ -269,17 +280,15 @@ export function AgentRunStreamRegion({
           ) : null}
           {renderedPreview ? (
             <>
-              {stage === 'paused' ||
-              statusCode === 'visual-check-required' ||
-              statusCode === 'final-preview-prepared-locally' ? (
-                <h3
-                  className="focus-ring mt-2 rounded text-[12px] font-medium text-primary"
-                  ref={focus.bind('reviewRequiredHeading')}
-                  tabIndex={-1}
-                >
-                  {mutations > 0 ? 'Applied — Review Result' : 'Review Required'}
-                </h3>
-              ) : null}
+              <h3
+                className="focus-ring mt-2 rounded text-[12px] font-medium text-primary"
+                ref={focus.bind('reviewRequiredHeading')}
+                tabIndex={-1}
+              >
+                {mutations > 0
+                  ? AGENT_RUN_STREAM_COPY.reviewResult
+                  : AGENT_RUN_STREAM_COPY.reviewRequired}
+              </h3>
               <AgentRunPreviewSummary renderedPreview={renderedPreview} />
               {previewTransferState === 'awaiting-consent' ? (
                 <>
@@ -457,22 +466,7 @@ export function AgentRunStreamRegion({
           controllerRef.current ||
           runIdRef.current ? (
             <div className="mt-2">
-              {/* AX12: a live run is not a failure, so the story renders only
-                  once the controller is gone. Part 1 is the pinned status
-                  sentence verbatim; the controls are the existing handlers. */}
-              {!controllerRef.current ? (
-                <AgentRunFailureStory
-                  onClear={stopOrClear}
-                  onPrepare={prepareFromButton}
-                  story={agentRunFailureStoryV1({
-                    canRetry: canPrepare,
-                    mutations,
-                    runSource: activeRunSource,
-                    statusCode,
-                    turns: telemetryLive?.turns ?? null,
-                  })}
-                />
-              ) : null}
+              <AgentRunFailureStory story={failureStory} />
               <button
                 aria-describedby={
                   rendererRecoveryRequired
@@ -488,12 +482,15 @@ export function AgentRunStreamRegion({
                 disabled={
                   rendererRecoveryRequired
                     ? !canPrepare
+                    : failureStory
+                      ? !failureStory.canRetry
                     : pendingPlanReview || pendingProposalReview
                       ? false
                       : !canRun
                 }
                 onClick={() => {
                   if (rendererRecoveryRequired) prepareFromButton();
+                  else if (failureStory) prepareFromButton();
                   else if (pendingPlanReview || pendingProposalReview)
                     focus.now({
                       preventScroll: true,
@@ -509,7 +506,9 @@ export function AgentRunStreamRegion({
               >
                 <span className="inline-flex items-center gap-1">
                   <Play aria-hidden="true" className="h-3.5 w-3.5" />
-                  {primaryActionLabel}
+                  {failureStory
+                    ? AGENT_RUN_STREAM_COPY.prepareNewExactPreview
+                    : primaryActionLabel}
                 </span>
               </button>
               <AgentRunPrimaryActionDetail
@@ -556,7 +555,11 @@ export function AgentRunStreamRegion({
                 >
                   <span className="inline-flex items-center gap-1">
                     <Square aria-hidden="true" className="h-3.5 w-3.5" />
-                    {controllerRef.current ? 'Stop' : 'Clear Run & Receipts'}
+                    {controllerRef.current
+                      ? 'Stop'
+                      : previewOnly
+                        ? AGENT_RUN_STREAM_COPY.discardPreview
+                        : AGENT_RUN_STREAM_COPY.clearRunAndReceipts}
                   </span>
                 </button>
               </div>
@@ -567,7 +570,9 @@ export function AgentRunStreamRegion({
               className="mt-1 text-[10px] text-muted"
               id="agent-run-clear-detail"
             >
-              {AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY}
+              {previewOnly
+                ? AGENT_RUN_STREAM_COPY.discardPreviewDetail
+                : AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY}
             </p>
           ) : null}
         </>

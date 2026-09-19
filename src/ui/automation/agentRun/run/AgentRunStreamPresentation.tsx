@@ -1,10 +1,9 @@
-import type { ReactNode } from 'react';
-
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 import { AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { formatDurationMs } from './runDurationFormat';
 import type { AgentRunFailureStoryV1 } from './runFailureStory';
+import { AGENT_RUN_STREAM_COPY } from './agentRunStreamCopy';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 
@@ -81,28 +80,16 @@ export function AgentRunWaitEstimate({ estimate }: AgentRunWaitEstimateProps) {
 }
 
 export interface AgentRunFailureStoryProps {
-  readonly onClear: () => void;
-  readonly onPrepare: () => void;
-  /**
-   * Park is AX9's (`ax9-park-and-resume.md`). This named slot is where its
-   * control mounts when it lands; AX12 ships it empty.
-   */
-  readonly parkSlot?: ReactNode;
   readonly story: AgentRunFailureStoryV1 | null;
 }
 
 /**
  * AX12 — a mechanical failure, told as a story: the pinned status sentence
- * verbatim, where the document stands, what a retry costs, and the two
- * controls the operator already had — reached here through one more
- * affordance, not a new code path. Retry never re-consents: preparing a fresh
- * exact preview lands the operator back on the consent gate exactly as the
- * primary action does today.
+ * verbatim, where the document stands, and what a retry costs. The standard
+ * stream controls remain the only action row, so a failure cannot create a
+ * second Prepare/Clear pair or suggest continuation.
  */
 export function AgentRunFailureStory({
-  onClear,
-  onPrepare,
-  parkSlot,
   story,
 }: AgentRunFailureStoryProps) {
   if (!story) return null;
@@ -113,30 +100,11 @@ export function AgentRunFailureStory({
       data-agent-run-failure-kind={story.kind}
       data-testid="agent-run-failure-story"
     >
-      <p className="text-[12px] leading-5 text-primary">{story.what}</p>
-      <p className="mt-1 text-[11px] leading-4 text-secondary">
-        {story.documentState} {story.retryCost}
-      </p>
-      <div className="mt-2 grid grid-cols-2 gap-1">
-        <button
-          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-          data-testid="agent-run-failure-retry"
-          disabled={!story.canRetry}
-          onClick={onPrepare}
-          type="button"
-        >
-          Prepare A New Exact Preview
-        </button>
-        <button
-          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
-          data-testid="agent-run-failure-clear"
-          onClick={onClear}
-          type="button"
-        >
-          Clear Run & Receipts
-        </button>
-      </div>
-      {parkSlot ?? null}
+      <dl className="grid gap-1 text-[11px] leading-4 text-secondary">
+        <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.whatHappened}</dt> <dd className="inline">{story.what}</dd></div>
+        <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.document}</dt> <dd className="inline">{story.documentState}</dd></div>
+        <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.tryAgain}</dt> <dd className="inline">{story.retryCost}</dd></div>
+      </dl>
     </section>
   );
 }

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { AgentRunFailureStory } from './AgentRunStreamPresentation';
 import { statusMessage } from '@/ui/automation/agentRun/workspace/copy';
@@ -141,22 +140,18 @@ describe('AgentRunFailureStory rendering', () => {
   it('renders nothing without a story', () => {
     const { container } = render(
       createElement(AgentRunFailureStory, {
-        onClear: vi.fn(),
-        onPrepare: vi.fn(),
         story: null,
       }),
     );
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders all three sentences and wires the existing control pair', async () => {
-    const onClear = vi.fn();
-    const onPrepare = vi.fn();
+  it('renders labelled facts without duplicating the standard action row', () => {
     const story = agentRunFailureStoryV1(
       input({ mutations: 1, statusCode: 'rate-limited' }),
     );
     render(
-      createElement(AgentRunFailureStory, { onClear, onPrepare, story }),
+      createElement(AgentRunFailureStory, { story }),
     );
     const card = screen.getByTestId('agent-run-failure-story');
     expect(card.getAttribute('data-agent-run-failure-kind')).toBe(
@@ -165,25 +160,19 @@ describe('AgentRunFailureStory rendering', () => {
     expect(card.textContent).toContain(statusMessage('rate-limited'));
     expect(card.textContent).toContain('1 edit was applied');
     expect(card.textContent).toContain('fresh exact preview and fresh consent');
-    const user = userEvent.setup();
-    await user.click(screen.getByTestId('agent-run-failure-retry'));
-    expect(onPrepare).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByTestId('agent-run-failure-clear'));
-    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(card.textContent).toContain('What Happened:');
+    expect(card.textContent).toContain('Document:');
+    expect(card.textContent).toContain('Try Again:');
+    expect(card.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it('disables retry when no preview can be prepared, and never hides the story for it', () => {
+  it('renders retry cost when another exact preview is unavailable', () => {
     render(
       createElement(AgentRunFailureStory, {
-        onClear: vi.fn(),
-        onPrepare: vi.fn(),
         story: agentRunFailureStoryV1(input({ canRetry: false })),
       }),
     );
-    expect(
-      (screen.getByTestId('agent-run-failure-retry') as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
     expect(screen.getByTestId('agent-run-failure-story')).toBeTruthy();
+    expect(screen.getByTestId('agent-run-failure-story').textContent).toContain('fresh exact preview');
   });
 });

@@ -79,7 +79,7 @@ export interface AgentRunFailureStoryV1 {
   readonly documentState: string;
   /** Part 3 — what another attempt costs. */
   readonly retryCost: string;
-  /** Part 4 is the control pair; this gates the retry half. */
+  /** The standard stream action uses this to gate a fresh exact preview. */
   readonly canRetry: boolean;
 }
 
