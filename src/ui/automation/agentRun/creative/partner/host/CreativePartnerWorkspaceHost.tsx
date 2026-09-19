@@ -414,8 +414,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ workspaceSwitch: <section className="mt-3 grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
+          {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
+            {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}
+          </p> : null}
           <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
-            title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined}
+            aria-describedby={view.publication === 'committing' || view.publication === 'uncertain' ? `${askIds}-legacy-reason` : undefined}
             onClick={endAndOpenLegacy}>{COPY.legacy}</button>
         </section>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>

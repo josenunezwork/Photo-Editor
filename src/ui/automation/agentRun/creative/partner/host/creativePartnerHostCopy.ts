@@ -33,6 +33,7 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   legacy: 'End Ask & Open Agent Run',
   legacyMeaning: 'For a multi-step edit with pace and review controls, use Agent Run.',
   legacyUnavailable: 'Wait for this Keep to settle before ending Ask',
+  legacyUncertain: 'The current edit could not be confirmed. Recover the known outcome before opening Agent Run.',
   admitFailed: 'This photo could not be prepared for Ask. Your current photo and edits are unchanged.',
   actionFailed: 'This action could not finish. Review the current photo before continuing.',
   sourceChecking: 'Checking this photo…',

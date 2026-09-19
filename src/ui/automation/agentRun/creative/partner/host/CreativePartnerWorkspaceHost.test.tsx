@@ -495,6 +495,26 @@ describe('Ask production workspace host', () => {
     expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
   });
 
+  it.each([
+    ['committing', HOST_COPY.legacyUnavailable],
+    ['uncertain', HOST_COPY.legacyUncertain],
+  ] as const)('explains why the %s Agent Run exit is unavailable without a title-only refusal', async (publication, reason) => {
+    const { session } = sessionFixture(null, { publication });
+    const onLegacy = vi.fn();
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    const legacy = screen.getByRole('button', { name: HOST_COPY.legacy }) as HTMLButtonElement;
+    expect(legacy.disabled).toBe(true);
+    expect(legacy.getAttribute('title')).toBeNull();
+    const reasonId = legacy.getAttribute('aria-describedby');
+    expect(reasonId).not.toBeNull();
+    expect(document.getElementById(reasonId!)?.textContent).toBe(reason);
+    act(openAgentWorkspace);
+    expect(session.dispose).not.toHaveBeenCalled();
+    expect(onLegacy).not.toHaveBeenCalled();
+  });
+
   it('does no source admission on open or file change and admits once on an explicit request', async () => {
     const { dispatch, admitSource } = sessionFixture();
     useEditorStore.setState({ document: null });
