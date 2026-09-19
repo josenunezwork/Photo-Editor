@@ -28,6 +28,7 @@ import {
 } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { STEPS_INTAKE_FIXTURE_V3 } from '@/ui/automation/agentRun/autopilot/steps/stepsIntakeFixtures';
+import { STEPS_PAUSE_COPY } from '@/ui/automation/agentRun/autopilot/steps/stepsPauseCopy';
 
 /*
  * ADR 0088 invariant 2, driven through a real Autopilot task in the browser:
@@ -483,8 +484,16 @@ test('a step list never asks a model: the steps pause opens, closes and stops wi
   await procedure.getByRole('button', { name: 'Review Imported Procedure' }).click();
   await expect(procedure).toHaveAttribute('data-agent-procedure-version', 'agent-procedure-v3');
   await expect(procedure).toHaveAttribute('data-agent-procedure-v3-status', 'binding');
-  // Before the seat: no Close Steps, because there is no pause to close yet.
-  await expect(steps.getByRole('button', { name: 'Close Steps', exact: true })).toHaveCount(0);
+  // Leaving intake preserves the admitted procedure without starting a run.
+  await steps.getByRole('button', { name: STEPS_PAUSE_COPY.backToRequest, exact: true }).click();
+  await expect(steps).toBeHidden();
+  const reopenSteps = workspace.locator('[data-agent-intake-affordance="steps"]');
+  await expect(reopenSteps).toBeFocused();
+  await expect(reopenSteps).toHaveAttribute('data-agent-intake-steps', 'true');
+  expect(model.requestCount()).toBe(0);
+  await reopenSteps.click();
+  await expect(procedure).toHaveAttribute('data-agent-procedure-version', 'agent-procedure-v3');
+  await expect(procedure).toHaveAttribute('data-agent-procedure-v3-status', 'binding');
 
   await workspace.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
 

@@ -5,7 +5,6 @@ import { PNG } from 'pngjs';
 
 import type { AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
 export interface CanaryStatus {
@@ -578,8 +577,8 @@ export async function openAskFromTopBar(page: Page): Promise<Locator> {
 
 /**
  * The public route to the *specialized legacy* Agent Run workspace: Ask's own
- * `Advanced Details` disclosure, then its explicit `End Ask & Open Agent Run`
- * exit. Returns once the legacy workspace is displayed.
+ * explicit `End Ask & Open Agent Run` exit in the conversation. Returns once
+ * the legacy workspace is displayed.
  *
  * The Ask host is NOT unmounted by that exit — since `524c2233`
  * AgentWorkspaceShell keeps it mounted behind `hidden` while the legacy surface
@@ -628,9 +627,6 @@ export async function selectAgentIntakePace(
 
 export async function endAskAndOpenLegacyAgentRun(page: Page): Promise<Locator> {
   const host = askHost(page);
-  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
-  await expectHitTarget(advanced);
-  await advanced.click();
   const legacy = host.getByRole('button', { exact: true, name: CREATIVE_PARTNER_HOST_COPY.legacy });
   await expectHitTarget(legacy);
   await legacy.click();

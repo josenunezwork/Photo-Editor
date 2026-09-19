@@ -66,8 +66,8 @@ There are four direct entry points, and all four do exactly one thing — open *
 Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md). Read that one
 unless you specifically need what is below.
 
-This specialized workspace is one explicit step further in. Ask's **Advanced Details** carries one
-door, **End Ask & Open Agent Run**. It disposes the Ask session and does not carry its draft
+This specialized workspace is one explicit step further in. Ask's **Conversation** includes
+**End Ask & Open Agent Run** at the top of its conversation body. It disposes the Ask session and does not carry its draft
 across, which is why the button refuses while a Keep is still settling ("Wait for this Keep to
 settle before ending Ask").
 
@@ -126,7 +126,9 @@ grant is minted and travels with the run to its terminal result. The run's statu
 
 ### The pace
 
-**Pace** sits beside the goal field with two positions, **Don't stop** and **Review each edit**.
+**Pace** sits below the goal field with three choices: **Don't stop**, **Review plan**, and
+**Review each edit**. **Review plan** means “Review the plan, then run”: approve the ordered plan
+once, then let its listed reversible edits run; other edits still wait for review.
 It is a session-only intake control, not a trust setting: it is never written to the tighten-only
 trust memory and never changes the Session Review Policy dial. Under **Review each edit** the dial's
 current mode governs, verbatim, and the disclosure's output line reads "Each edit is applied to
@@ -140,7 +142,9 @@ Two buttons under the goal field open a reviewed moment — a **pause** — befo
 hosted inside this run; once a region is marked the button reads **Region marked — change it** and
 the run will be minted `marked-region`. **Steps** opens the steps pause, where you paste or load a
 procedure exactly as [Reviewed procedures](reviewed-procedures.md) describes; a step list admitted
-there declares `checked-local`, and **Close Steps** returns you to the intake. A pause spends no
+there declares `checked-local`. **Back to Request** closes the pre-run form, preserves the admitted
+step list and returns focus to **Review Steps** beside the prompt. During a paused run,
+**Close Steps** leaves the run paused. A pause spends no
 turn, provider request, observation, or edit attempt, and it mints its own one-use capability beside
 the grant rather than widening the grant.
 
@@ -152,7 +156,7 @@ evening portrait” when you are comfortable with the selected model choosing co
 schema-valid values and compatible observed targets. It is not a way to grant unrestricted access
 to the editor or your device.
 
-1. Open **Ask** and choose **Advanced Details ▸ End Ask & Open Agent Run**.
+1. Open **Ask** and choose **End Ask & Open Agent Run** in the conversation.
 2. Enter the complete task in the goal field and leave the pace at **Don't stop**. This is the only
    task wording the run uses; it does not pause for routine clarification questions.
 3. Read the inline disclosure, **What this authorizes**, then choose **Make It**.
@@ -300,8 +304,8 @@ Above the regions sit three things that belong to the whole surface:
 
 ### Pace, Mark, and Steps
 
-Below that sit the intake's own controls: the **Pace** choice (**Don't stop** / **Review each
-edit**) and the **Mark a region** and **Steps** buttons, described under
+Below that sit the intake's own controls: the **Pace** choice (**Don't stop** / **Review plan** /
+**Review each edit**) and the **Mark a region** and **Steps** buttons, described under
 [Make It](#make-it-one-prompt-four-consent-rungs). Nothing here is a vendor choice: in the shipped
 keyless build a run is planned entirely on-device by the local planner, and where a Gemini
 companion is configured the same intake runs against it. The **Run source** disclosure tells you
@@ -1456,6 +1460,9 @@ Points worth knowing:
   the goal field will not change your active tool.
 - When the workspace opens — and each time you use an entry point while it is already open — focus
   lands on the goal field, and it never takes focus away from somewhere you deliberately put it.
+- If a plan or proposal arrives while you type or use a nested dialog, **Review waiting** announces
+  the decision without moving your caret. **Go to review** brings the current decision into view;
+  it does not approve or reject anything, and an open nested dialog keeps focus until you leave it.
 
 ---
 

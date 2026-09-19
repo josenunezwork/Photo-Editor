@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunCoreV1 } from './agentRunCoreContext';
+import { AGENT_INTAKE_PACE_CHOICES_V1 } from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
 import { AgentRunCoreContext } from './agentRunCoreContext';
 import {
   AgentRunIntakeRegion,
@@ -580,11 +581,12 @@ describe('the first screen (OAS M6)', () => {
     const labels = [...segments!.querySelectorAll('label')];
     expect(labels).toHaveLength(3);
     for (const label of labels) {
-      expect(label.className).toContain('min-h-11');
+      expect(label.className).toContain('min-h-12');
       expect(label.querySelector('input[type="radio"]')).not.toBeNull();
     }
-    expect(screen.getByLabelText('Review the plan, then run')).toBeTruthy();
-    expect(screen.getByText('Review plan').getAttribute('aria-hidden')).toBe('true');
+    const plan = AGENT_INTAKE_PACE_CHOICES_V1.find(choice => choice.pace === 'plan')!;
+    expect(screen.getByLabelText(plan.label)).toBeTruthy();
+    expect(screen.getByText(plan.visibleLabel).getAttribute('aria-hidden')).toBe('true');
   });
 });
 

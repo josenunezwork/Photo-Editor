@@ -9892,7 +9892,7 @@ export function AgentRunWorkspace({
    */
   const openStepsFromIntake = useCallback(() => {
     setStepsIntakeOpen(true);
-    focus.afterFrame({ preventScroll: true, target: 'stepsHost' });
+    focus.afterFrame({ preventScroll: true, scrollIntoView: { block: 'start' }, target: 'stepsHost', whileTyping: 'steal' });
   }, [focus]);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {
@@ -13029,9 +13029,11 @@ export function AgentRunWorkspace({
         (companionState !== 'ready' || providerTransportKind === null)
       ),
     restorePointBlocker:
-      instantAvailability?.kind === 'unavailable'
-        ? AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY[instantAvailability.reason]
-        : null,
+      currentDocument === null
+        ? AUTOPILOT_COPY.localDocumentRequired
+        : instantAvailability?.kind === 'unavailable'
+          ? AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY[instantAvailability.reason]
+          : null,
   });
   /*
    * OAS M6 (decision 18) — the ONE tempo control's setter. Moving the pace
@@ -13093,7 +13095,7 @@ export function AgentRunWorkspace({
     openSteps:
       stepsIntakeOpen || stepsPause.open
         ? undefined
-        : () => setStepsIntakeOpen(true),
+        : openStepsFromIntake,
     outputLine: agentIntakeOutputLineV1(
       { entry: intakeEntry, pace: intakePace, proofRule: intakeProofRule },
       currentDocument?.name ?? null,
@@ -13220,6 +13222,10 @@ export function AgentRunWorkspace({
             acquireExecutionLease={acquireProcedureExecutionLease}
             executionAvailable={executionAvailable && executionOwner !== 'gemini'}
             hostRef={focus.bind('stepsHost')}
+            onCloseIntake={() => {
+              setStepsIntakeOpen(false);
+              focus.afterFrame({ target: ['stepsIntakeButton', 'goalInput'] });
+            }}
             onAdmissionChange={(admitted) => {
               stepsAdmittedRef.current = admitted;
               setStepsAdmitted(admitted);

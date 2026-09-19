@@ -82,12 +82,23 @@ export function StepsPauseWorkspace({
       ref={hostRef}
       tabIndex={-1}
     >
-      <h3
+      <div className="flex items-center justify-between gap-3">
+        <h3
         className="text-[13px] font-medium text-primary"
         id="agent-run-steps-pause-heading"
       >
         Steps
-      </h3>
+        </h3>
+        {!paused && onCloseIntake ? (
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
+            onClick={onCloseIntake}
+            type="button"
+          >
+            {STEPS_PAUSE_COPY.backToRequest}
+          </button>
+        ) : null}
+      </div>
       <p className="text-[11px] leading-4 text-muted">
         {paused ? PAUSED_SENTENCE : INTAKE_SENTENCE}
       </p>
@@ -108,15 +119,6 @@ export function StepsPauseWorkspace({
         V2 procedure emits no such proof, so those runs leave here by this
         control or by the person's own Stop.
       */}
-      {!paused && onCloseIntake ? (
-        <button
-          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
-          onClick={onCloseIntake}
-          type="button"
-        >
-          {STEPS_PAUSE_COPY.backToRequest}
-        </button>
-      ) : null}
       {paused && onPauseCancelled ? (
         <button
           className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"

@@ -6,7 +6,7 @@ until you press **Keep** — and a Keep is one ordinary editor change that nativ
 
 This chapter is the reference for Ask itself. The older, step-by-step
 [Agent Run](agent-run.md) workspace is a separate surface reached from inside Ask through
-**Advanced Details ▸ End Ask & Open Agent Run**; if you are looking for proposal cards, the trust
+**End Ask & Open Agent Run** in the conversation; if you are looking for proposal cards, the trust
 dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 
 ---
@@ -553,8 +553,8 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 ## Advanced Details, and the specialized workspace
 
 **Advanced Details** is a collapsed section at the bottom of the conversation. It holds the
-**Editing Method** controls described above and the one way out of Ask:
-**End Ask & Open Agent Run**.
+**Editing Method** controls described above. **End Ask & Open Agent Run** at the top of the
+conversation body opens the specialized workspace with pace and review controls.
 
 It ends the Ask session — its draft is not carried across — and opens the
 [Agent Run](agent-run.md) intake, where **Make It**, the pace, **Mark a region** and **Steps** sit
@@ -587,7 +587,7 @@ statement of what each build sends.
 
 ## Related reading
 
-- [Agent Run](agent-run.md) — the specialized workspace reached from **Advanced Details**, with
+- [Agent Run](agent-run.md) — the specialized workspace reached from the conversation, with
   per-step proposals, budgets, rollback and run history.
 - [Common workflows](common-workflows.md) — the shortest routes through the app, including this one.
 - [History, undo, and the visual scrubber](history-and-undo.md) — where a kept Ask edit lands.

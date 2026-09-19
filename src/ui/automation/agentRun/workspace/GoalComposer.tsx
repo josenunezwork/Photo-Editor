@@ -773,6 +773,7 @@ export function GoalComposer({
       */}
       {onPaceChange ? (
         <fieldset
+          aria-describedby={['agent-run-pace-description', readOnly && !paceExitOnly ? describedById : null].filter(Boolean).join(' ')}
           className="grid gap-2"
           data-testid="agent-run-intake-pace"
         >
@@ -782,13 +783,13 @@ export function GoalComposer({
           <div className="grid grid-cols-3 gap-1" data-agent-run-pace-segments="true">
             {AGENT_INTAKE_PACE_CHOICES_V1.map((choice) => (
               <label
-                className="relative flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded border border-border bg-input px-1.5 py-1.5 text-center text-[12px] leading-4 text-secondary hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:checked]:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent disabled:cursor-not-allowed"
+                className="relative flex min-h-12 min-w-0 cursor-pointer items-center justify-center rounded border border-border bg-input px-1.5 py-1.5 text-center text-[12px] leading-4 text-secondary hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:checked]:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
                 key={choice.pace}
               >
                 <input
                   aria-label={choice.label}
                   checked={pace === choice.pace}
-                  className="sr-only"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                   data-agent-run-pace={choice.pace}
                   disabled={
                     paceLocked ||
@@ -799,7 +800,6 @@ export function GoalComposer({
                   type="radio"
                   value={choice.pace}
                 />
-                <span className="sr-only">{choice.label}</span>
                 <span aria-hidden="true">{choice.visibleLabel}</span>
               </label>
             ))}
@@ -810,7 +810,7 @@ export function GoalComposer({
             control whose meaning lives only in a tooltip has no meaning on a
             phone, and `titleOnly` is exactly the counter that says so.
           */}
-          <p className="text-[11px] leading-4 text-muted">
+          <p className="text-[11px] leading-4 text-muted" id="agent-run-pace-description">
             {AGENT_INTAKE_PACE_CHOICES_V1.find((choice) => choice.pace === pace)
               ?.description ?? ''}
           </p>

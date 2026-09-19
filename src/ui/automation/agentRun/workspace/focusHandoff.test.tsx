@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { useEffect } from 'react';
+import { StrictMode, useEffect } from 'react';
 
 import {
   applyFocusHandoff,
@@ -390,6 +390,15 @@ describe('useFocusHandoffs', () => {
     handles.current?.afterFrame('primary');
     expect(raf).toHaveBeenCalledTimes(1);
     raf.mockRestore();
+  });
+
+  it('keeps scheduled handoffs live after StrictMode replays effects', () => {
+    const frames: (() => void)[] = [];
+    const handles: { current: ReturnType<typeof useFocusHandoffs<Name>> | null } = { current: null };
+    render(<StrictMode><Harness onReady={focus => { handles.current = focus; }} schedule={callback => frames.push(callback)} /></StrictMode>);
+    handles.current?.afterFrame('primary');
+    frames.forEach(frame => frame());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Primary' }));
   });
 
   it('does not run a scheduled handoff after its workspace unmounts', () => {

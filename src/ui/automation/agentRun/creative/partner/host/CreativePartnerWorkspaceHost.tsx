@@ -412,7 +412,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <section className="mt-3 grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.legacy}>
+        slots={{ workspaceSwitch: <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}

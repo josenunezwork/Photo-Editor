@@ -31,5 +31,5 @@ export const AGENT_INTAKE_PACE_CHOICES_V1: readonly Readonly<{
   }),
 ]);
 
-export const AGENT_INTAKE_STEPS_COPY = 'Steps';
+export { AGENT_INTAKE_STEPS_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 export const AGENT_INTAKE_STEPS_REVIEW_COPY = 'Review Steps';

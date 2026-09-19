@@ -84,14 +84,9 @@ export type FocusHandoffTypingPolicy = 'protect' | 'steal';
 /**
  * Why a handoff did or did not move focus.
  *
- * `"kept-typing"` is only half of the behaviour. The decision the handoff was
- * carrying the operator to is still waiting, and nothing on screen says so: a
- * caller that gets `"kept-typing"` should reveal a persistent, focusable "go to
- * the decision" control rather than force focus, against the region shell's
- * mount-independent target `[data-agent-run-region="decision"]` and its heading
- * `#agent-run-region-decision-heading`. No caller does that today. Declining is
- * still the right call meanwhile: a lost caret is a worse failure than a
- * decision the operator reaches a beat later.
+ * Protected typing and nested focus layers leave the current control in charge.
+ * Decision callers retain a route to the waiting review through
+ * `usePendingDecisionNotice`; a notice gesture only navigates, never accepts.
  */
 export type FocusHandoffOutcome =
   | 'moved'
@@ -302,8 +297,9 @@ export function useFocusHandoffs<Name extends string>(
 ): FocusHandoffs<Name> {
   const nodesRef = useRef(new Map<Name, FocusHandoffTarget>());
   const mountedRef = useRef(true);
-  useEffect(() => () => {
-    mountedRef.current = false;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
   const bindersRef = useRef(
     new Map<Name, (node: FocusHandoffTarget | null) => void>(),

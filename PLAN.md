@@ -1142,3 +1142,18 @@ suites and CI. Receipts are named in the north star's integration record.
 **Not newly qualified.** Live providers, native VoiceOver, physical touch. Carried forward: a
 desktop first-screen pin at 1440 × 900; `AgentInstantPostureV1`'s removal from lib; the Linux
 browser canaries (CI7).
+
+## UX10 — Agent request and review clarity (2026-09-19)
+
+Owner asked to improve the agentic UI/UX with root design judgment and bounded Terra, Sol and
+Luna assistance. [The specification](.codex/ux10-agent-experience.md) records the recovered
+baseline, isolated ownership and verification evidence.
+
+Ask exposes the guarded Agent Run handoff in its conversation. Agent Run has equal Pace targets,
+a visible admitted-step state, an intake return that preserves the procedure and prompt, accurate
+empty-document copy, and one factual outcome card. Protected plan/proposal arrivals announce a
+waiting review and provide focus-only navigation. The existing task grants, Stop, recipient
+sharing, checked execution and history semantics remain the authority boundaries.
+
+**Verification in progress.** Focused lane tests and combined quick checks passed; responsive
+browser checks, independent review fixes and the combined landing gate are being completed.

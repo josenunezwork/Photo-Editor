@@ -139,8 +139,8 @@ export function AskExperience(props: AskExperienceProps) {
         {showMarkArea && !markedEligible ? <p id={`${id}-mark-reason`} className="text-[11px] leading-4 text-secondary">{ASK_COPY.markUnavailable}</p> : null}
       </div>
       <div id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={activeBody !== 'conversation'} className={activeBody === 'conversation' ? 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        <AskConversation view={view} messages={messages} onWithdrawClause={emit} />
         {slots?.workspaceSwitch}
+        <AskConversation view={view} messages={messages} onWithdrawClause={emit} />
         {slots?.advanced ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="border-t border-border p-3">{slots.advanced}</div></details> : null}
       </div>

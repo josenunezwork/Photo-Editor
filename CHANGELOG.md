@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Clearer agent requests and review — UX10 (2026-09-19)
+
+- Ask exposes its Agent Run handoff in the conversation and introduces Mark Area and Compare Two Treatments after a request exists.
+- Agent Run uses three equal, keyboard-accessible Pace choices, acknowledges admitted steps with Review Steps, and explains missing-document blockers accurately. Back to Request closes the pre-run Steps form without losing the admitted procedure or the prompt.
+- A review arriving while you type or use a dialog leaves focus where it is and announces Review waiting. Go to review navigates to the current decision without accepting it.
+- Completed, partial, stopped, failed and uncertain outcomes group their factual status with the available next actions. The run disclosure names the output and any provider sharing before Make It, without repeating its output promise.
+
 ### Linux per push, browser suites nightly — CI11 (2026-09-17)
 
 - CI: a push to `main` no longer runs the two Playwright suites on Linux — the browser proof of every landing is the Mac's `npm run gate`, and both suites now run in the nightly workflow and on demand (`workflow_dispatch`, one suite or all) with the same lanes and diagnostics artifacts; the per-push workflow keeps the static checks, the unit corpus (now eight shards) and the hosted-database job, for a verdict of about ten minutes under the same required check, `build-and-test`.

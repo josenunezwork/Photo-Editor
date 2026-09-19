@@ -35,7 +35,7 @@ export function usePendingDecisionNotice<Name extends string>(
 
   const observe = useCallback(
     (decision: PendingDecisionFocus<Name>, outcome: FocusHandoffOutcome) => {
-      if (outcome === 'kept-typing') setWaiting(decision);
+      if (outcome === 'kept-typing' || outcome === 'kept-focus-layer') setWaiting(decision);
       else if (outcome === 'moved' || outcome === 'no-target') setWaiting(null);
     },
     [],
@@ -51,8 +51,8 @@ export function usePendingDecisionNotice<Name extends string>(
       waiting.request === null
         ? null
         : typeof waiting.request === 'string'
-          ? { target: waiting.request, whileTyping: 'steal' }
-          : { ...waiting.request, whileTyping: 'steal' },
+          ? { target: waiting.request, scrollIntoView: { block: 'nearest' }, whileTyping: 'steal' }
+          : { ...waiting.request, scrollIntoView: { block: 'nearest' }, whileTyping: 'steal' },
     );
     if (outcome === 'moved' || outcome === 'no-target') setWaiting(null);
   }, [current?.key, focus, waiting]);
@@ -75,7 +75,7 @@ export function PendingDecisionNotice({
       data-agent-run-review-waiting="true"
     >
       <div className="min-w-0">
-        <p className="text-[12px] font-medium text-primary">
+        <p className="text-[12px] font-medium text-primary" role="status">
           {AGENT_RUN_REVIEW_WAITING_COPY}
         </p>
         <p className="mt-0.5 text-[12px] leading-4 text-secondary">

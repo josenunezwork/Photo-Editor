@@ -91,6 +91,12 @@ describe('AutopilotPanel', () => {
     expect(task).not.toContain('itself');
   });
 
+  it('does not describe an absent document as open or require one for a new task canvas', () => {
+    expect(agentIntakeOutputLineV1({ entry: 'instant-run', pace: 'dont-stop', proofRule: 'task' }, null)).toBe(AUTOPILOT_COPY.localOutputNeedsDocument);
+    expect(agentIntakeOutputLineV1({ entry: 'reviewed-run', pace: 'review', proofRule: 'each-mutation' }, null)).toBe(AUTOPILOT_COPY.reviewedOutputNeedsDocument);
+    expect(agentIntakeOutputLineV1({ entry: 'autopilot-task', pace: 'dont-stop', proofRule: 'task' }, null)).toBe(AUTOPILOT_COPY.outputNewCanvas);
+  });
+
   it('shows the host admission latch and provides a reachable Stop while work is factual', async () => {
     const user = userEvent.setup();
     const stop = vi.fn();

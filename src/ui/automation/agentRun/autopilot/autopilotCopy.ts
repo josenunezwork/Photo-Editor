@@ -68,6 +68,9 @@ export const AUTOPILOT_COPY = Object.freeze({
   executionUnavailable: 'Local automation is not ready yet.',
   policyUnavailable: 'Operation policy is unavailable. Reopen Agent Run and try again.',
   outputUnavailable: 'The editable-output service is not ready yet.',
+  localDocumentRequired: 'Open or create a document before starting an on-device run.',
+  localOutputNeedsDocument: 'Open or create a document to run supported local edits with a Library restore point.',
+  reviewedOutputNeedsDocument: 'Open or create a document to review edits on it.',
   providerUnavailable: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
   capabilityExamples: 'It can work with supported adjustments, looks, layers, selections, transforms, text, and canvas geometry.',
   providerLimits: `Up to ${countNoun(AGENT_AUTOPILOT_MAX_TURNS_V1, 'planning step')}, ${countNoun(AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_V1, 'provider request')}, ${AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1} edit attempts, ${AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1} visual checks, and ${AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1 / 60_000} minutes, whichever comes first.`,
@@ -221,6 +224,10 @@ export function agentIntakeOutputLineV1(
   position: AgentIntakePositionV1,
   sourceDocumentName: string | null,
 ): string {
+  if (sourceDocumentName === null && position.entry === 'instant-run')
+    return AUTOPILOT_COPY.localOutputNeedsDocument;
+  if (sourceDocumentName === null && position.proofRule === 'each-mutation')
+    return AUTOPILOT_COPY.reviewedOutputNeedsDocument;
   if (position.entry === 'instant-run')
     return `Up to ${countNoun(AGENT_INSTANT_MAX_UNREVIEWED_MUTATIONS_V1, 'supported local edit')} are applied to ${openDocumentPhrase(sourceDocumentName)} without pausing, after a Library restore point is saved.`;
   if (position.proofRule !== 'each-mutation')

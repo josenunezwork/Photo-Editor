@@ -70,7 +70,9 @@ import {
 import {
   AGENT_INTAKE_MARK_COPY,
   AGENT_INTAKE_MARK_DONE_COPY,
+  AUTOPILOT_BLOCKER_DESCRIPTION_ID,
   AUTOPILOT_COPY,
+  AUTOPILOT_OUTPUT_DESCRIPTION_ID,
 } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   AGENT_INTAKE_STEPS_COPY,
@@ -344,7 +346,7 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
         <p className="mt-1 text-[11px] leading-4 text-secondary" id="agent-look-door-explanation">{AGENT_LOOK_TOOLTIP_COPY}</p>
       )}
       {!documentOpen ? (
-        <p className="sr-only" id="agent-look-door-reason">{AGENT_LOOK_NO_DOCUMENT_COPY}</p>
+        <p className="mt-1 text-[11px] leading-4 text-secondary" id="agent-look-door-reason">{AGENT_LOOK_NO_DOCUMENT_COPY}</p>
       ) : null}
       {failed ? (
         <p
@@ -585,6 +587,7 @@ export function AgentRunIntakeRegion({
                   className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
                   data-agent-intake-affordance="mark"
                   data-agent-intake-marked={oneIntake.regionMarked ? 'true' : undefined}
+                  aria-describedby={goalLocked ? AGENT_GOAL_LOCKED_REASON_ID : undefined}
                   disabled={goalLocked}
                   onClick={oneIntake.markRegion}
                   type="button"
@@ -599,8 +602,10 @@ export function AgentRunIntakeRegion({
                   className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
                   data-agent-intake-affordance="steps"
                   data-agent-intake-steps={oneIntake.stepsAdmitted ? 'true' : undefined}
+                  aria-describedby={goalLocked ? AGENT_GOAL_LOCKED_REASON_ID : undefined}
                   disabled={goalLocked}
                   onClick={oneIntake.openSteps}
+                  ref={focus.bind('stepsIntakeButton')}
                   type="button"
                 >
                   {oneIntake.stepsAdmitted
@@ -713,6 +718,10 @@ export function AgentRunIntakeRegion({
         >
           {oneIntakeTaskSeat ? (
             <button
+              aria-describedby={[
+                AUTOPILOT_OUTPUT_DESCRIPTION_ID,
+                oneIntake.availability.unavailableReason ? AUTOPILOT_BLOCKER_DESCRIPTION_ID : null,
+              ].filter(Boolean).join(' ')}
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
               /*
                 OAS M4c (decision 16) — exactly one element carries the
