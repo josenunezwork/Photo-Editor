@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent request follow-through — UX11 (2026-09-19)
+
+- Local Instant blockers link to the existing document and Library setup screens without losing the request or Pace.
+- Preparing an exact preview moves focus to its review heading. Typing and open dialogs keep focus, with a Review waiting action to return when ready.
+- A preview before a run offers Discard Preview. Mechanical failures have one recovery action row, and empty reference disclosures are concise.
+- Drawing again, cancelling, or replacing a Circle Region review prevents an earlier semantic acceptance from arriving late.
+
 ### Clearer agent requests and review — UX10 (2026-09-19)
 
 - Ask exposes its Agent Run handoff in the conversation and introduces Mark Area and Compare Two Treatments after a request exists.

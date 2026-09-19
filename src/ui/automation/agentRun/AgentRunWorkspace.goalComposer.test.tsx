@@ -69,6 +69,8 @@ import {
   AgentRunWorkspace,
   resetAgentRunPrepareTeachingSessionState,
 } from './AgentRunWorkspace';
+import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
+import { AGENT_RUN_GO_TO_REVIEW_COPY } from '@/ui/automation/agentRun/workspace/focusNoticeCopy';
 import { STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 const PNG_DATA_URL =
@@ -134,11 +136,11 @@ function installDocument() {
   useEditorStore.getState().setDocument(createBlankDocument(4, 4));
 }
 
-function renderWorkspace() {
+function renderWorkspace(actions = canvasActions()) {
   return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
-        <CanvasHarness actions={canvasActions()}>
+        <CanvasHarness actions={actions}>
           <AgentRunWorkspace executionAvailable />
         </CanvasHarness>
       </CanvasActionsProvider>
@@ -179,6 +181,63 @@ describe('Agent Run workspace — goal composer seam', () => {
         '[data-agent-run-primary-action]:not(:disabled), #agent-run-goal',
       ),
     ).toBeTruthy();
+  });
+
+  it('hands a manually prepared preview to review without granting consent', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    renderWorkspace();
+    await user.type(goalBox(), 'Set opacity to 50%.');
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' });
+    await waitFor(() => expect((prepare as HTMLButtonElement).disabled).toBe(false));
+    await user.click(prepare);
+    const consent = await screen.findByTestId('agent-run-interactive-s-consent');
+    const heading = screen.getByRole('heading', { name: AGENT_RUN_STREAM_COPY.reviewRequired });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect((consent as HTMLInputElement).checked).toBe(false);
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('preserves typing while capture settles and keeps a route to the waiting preview', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const actions = canvasActions();
+    const capture = vi.mocked(actions.snapshotComposite).getMockImplementation()!;
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(actions.snapshotComposite).mockImplementation(async (options) => {
+      await blocked;
+      return capture(options);
+    });
+    renderWorkspace(actions);
+    await user.type(goalBox(), 'Set opacity to 50%.');
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' });
+    await waitFor(() => expect((prepare as HTMLButtonElement).disabled).toBe(false));
+    await user.click(prepare);
+    goalBox().focus();
+    await act(async () => { release(); });
+    const consent = await screen.findByTestId('agent-run-interactive-s-consent');
+    expect(document.activeElement).toBe(goalBox());
+    await user.click(await screen.findByRole('button', { name: AGENT_RUN_GO_TO_REVIEW_COPY }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: AGENT_RUN_STREAM_COPY.reviewRequired }));
+    expect((consent as HTMLInputElement).checked).toBe(false);
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('returns to Prepare when the requested snapshot fails', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const actions = canvasActions();
+    vi.mocked(actions.snapshotComposite).mockRejectedValue(new Error('capture failed'));
+    renderWorkspace(actions);
+    await user.type(goalBox(), 'Set opacity to 50%.');
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' });
+    await waitFor(() => expect((prepare as HTMLButtonElement).disabled).toBe(false));
+    await user.click(prepare);
+    await screen.findAllByText(STATUS_COPY['exact-preview-unavailable']);
+    await waitFor(() => expect(document.activeElement).toBe(prepare));
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
   it('tears down the prepared preview and its consent when the goal changes', async () => {

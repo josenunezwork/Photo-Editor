@@ -95,10 +95,10 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   a token wider than its box (three recorded differences); `text.legacyParity.test.ts` pins
   both modes. Converging them on data is CS3b's work and changes auto-fit font sizes on any
   layer whose text carries a word wider than its box. Recorded here from the JSDoc by TRIM1.
-- ⬜ **Agent Run focus handoff `kept-typing`** — `agentRun/workspace/focusHandoff.ts` returns
-  `'kept-typing'` when the composer keeps focus, and no production caller reveals the
-  persistent "go to the decision" control against `[data-agent-run-region="decision"]` that
-  the contract describes. Recorded from a parked comment by TRIM1 lane L5.
+- ✅ **Agent Run focus handoff `kept-typing`** — UX10 added the persistent
+  Review waiting notice and focus-only route to protected plan/proposal decisions.
+  **Status note (2026-09-19):** closed by UX10; its full gate and browser evidence
+  are recorded in [the UX10 receipt](.codex/ux10-agent-experience.md).
 - ⬜ **Lab council seam cassettes** — `studio/lab/labCouncilSeam.ts` still needs a
   cassette-backed `LabCandidateSourceV1`, passed to `runDesignLabV1`, and one re-baseline that
   drops the scorecard's "council is not in this loop" line. Recorded from a work plan in
@@ -1162,3 +1162,16 @@ The gate also exposed and verified a region-review lifetime fix: unrelated canva
 updates preserve the phone review, while exact document replacement revokes it. Focused
 regressions and a failing guard-removal mutation prove the publication boundary. The
 specification records the manual-review scope and full receipt.
+
+## UX11 — Agent request follow-through (2026-09-19)
+
+Continuation after UX10. [The specification](.codex/ux11-agent-follow-through.md)
+records isolated ownership and verification. Local Instant prerequisites now link to the
+existing Start or Projects screens while preserving the request and Pace. Preparing an
+exact preview hands focus to its review heading; typing keeps focus and gains the existing
+Review waiting route. Preview-only disposal and mechanical failure recovery use one accurate
+action row, with compact disclosure when no references are included. Circle Region revokes
+pending semantic acceptance on redraw, cancellation, replacement and unmount.
+
+**Verification in progress.** Focused regression tests pass; the combined Node 24.20.0
+landing gate follows on frozen source. No push is requested.

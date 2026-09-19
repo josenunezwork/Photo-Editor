@@ -493,6 +493,7 @@ import {
   agentPlanCanvasStagingV1,
   type PendingPlanCanvasStagingV1,
 } from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import {
   PendingDecisionNotice,
@@ -1779,7 +1780,17 @@ export function AgentRunWorkspace({
             target: 'planReviewHeading' as const,
           },
         }
-      : null;
+      : preview && preview.document === currentDocument
+        ? {
+            key: preview,
+            request: {
+              preventScroll: true,
+              scrollIntoView: { block: 'start' as const },
+              scrollWithin: '[data-agent-workspace-body]',
+              target: ['reviewRequiredHeading', 'reviewConsent'] as const,
+            },
+          }
+        : null;
   const reviewWaiting = usePendingDecisionNotice(focus, currentReviewFocus);
   const observeReviewHandoff = reviewWaiting.observe;
   const capabilityHandoffFocusRef = useRef<
@@ -1791,7 +1802,7 @@ export function AgentRunWorkspace({
    * return focus here when that dialog closes.
    */
   const projectLJobsOpenerTokenRef = useRef<string | null>(null);
-  const reviewFocusRequestedRef = useRef(false);
+  const reviewFocusRequestedRef = useRef<number | null>(null);
   const rendererRecoveryRequiredRef = useRef(false);
   const documentIdentityRef = useRef<EditorDocument | null>(currentDocument);
   /** Display-only listeners for the in-flight turn's streamed intent deltas. */
@@ -2663,6 +2674,7 @@ export function AgentRunWorkspace({
       preserveLocalRecovery?: boolean;
       preserveGeneration?: boolean;
     }) => {
+      if (!options?.preserveGeneration) reviewFocusRequestedRef.current = null;
       selectRectReviewProposalRef.current = null;
       selectRectReviewLiveRef.current = null;
       const generation = options?.preserveGeneration
@@ -3348,18 +3360,23 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     if (
-      !reviewFocusRequestedRef.current ||
+      reviewFocusRequestedRef.current !== preview?.generation ||
       preview?.document !== currentDocument
     )
       return;
-    const outcome = focus.resolve({
+    const request = {
+      preventScroll: true,
+      scrollIntoView: { block: 'start' as const },
+      scrollWithin: '[data-agent-workspace-body]',
       target: previewPendingRef.current
-        ? ['reviewRequiredHeading', 'reviewConsent']
-        : 'reviewRequiredHeading',
-    });
+        ? ['reviewRequiredHeading', 'reviewConsent'] as const
+        : 'reviewRequiredHeading' as const,
+    };
+    const outcome = focus.resolve(request);
     if (outcome === 'no-target') return;
-    reviewFocusRequestedRef.current = false;
-  }, [currentDocument, focus, preview, previewTransferState, stage, statusCode]);
+    observeReviewHandoff({ key: preview, request }, outcome);
+    reviewFocusRequestedRef.current = null;
+  }, [currentDocument, focus, observeReviewHandoff, preview, previewTransferState, stage, statusCode]);
 
   useEffect(() => {
     if (rendererRecoveryRequired) focus.now('rendererWarning');
@@ -3444,6 +3461,7 @@ export function AgentRunWorkspace({
     async (
       options: {
         resetVisualBudget?: boolean;
+        requestReviewFocus?: boolean;
         purpose?: 'provider-review' | 'post-commit-review' | 'local-recovery';
       } = {},
     ): Promise<PreparedPreview | null> => {
@@ -3455,6 +3473,7 @@ export function AgentRunWorkspace({
       const generation = invalidatePreviewAuthority({
         preserveLocalRecovery: purpose !== 'provider-review',
       });
+      reviewFocusRequestedRef.current = options.requestReviewFocus ? generation : null;
       previewPreparationRef.current = true;
       previewPreparationPurposeRef.current = purpose;
       const api = window.gimpshopAutomation;
@@ -3750,8 +3769,7 @@ export function AgentRunWorkspace({
       ): Promise<'pause' | 'finish'> => {
         const localFinalReview = turn >= activeRunBudgetRef.current.maxTurns;
         addTimeline('visual-check-required', 'ok', turn);
-        reviewFocusRequestedRef.current = true;
-        const prepared = await prepareExactPreview();
+        const prepared = await prepareExactPreview({ requestReviewFocus: true });
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
@@ -7154,7 +7172,6 @@ export function AgentRunWorkspace({
             return;
           }
           addTimeline('visual-check-required', 'ok', turn);
-          reviewFocusRequestedRef.current = true;
           const mutation = latestConfirmedMutation(
             combinedRawJournal(
               cumulativeRawJournalRef.current,
@@ -7177,6 +7194,7 @@ export function AgentRunWorkspace({
             });
           }
           const prepared = await prepareExactPreview({
+            requestReviewFocus: true,
             purpose: 'post-commit-review',
           });
           const revision = api.getStatus().document?.revision ?? 0;
@@ -9175,9 +9193,6 @@ export function AgentRunWorkspace({
       markAgentRunFirstPreviewPreparedV1();
       setPrepareTeachingVisible(false);
     }
-    // Manual preview preparation preserves the caller's focus on this button;
-    // only an automatic post-mutation review redirects focus to consent.
-    reviewFocusRequestedRef.current = false;
     const recoveryPreview =
       rendererRecoveryRequiredRef.current &&
       localReviewRecoveryRef.current?.document === currentDocument;
@@ -9229,7 +9244,9 @@ export function AgentRunWorkspace({
         recoveryWitness.revision !== currentDocument?.revision)
     )
       return;
+    // The requested review takes focus only after its exact preview mounts.
     void prepareExactPreview({
+      requestReviewFocus: true,
       resetVisualBudget: startNewRun,
       purpose: recoveryPreview
         ? stoppedRecovery
@@ -9238,6 +9255,10 @@ export function AgentRunWorkspace({
         : 'provider-review',
     })
       .then((prepared) => {
+        if (!prepared) {
+          if (mountedRef.current) focus.now('prepareButton');
+          return;
+        }
         if (
           recoveryPreview &&
           prepared &&
@@ -9275,9 +9296,6 @@ export function AgentRunWorkspace({
             setStage('paused');
           }
         }
-      })
-      .finally(() => {
-        if (mountedRef.current) focus.now('prepareButton');
       });
   };
 
@@ -13077,6 +13095,16 @@ export function AgentRunWorkspace({
     // owns where it sends focus, because the control it sends it to is there.
     configureModel:
       intakeBlocker === AUTOPILOT_COPY.providerUnavailable ? () => undefined : undefined,
+    prerequisiteAction:
+      intakeEntry === 'instant-run' && executionAvailable &&
+      executionOwner === null && autopilotPreparationCount === 0 &&
+      operationPolicy.status === 'ready' &&
+      instantAvailability?.kind === 'unavailable' &&
+      instantAvailability.reason === 'document-not-in-library'
+        ? currentDocument === null
+          ? { kind: 'document', onOpen: () => openProjectHub({ section: 'start' }) }
+          : { kind: 'project', onOpen: () => openProjectHub({ section: 'projects' }) }
+        : undefined,
     entry: intakeEntry,
     // Gated on the ROUTE, not the entry: a refused admission hands the pace to
     // "Review each edit" and its sentence must still be read there.

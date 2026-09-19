@@ -134,6 +134,11 @@ trust memory and never changes the Session Review Policy dial. Under **Review ea
 current mode governs, verbatim, and the disclosure's output line reads "Each edit is applied to
 “*name*” itself, after you approve an exact preview of it."
 
+When local **Don't stop** needs a document or Library restore point, its blocker offers
+**Open or Create a Document…** or **Open Library Projects…**. These open the existing setup
+screens and preserve your request and Pace. Choose or create a project and use its
+**Add Current Document** control to store the document; opening the screen alone starts no run.
+
 ### Mark and Steps
 
 Two buttons under the goal field open a reviewed moment — a **pause** — before the run starts.
@@ -886,6 +891,10 @@ onward and is never stored anywhere. If the button is disabled, the reason is pr
   [ADR 0046](../adr/0046-byo-key-browser-provider-transport.md))
 
 When it succeeds: "The exact preview is ready. Review what will be sent, then approve the next turn."
+Focus moves to the review heading above the preview. If you started typing or opened a
+dialog while preparation finished, focus stays there and **Review waiting** offers a route
+back. **Go to review** only navigates; consent stays unchecked. If preparation fails, focus
+returns to **Prepare Exact Preview** when it can do so without interrupting your typing.
 Watch then shows the preview image with its exact encoded size — "Encoded preview: *W* × *H* px.
 Inspect the full canvas at 100% for fine artifacts."
 
@@ -1024,9 +1033,15 @@ appear here; it lives in the step journal in the Ledger, where it can be accurat
   first."
 - **Stop** appears in the same row while running: "Stopping. Nothing new will start and any late
   results are thrown away, though an action already running may finish first."
-- With no run in flight the same button becomes **Clear Run & Receipts**, and the line beneath says
+- Before a run starts, a prepared preview offers **Discard Preview**. This discards the preview
+  and its consent; the document is unchanged.
+- After a run, with no work in flight, the same button becomes **Clear Run & Receipts**, and the line beneath says
   exactly what it costs you: "Clear Run & Receipts keeps applied edits, which remain undoable. Use
   Undo to revert an edit."
+
+A known mechanical failure shows **What Happened**, **Document**, and **Try Again** facts,
+followed by one **Prepare New Exact Preview** action and one **Clear Run & Receipts** action.
+Preparing again requires fresh preview consent. Uncertain edits keep their guarded recovery.
 
 The line under the primary button always states what will happen next: "After the local review
 above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible

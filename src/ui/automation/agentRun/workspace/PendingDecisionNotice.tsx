@@ -52,7 +52,7 @@ export function usePendingDecisionNotice<Name extends string>(
         ? null
         : typeof waiting.request === 'string'
           ? { target: waiting.request, scrollIntoView: { block: 'nearest' }, whileTyping: 'steal' }
-          : { ...waiting.request, scrollIntoView: { block: 'nearest' }, whileTyping: 'steal' },
+          : { ...waiting.request, scrollIntoView: waiting.request.scrollWithin ? waiting.request.scrollIntoView : { block: 'nearest' }, whileTyping: 'steal' },
     );
     if (outcome === 'moved' || outcome === 'no-target') setWaiting(null);
   }, [current?.key, focus, waiting]);

@@ -13,6 +13,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2265,6 +2266,9 @@ describe('Agent Run operational authority', () => {
         .querySelector('[data-agent-run-stage]')
         ?.getAttribute('data-agent-run-stage'),
     ).toBe('stopped');
+    await waitFor(() => expect(document.activeElement).toBe(
+      screen.getByRole('heading', { name: AGENT_RUN_STREAM_COPY.reviewResult }),
+    ));
     expect(companion.requestTurn).toHaveBeenCalledOnce();
     expect(localExecution.execute).toHaveBeenCalledOnce();
   }, 15000);

@@ -77,6 +77,27 @@ describe('focus handoff resolution', () => {
     expect(primary.scrollCalls).toEqual([{ block: 'nearest' }]);
   });
 
+  it('aligns review inside its panel without scrolling outer editor chrome', () => {
+    const { container } = render(<main><div data-review-scroll><h3 tabIndex={-1}>Review</h3></div></main>);
+    const outer = container.querySelector('main')!;
+    const panel = container.querySelector<HTMLElement>('[data-review-scroll]')!;
+    const heading = screen.getByRole('heading');
+    outer.scrollTop = 7;
+    panel.scrollTop = 120;
+    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect);
+    vi.spyOn(heading, 'getBoundingClientRect').mockReturnValue({ top: 450, bottom: 470 } as DOMRect);
+    const globalScroll = vi.fn();
+    heading.scrollIntoView = globalScroll;
+    expect(resolveFocusHandoff({
+      target: 'primary', preventScroll: true, scrollIntoView: { block: 'start' },
+      scrollWithin: '[data-review-scroll]',
+    }, () => heading)).toBe('moved');
+    expect(document.activeElement).toBe(heading);
+    expect(panel.scrollTop).toBe(470);
+    expect(outer.scrollTop).toBe(7);
+    expect(globalScroll).not.toHaveBeenCalled();
+  });
+
   it('falls through an ordered candidate list to the first mounted target', () => {
     const fallback = stubTarget();
     const read = (name: Name) => (name === 'fallback' ? fallback : null);

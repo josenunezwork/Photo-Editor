@@ -62,6 +62,8 @@ export interface FocusHandoffRequest<Name extends string> {
    * the rare handoff that must not move the viewport at all.
    */
   readonly scrollIntoView?: ScrollIntoViewOptions | false;
+  /** Constrain scrolling to a containing panel so outer editor chrome stays put. */
+  readonly scrollWithin?: string;
   /**
    * What to do when the operator is typing somewhere else at handoff time.
    *
@@ -239,13 +241,27 @@ export function resolveFocusHandoff<Name extends string>(
     // the typing guard. Its close action will restore focus to the sheet.
     if (focusHandoffLayerActive(active)) return 'kept-focus-layer';
   }
-  if (request.preventScroll) target.focus({ preventScroll: true });
+  if (request.preventScroll || request.scrollWithin) target.focus({ preventScroll: true });
   else target.focus();
   // A suppressed browser scroll would otherwise strand focus off-screen.
   const scroll =
     request.scrollIntoView ??
     (request.preventScroll ? { block: 'nearest' as const } : undefined);
-  if (scroll) target.scrollIntoView?.(scroll);
+  if (scroll) {
+    const container = request.scrollWithin && typeof HTMLElement !== 'undefined' && target instanceof HTMLElement
+      ? target.closest<HTMLElement>(request.scrollWithin)
+      : null;
+    if (container && target instanceof HTMLElement) {
+      const bounds = container.getBoundingClientRect();
+      const targetBounds = target.getBoundingClientRect();
+      const top = targetBounds.top - bounds.top - container.clientTop;
+      const bottom = targetBounds.bottom - bounds.top - container.clientTop - container.clientHeight;
+      container.scrollTop += scroll.block === 'start' ? top
+        : scroll.block === 'center' ? (top + bottom) / 2
+          : scroll.block === 'end' ? bottom
+            : top < 0 ? top : bottom > 0 ? bottom : 0;
+    } else target.scrollIntoView?.(scroll);
+  }
   return 'moved';
 }
 
