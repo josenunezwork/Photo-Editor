@@ -9,3 +9,6 @@ export const AGENT_RUN_STREAM_COPY = Object.freeze({
   tryAgain: 'Try Again:',
   whatHappened: 'What Happened:',
 });
+
+/** The failure primary reads the visible fresh-preview cost from this fact. */
+export const AGENT_RUN_FAILURE_RETRY_COST_ID = 'agent-run-failure-retry-cost';

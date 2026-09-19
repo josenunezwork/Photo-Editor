@@ -25,6 +25,7 @@ import { AgentBriefAttachmentStrip } from '@/ui/automation/agentBrief/AgentBrief
 import { AgentBriefScopePill } from '@/ui/automation/agentRun/workspace/AgentBriefScopePill';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
 import { useAgentRunCore } from './agentRunCoreContext';
+import { agentRunFailureStoryV1 } from './runFailureStory';
 import { AgentCandidateComparisonPanel } from '@/ui/automation/agentRun/workspace/AgentCandidateComparisonPanel';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import { AgentExportRequestCard } from '@/ui/automation/agentRun/workspace/AgentExportRequestCard';
@@ -436,6 +437,15 @@ export function AgentRunIntakeRegion({
     stage,
     statusCode,
   } = useAgentRunCore();
+  const hasFailureStory =
+    !controllerRef.current &&
+    agentRunFailureStoryV1({
+      canRetry: canPrepare,
+      mutations: 0,
+      runSource: activeRunSource,
+      statusCode,
+      turns: null,
+    }) !== null;
   /*
     OAS M4 (decision 16) — which of the two seats this intake is rendering.
     `autopilot-task` puts Make It in the one seat and takes the Prepare
@@ -789,7 +799,8 @@ export function AgentRunIntakeRegion({
           */}
           {!rendererRecoveryRequired &&
           !admittedInstantChild &&
-          !oneIntakeTaskSeat ? (
+          !oneIntakeTaskSeat &&
+          !hasFailureStory ? (
             <button
               aria-describedby={
                 !companionReady && activeRunSource === 'gemini'

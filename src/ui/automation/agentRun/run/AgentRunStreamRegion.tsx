@@ -23,7 +23,10 @@ import {
   AgentRunPrimaryActionDetail,
 } from './AgentRunStreamPresentation';
 import { agentRunFailureStoryV1 } from './runFailureStory';
-import { AGENT_RUN_STREAM_COPY } from './agentRunStreamCopy';
+import {
+  AGENT_RUN_FAILURE_RETRY_COST_ID,
+  AGENT_RUN_STREAM_COPY,
+} from './agentRunStreamCopy';
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
 import {
   AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY,
@@ -469,13 +472,15 @@ export function AgentRunStreamRegion({
               <AgentRunFailureStory story={failureStory} />
               <button
                 aria-describedby={
-                  rendererRecoveryRequired
-                    ? undefined
-                    : 'agent-run-run-detail'
+                  failureStory
+                    ? AGENT_RUN_FAILURE_RETRY_COST_ID
+                    : rendererRecoveryRequired
+                      ? undefined
+                      : 'agent-run-run-detail'
                 }
                 className="focus-ring min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
                 data-agent-run-primary-action={
-                  renderedPreview || rendererRecoveryRequired
+                  renderedPreview || rendererRecoveryRequired || failureStory
                     ? 'true'
                     : undefined
                 }
@@ -511,13 +516,13 @@ export function AgentRunStreamRegion({
                     : primaryActionLabel}
                 </span>
               </button>
-              <AgentRunPrimaryActionDetail
+              {!failureStory ? <AgentRunPrimaryActionDetail
                 pendingPlanReview={Boolean(pendingPlanReview)}
                 pendingProposalReview={Boolean(pendingProposalReview)}
                 providerShortLabel={providerShortLabel}
                 rendererRecoveryRequired={rendererRecoveryRequired}
                 runSource={activeRunSource}
-              />
+              /> : null}
               <div
                 className={
                   'mt-1 gap-1 ' +

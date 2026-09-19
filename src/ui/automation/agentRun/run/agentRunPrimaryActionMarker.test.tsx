@@ -13,7 +13,10 @@ import {
   AgentRunStreamRegion,
   type AgentRunStreamRegionProps,
 } from './AgentRunStreamRegion';
-import { AGENT_RUN_STREAM_COPY } from './agentRunStreamCopy';
+import {
+  AGENT_RUN_FAILURE_RETRY_COST_ID,
+  AGENT_RUN_STREAM_COPY,
+} from './agentRunStreamCopy';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 
 /*
@@ -288,9 +291,34 @@ describe('one primary-action marker at every stage (decision 16)', () => {
     );
     const story = screen.getByTestId('agent-run-failure-story');
     expect(story.querySelectorAll('button')).toHaveLength(0);
-    await user.click(screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.prepareNewExactPreview }));
+    const prepare = screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.prepareNewExactPreview });
+    expect(prepare.getAttribute('aria-describedby')).toBe(AGENT_RUN_FAILURE_RETRY_COST_ID);
+    expect(document.getElementById(AGENT_RUN_FAILURE_RETRY_COST_ID)?.textContent).toContain('fresh exact preview');
+    expect(document.getElementById('agent-run-run-detail')).toBeNull();
+    await user.click(prepare);
     expect(prepareFromButton).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.clearRunAndReceipts }));
     expect(stopOrClear).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a terminal failure to one Prepare, one Clear, and one primary marker across both regions', () => {
+    const { container } = render(
+      <AgentRunCoreContext.Provider value={{ ...core('terminal'), statusCode: 'timeout' }}>
+        <AgentRunIntakeRegion
+          {...intakeProps('terminal', 'review')}
+          canPrepare
+          oneIntake={undefined}
+          renderedPreview={null}
+        />
+        <AgentRunStreamRegion
+          {...streamProps('terminal')}
+          canPrepare
+          renderedPreview={null}
+        />
+      </AgentRunCoreContext.Provider>,
+    );
+    expect(screen.getAllByRole('button', { name: AGENT_RUN_STREAM_COPY.prepareNewExactPreview })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: AGENT_RUN_STREAM_COPY.clearRunAndReceipts })).toHaveLength(1);
+    expect(container.querySelectorAll('[data-agent-run-primary-action]')).toHaveLength(1);
   });
 });

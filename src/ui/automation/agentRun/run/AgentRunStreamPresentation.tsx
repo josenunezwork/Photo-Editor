@@ -3,7 +3,10 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPl
 import { AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { formatDurationMs } from './runDurationFormat';
 import type { AgentRunFailureStoryV1 } from './runFailureStory';
-import { AGENT_RUN_STREAM_COPY } from './agentRunStreamCopy';
+import {
+  AGENT_RUN_FAILURE_RETRY_COST_ID,
+  AGENT_RUN_STREAM_COPY,
+} from './agentRunStreamCopy';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 
@@ -103,7 +106,7 @@ export function AgentRunFailureStory({
       <dl className="grid gap-1 text-[11px] leading-4 text-secondary">
         <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.whatHappened}</dt> <dd className="inline">{story.what}</dd></div>
         <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.document}</dt> <dd className="inline">{story.documentState}</dd></div>
-        <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.tryAgain}</dt> <dd className="inline">{story.retryCost}</dd></div>
+        <div><dt className="inline font-medium text-primary">{AGENT_RUN_STREAM_COPY.tryAgain}</dt> <dd className="inline" id={AGENT_RUN_FAILURE_RETRY_COST_ID}>{story.retryCost}</dd></div>
       </dl>
     </section>
   );
