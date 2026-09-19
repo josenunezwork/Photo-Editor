@@ -1,7 +1,13 @@
-import { Square } from 'lucide-react';
+import { CheckCircle2, CircleAlert, CircleStop, Square, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 
-import { AUTOPILOT_COPY, AUTOPILOT_OPERATION_COPY, AUTOPILOT_STAGE_COPY } from './autopilotCopy';
+import {
+  AUTOPILOT_BLOCKER_DESCRIPTION_ID,
+  AUTOPILOT_COPY,
+  AUTOPILOT_OPERATION_COPY,
+  AUTOPILOT_OUTPUT_DESCRIPTION_ID,
+  AUTOPILOT_STAGE_COPY,
+} from './autopilotCopy';
 
 export type AutopilotAvailabilityV1 = Readonly<{
   /** Name of the current source, or null when the ordinary new-canvas default is used. */
@@ -89,6 +95,26 @@ function terminalMessage(run: Extract<AutopilotRunStateV1, { kind: 'terminal' }>
   }
 }
 
+function terminalPresentation(outcome: AutopilotTerminalOutcomeV1): Readonly<{
+  Icon: LucideIcon;
+  className: string;
+  iconClassName: string;
+}> {
+  switch (outcome) {
+    case 'created':
+      return { Icon: CheckCircle2, className: 'border-success-border bg-success-surface', iconClassName: 'text-success' };
+    case 'failed':
+      return { Icon: CircleAlert, className: 'border-danger bg-danger-surface', iconClassName: 'text-danger' };
+    case 'stopped':
+      return { Icon: CircleStop, className: 'border-border bg-panel-raised', iconClassName: 'text-muted' };
+    case 'partial':
+    case 'unsupported':
+    case 'budget':
+    case 'uncertain':
+      return { Icon: CircleAlert, className: 'border-warn-border bg-warn-surface', iconClassName: 'text-warn' };
+  }
+}
+
 /**
  * OAS M4 (ADR 0088, root's decisions 7 and 16) — the one intake's SECOND HALF.
  *
@@ -126,6 +152,7 @@ export function AutopilotPanel({
   const unavailable = availability.unavailableReason !== null;
   const runTerminalKey = run.kind === 'terminal' ? `${run.outcome}:${run.outputAvailable}` : null;
   const terminal = run.kind === 'terminal' && runTerminalKey !== resumedTerminalKey ? run : null;
+  const terminalStyle = terminal === null ? null : terminalPresentation(terminal.outcome);
 
   useEffect(() => {
     if (run.kind !== 'terminal') setResumedTerminalKey(null);
@@ -166,24 +193,31 @@ export function AutopilotPanel({
         named a place again. This is the seat's own disclosure, directly under
         it; the section keeps an accessible name and nothing else.
       */}
-      {status ? <p aria-live="polite" className="rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary" id={statusId} role="status">{status}</p> : null}
       {terminal ? (
-        <div className="flex flex-wrap gap-2">
-          {terminal.outputAvailable && onViewOutput ? <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover" onClick={onViewOutput} type="button">
-            {AUTOPILOT_COPY.viewOutput}
-          </button> : null}
-          {recoveryAction ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={() => editTerminalRequest(recoveryAction.clearPrompt, runTerminalKey ?? '')} type="button">
-            {recoveryAction.label}
-          </button> : null}
+        <div className={`grid gap-2 rounded border p-2 ${terminalStyle?.className ?? ''}`} data-autopilot-result-card="true">
+          <div className="flex gap-2">
+            {terminalStyle ? <terminalStyle.Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${terminalStyle.iconClassName}`} /> : null}
+            <p aria-live="polite" className="text-[12px] leading-4 text-primary" id={statusId} role="status">{status}</p>
+          </div>
+          <p className="text-[12px] leading-4 text-secondary" id={AUTOPILOT_OUTPUT_DESCRIPTION_ID}>{outputLine}</p>
+          <div className="flex flex-wrap gap-2">
+            {terminal.outputAvailable && onViewOutput ? <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover" onClick={onViewOutput} type="button">
+              {AUTOPILOT_COPY.viewOutput}
+            </button> : null}
+            {recoveryAction ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={() => editTerminalRequest(recoveryAction.clearPrompt, runTerminalKey ?? '')} type="button">
+              {recoveryAction.label}
+            </button> : null}
+          </div>
         </div>
       ) : <>
-        {unavailable ? <div className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" role="status">
+        {status ? <p aria-live="polite" className="rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary" id={statusId} role="status">{status}</p> : null}
+        {unavailable ? <div className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" id={AUTOPILOT_BLOCKER_DESCRIPTION_ID} role="status">
           <p>{availability.unavailableReason}</p>
           {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
         </div> : null}
         <div className="space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
-          <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {outputLine}</p>
-          <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel ?? AUTOPILOT_COPY.noConfiguredModel}.</p>
+          <p className="break-words" id={AUTOPILOT_OUTPUT_DESCRIPTION_ID}><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {outputLine}</p>
+          {availability.providerLabel ? <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel}.</p> : <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.localProcessingPrefix}</span> {AUTOPILOT_COPY.localProcessing}</p>}
           {availability.providerLabel ? <><p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sharingPrefix}</span> {AUTOPILOT_COPY.providerSharing}</p><p><span className="font-medium text-primary">{AUTOPILOT_COPY.limitPrefix}</span> {AUTOPILOT_COPY.providerLimits}</p></> : null}
         </div>
         {working ? (
@@ -197,7 +231,7 @@ export function AutopilotPanel({
       <details className="rounded border border-border bg-input p-2" onToggle={event => setDetailsOpen(event.currentTarget.open)} open={detailsOpen}>
         <summary className="focus-ring min-h-11 cursor-pointer py-2 text-[12px] font-medium text-primary">{AUTOPILOT_COPY.details}</summary>
         <div className="space-y-2 pb-1 text-[12px] leading-4 text-secondary">
-          <p>{outputLine}</p>
+          <p>{AUTOPILOT_COPY.detailsSummary}</p>
           <p>{AUTOPILOT_COPY.capabilityExamples}</p>
           <p>{AUTOPILOT_COPY.boundary}</p>
         </div>

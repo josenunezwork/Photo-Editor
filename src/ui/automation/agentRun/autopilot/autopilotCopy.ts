@@ -56,10 +56,12 @@ export const AUTOPILOT_COPY = Object.freeze({
   detailsSummary: 'One task, a protected source, and an editable result.',
   sourcePrefix: 'Output:',
   providerPrefix: 'Model:',
+  localProcessingPrefix: 'Processing:',
   sharingPrefix: 'Shares:',
   limitPrefix: 'Limit:',
   providerSharing: 'Your prompt, document details, and bounded current and result previews are shared with this configured recipient. Provider charges may apply.',
   noConfiguredModel: 'None configured',
+  localProcessing: 'No model recipient is configured. Any available local processing stays on this device.',
   configureModelBeforeStarting: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
   configureModel: 'Configure Model',
   finishingPrevious: 'Finishing the previous task…',
@@ -90,6 +92,10 @@ export const AUTOPILOT_COPY = Object.freeze({
   boundary: 'It cannot open or save files, export or download, publish or use Cloud backup, change accounts or payments, set up a provider, schedule jobs, fan out to projects, or act on another document or task.',
   characterCount: (count: number, limit: number) => `${count}/${limit}`,
 });
+
+/** Stable descriptions the one intake may associate with its primary action. */
+export const AUTOPILOT_OUTPUT_DESCRIPTION_ID = 'agent-run-output-description';
+export const AUTOPILOT_BLOCKER_DESCRIPTION_ID = 'agent-run-blocker-description';
 
 export const AUTOPILOT_STAGE_COPY = Object.freeze({
   'preparing-output': 'Preparing editable output',
@@ -225,4 +231,3 @@ export function agentIntakeOutputLineV1(
     return `You approve an ordered plan once; its listed reversible edits are then applied to ${openDocumentPhrase(sourceDocumentName)}, and everything else still waits for you.`;
   return `Each edit is applied to ${openDocumentPhrase(sourceDocumentName)}, after you approve an exact preview of it.`;
 }
-

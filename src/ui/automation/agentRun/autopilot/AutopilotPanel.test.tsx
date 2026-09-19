@@ -11,7 +11,9 @@ import {
 } from './AutopilotPanel';
 import {
   AUTOPILOT_COPY,
+  AUTOPILOT_BLOCKER_DESCRIPTION_ID,
   AUTOPILOT_OPERATION_COPY,
+  AUTOPILOT_OUTPUT_DESCRIPTION_ID,
   AUTOPILOT_PROVIDER_ROUTE_LABEL,
   AUTOPILOT_STAGE_COPY,
   agentIntakeBlockerV1,
@@ -114,7 +116,8 @@ describe('AutopilotPanel', () => {
       onConfigureModel: configureModel,
     }));
     expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.providerUnavailable);
-    expect(screen.getByText((_, element) => element?.textContent === `${AUTOPILOT_COPY.providerPrefix} ${AUTOPILOT_COPY.noConfiguredModel}.`)).toBeTruthy();
+    expect(screen.getByText((_, element) => element?.textContent === `${AUTOPILOT_COPY.localProcessingPrefix} ${AUTOPILOT_COPY.localProcessing}`)).toBeTruthy();
+    expect(document.getElementById(AUTOPILOT_BLOCKER_DESCRIPTION_ID)?.textContent).toContain(AUTOPILOT_COPY.providerUnavailable);
     expect(screen.getByText(AUTOPILOT_COPY.configureModelBeforeStarting)).toBeTruthy();
     expect(screen.queryByText(AUTOPILOT_COPY.providerLimits)).toBeNull();
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.configureModel }));
@@ -176,6 +179,7 @@ describe('AutopilotPanel', () => {
     expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.failedWithOutput);
     expect(screen.getByRole('region', { name: AUTOPILOT_COPY.disclosureLabel }).dataset['autopilotStage']).toBe('terminal');
     expect(screen.getByRole('region', { name: AUTOPILOT_COPY.disclosureLabel }).dataset['autopilotOutcome']).toBe('failed');
+    expect(document.querySelector('[data-autopilot-result-card="true"]')?.className).toContain('border-danger');
     expect(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeTruthy();
     rerender(panel({ run: { kind: 'working', operation: null, stage: 'interpreting-task' } }));
     rerender(panel({ run: { kind: 'terminal', outcome: 'uncertain', outputAvailable: true } }));
@@ -203,6 +207,25 @@ describe('AutopilotPanel', () => {
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.viewOutput }));
     expect(viewOutput).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeNull();
+  });
+
+  it('keeps the terminal status, output disclosure, and next action in one result card', () => {
+    render(panel({ onViewOutput: vi.fn(), run: { kind: 'terminal', outcome: 'created', outputAvailable: true } }));
+    const card = document.querySelector<HTMLElement>('[data-autopilot-result-card="true"]');
+    expect(card?.className).toContain('border-success-border');
+    expect(card?.querySelector('[role="status"]')?.textContent).toContain(AUTOPILOT_COPY.created);
+    expect(card?.querySelector(`#${AUTOPILOT_OUTPUT_DESCRIPTION_ID}`)?.textContent).toContain(taskOutputLine);
+    expect(card?.querySelector('svg')?.className.baseVal).toContain('text-success');
+    expect(card?.querySelectorAll('button')).toHaveLength(2);
+  });
+
+  it('keeps the idle output sentence visible once, outside the authorizations details', async () => {
+    const user = userEvent.setup();
+    render(panel());
+    expect(screen.getAllByText(taskOutputLine)).toHaveLength(1);
+    await user.click(screen.getByText(AUTOPILOT_COPY.details));
+    expect(screen.getAllByText(taskOutputLine)).toHaveLength(1);
+    expect(document.getElementById(AUTOPILOT_OUTPUT_DESCRIPTION_ID)?.textContent).toContain(taskOutputLine);
   });
 
   it('offers Edit Request when an uncertain run left no output to view', async () => {
