@@ -62,6 +62,7 @@ function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocume
 function resetStore(): void {
   useLibraryStore.setState({
     hydrated: false,
+    hubAdaptiveLandingPending: true,
     hydrationStatus: 'loading',
     hydrationFailure: null,
     projects: [],
@@ -1145,6 +1146,7 @@ describe('useLibraryStore', () => {
 
   it('defaults the hub section to Projects', () => {
     expect(useLibraryStore.getState().hubSection).toBe('projects');
+    expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
   });
 
@@ -1153,6 +1155,7 @@ describe('useLibraryStore', () => {
 
     store.setHubSection('start');
     expect(useLibraryStore.getState().hubSection).toBe('start');
+    expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(false);
 
     store.setHubSection('projects');
     expect(useLibraryStore.getState().hubSection).toBe('projects');
@@ -1237,11 +1240,13 @@ describe('useLibraryStore', () => {
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubSection).toBe('recents');
     expect(useLibraryStore.getState().hubProjectId).toBe('p-42');
+    expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(false);
 
     // Omitted fields leave that slice untouched.
     openProjectHub();
     expect(useLibraryStore.getState().hubSection).toBe('recents');
     expect(useLibraryStore.getState().hubProjectId).toBe('p-42');
+    expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(false);
   });
 
   it('sets remote projects and per-project sync busy labels', () => {

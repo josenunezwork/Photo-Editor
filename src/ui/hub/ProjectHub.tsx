@@ -131,6 +131,7 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const hydrated = useLibraryStore((state) => state.hydrated);
+  const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
   const projects = useLibraryStore((state) => state.projects);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
@@ -220,7 +221,6 @@ export function ProjectHub(props: ProjectHubProps) {
         searchHitTimerRef.current = null;
       }, 1_600);
     }
-    userNavigatedRef.current = true;
     setQuery('');
     setMobileSearchOpen(false);
     searchInputRef.current?.blur();
@@ -330,11 +330,8 @@ export function ProjectHub(props: ProjectHubProps) {
     );
   };
 
-  // Adaptive landing: pick the initial section exactly once, when the library
-  // cache first hydrates and only if the user hasn't navigated the rail yet. A
-  // ref (not state) because this must not re-run on later project-count changes.
-  const userNavigatedRef = useRef(false);
-  const adaptiveAppliedRef = useRef(false);
+  // Adaptive landing consumes store state rather than component refs: an explicit
+  // destination still wins if this shell remounts before or after hydration.
   const desktopRailRefs = useRef<
     Map<HubSection, HTMLButtonElement | null>
   >(new Map());
@@ -342,8 +339,7 @@ export function ProjectHub(props: ProjectHubProps) {
     Map<HubSection, HTMLButtonElement | null>
   >(new Map());
   useEffect(() => {
-    if (hydrated && !adaptiveAppliedRef.current && !userNavigatedRef.current) {
-      adaptiveAppliedRef.current = true;
+    if (hydrated && hubAdaptiveLandingPending) {
       const section = initialHubSection(projectCount);
       const railHadFocus = [desktopRailRefs, mobileRailRefs].some((refs) =>
         [...refs.current.values()].includes(
@@ -356,7 +352,7 @@ export function ProjectHub(props: ProjectHubProps) {
         refs.current.get(section)?.focus();
       }
     }
-  }, [hydrated, projectCount, setHubSection]);
+  }, [hubAdaptiveLandingPending, hydrated, projectCount, setHubSection]);
 
   // Esc: detail open → back to the grid; else a live document exists → return to
   // the editor; else no-op (a fresh boot with no document stays on the hub).
@@ -395,7 +391,6 @@ export function ProjectHub(props: ProjectHubProps) {
   }, []);
 
   const navigate = (section: HubSection) => {
-    userNavigatedRef.current = true;
     setHubSection(section);
   };
 

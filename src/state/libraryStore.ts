@@ -207,6 +207,8 @@ export function classifyLibraryHydrationFailure(error: unknown): LibraryHydratio
 interface LibraryState {
   /** True once {@link hydrateLibrary} has populated the cache from IndexedDB. */
   hydrated: boolean;
+  /** True until an explicit hub destination or the one-time hydrated landing consumes it. */
+  hubAdaptiveLandingPending: boolean;
   /** Durable-cache boot state for surfaces that need an actionable failure path. */
   hydrationStatus: 'loading' | 'ready' | 'error';
   /**
@@ -548,6 +550,7 @@ let projectDeletionRevision = 0;
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
+  hubAdaptiveLandingPending: true,
   hydrationStatus: 'loading',
   hydrationFailure: null,
   projects: [],
@@ -947,7 +950,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setHubSection: (section) => {
-    set({ hubSection: section });
+    set({ hubSection: section, hubAdaptiveLandingPending: false });
   },
 
   selectHubProject: (id) => {
