@@ -209,14 +209,25 @@ describe('AutopilotPanel', () => {
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeNull();
   });
 
-  it('keeps the terminal status, output disclosure, and next action in one result card', () => {
+  it('keeps the terminal status and next action in one factual result card', () => {
     render(panel({ onViewOutput: vi.fn(), run: { kind: 'terminal', outcome: 'created', outputAvailable: true } }));
     const card = document.querySelector<HTMLElement>('[data-autopilot-result-card="true"]');
     expect(card?.className).toContain('border-success-border');
     expect(card?.querySelector('[role="status"]')?.textContent).toContain(AUTOPILOT_COPY.created);
-    expect(card?.querySelector(`#${AUTOPILOT_OUTPUT_DESCRIPTION_ID}`)?.textContent).toContain(taskOutputLine);
+    expect(card?.textContent).not.toContain(taskOutputLine);
     expect(card?.querySelector('svg')?.className.baseVal).toContain('text-success');
     expect(card?.querySelectorAll('button')).toHaveLength(2);
+  });
+
+  it('keeps a terminal request disclosure in authorizations, without claiming a protected source for reviewed work', async () => {
+    const user = userEvent.setup();
+    const reviewedOutputLine = agentIntakeOutputLineV1({ entry: 'reviewed-run', pace: 'review', proofRule: 'each-mutation' }, 'Portrait');
+    render(panel({ outputLine: reviewedOutputLine, run: { kind: 'terminal', outcome: 'partial', outputAvailable: true } }));
+    expect(document.querySelector('[data-autopilot-result-card="true"]')?.textContent).not.toContain(reviewedOutputLine);
+    await user.click(screen.getByText(AUTOPILOT_COPY.details));
+    expect(screen.getByText(AUTOPILOT_COPY.requestedOutputPrefix)).toBeTruthy();
+    expect(document.getElementById(AUTOPILOT_OUTPUT_DESCRIPTION_ID)?.textContent).toBe(reviewedOutputLine);
+    expect(screen.queryByText(/protected source/u)).toBeNull();
   });
 
   it('keeps the idle output sentence visible once, outside the authorizations details', async () => {

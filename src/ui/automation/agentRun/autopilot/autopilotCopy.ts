@@ -53,7 +53,7 @@ export const AUTOPILOT_COPY = Object.freeze({
   makeIt: 'Make It',
   stop: 'Stop',
   details: 'What this authorizes',
-  detailsSummary: 'One task, a protected source, and an editable result.',
+  requestedOutputPrefix: 'Requested output:',
   sourcePrefix: 'Output:',
   providerPrefix: 'Model:',
   localProcessingPrefix: 'Processing:',

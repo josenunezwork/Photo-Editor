@@ -199,7 +199,6 @@ export function AutopilotPanel({
             {terminalStyle ? <terminalStyle.Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${terminalStyle.iconClassName}`} /> : null}
             <p aria-live="polite" className="text-[12px] leading-4 text-primary" id={statusId} role="status">{status}</p>
           </div>
-          <p className="text-[12px] leading-4 text-secondary" id={AUTOPILOT_OUTPUT_DESCRIPTION_ID}>{outputLine}</p>
           <div className="flex flex-wrap gap-2">
             {terminal.outputAvailable && onViewOutput ? <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover" onClick={onViewOutput} type="button">
               {AUTOPILOT_COPY.viewOutput}
@@ -231,7 +230,7 @@ export function AutopilotPanel({
       <details className="rounded border border-border bg-input p-2" onToggle={event => setDetailsOpen(event.currentTarget.open)} open={detailsOpen}>
         <summary className="focus-ring min-h-11 cursor-pointer py-2 text-[12px] font-medium text-primary">{AUTOPILOT_COPY.details}</summary>
         <div className="space-y-2 pb-1 text-[12px] leading-4 text-secondary">
-          <p>{AUTOPILOT_COPY.detailsSummary}</p>
+          {terminal ? <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.requestedOutputPrefix}</span> <span id={AUTOPILOT_OUTPUT_DESCRIPTION_ID}>{outputLine}</span></p> : null}
           <p>{AUTOPILOT_COPY.capabilityExamples}</p>
           <p>{AUTOPILOT_COPY.boundary}</p>
         </div>
