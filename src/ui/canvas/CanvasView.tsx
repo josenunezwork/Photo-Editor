@@ -504,6 +504,7 @@ function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): React
  * fails the source graph first.
  */
 type CircleItRegionSourceV1 = Readonly<{
+  document: EditorDocument;
   candidate: 'subject' | 'background' | 'skin' | 'sky-estimate';
   correlationId: string;
   /** Exactly one of these is set; `points` is a drawn ring, `coverage` a selection. */
@@ -8279,6 +8280,7 @@ export function CanvasView() {
       setCircleItArmed(false);
       circleItToolRingRef.current += 1;
       setCircleItRegion(Object.freeze({
+        document: currentDocument,
         // `subject` is the candidate the review OPENS on, and the review's own
         // radio group is what chooses among the four. It is a starting point,
         // never an answer: `Keep Ring Selection` needs no model at all.
@@ -8406,6 +8408,7 @@ export function CanvasView() {
         }
         setCircleItArmed(false);
         setCircleItRegion(Object.freeze({
+          document: currentDocument,
           candidate: request.candidate,
           correlationId: request.correlationId,
           points: null,
@@ -8437,7 +8440,7 @@ export function CanvasView() {
    */
   const publishCircleItSelection = useCallback((selection: Selection, label: string): boolean => {
     const live = useEditorStore.getState().document;
-    if (!live || live.width !== selection.width || live.height !== selection.height) {
+    if (!live || live !== circleItRegion?.document || live.width !== selection.width || live.height !== selection.height) {
       showToast('The document changed. Draw or review a fresh region.', 'info');
       return false;
     }
@@ -8453,7 +8456,7 @@ export function CanvasView() {
     setCircleItArmed(false);
     showToast(`${label} applied as an editable selection.`, 'success');
     return true;
-  }, [showToast]);
+  }, [circleItRegion, showToast]);
   /* ── end CR7 Cut 2 ─────────────────────────────────────────────────────── */
 
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {

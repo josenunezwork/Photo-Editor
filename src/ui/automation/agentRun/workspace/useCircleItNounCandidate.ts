@@ -5,6 +5,7 @@ import {
   type CircleItNounPreflightV1,
 } from '@/lib/automation/agent/local/agentCircleItNounPreflight';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import {
@@ -104,6 +105,10 @@ export function useCircleItNounCandidate(
   // "offer nothing" this hook already owes an unsettled document — never a
   // crash, and never a noun proposed over pixels nobody could read.
   const canvasActions = useOptionalCanvasActions();
+  const requestSelectionPreview = canvasActions?.requestLocalSelectionCandidatePreview ?? null;
+  // Gateway status wrappers may change during a gesture. The command and exact
+  // document own this request; unrelated tab/render metadata cannot revoke it.
+  const documentBinding = useEditorStore((state) => state.document);
   const [state, setState] = useState<CircleItNounCandidateStateV1>(IDLE);
   const correlationRef = useRef(0);
   /**
@@ -118,7 +123,7 @@ export function useCircleItNounCandidate(
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!settled || !canvasActions) {
+    if (!settled || !requestSelectionPreview) {
       setState(IDLE);
       return undefined;
     }
@@ -140,7 +145,7 @@ export function useCircleItNounCandidate(
     setState({ status: 'inspecting', sentence: null, candidateLabel: null, experimentalNote: null, awaitingRing: false });
 
     void (async () => {
-      const reading = await canvasActions.requestLocalSelectionCandidatePreview({
+      const reading = await requestSelectionPreview({
         candidate: 'subject', region: 'inspect', correlationId, signal: controller.signal,
       });
       if (!current || controller.signal.aborted || reading.correlationId !== correlationId) return;
@@ -173,7 +178,7 @@ export function useCircleItNounCandidate(
       // person drew — the sentence says so and never claims a face was found.
       const region = verdict.kind === 'human-region' ? 'current-selection' : verdict.region;
       const candidate = verdict.kind === 'human-region' ? 'subject' : verdict.candidate;
-      const shown = await canvasActions.requestLocalSelectionCandidatePreview({
+      const shown = await requestSelectionPreview({
         candidate, region, correlationId, signal: controller.signal,
       });
       if (!current || controller.signal.aborted || shown.correlationId !== correlationId) return;
@@ -207,7 +212,7 @@ export function useCircleItNounCandidate(
       controller.abort();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [canvasActions, hasLiveSelection, runSource, settled, settledGoal]);
+  }, [documentBinding, requestSelectionPreview, hasLiveSelection, runSource, settled, settledGoal]);
 
   /*
     CR6c — the withdrawal. It aborts the live request, which is what the canvas

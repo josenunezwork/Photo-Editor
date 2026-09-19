@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import { createDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 
 import type { AgentSelectionInspectionPairV1 } from '@/ui/canvas/agent/agentSelectionInspectionPair';
 import {
@@ -22,7 +24,10 @@ import {
 } from './circleItNounCopy';
 import { useCircleItNounCandidate, type CircleItNounCandidateInputV1 } from './useCircleItNounCandidate';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null });
+});
 
 const SETTLED_READING: AgentSelectionInspectionPairV1 = Object.freeze({
   grid: Object.freeze({ width: 64, height: 64 }),
@@ -56,9 +61,12 @@ function harness(options: {
   );
   const actions = { requestLocalSelectionCandidatePreview } as unknown as CanvasActions;
 
-  function Register({ children }: { readonly children: ReactNode }) {
+  function Register({ children, currentActions }: {
+    readonly children: ReactNode;
+    readonly currentActions: CanvasActions | null;
+  }) {
     const registry = useCanvasActionsRegistry();
-    if (registry.actions !== actions) registry.setActions(actions);
+    if (registry.actions !== currentActions) registry.setActions(currentActions);
     return <>{children}</>;
   }
 
@@ -76,15 +84,19 @@ function harness(options: {
     );
   }
 
-  function view(props: CircleItNounCandidateInputV1) {
-    return render(
+  function tree(props: CircleItNounCandidateInputV1, currentActions: CanvasActions | null = actions) {
+    return (
       <CanvasActionsProvider>
-        <Register><Probe {...props} /></Register>
-      </CanvasActionsProvider>,
+        <Register currentActions={currentActions}><Probe {...props} /></Register>
+      </CanvasActionsProvider>
     );
   }
 
-  return { calls, requestLocalSelectionCandidatePreview, view };
+  function view(props: CircleItNounCandidateInputV1) {
+    return render(tree(props));
+  }
+
+  return { actions, calls, requestLocalSelectionCandidatePreview, tree, view };
 }
 
 const local: CircleItNounCandidateInputV1 = {
@@ -181,6 +193,63 @@ describe('useCircleItNounCandidate — the honest nouns', () => {
 });
 
 describe('useCircleItNounCandidate — abort and staleness', () => {
+  it('retains the ring request when only the canvas status wrapper changes', async () => {
+    const { actions, calls, tree, view } = harness();
+    const { rerender } = view(local);
+    await waitFor(() => expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes'));
+    const ring = calls[1]!;
+
+    rerender(tree(local, { ...actions }));
+
+    expect(ring.signal.aborted).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes');
+  });
+
+  it('withdraws the ring request when the canvas provider disappears', async () => {
+    const { calls, tree, view } = harness();
+    const { rerender } = view(local);
+    await waitFor(() => expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes'));
+    const ring = calls[1]!;
+
+    rerender(tree(local, null));
+
+    expect(ring.signal.aborted).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(screen.getByTestId('awaiting-ring').textContent).toBe('no');
+  });
+
+  it('withdraws the ring request when its command is replaced', async () => {
+    const { actions, calls, requestLocalSelectionCandidatePreview, tree, view } = harness();
+    const { rerender } = view(local);
+    await waitFor(() => expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes'));
+    const ring = calls[1]!;
+
+    rerender(tree(local, {
+      ...actions,
+      requestLocalSelectionCandidatePreview: (request) => requestLocalSelectionCandidatePreview(request),
+    }));
+
+    expect(ring.signal.aborted).toBe(true);
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls[3]!.signal.aborted).toBe(false);
+  });
+
+  it('withdraws the old request when the same-size document is replaced in place', async () => {
+    const document = createDocument({ width: 4, height: 3, name: 'Original' });
+    useEditorStore.setState({ document });
+    const { calls, view } = harness();
+    view(local);
+    await waitFor(() => expect(screen.getByTestId('awaiting-ring').textContent).toBe('yes'));
+    const ring = calls[1]!;
+
+    act(() => useEditorStore.setState({ document: { ...document, revision: document.revision + 1 } }));
+
+    expect(ring.signal.aborted).toBe(true);
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls[3]!.signal.aborted).toBe(false);
+  });
+
   it('aborts the in-flight request when the goal changes under it', async () => {
     const { calls, view } = harness();
     const { rerender } = view(local);

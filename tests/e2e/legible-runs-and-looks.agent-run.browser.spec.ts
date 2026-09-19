@@ -2096,7 +2096,7 @@ test('saves a completed local edit as a device-only Procedure Skill and reopens 
   // which takes focus, instead of a Procedure tab.
   const stepsHost = workspace.getByTestId('agent-run-steps-pause');
   await expect(stepsHost).toBeVisible();
-  await expect(stepsHost).toBeFocused();
+  await expect(stepsHost.getByRole('heading', { name: 'Steps', exact: true })).toBeFocused();
   await expect(
     workspace.getByRole('heading', { name: 'Reviewed Procedure V3' }),
   ).toBeVisible();

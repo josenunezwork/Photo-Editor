@@ -109,4 +109,24 @@ newly qualified. The first frozen gate passed verify/build, then root stopped it
 during the unit corpus after manual inspection caught an outer-editor scroll
 shift on Steps opening. The final focus target is the small Steps heading with
 nearest scrolling; browser checks also pin the unchanged outer scroll and header
-geometry across open/return. Final landing-gate receipt pending.
+geometry across open/return.
+
+The next gate passed verify/build, all 1518 unit files (19144 passed, 32 skipped),
+and 175 default browser cases, then failed five of 258 Agent Run cases. Three
+assertions retained old introduction/blocker/focus expectations; their behavior
+checks remain intact and pass against the current intake. Two region failures
+exposed a request-lifetime defect: derived canvas status republished a gateway
+wrapper, aborting the ring request and restoring the phone modal over its review.
+The hook now owns its request by the stable command and exact document object.
+Staged regions also bind their exact document at synchronous publication, so a
+same-size replacement cannot receive an old ring. Goal/source/selection changes,
+provider loss, dismissal and unmount still revoke the request.
+
+Evidence: the new wrapper-identity unit fails against the unfixed hook; 151
+focused unit tests pass after correction. Four provider-free browser cases pass
+for desktop acceptance, phone acceptance, phone dismissal and same-size document
+replacement. Removing only the exact document publication guard makes the new
+browser regression fail with an incorrectly published selection; the guard was
+restored automatically. The phone case now checks that peek and an operable
+canvas persist after pointer-up, before accepting exactly one History entry.
+Final landing-gate receipt pending.

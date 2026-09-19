@@ -10,11 +10,11 @@ import {
   AGENT_COMPLETED_STATUS_COPY,
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
-  AGENT_RUN_HEADER_SUMMARY_COPY,
   CHECKPOINT_STATUS_COPY,
   STATUS_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { AGENT_INTAKE_REVIEWED_INTRO_COPY } from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
 import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   askEntryButton,
@@ -812,7 +812,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
 
   await expect(narrowDrawer).toBeVisible();
   await expect(narrowDrawer).toContainText(
-    AGENT_RUN_HEADER_SUMMARY_COPY,
+    AGENT_INTAKE_REVIEWED_INTRO_COPY,
   );
   await expect(
     narrowDrawer.getByRole('button', { name: 'Close the Agent workspace' }),

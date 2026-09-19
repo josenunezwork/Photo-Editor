@@ -224,6 +224,35 @@ test('a settled noun offers the ring, pointer-up stages it, and one labelled pre
   browserErrors.assertClean();
 });
 
+test('a staged ring cannot publish into a same-size replacement document', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await openCircleItEditor(page);
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill('brighten the subject by 20');
+  await expect(workspace.getByTestId('agent-run-circle-it-noun')).toBeVisible();
+  await drawRing(page, mainCanvas(page));
+  const accept = candidateHost(page).getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
+  await expect(accept).toBeVisible();
+  const before = await editorFacts(page);
+
+  // Exercise the same-task race before React can withdraw the old review.
+  // Dimensions and ID stay equal; only the exact document binding changes.
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const current = useEditorStore.getState().document;
+    const button = document.querySelector<HTMLButtonElement>('[data-testid="circle-it-accept"]');
+    if (!current || !button) throw new Error('The staged ring is unavailable.');
+    useEditorStore.setState({ document: { ...current, revision: current.revision + 1 } });
+    button.click();
+  });
+
+  const after = await editorFacts(page);
+  expect(after.hasSelection).toBe(false);
+  expect(after.undo).toBe(before.undo);
+  expect(after.revision).toBe((before.revision ?? 0) + 1);
+  await expect(candidateHost(page)).toHaveCount(0);
+  browserErrors.assertClean();
+});
+
 test('face is refused rather than guessed, and asks the canvas for no region', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   const workspace = await openCircleItEditor(page);

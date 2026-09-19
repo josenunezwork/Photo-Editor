@@ -700,13 +700,8 @@ test('Autopilot reports unavailable providers without asking a follow-up questio
   await installAutopilotModel(page, [], { status: { ready: false } });
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
-  /*
-    OAS M6 (decision 18) — with no model configured this seat is the proven
-    keyless one, so "Don't stop" is Instant and the ONE blocker line names the
-    only thing in the way of that: a restore point with nowhere to be saved.
-    Nothing asks a follow-up question, and the seat is refused.
-  */
-  await expect(autopilotPanel(panel).getByRole('status')).toContainText(/restore point/u);
+  // The local route needs a document before it can require a restore point.
+  await expect(autopilotPanel(panel).getByRole('status')).toContainText(AUTOPILOT_COPY.localDocumentRequired);
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
   await expect(
     autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.configureModel, exact: true }),

@@ -75,6 +75,8 @@ import {
   AUTOPILOT_OUTPUT_DESCRIPTION_ID,
 } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
+  AGENT_INTAKE_LOCAL_INTRO_COPY,
+  AGENT_INTAKE_REVIEWED_INTRO_COPY,
   AGENT_INTAKE_STEPS_COPY,
   AGENT_INTAKE_STEPS_REVIEW_COPY,
 } from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
@@ -474,8 +476,8 @@ export function AgentRunIntakeRegion({
       region="intake"
       summary={
         activeRunSource === 'local-planner'
-          ? 'Say what you want. Planning stays on this device; the pace says how much you review.'
-          : 'Say what you want. Nothing runs and nothing is shared until you approve it.'
+          ? AGENT_INTAKE_LOCAL_INTRO_COPY
+          : AGENT_INTAKE_REVIEWED_INTRO_COPY
       }
     >
       {starterRoute === 'candidate-comparison' ? (

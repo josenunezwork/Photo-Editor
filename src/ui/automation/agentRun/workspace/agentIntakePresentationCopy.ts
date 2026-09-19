@@ -2,6 +2,10 @@ import type { AgentIntakePaceV1 } from '@/ui/automation/agentRun/autopilot/agent
 
 /** Presentation copy for the one Agent Run intake. It does not describe authority. */
 export const AGENT_INTAKE_PACE_LEGEND_COPY = 'Pace';
+export const AGENT_INTAKE_LOCAL_INTRO_COPY =
+  'Say what you want. Planning stays on this device; the pace says how much you review.';
+export const AGENT_INTAKE_REVIEWED_INTRO_COPY =
+  'Say what you want. Nothing runs and nothing is shared until you approve it.';
 
 export const AGENT_INTAKE_PACE_CHOICES_V1: readonly Readonly<{
   pace: AgentIntakePaceV1;

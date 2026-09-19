@@ -1969,6 +1969,9 @@ test('the armed ring gets a phone seat, and only the labelled press publishes th
   const staged = await circleItFacts(page);
   expect(staged.undo, 'pointer-up added a History entry').toBe(before.undo);
   expect(staged.hasSelection, 'pointer-up published a selection').toBe(false);
+  await expect(peekSheet).toHaveCount(1);
+  await expect(modalSheet).toHaveCount(0);
+  expect(await canvas.evaluate((element) => element.closest('[inert]') !== null)).toBe(false);
 
   const accept = host.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL });
   await expect(accept).toBeVisible();
