@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 
@@ -301,6 +301,10 @@ export function useFocusHandoffs<Name extends string>(
   options?: FocusHandoffOptions,
 ): FocusHandoffs<Name> {
   const nodesRef = useRef(new Map<Name, FocusHandoffTarget>());
+  const mountedRef = useRef(true);
+  useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
   const bindersRef = useRef(
     new Map<Name, (node: FocusHandoffTarget | null) => void>(),
   );
@@ -342,6 +346,7 @@ export function useFocusHandoffs<Name extends string>(
   const afterFrame = useCallback(
     (input: FocusHandoffInput<Name> | (() => FocusHandoffInput<Name>)) => {
       scheduleRef.current(() => {
+        if (!mountedRef.current) return;
         resolve(typeof input === 'function' ? input() : input);
       });
     },

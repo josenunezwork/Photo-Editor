@@ -239,6 +239,8 @@ export type AgentRunFocusTarget =
   // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
   // "Show What It Can Do" redirect can hand focus to the capability list.
   | 'startersSummary'
+  // The pre-run Steps opener receives focus when its in-place workspace closes.
+  | 'stepsIntakeButton'
   // OAS M4c (ruling 5c): the intake's Steps host, where the trust dial's
   // procedure setup and the skill-library handoff now land.
   | 'stepsHost'
@@ -314,4 +316,3 @@ export interface PendingPlanReview {
   /** CR2b — the staged canvas frame, or null; built by agentPlanCanvasStagingV1. */
   readonly canvas: PendingPlanCanvasStagingV1 | null;
 }
-

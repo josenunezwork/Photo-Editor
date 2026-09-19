@@ -391,4 +391,22 @@ describe('useFocusHandoffs', () => {
     expect(raf).toHaveBeenCalledTimes(1);
     raf.mockRestore();
   });
+
+  it('does not run a scheduled handoff after its workspace unmounts', () => {
+    const frames: (() => void)[] = [];
+    const handles: { current: ReturnType<typeof useFocusHandoffs<Name>> | null } =
+      { current: null };
+    const view = render(
+      <Harness
+        onReady={(focus) => {
+          handles.current = focus;
+        }}
+        schedule={(callback) => frames.push(callback)}
+      />,
+    );
+    handles.current?.afterFrame('primary');
+    view.unmount();
+    frames.forEach((frame) => frame());
+    expect(document.activeElement).toBe(document.body);
+  });
 });

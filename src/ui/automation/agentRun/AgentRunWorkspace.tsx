@@ -494,6 +494,10 @@ import {
   type PendingPlanCanvasStagingV1,
 } from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
+import {
+  PendingDecisionNotice,
+  usePendingDecisionNotice,
+} from '@/ui/automation/agentRun/workspace/PendingDecisionNotice';
 import { observedEffectStatesForPolicy } from '@/ui/automation/agentRun/workspace/observedEffectStates';
 import {
   OUTCOME_TOOL_MAP,
@@ -1758,6 +1762,26 @@ export function AgentRunWorkspace({
   const consentGenerationRef = useRef<number | null>(null);
   const consentProfileRef = useRef<AgentAuthorityProfileId | null>(null);
   const focus = useFocusHandoffs<AgentRunFocusTarget>();
+  const currentReviewFocus = pendingProposalReview
+    ? {
+        key: pendingProposalReview,
+        request: {
+          preventScroll: true,
+          target: ['proposalDetailsHeading', 'decisionHeading'] as const,
+        },
+      }
+    : pendingPlanReview
+      ? {
+          key: pendingPlanReview.resolve,
+          request: {
+            preventScroll: true,
+            scrollIntoView: { block: 'start' as const },
+            target: 'planReviewHeading' as const,
+          },
+        }
+      : null;
+  const reviewWaiting = usePendingDecisionNotice(focus, currentReviewFocus);
+  const observeReviewHandoff = reviewWaiting.observe;
   const capabilityHandoffFocusRef = useRef<
     'candidate' | 'goal' | 'procedure' | 'external' | null
   >(null);
@@ -2090,12 +2114,17 @@ export function AgentRunWorkspace({
   }, []);
 
   useEffect(() => {
-    if (pendingProposalReview)
-      focus.now({
+    if (pendingProposalReview) {
+      const request = {
         preventScroll: true,
-        target: ['proposalDetailsHeading', 'decisionHeading'],
-      });
-  }, [focus, pendingProposalReview]);
+        target: ['proposalDetailsHeading', 'decisionHeading'] as const,
+      };
+      observeReviewHandoff(
+        { key: pendingProposalReview, request },
+        focus.resolve(request),
+      );
+    }
+  }, [focus, observeReviewHandoff, pendingProposalReview]);
 
   // IMP18 lane C — the plan card is a decision surface, so hand focus to its
   // heading when a new review mounts, exactly like the proposal review card
@@ -2103,13 +2132,18 @@ export function AgentRunWorkspace({
   // standing-preview consent must not steal focus back from its checkbox.
   const pendingPlanReviewResolver = pendingPlanReview?.resolve ?? null;
   useEffect(() => {
-    if (pendingPlanReviewResolver)
-      focus.now({
+    if (pendingPlanReviewResolver) {
+      const request = {
         preventScroll: true,
         scrollIntoView: { block: 'start' },
         target: 'planReviewHeading',
-      });
-  }, [focus, pendingPlanReviewResolver]);
+      } as const;
+      observeReviewHandoff(
+        { key: pendingPlanReviewResolver, request },
+        focus.resolve(request),
+      );
+    }
+  }, [focus, observeReviewHandoff, pendingPlanReviewResolver]);
 
   const acquireProcedureExecutionLease =
     useCallback((): ReviewedProcedureExecutionLease | null => {
@@ -13155,6 +13189,10 @@ export function AgentRunWorkspace({
         localAiCompanionEnabled={localAiCompanionEnabled}
         presentation={presentation}
         providerTransportKind={providerTransportKind}
+      />
+      <PendingDecisionNotice
+        onGoToReview={reviewWaiting.goToReview}
+        waiting={reviewWaiting.waiting}
       />
       {/*
         OAS M4 (ADR 0088, root's decision 7) — the steps surface, on the ONE
