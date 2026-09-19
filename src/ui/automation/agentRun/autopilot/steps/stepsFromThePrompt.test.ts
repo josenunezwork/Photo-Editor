@@ -87,7 +87,7 @@ describe('steps are opened from the prompt (ruling 5c)', () => {
       /route === 'procedure-skill-library'\) \{\s+openSteps\(\);/u,
     );
     expect(overlays).toContain("target: 'stepsHost'");
-    // The host can take that focus: it binds the ref and is focusable.
+    // The stable Steps heading takes focus through the host's shared ref.
     const host = codeOnly(`${AGENT_RUN}/autopilot/steps/StepsPauseWorkspace.tsx`);
     expect(host).toContain('ref={hostRef}');
     expect(host).toContain('tabIndex={-1}');

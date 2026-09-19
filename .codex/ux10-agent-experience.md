@@ -105,4 +105,8 @@ Root browser review confirmed the Ask route is initially reachable at desktop
 and 390 × 720. The 390 × 420 layout uses the existing scroll body; it does not
 claim every control fits on one screen. Manual checks preserve existing recovery
 checkpoints. Native VoiceOver, physical touch and live model quality are not
-newly qualified. Final landing-gate receipt pending.
+newly qualified. The first frozen gate passed verify/build, then root stopped it
+during the unit corpus after manual inspection caught an outer-editor scroll
+shift on Steps opening. The final focus target is the small Steps heading with
+nearest scrolling; browser checks also pin the unchanged outer scroll and header
+geometry across open/return. Final landing-gate receipt pending.

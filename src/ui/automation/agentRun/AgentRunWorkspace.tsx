@@ -9892,7 +9892,7 @@ export function AgentRunWorkspace({
    */
   const openStepsFromIntake = useCallback(() => {
     setStepsIntakeOpen(true);
-    focus.afterFrame({ preventScroll: true, scrollIntoView: { block: 'start' }, target: 'stepsHost', whileTyping: 'steal' });
+    focus.afterFrame({ preventScroll: true, target: 'stepsHost', whileTyping: 'steal' });
   }, [focus]);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {
@@ -13224,7 +13224,7 @@ export function AgentRunWorkspace({
             hostRef={focus.bind('stepsHost')}
             onCloseIntake={() => {
               setStepsIntakeOpen(false);
-              focus.afterFrame({ target: ['stepsIntakeButton', 'goalInput'] });
+              focus.afterFrame({ preventScroll: true, target: ['stepsIntakeButton', 'goalInput'] });
             }}
             onAdmissionChange={(admitted) => {
               stepsAdmittedRef.current = admitted;

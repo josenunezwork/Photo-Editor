@@ -48,11 +48,11 @@ export interface StepsPauseWorkspaceProps {
     proof: AgentProcedureTerminalOutcomeProofV3,
   ) => void;
   /**
-   * OAS M4c (ruling 5c) — the host's own element, so a route that used to
-   * select the Procedure tab (the trust dial's setup, a settled run's saved
-   * skill, the capability browser's skill-library handoff) can hand focus here.
+   * The small heading is the shared focus target for intake and saved-skill
+   * navigation. Scrolling a full-height procedure section can move ancestors
+   * outside the workspace; its heading keeps the handoff locally visible.
    */
-  readonly hostRef?: Ref<HTMLElement>;
+  readonly hostRef?: Ref<HTMLHeadingElement>;
   /** Beside the prompt before a run, in place inside a paused one. */
   readonly phase: 'intake' | 'paused';
 }
@@ -79,13 +79,13 @@ export function StepsPauseWorkspace({
       className="grid gap-3 rounded border border-border bg-panel p-3"
       data-testid="agent-run-steps-pause"
       id="agent-run-steps-pause"
-      ref={hostRef}
-      tabIndex={-1}
     >
       <div className="flex items-center justify-between gap-3">
         <h3
-        className="text-[13px] font-medium text-primary"
+        className="text-[13px] font-medium text-primary outline-none"
         id="agent-run-steps-pause-heading"
+        ref={hostRef}
+        tabIndex={-1}
       >
         Steps
         </h3>
