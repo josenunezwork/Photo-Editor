@@ -42,6 +42,7 @@ import {
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
   savedPaletteEmptyState,
+  savedPaletteReceiptMessage,
 } from '@/lib/shell/savedColors';
 import {
   colorChannelInputMeta,
@@ -82,13 +83,6 @@ import { gridText } from '@/lib/shell/copyFormat';
 type RgbChannel = 'r' | 'g' | 'b';
 type HsvChannel = 'h' | 's' | 'v';
 type ColorTarget = 'foreground' | 'background';
-
-function savedPaletteReceiptMessage(receipt: { added: readonly string[]; evicted: readonly string[]; retained: readonly string[] }): string {
-  const retained = receipt.retained.length.toString() + ' retained ' + (receipt.retained.length === 1 ? 'color' : 'colors');
-  return receipt.evicted.length
-    ? 'Saved ' + receipt.added.length.toString() + ' colors; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + retained
-    : 'Saved ' + receipt.added.length.toString() + ' colors; ' + retained;
-}
 
 function clampedInteger(value: string, min: number, max: number): number {
   const parsed = Number(value);
@@ -1038,7 +1032,7 @@ function ColorSpectrumControl({
   onCommit: (target: ColorTarget, color: string) => void;
   target: ColorTarget;
 }) {
-  const drag = useRef<{ pointerId: number; startColor: string; target: ColorTarget } | null>(null);
+  const drag = useRef<{ current: HsvColor; pointerId: number; startColor: string; target: ColorTarget } | null>(null);
   const hueColor = rgbaToHex(hsvToRgb(hsv.h, 1, 1));
   const activeColor = rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v));
   const saturationValuePoint = saturationValueToUnit(hsv.s, hsv.v);
@@ -1056,18 +1050,24 @@ function ColorSpectrumControl({
       unitFromOffset(event.clientY - rect.top, rect.height),
     );
 
-    onChange(drag.current?.target ?? target, { ...hsv, s: next.s, v: next.v });
+    const current = drag.current?.current ?? hsv;
+    const nextHsv = { ...current, s: next.s, v: next.v };
+    if (drag.current) drag.current.current = nextHsv;
+    onChange(drag.current?.target ?? target, nextHsv);
   };
 
   const updateHueFromPointer = (event: PointerEvent<HTMLButtonElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    onChange(drag.current?.target ?? target, { ...hsv, h: hueFromUnit(unitFromOffset(event.clientX - rect.left, rect.width)) });
+    const current = drag.current?.current ?? hsv;
+    const nextHsv = { ...current, h: hueFromUnit(unitFromOffset(event.clientX - rect.left, rect.width)) };
+    if (drag.current) drag.current.current = nextHsv;
+    onChange(drag.current?.target ?? target, nextHsv);
   };
 
   const beginSaturationValueDrag = (event: PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     if (drag.current) return;
-    drag.current = { pointerId: event.pointerId, startColor: activeColor, target };
+    drag.current = { current: { ...hsv }, pointerId: event.pointerId, startColor: activeColor, target };
     event.currentTarget.setPointerCapture(event.pointerId);
     updateSaturationValueFromPointer(event);
   };
@@ -1075,7 +1075,7 @@ function ColorSpectrumControl({
   const beginHueDrag = (event: PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     if (drag.current) return;
-    drag.current = { pointerId: event.pointerId, startColor: activeColor, target };
+    drag.current = { current: { ...hsv }, pointerId: event.pointerId, startColor: activeColor, target };
     event.currentTarget.setPointerCapture(event.pointerId);
     updateHueFromPointer(event);
   };
@@ -1087,7 +1087,7 @@ function ColorSpectrumControl({
     const transaction = drag.current;
     if (!transaction || transaction.pointerId !== event.pointerId) return;
     drag.current = null;
-    onCommit(transaction.target, activeColor);
+    onCommit(transaction.target, rgbaToHex(hsvToRgb(transaction.current.h, transaction.current.s, transaction.current.v)));
   };
 
   const cancelDrag = (event: PointerEvent<HTMLButtonElement>) => {

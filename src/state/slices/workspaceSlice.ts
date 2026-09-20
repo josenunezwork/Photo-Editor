@@ -203,7 +203,11 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     undoSavedPaletteChange: () => {
       const previous = ports.get().savedPaletteUndo;
       if (!previous) return false;
-      persistSavedColors(previous);
+      try {
+        persistSavedColors(previous);
+      } catch {
+        // The in-memory palette remains reversible when durable storage rejects this write.
+      }
       set({ savedColors: previous, savedPaletteUndo: null });
       return true;
     },
