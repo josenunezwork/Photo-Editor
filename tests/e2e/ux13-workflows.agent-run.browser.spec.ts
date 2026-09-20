@@ -75,13 +75,13 @@ test('UX13 Steps keeps legacy V1 reviewable but only V3 re-enables the checked-l
     'data-agent-procedure-version',
     'agent-procedure-v3',
   );
+  await workspace
+    .getByRole('button', { name: STEPS_PAUSE_COPY.backToRequest })
+    .click();
   await expect(workspace.locator('[data-agent-intake-affordance="steps"]')).toHaveAttribute(
     'data-agent-intake-steps',
     'true',
   );
-  await workspace
-    .getByRole('button', { name: STEPS_PAUSE_COPY.backToRequest })
-    .click();
   await expect(primaryAgentAction(workspace)).toBeEnabled();
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
