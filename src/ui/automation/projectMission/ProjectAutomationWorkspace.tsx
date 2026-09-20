@@ -719,8 +719,7 @@ export function ProjectAutomationWorkspace({
         void startApproveAiTreatment(artifact, canary, context, projectMissionScope)
           .then(resolve, reject);
       };
-      discardCancel.current = () =>
-        reject(new Error('Approval was kept local.'));
+      discardCancel.current = resolve;
       setDiscardLocalCleanupOpen(true);
     });
   };
