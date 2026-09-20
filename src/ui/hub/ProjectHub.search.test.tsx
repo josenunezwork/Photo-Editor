@@ -61,6 +61,7 @@ function typeQuery(value: string): HTMLElement {
 let scrollIntoView: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  vi.stubGlobal('CSS', { escape: (value: string) => value });
   scrollIntoView = vi.fn();
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
@@ -71,7 +72,10 @@ beforeEach(() => {
   useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('hub search keyboard recovery', () => {
   it.each(['{Enter}', ' '])('clears through native %s activation and returns focus to the field', async (key) => {
@@ -153,6 +157,42 @@ describe('hub search result total', () => {
     expect(screen.getAllByRole('option')).toHaveLength(20);
     expect(screen.getAllByRole('option').every((row) => row.textContent?.includes('Sunset document'))).toBe(true);
     expect(document.querySelector('[data-hub-search-overflow]')?.textContent).toContain('top 20 of 25');
+  });
+
+  it('resets the roving result before Enter after switching to a shorter kind', async () => {
+    const projects = [
+      ...sunsets(4),
+      {
+        ...sunsets(1)[0]!,
+        id: 'document-project',
+        documents: [{ id: 'document-ref', title: 'Sunset document', width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-document' }, addedAt: 0 }],
+      },
+    ];
+    renderHub(projects);
+    const search = typeQuery('sunset');
+
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    await userEvent.setup().click(screen.getByRole('button', { name: /Documents 1/ }));
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(useLibraryStore.getState().hubProjectId).toBe('document-project');
+  });
+
+  it('keeps the All count equal to the full pre-filter kind total', () => {
+    const projects = [
+      ...sunsets(2),
+      {
+        ...sunsets(1)[0]!,
+        id: 'document-project',
+        documents: [{ id: 'document-ref', title: 'Sunset document', width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-document' }, addedAt: 0 }],
+      },
+    ];
+    renderHub(projects);
+    typeQuery('sunset');
+
+    expect(screen.getByRole('button', { name: /All 4/ })).toBeTruthy();
   });
 });
 

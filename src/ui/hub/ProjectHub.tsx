@@ -189,13 +189,14 @@ export function ProjectHub(props: ProjectHubProps) {
     ] as const;
   }, [projects, props.recentPreview, query, searchKind]);
   const orderedResults = [...projectResults, ...documentResults, ...recentResults];
+  const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent;
   const searchActive = !!trimmedQuery;
 
   // Clamp/reset the roving selection whenever the result set changes so the
   // highlight never points past the list (or lingers on a stale row).
   useEffect(() => {
     setActiveIndex(0);
-  }, [trimmedQuery]);
+  }, [trimmedQuery, searchKind]);
 
   useEffect(() => {
     setSearchKind('all');
@@ -251,8 +252,11 @@ export function ProjectHub(props: ProjectHubProps) {
     // detail so every search activation announces the destination consistently.
     let remainingFrames = 2;
     const focusResultTitle = () => {
+      const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(result.projectId)
+        : result.projectId.replace(/["\\]/g, '\\$&');
       const title = document.querySelector<HTMLInputElement>(
-        `[data-project-detail="${CSS.escape(result.projectId)}"] [data-project-detail-title]`,
+        `[data-project-detail="${escapedProjectId}"] [data-project-detail-title]`,
       );
       if (title) {
         title.focus({ preventScroll: true });
@@ -600,7 +604,7 @@ export function ProjectHub(props: ProjectHubProps) {
               <div className="absolute right-0 top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-panel-raised text-primary shadow-xl shadow-black/40">
                 <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex gap-1 border-b border-border px-2 py-1.5" role="group">
                   {([
-                    ['all', PROJECT_HUB_SEARCH_COPY.kindAll, matchTotal],
+                    ['all', PROJECT_HUB_SEARCH_COPY.kindAll, allMatchTotal],
                     ['project', PROJECT_HUB_SEARCH_COPY.kindProject, kindTotals.project],
                     ['document', PROJECT_HUB_SEARCH_COPY.kindDocument, kindTotals.document],
                     ['recent', PROJECT_HUB_SEARCH_COPY.kindRecent, kindTotals.recent],
@@ -613,7 +617,10 @@ export function ProjectHub(props: ProjectHubProps) {
                       )}
                       data-hub-search-kind={kind}
                       key={kind}
-                      onClick={() => setSearchKind(kind)}
+                      onClick={() => {
+                        setSearchKind(kind);
+                        setActiveIndex(0);
+                      }}
                       type="button"
                     >
                       {label} <span className="numeric text-muted">{total}</span>

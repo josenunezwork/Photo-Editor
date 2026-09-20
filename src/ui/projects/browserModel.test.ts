@@ -85,6 +85,29 @@ describe('sortProjects', () => {
     expect(projectLocalStorageBytes(legacy)).toBeNull();
   });
 
+  it('includes retained version tiles while treating handle and placeholder heads as known zero bytes', () => {
+    const retained = makeProject({
+      id: 'retained',
+      documents: [makeDoc({
+        storageBytes: 100 * 1024 * 1024,
+        versions: Array.from({ length: 5 }, (_, index) => ({
+          id: `v${index}`,
+          tileDocumentId: `tile-v${index}`,
+          savedAt: index,
+          estimatedBytes: 100 * 1024 * 1024,
+          revisionAtSave: index,
+        })),
+      })],
+    });
+    const handle = makeProject({ id: 'handle', documents: [makeDoc({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } })] });
+    const placeholder = makeProject({ id: 'placeholder', documents: [makeDoc({ source: { kind: 'placeholder', reason: 'remote-pending' } })] });
+
+    expect(projectLocalStorageBytes(retained)).toBeGreaterThan(600 * 1024 * 1024 - 1);
+    expect(projectLocalStorageBytes(handle)).not.toBeNull();
+    expect(projectLocalStorageBytes(placeholder)).not.toBeNull();
+    expect(sortProjects([handle, retained, placeholder], 'size')[0]?.id).toBe('retained');
+  });
+
   it('does not mutate its input', () => {
     const input = [makeProject({ id: 'a', updatedAt: 1 }), makeProject({ id: 'b', updatedAt: 2 })];
     const before = input.map((project) => project.id);

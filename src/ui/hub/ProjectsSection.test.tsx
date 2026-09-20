@@ -27,6 +27,21 @@ vi.mock('@/ui/projects/SyncControls', () => ({
   ProjectCardSyncBadge: () => null,
 }));
 
+vi.mock('@/ui/projects/ProjectDetail', () => ({
+  ProjectDetail: ({ onBack, onDeleted, project }: { onBack: () => void; onDeleted?: (result: { deletedProjectId: string }) => void; project: LibraryProject }) => (
+    <button
+      onClick={() => {
+        useLibraryStore.setState((state) => ({ projects: state.projects.filter((candidate) => candidate.id !== project.id) }));
+        onDeleted?.({ deletedProjectId: project.id });
+        onBack();
+      }}
+      type="button"
+    >
+      Delete {project.name}
+    </button>
+  ),
+}));
+
 vi.mock('@/lib/library/storageUsage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/library/storageUsage')>();
   return {
@@ -250,5 +265,20 @@ describe('the Projects toolbar count', () => {
       );
     });
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
+  });
+
+  it('keeps deletion focus through color-filter reconciliation when the deleted card was the final Red project', async () => {
+    seed([
+      project({ id: 'red', name: 'Red project', colorTag: 'red' }),
+      project({ id: 'blue', name: 'Blue project', colorTag: 'blue' }),
+    ]);
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter by red' }));
+    await userEvent.click(document.querySelector<HTMLButtonElement>('[data-project-card="red"]')!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Red project' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.querySelector('[data-project-create="true"]'));
+    });
   });
 });

@@ -364,17 +364,18 @@ export function ProjectsSection() {
       return;
     }
 
-    const projectId = returnFocusProjectIdRef.current;
-    const focusEmptyAction = returnFocusEmptyActionRef.current;
-    if (!projectId && !focusEmptyAction) return;
-    returnFocusProjectIdRef.current = null;
-    returnFocusEmptyActionRef.current = false;
+    if (!returnFocusProjectIdRef.current && !returnFocusEmptyActionRef.current) return;
     const frame = window.requestAnimationFrame(() => {
+      const projectId = returnFocusProjectIdRef.current;
       const target = projectId
         ? Array.from(window.document.querySelectorAll<HTMLButtonElement>('[data-project-card]'))
           .find((element) => element.dataset.projectCard === projectId)
         : window.document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
       target?.focus();
+      if (target === window.document.activeElement) {
+        returnFocusProjectIdRef.current = null;
+        returnFocusEmptyActionRef.current = false;
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [hubProjectId, projects, remoteProjects, visibleProjects]);

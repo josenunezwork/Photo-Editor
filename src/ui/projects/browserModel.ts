@@ -131,19 +131,29 @@ export function sortProjects(
 }
 
 /**
- * The project footprint stored on this device, or `null` for a legacy record
- * whose snapshot estimate was never recorded. Metadata is included only when
- * every document has a finite snapshot size, so a precise-looking partial value
- * never outranks a complete project.
+ * The project footprint stored on this device, or `null` for a legacy snapshot
+ * whose head estimate was never recorded. Handle and placeholder refs have no
+ * local tile head, so their known contribution is zero; retained versions are
+ * separate tile copies and always contribute their recorded estimates. Metadata
+ * is included only for a complete measurement, so a precise-looking partial
+ * value never outranks a complete project.
  */
 export function projectLocalStorageBytes(project: LibraryProject): number | null {
   let snapshotBytes = 0;
   for (const document of project.documents) {
-    const bytes = document.storageBytes;
-    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
-      return null;
+    if (document.source.kind === 'snapshot') {
+      const bytes = document.storageBytes;
+      if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
+        return null;
+      }
+      snapshotBytes += bytes;
     }
-    snapshotBytes += bytes;
+    for (const version of document.versions ?? []) {
+      if (!Number.isFinite(version.estimatedBytes) || version.estimatedBytes < 0) {
+        return null;
+      }
+      snapshotBytes += version.estimatedBytes;
+    }
   }
   return snapshotBytes + projectMetadataBytes(project);
 }
