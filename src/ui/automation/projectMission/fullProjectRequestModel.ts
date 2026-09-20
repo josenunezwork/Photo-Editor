@@ -303,6 +303,8 @@ export interface FullProjectRequestWorkspaceProps {
   onBack: () => void;
   /** UI-only dismissal guard for an already-sent planning request. */
   onPlanningChange?: (planning: boolean) => void;
+  /** Reports bounded local draft or review work so the owning dialog can resolve it before close. */
+  onLocalWorkChange?: (hasLocalWork: boolean) => void;
   /** Retained parents disable automatic companion polling while this surface is hidden. */
   active?: boolean;
   /** Opens a separate, fresh AI Treatment review with exact local handoff bytes. */

@@ -30,18 +30,22 @@ export interface AdaptiveBatchWorkspaceProps {
   /** No runtime means static/unsupported builds fail closed with an explanation. */
   readonly runtime?: AutomationRuntime;
   readonly onApprove: (submission: ProjectAutomationSubmission) => Promise<void>;
+  /** Reserves the parent close fence before WebCrypto seals the one-use canary. */
+  readonly onApprovalStart?: () => boolean;
+  readonly onApprovalCancelled?: () => void;
   readonly onBusyChange?: (busy: boolean) => void;
 }
 
 /** Reader-first Project L entry point. Its only operation is bounded active
  * layer opacity; it neither requests a provider nor writes to Library. */
-export function AdaptiveBatchWorkspace({ project, plan, runtime, onApprove, onBusyChange }: AdaptiveBatchWorkspaceProps) {
+export function AdaptiveBatchWorkspace({ project, plan, runtime, onApprove, onApprovalStart, onApprovalCancelled, onBusyChange }: AdaptiveBatchWorkspaceProps) {
   const [stage, setStage] = useState<Stage>('scope');
   const eligibleDocuments = (plan?.documentRefIds ?? []).map((id) => project.documents.find((document) => document.id === id)).filter((document): document is NonNullable<typeof document> => Boolean(document));
   const [targetIds, setTargetIds] = useState<readonly string[]>(() => eligibleDocuments.slice(0, 1000).map((document) => document.id));
   const [selectedId, setSelectedId] = useState(() => targetIds[0] ?? '');
   const [result, setResult] = useState<AdaptiveCanaryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [approving, setApproving] = useState(false);
   const inspectRef = useRef<HTMLButtonElement>(null);
   const runRef = useRef<HTMLButtonElement>(null);
   const approveRef = useRef<HTMLButtonElement>(null);
@@ -76,9 +80,12 @@ export function AdaptiveBatchWorkspace({ project, plan, runtime, onApprove, onBu
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Disposable test failed.'); setStage('proposal'); }
   };
   const approve = async () => {
-    if (!adaptivePlan || !result || !envelope) return;
-    try { await onApprove(await projectAutomationAdaptiveSubmission(adaptivePlan, projectAutomationInvocationId(), result, scopedProject, envelope)); }
+    if (!adaptivePlan || !result || !envelope || approving || onApprovalStart?.() === false) return;
+    setApproving(true);
+    let submitted = false;
+    try { await onApprove(await projectAutomationAdaptiveSubmission(adaptivePlan, projectAutomationInvocationId(), result, scopedProject, envelope)); submitted = true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Adaptive Batch Treatment could not be queued.'); }
+    finally { setApproving(false); if (!submitted) onApprovalCancelled?.(); }
   };
   const targetLimit = envelope?.maxTargets ?? Math.min(targetIds.length, 1000);
   return <section className="mt-6 rounded border border-accent-muted bg-accent-surface p-4" aria-labelledby="adaptive-batch-title">
@@ -89,19 +96,19 @@ export function AdaptiveBatchWorkspace({ project, plan, runtime, onApprove, onBu
         and the target rows were min-h-6; each one gates a batch that mutates
         every selected photo, and a 24px checkbox in a scroller is the target a
         tremor misses long before a 40px button is. */}
-    {stage === 'scope' ? <div className="mt-4"><button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover" onClick={() => setStage('configure')} type="button">Configure Local Envelope</button></div> : null}
+    {stage === 'scope' ? <div className="mt-4"><button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover" disabled={approving} onClick={() => setStage('configure')} type="button">Configure Local Envelope</button></div> : null}
     {stage !== 'scope' ? <div className="mt-4 space-y-3">{eligibleDocuments.length > 1 ? <fieldset className="rounded border border-border p-3"><legend className="px-1 text-[12px] text-secondary">Bounded target subset ({targetIds.length}/1,000)</legend><p className="mb-2 text-[11px] text-muted" id="adaptive-target-required">Keep at least one target selected.</p><div className="max-h-40 space-y-1 overflow-y-auto">{eligibleDocuments.map((document) => <label className="flex min-h-11 items-center gap-2 py-1 text-[12px]" key={document.id}>{/* The constraint binds on exactly one row — the last remaining checked
               target, which is the row the `disabled` guard already names. The
               condition used to be its complement: announced on every checked row,
-              where it does not yet apply, and suppressed on unchecked ones. */}<input aria-describedby={targetIds.length === 1 && targetIds.includes(document.id) ? 'adaptive-target-required' : undefined} checked={targetIds.includes(document.id)} disabled={targetIds.length === 1 && targetIds.includes(document.id)} onChange={(event) => { const next = adaptiveOrderedTargetSubset(eligibleDocuments.map((candidate) => candidate.id), targetIds, document.id, event.target.checked); setTargetIds(next); setSelectedId(next[0] ?? ''); invalid(); setStage('configure'); }} type="checkbox" />{document.title}</label>)}</div></fieldset> : null}<label className="block text-[12px] text-secondary" htmlFor="adaptive-canary-source">Disposable canary source<select className="mt-1 min-h-11 w-full rounded border border-border bg-input px-2 text-primary" id="adaptive-canary-source" onChange={(event) => { setSelectedId(event.target.value); invalid(); setStage('configure'); }} value={selectedId}>{selectedTargets.map((document) => <option key={document.id} value={document.id}>{document.title}</option>)}</select></label>
-      {stage === 'configure' ? <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white disabled:opacity-45" disabled={!runtime || !selected || !envelope} onClick={() => void inspect()} ref={inspectRef} type="button">Inspect Test Photo Locally</button> : null}
+              where it does not yet apply, and suppressed on unchecked ones. */}<input aria-describedby={targetIds.length === 1 && targetIds.includes(document.id) ? 'adaptive-target-required' : undefined} checked={targetIds.includes(document.id)} disabled={approving || (targetIds.length === 1 && targetIds.includes(document.id))} onChange={(event) => { const next = adaptiveOrderedTargetSubset(eligibleDocuments.map((candidate) => candidate.id), targetIds, document.id, event.target.checked); setTargetIds(next); setSelectedId(next[0] ?? ''); invalid(); setStage('configure'); }} type="checkbox" />{document.title}</label>)}</div></fieldset> : null}<label className="block text-[12px] text-secondary" htmlFor="adaptive-canary-source">Disposable canary source<select className="mt-1 min-h-11 w-full rounded border border-border bg-input px-2 text-primary" disabled={approving} id="adaptive-canary-source" onChange={(event) => { setSelectedId(event.target.value); invalid(); setStage('configure'); }} value={selectedId}>{selectedTargets.map((document) => <option key={document.id} value={document.id}>{document.title}</option>)}</select></label>
+      {stage === 'configure' ? <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white disabled:opacity-45" disabled={approving || !runtime || !selected || !envelope} onClick={() => void inspect()} ref={inspectRef} type="button">Inspect Test Photo Locally</button> : null}
       {stage === 'inspecting' ? <p className="text-[12px] text-secondary">Inspecting the disposable local photo…</p> : null}
-      {stage === 'proposal' && result ? <div className="rounded border border-border bg-input p-3 text-[12px]"><p>Measured opacity: {result.before['opacity-basis-points']} basis points. Proposed opacity: {result.decision.operations[0]?.params.opacityBps ?? 'unavailable'} basis points.</p><p className="mt-1 text-muted">This test is transient: it has no export and restores the source tab.</p><button className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-white" onClick={() => void run()} ref={runRef} type="button">Run Disposable Test</button></div> : null}
+      {stage === 'proposal' && result ? <div className="rounded border border-border bg-input p-3 text-[12px]"><p>Measured opacity: {result.before['opacity-basis-points']} basis points. Proposed opacity: {result.decision.operations[0]?.params.opacityBps ?? 'unavailable'} basis points.</p><p className="mt-1 text-muted">This test is transient: it has no export and restores the source tab.</p><button className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-white" disabled={approving} onClick={() => void run()} ref={runRef} type="button">Run Disposable Test</button></div> : null}
       {stage === 'canary-running' ? <p className="text-[12px] text-secondary">Running the isolated local canary…</p> : null}
-      {stage === 'review' && result ? <div className="rounded border border-success-border bg-success-surface p-3 text-[12px]"><p className="font-medium">Exact Local Canary Review</p><p className="mt-1">Before: {result.before['opacity-basis-points']} · After: {result.after['opacity-basis-points']} basis points. Native revision and reviewed postcondition passed.</p><div className="mt-3 grid grid-cols-2 gap-2"><figure><img alt="Local canary before preview" className="w-full rounded border border-border" src={result.beforePreviewDataUrl} /><figcaption className="mt-1 text-[11px] text-muted">Before · local memory only</figcaption></figure><figure><img alt="Local canary after preview" className="w-full rounded border border-border" src={result.afterPreviewDataUrl} /><figcaption className="mt-1 text-[11px] text-muted">After · local memory only</figcaption></figure></div><p className="mt-1 text-muted">Preview digest: {result.previewDigest}. Queue uses only the fixed transparent 1× PNG “-adaptive” export; generic recipe mutations are not included. Per target: measure, resolve, record decision before mutation, verify before export.</p><button className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-white disabled:opacity-45" disabled={!adaptivePlan} onClick={() => void approve()} ref={approveRef} type="button">Approve & Queue</button></div> : null}
+      {stage === 'review' && result ? <div className="rounded border border-success-border bg-success-surface p-3 text-[12px]"><p className="font-medium">Exact Local Canary Review</p><p className="mt-1">Before: {result.before['opacity-basis-points']} · After: {result.after['opacity-basis-points']} basis points. Native revision and reviewed postcondition passed.</p><div className="mt-3 grid grid-cols-2 gap-2"><figure><img alt="Local canary before preview" className="w-full rounded border border-border" src={result.beforePreviewDataUrl} /><figcaption className="mt-1 text-[11px] text-muted">Before · local memory only</figcaption></figure><figure><img alt="Local canary after preview" className="w-full rounded border border-border" src={result.afterPreviewDataUrl} /><figcaption className="mt-1 text-[11px] text-muted">After · local memory only</figcaption></figure></div><p className="mt-1 text-muted">Preview digest: {result.previewDigest}. Queue uses only the fixed transparent 1× PNG “-adaptive” export; generic recipe mutations are not included. Per target: measure, resolve, record decision before mutation, verify before export.</p><button className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-white disabled:opacity-45" disabled={!adaptivePlan || approving} onClick={() => void approve()} ref={approveRef} type="button">{approving ? 'Sealing Approval…' : 'Approve & Queue'}</button></div> : null}
     </div> : null}
     {!runtime ? <p className="mt-3 text-[12px] text-primary">Local disposable canary is unavailable in this editor context.</p> : null}
     {error ? <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[12px] leading-4 text-primary" role="alert">{error}</p> : null}
-    <p aria-live="polite" className="sr-only">{stage === 'inspecting' ? 'Inspecting local canary.' : stage === 'canary-running' ? 'Running disposable local canary.' : ''}</p>
+    <p aria-live="polite" className="sr-only">{approving ? 'Sealing the approved local canary before queueing.' : stage === 'inspecting' ? 'Inspecting local canary.' : stage === 'canary-running' ? 'Running disposable local canary.' : ''}</p>
   </section>;
 }

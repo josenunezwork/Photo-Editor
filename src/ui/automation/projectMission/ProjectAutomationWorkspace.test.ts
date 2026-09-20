@@ -17,6 +17,7 @@ describe('ProjectAutomationWorkspace view-model guards', () => {
 
   it('blocks close only while planning is active and retains inactive workspaces safely', () => {
     expect(projectAutomationCloseBlocked({ aiPlanning: true, canaryRunning: false, intentPlanning: false, running: false })).toBe(true);
+    expect(projectAutomationCloseBlocked({ aiPlanning: false, approving: true, canaryRunning: false, intentPlanning: false, running: false })).toBe(true);
     expect(projectAutomationWorkspaceSurface('ai', 'intent')).toBe('retained-hidden');
     expect(projectAutomationActivationFocusWorkspace('ai', 'intent')).toBe('intent');
   });

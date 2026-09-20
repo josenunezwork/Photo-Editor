@@ -34,6 +34,7 @@ import { AiTreatmentWorkspace } from '@/ui/automation/aiTreatment/AiTreatmentWor
 import type { ProjectAiTreatmentCanaryRequest } from '@/ui/automation/aiTreatment/aiTreatmentWorkspaceModel';
 import type { LocalRegionCleanupWorkspaceState } from '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace';
 import { FullProjectRequestWorkspace } from './FullProjectRequestWorkspace';
+import { projectAutomationDiscardLocalWorkCopy } from './projectAutomationWorkspaceCopy';
 import { AutomationCurrentRun } from '@/ui/automation/jobs/AutomationCurrentRun';
 import { AdaptiveBatchWorkspace } from '@/ui/automation/jobs/AdaptiveBatchWorkspace';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
@@ -117,10 +118,12 @@ export function projectAutomationCloseBlocked(options: {
   canaryRunning: boolean;
   intentPlanning: boolean;
   running: boolean;
+  approving?: boolean;
   handoffReviewing?: boolean;
 }): boolean {
   return (
     options.running ||
+    options.approving === true ||
     options.canaryRunning ||
     options.intentPlanning ||
     options.aiPlanning ||
@@ -288,6 +291,7 @@ export function ProjectAutomationWorkspace({
     null,
   );
   const [running, setRunning] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [canaryRunning, setCanaryRunning] = useState(false);
   const [aiPlanning, setAiPlanning] = useState(false);
   const [intentPlanning, setIntentPlanning] = useState(false);
@@ -309,6 +313,8 @@ export function ProjectAutomationWorkspace({
       remoteSuggestionBusy: false,
     });
   const [discardLocalCleanupOpen, setDiscardLocalCleanupOpen] = useState(false);
+  const discardAction = useRef<(() => void) | null>(null);
+  const [intentLocalWork, setIntentLocalWork] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Retained after an enqueue error so retrying is idempotent. */
   const [enqueueInvocationId, setEnqueueInvocationId] = useState<string | null>(
@@ -322,6 +328,7 @@ export function ProjectAutomationWorkspace({
   const announcementId = useRef(0);
   const nextIntentTreatmentHandoffId = useRef(0);
   const activeIntentTreatmentHandoffId = useRef<number | null>(null);
+  const approvalReservation = useRef(false);
   const previousStage = useRef<WorkspaceStage>('ai');
 
   useEffect(() => {
@@ -483,7 +490,18 @@ export function ProjectAutomationWorkspace({
       intentPlanning,
       running,
       handoffReviewing,
+      approving,
     }) || localCleanup.busy;
+  const reserveApproval = useCallback((): boolean => {
+    if (approvalReservation.current) return false;
+    approvalReservation.current = true;
+    setApproving(true);
+    return true;
+  }, []);
+  const releaseApproval = useCallback(() => {
+    approvalReservation.current = false;
+    setApproving(false);
+  }, []);
   const handleCanaryRunningChange = useCallback(
     (nextCanaryRunning: boolean) => {
       setCanaryRunning(nextCanaryRunning);
@@ -493,12 +511,22 @@ export function ProjectAutomationWorkspace({
 
   const handleClose = () => {
     if (closeBlocked) return;
-    if (localCleanup.active && localCleanup.dirty) {
+    if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
+      discardAction.current = onClose;
       setDiscardLocalCleanupOpen(true);
       return;
     }
     onClose();
   };
+  const requestDiscardBefore = useCallback((action: () => void): boolean => {
+    if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
+      discardAction.current = action;
+      setDiscardLocalCleanupOpen(true);
+      return false;
+    }
+    action();
+    return true;
+  }, [intentLocalWork, localCleanup.active, localCleanup.dirty]);
 
   const returnToAiTreatment = () => {
     setStage('ai');
@@ -575,8 +603,9 @@ export function ProjectAutomationWorkspace({
     [],
   );
 
-  const run = async () => {
+  const startRun = async () => {
     if (!plan || running) return;
+    if (!reserveApproval()) return;
     setRunning(true);
     setError(null);
     announce('Preparing the project automation run.');
@@ -606,7 +635,16 @@ export function ProjectAutomationWorkspace({
       announce('Project automation needs attention.');
     } finally {
       setRunning(false);
+      releaseApproval();
     }
+  };
+  const run = () => {
+    if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
+      discardAction.current = () => void startRun();
+      setDiscardLocalCleanupOpen(true);
+      return;
+    }
+    void startRun();
   };
 
   const approveAiTreatment = async (
@@ -633,6 +671,8 @@ export function ProjectAutomationWorkspace({
       approvedArtifact.selectedProjectRefIds,
     );
     if (!validated.plan) throw new Error(validated.errors.join(' '));
+    if (!reserveApproval())
+      throw new Error('Another automation request is already being queued.');
     setRecipeId(approvedArtifact.recipeSnapshot.id);
     setVariables({});
     setError(null);
@@ -665,11 +705,12 @@ export function ProjectAutomationWorkspace({
       );
     } finally {
       setRunning(false);
+      releaseApproval();
     }
   };
 
   const approveAdaptiveBatch = async (submission: ProjectAutomationSubmission): Promise<void> => {
-    if (running) throw new Error('Another automation request is already being queued.');
+    if (running || !approvalReservation.current) throw new Error('Another automation request is already being queued.');
     setRunning(true);
     setError(null);
     try {
@@ -680,6 +721,7 @@ export function ProjectAutomationWorkspace({
       announce(submitted.status === 'deduped' ? `Matching Adaptive Batch Treatment is ${submitted.durableStatus}.` : 'Adaptive Batch Treatment queued.');
     } finally {
       setRunning(false);
+      releaseApproval();
     }
   };
 
@@ -871,10 +913,10 @@ export function ProjectAutomationWorkspace({
                     onProjectIntentTreatmentHandoffSettled={
                       settleIntentTreatmentHandoff
                     }
-                    onReturnToProject={onClose}
+                  onReturnToProject={handleClose}
                     onRunCanary={execution.available ? onRunCanary : undefined}
                     onUseFullProjectRequest={openFullProjectRequest}
-                    onUseRecipe={() => setStage('plan')}
+                  onUseRecipe={() => requestDiscardBefore(() => setStage('plan'))}
                     project={project}
                   />
                 </div>
@@ -890,6 +932,7 @@ export function ProjectAutomationWorkspace({
                     focusReviewLanesRequest={focusIntentReviewLanesRequest}
                     onBack={returnToAiTreatment}
                     onPlanningChange={setIntentPlanning}
+                    onLocalWorkChange={setIntentLocalWork}
                     onReviewInAiTreatment={reviewIntentTreatmentHandoff}
                     project={project}
                     reviewInAiTreatmentOutcome={intentTreatmentHandoffOutcome}
@@ -900,8 +943,8 @@ export function ProjectAutomationWorkspace({
           ) : stage === 'adaptive' && project ? (
             <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl">
-                <button className="focus-ring mb-4 min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning} onClick={() => setStage('plan')} type="button">Back to Recipe Plan</button>
-                <AdaptiveBatchWorkspace onApprove={approveAdaptiveBatch} onBusyChange={setCanaryRunning} plan={plan} project={project} runtime={execution.available ? adaptiveRuntime : undefined} />
+                <button className="focus-ring mb-4 min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning || approving} onClick={() => setStage('plan')} type="button">Back to Recipe Plan</button>
+                <AdaptiveBatchWorkspace onApprove={approveAdaptiveBatch} onApprovalCancelled={releaseApproval} onApprovalStart={reserveApproval} onBusyChange={setCanaryRunning} plan={plan} project={project} runtime={execution.available ? adaptiveRuntime : undefined} />
               </div>
             </main>
           ) : (
@@ -1154,7 +1197,7 @@ export function ProjectAutomationWorkspace({
                         : 'Local region treatment stays on this device; no provider request or canary is involved.'
                 : aiPlanning || intentPlanning
                   ? 'Planning is active. Use the visible cancel action before leaving; content already sent cannot be retracted.'
-                  : running
+                : approving || running
                     ? 'Do not close this workspace while enqueueing.'
                     : canaryRunning
                       ? 'Wait for the disposable canary to finish before closing this workspace.'
@@ -1254,13 +1297,13 @@ export function ProjectAutomationWorkspace({
             </p>
           ) : null}
           <ConfirmDialog
-            body="This discards the current local treatment regions, proposals, and reviewed result. Downloaded copies are unchanged. Content already sent for an optional suggestion cannot be retracted."
+            body={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).body}
             cancelLabel="Keep Editing"
-            confirmLabel="Discard Local Work"
-            onConfirm={onClose}
+            confirmLabel={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).confirmLabel}
+            onConfirm={() => { const action = discardAction.current ?? onClose; discardAction.current = null; action(); }}
             onOpenChange={setDiscardLocalCleanupOpen}
             open={discardLocalCleanupOpen}
-            title="Discard Local Work?"
+            title={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).title}
           />
         </Dialog.Content>
       </Dialog.Portal>

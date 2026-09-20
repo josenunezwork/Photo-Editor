@@ -165,6 +165,26 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 type ReviewSummaryPendingKind = 'copying' | 'downloading';
 
+/** The parent needs one bounded signal before closing this retained local review. */
+export function fullProjectRequestHasLocalWork(value: {
+  comparisonCandidate: boolean;
+  comparisonDraft: boolean;
+  goal: string;
+  plan: boolean;
+  reviewerNoteCount: number;
+  reviewerSession: boolean;
+  revisionOpen: boolean;
+  treatmentHandoffDraft: boolean;
+  selectionChanged?: boolean;
+  planningProfileChanged?: boolean;
+  procedureSkillChanged?: boolean;
+}): boolean {
+  return value.goal.trim().length > 0 || value.plan || value.comparisonCandidate ||
+    value.comparisonDraft || value.reviewerSession || value.reviewerNoteCount > 0 ||
+    value.treatmentHandoffDraft || value.revisionOpen || value.selectionChanged === true ||
+    value.planningProfileChanged === true || value.procedureSkillChanged === true;
+}
+
 function eligible(project: LibraryProject) {
   return project.documents.filter(
     (document) => document.source.kind !== 'placeholder',
@@ -260,6 +280,7 @@ export function FullProjectRequestWorkspace({
   project,
   onBack,
   onPlanningChange,
+  onLocalWorkChange,
   active = true,
   onReviewInAiTreatment,
   reviewInAiTreatmentOutcome = null,
@@ -292,6 +313,11 @@ export function FullProjectRequestWorkspace({
       targets.find((target) => isBoundedLocalLibraryThumbnail(target.thumbnail))
         ?.id ?? null,
   );
+  const localWorkBaseline = useRef({
+    planningProfile: 'fast' as GeminiPlanningProfile,
+    representativeId: targets.find((target) => isBoundedLocalLibraryThumbnail(target.thumbnail))?.id ?? null,
+    selectedIds: targets.map((target) => target.id),
+  });
   const [preview, setPreview] = useState<{
     dataUrl: string;
     fingerprint: string;
@@ -665,6 +691,22 @@ export function FullProjectRequestWorkspace({
     onPlanningChange?.(planning);
     return () => onPlanningChange?.(false);
   }, [onPlanningChange, planning]);
+  useEffect(() => {
+    onLocalWorkChange?.(fullProjectRequestHasLocalWork({
+      comparisonCandidate: comparisonCandidate !== null,
+      comparisonDraft: comparisonDraft !== null,
+      goal,
+      plan: plan !== null,
+      reviewerNoteCount: Object.keys(reviewerNoteDrafts).length,
+      reviewerSession: reviewerSession !== null,
+      revisionOpen,
+      selectionChanged: selectedIds.join('\u0000') !== localWorkBaseline.current.selectedIds.join('\u0000') || representativeId !== localWorkBaseline.current.representativeId,
+      planningProfileChanged: planningProfile !== localWorkBaseline.current.planningProfile,
+      procedureSkillChanged: selectedProcedureSkillKey !== '' || procedureSkillAssignments.length > 0,
+      treatmentHandoffDraft: treatmentHandoffDraft !== null,
+    }));
+    return () => onLocalWorkChange?.(false);
+  }, [comparisonCandidate, comparisonDraft, goal, onLocalWorkChange, plan, planningProfile, procedureSkillAssignments.length, reviewerNoteDrafts, reviewerSession, representativeId, revisionOpen, selectedIds, selectedProcedureSkillKey, treatmentHandoffDraft]);
   useEffect(() => {
     headingRef.current?.focus();
   }, [plan]);

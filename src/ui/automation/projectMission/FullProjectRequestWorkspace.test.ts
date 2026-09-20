@@ -6,6 +6,7 @@ import {
   fullProjectRequestReviewerNextScrollBehavior,
   fullProjectRequestVisualMode,
 } from './fullProjectRequestModel';
+import { fullProjectRequestHasLocalWork } from './FullProjectRequestWorkspace';
 
 describe('FullProjectRequestWorkspace view-model guards', () => {
   it('uses adaptive analysis only at the reviewed large-project threshold', () => {
@@ -18,5 +19,21 @@ describe('FullProjectRequestWorkspace view-model guards', () => {
     expect(fullProjectRequestCanLeave(false)).toBe(true);
     expect(fullProjectRequestReviewerNextScrollBehavior(true)).toBe('auto');
     expect(fullProjectRequestReviewerNextScrollBehavior(false)).toBe('smooth');
+  });
+
+  it('requires a local retain-or-discard decision for draft and review state', () => {
+    const empty = {
+      comparisonCandidate: false,
+      comparisonDraft: false,
+      goal: '   ',
+      plan: false,
+      reviewerNoteCount: 0,
+      reviewerSession: false,
+      revisionOpen: false,
+      treatmentHandoffDraft: false,
+    };
+    expect(fullProjectRequestHasLocalWork(empty)).toBe(false);
+    expect(fullProjectRequestHasLocalWork({ ...empty, reviewerSession: true })).toBe(true);
+    expect(fullProjectRequestHasLocalWork({ ...empty, goal: 'Keep the sky natural' })).toBe(true);
   });
 });
