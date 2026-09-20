@@ -6,8 +6,8 @@ import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspace
 const defaultCollapsedPanels: Record<PanelDockPanelId, boolean> = {
   layers: false,
   properties: false,
-  history: false,
-  color: false,
+  history: true,
+  color: true,
   scopes: true,
   navigator: true,
   channels: true,
@@ -38,8 +38,8 @@ describe('workspaceSummaryPayload', () => {
         'Experience: Pro',
         'Panel dock: Shown',
         'Panel width: 288 px',
-        'Expanded panels: Layers, Inspector, History, Color',
-        'Collapsed panels: Scopes, Navigator, Channels, Project',
+        'Expanded panels: Layers, Inspector',
+        'Collapsed panels: History, Color, Scopes, Navigator, Channels, Project',
         'Focused panel: None',
         'Reset drift: None',
         'Rulers: On',
@@ -55,8 +55,8 @@ describe('workspaceSummaryPayload', () => {
   it('keeps Pro panel reporting independent from the remembered Essentials tab', () => {
     const payload = workspaceSummaryPayload(makeInput({ activeEssentialPanel: 'color' }));
 
-    expect(payload.text).toContain('Expanded panels: Layers, Inspector, History, Color');
-    expect(payload.text).toContain('Collapsed panels: Scopes, Navigator, Channels, Project');
+    expect(payload.text).toContain('Expanded panels: Layers, Inspector');
+    expect(payload.text).toContain('Collapsed panels: History, Color, Scopes, Navigator, Channels, Project');
     expect(payload.text).toContain('Focused panel: None');
     expect(payload.text).not.toContain('Focus Dock panel:');
     expect(payload.text).toContain('Reset drift: None');
@@ -89,7 +89,7 @@ describe('workspaceSummaryPayload', () => {
       'Expanded panels: Scopes, Navigator, Channels',
       'Collapsed panels: Layers, Inspector, History, Color, Project',
       'Focused panel: None',
-      'Reset drift: show dock; restore width; expand Layers, Inspector, History, Color; collapse Scopes, Navigator, Channels; show rulers; hide pixel grid; hide performance HUD',
+      'Reset drift: show dock; restore width; expand Layers, Inspector; collapse Scopes, Navigator, Channels; show rulers; hide pixel grid; hide performance HUD',
       'Rulers: Off',
       'Guides: On',
       'Guide snapping: On',

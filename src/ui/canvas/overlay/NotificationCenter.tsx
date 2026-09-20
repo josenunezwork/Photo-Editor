@@ -46,16 +46,35 @@ async function exportDiagnostics(): Promise<DiagnosticExportOutcome> {
   }
 
   if (typeof document !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
-    const blob = new Blob([text], { type: 'application/json' });
-    const href = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = href;
-    anchor.download = 'gimpshop-diagnostics.json';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(href);
-    return 'downloaded';
+    let anchor: HTMLAnchorElement | null = null;
+    let href: string | null = null;
+    try {
+      const blob = new Blob([text], { type: 'application/json' });
+      href = URL.createObjectURL(blob);
+      anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = 'gimpshop-diagnostics.json';
+      document.body.appendChild(anchor);
+      anchor.click();
+      return 'downloaded';
+    } catch {
+      return 'unavailable';
+    } finally {
+      if (anchor?.isConnected) {
+        try {
+          document.body.removeChild(anchor);
+        } catch {
+          // The fallback has already settled. Cleanup cannot change its outcome.
+        }
+      }
+      if (href) {
+        try {
+          URL.revokeObjectURL(href);
+        } catch {
+          // A browser may revoke the temporary URL itself after download.
+        }
+      }
+    }
   }
 
   return 'unavailable';
@@ -82,7 +101,7 @@ function toneIcon(tone: EditorNotification['tone']) {
 
 export function NotificationCenter({ active, history, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
-  const [diagnosticExportNotice, setDiagnosticExportNotice] = useState<string | null>(null);
+  const [diagnosticExportNotice, setDiagnosticExportNotice] = useState({ generation: 0, message: '' });
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -95,14 +114,14 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
     }
   }, []);
   const exportDiagnosticDetails = async () => {
-    const outcome = await exportDiagnostics();
-    setDiagnosticExportNotice(
+    const outcome = await exportDiagnostics().catch((): DiagnosticExportOutcome => 'unavailable');
+    const message =
       outcome === 'copied'
         ? NOTIFICATION_CENTER_COPY.diagnosticsCopied
         : outcome === 'downloaded'
           ? NOTIFICATION_CENTER_COPY.diagnosticsDownloaded
-          : NOTIFICATION_CENTER_COPY.diagnosticsUnavailable,
-    );
+          : NOTIFICATION_CENTER_COPY.diagnosticsUnavailable;
+    setDiagnosticExportNotice((current) => ({ generation: current.generation + 1, message }));
   };
 
   useEffect(() => {
@@ -199,11 +218,11 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                   <X aria-hidden="true" className="h-3 w-3" />
                 </IconButton>
               </header>
-              {diagnosticExportNotice ? (
-                <p aria-live="polite" className="border-b border-border px-2.5 py-1.5 text-[11px] text-secondary" role="status">
-                  {diagnosticExportNotice}
-                </p>
-              ) : null}
+              <p aria-atomic="true" aria-live="polite" className={diagnosticExportNotice.message ? 'border-b border-border px-2.5 py-1.5 text-[11px] text-secondary' : 'sr-only'} role="status">
+                <span data-diagnostic-export-generation={diagnosticExportNotice.generation} key={diagnosticExportNotice.generation}>
+                  {diagnosticExportNotice.message}
+                </span>
+              </p>
               <div className="min-h-0 overflow-y-auto p-1.5">
                 {[...history].reverse().map((notification) => (
                   <div className="flex items-start gap-2 rounded px-2 py-2 hover:bg-hover" key={notification.id}>

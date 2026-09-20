@@ -15,8 +15,8 @@ import {
 const collapsedPanels: Record<PanelDockPanelId, boolean> = {
   layers: false,
   properties: false,
-  history: false,
-  color: false,
+  history: true,
+  color: true,
   scopes: true,
   navigator: true,
   channels: true,

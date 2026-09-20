@@ -3405,8 +3405,8 @@ describe('editorStore.resetWorkspace', () => {
     expect(useEditorStore.getState().collapsedPanels).toEqual({
       layers: false,
       properties: false,
-      history: false,
-      color: false,
+      history: true,
+      color: true,
       scopes: true,
       navigator: true,
       channels: true,

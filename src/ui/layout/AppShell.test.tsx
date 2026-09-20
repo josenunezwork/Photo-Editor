@@ -485,6 +485,37 @@ describe('AppShell narrow inspector drawer', () => {
     outside.remove();
   });
 
+  it('does not steal focus from a portal that opens before the breakpoint handoff frame', async () => {
+    setViewportWidth(700);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    (await screen.findByRole('button', { name: 'Panel dock action' })).focus();
+
+    setViewportWidth(699);
+    const portalAction = document.createElement('button');
+    portalAction.textContent = 'Portal action';
+    document.body.append(portalAction);
+    portalAction.focus();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Inspector drawer' })).toBeTruthy());
+    expect(document.activeElement).toBe(portalAction);
+    portalAction.remove();
+  });
+
+  it('cancels a stale handoff when the viewport returns to desktop before its frame', async () => {
+    setViewportWidth(700);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    const panelAction = await screen.findByRole('button', { name: 'Panel dock action' });
+    panelAction.focus();
+
+    setViewportWidth(699);
+    setViewportWidth(700);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Panel dock action' })).toBeTruthy());
+    expect(document.activeElement).not.toBe(screen.queryByRole('button', { name: 'Open Inspector drawer' }));
+  });
+
   it('keeps the closed drawer mounted and inert, opens it accessibly, and restores trigger focus after Escape', async () => {
     setViewportWidth(600);
     useEditorStore.setState({

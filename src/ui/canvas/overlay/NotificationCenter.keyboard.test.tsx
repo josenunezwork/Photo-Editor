@@ -118,6 +118,59 @@ describe('Notification Center keyboard access and export', () => {
     });
   });
 
+  it('reports downloaded diagnostics when clipboard access fails', async () => {
+    const user = userEvent.setup();
+    const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new DOMException('Denied'));
+    const createObjectURL = vi.fn(() => 'blob:diagnostics');
+    const revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    render(center([notification()]));
+
+    await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
+    await user.click(within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Export diagnostics' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Diagnostic details downloaded.'));
+    expect(clipboard).toHaveBeenCalledOnce();
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:diagnostics');
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('reports unavailable diagnostics when the download fallback fails', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new DOMException('Denied'));
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => {
+        throw new Error('download disabled');
+      }),
+      revokeObjectURL: vi.fn(),
+    });
+    render(center([notification()]));
+
+    await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
+    await user.click(within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Export diagnostics' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Diagnostic details could not be exported.'));
+  });
+
+  it('replaces the live outcome generation when the same export result repeats', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    render(center([notification()]));
+
+    await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
+    const exportButton = within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Export diagnostics' });
+    await user.click(exportButton);
+    const firstGeneration = screen.getByRole('status').querySelector('[data-diagnostic-export-generation]');
+    await user.click(exportButton);
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Diagnostic details copied.'));
+    const secondGeneration = screen.getByRole('status').querySelector('[data-diagnostic-export-generation]');
+    expect(secondGeneration).not.toBe(firstGeneration);
+    expect(secondGeneration?.getAttribute('data-diagnostic-export-generation')).toBe('2');
+  });
+
   it('clears history into the canvas and keeps the next notification collapsed', async () => {
     const user = userEvent.setup();
     const notice = notification();

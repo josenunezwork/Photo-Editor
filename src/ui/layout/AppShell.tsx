@@ -608,16 +608,31 @@ export function AppShell() {
 
     const removedSurface = panelDockFocusSurfaceRef.current;
     if (narrowWorkspace && removedSurface === 'wide') {
-      window.requestAnimationFrame(() => {
-        narrowPanelTriggerRef.current?.focus({ preventScroll: true });
+      const frame = window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const focusWasLost = active === document.body || !(active instanceof HTMLElement) || !active.isConnected;
+        if (
+          isNarrowPanelDockWorkspace(window.innerWidth) &&
+          focusWasLost
+        ) {
+          narrowPanelTriggerRef.current?.focus({ preventScroll: true });
+        }
       });
-      return;
+      return () => window.cancelAnimationFrame(frame);
     }
 
     if (!narrowWorkspace && removedSurface === 'narrow') {
-      window.requestAnimationFrame(() => {
-        document.getElementById('editor-panel-dock')?.focus({ preventScroll: true });
+      const frame = window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const focusWasLost = active === document.body || !(active instanceof HTMLElement) || !active.isConnected;
+        if (
+          !isNarrowPanelDockWorkspace(window.innerWidth) &&
+          focusWasLost
+        ) {
+          document.getElementById('editor-panel-dock')?.focus({ preventScroll: true });
+        }
       });
+      return () => window.cancelAnimationFrame(frame);
     }
   }, [hubOpen, narrowWorkspace, showPanels, zenMode]);
 
