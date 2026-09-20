@@ -100,13 +100,16 @@ function BlendIfBandTrack({
           />
         </SliderPrimitive.Track>
         {stops.map((stop, index) => {
-          const hitSide = index % 2 === 0 ? 'before:right-0' : 'before:left-0';
+          // A pseudo target widens Radix's raw pointer coordinate before its first move, which
+          // makes an endpoint jump. Pair members therefore get opposite vertical coarse halves
+          // while their hit area stays centered on the exact 8px visual x-coordinate.
+          const hitHalf = index % 2 === 0 ? 'before:bottom-1/2' : 'before:top-1/2';
 
           return (
             <SliderPrimitive.Thumb
               aria-label={blendIfStopAriaLabel(band, index)}
               aria-valuetext={stop.toString()}
-              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm before:absolute before:top-1/2 before:h-10 before:w-6 before:-translate-y-1/2 before:content-[''] ${hitSide}`}
+              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm before:absolute before:left-0 before:h-10 before:w-2 before:content-[''] ${hitHalf}`}
               data-blend-if-stop={index.toString()}
               key={`${band}-${index.toString()}`}
               onKeyDown={(event) => {
@@ -116,7 +119,12 @@ function BlendIfBandTrack({
 
                 event.preventDefault();
                 const next = [...stops];
-                next[index] = event.key === 'Home' ? 0 : 255;
+                // Preserve the focused stop's identity. The four values are normalized in ascending
+                // order, so an unconstrained Home or End would sort through its neighbors and move
+                // a differently named stop instead of this thumb.
+                next[index] = event.key === 'Home'
+                  ? (index === 0 ? 0 : stops[index - 1] as number)
+                  : (index === stops.length - 1 ? 255 : stops[index + 1] as number);
                 onChange(band, next);
                 onCommit();
               }}

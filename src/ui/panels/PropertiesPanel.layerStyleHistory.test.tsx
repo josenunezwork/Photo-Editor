@@ -146,6 +146,8 @@ describe('Inspector layer-style slider history', () => {
     expect(screen.getByRole('region', { name: 'Drop Shadow 2 layer style' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete Drop Shadow 1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete Drop Shadow 2' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Drag Drop Shadow 1' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Drag Drop Shadow 2' })).toHaveLength(1);
     expect(screen.getAllByRole('spinbutton', { name: 'Drop Shadow 1 Distance' })).toHaveLength(1);
     expect(screen.getAllByRole('spinbutton', { name: 'Drop Shadow 2 Distance' })).toHaveLength(1);
   });

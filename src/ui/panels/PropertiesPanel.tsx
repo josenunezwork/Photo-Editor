@@ -3616,7 +3616,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1">
                   <button
-                    aria-label={'Drag ' + styleLabel}
+                    aria-label={'Drag ' + styleIdentity}
                     className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
                     draggable
                     onDragEnd={() => {

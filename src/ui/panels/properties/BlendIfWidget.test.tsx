@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 describe('Blend If thumb geometry and keyboard endpoints', () => {
-  it('keeps the measured thumb at 8 by 16 while assigning distinct coarse hit sides to coincident stops', () => {
+  it('keeps the measured thumb at 8 by 16 while assigning vertical coarse halves to coincident stops', () => {
     renderWidget();
 
     const stops = [0, 1, 2, 3].map((index) => globalThis.document.querySelector(
@@ -73,22 +73,36 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
       expect(classes.contains('h-4')).toBe(true);
       expect(classes.contains('w-2')).toBe(true);
       expect(classes.contains('before:h-10')).toBe(true);
-      expect(classes.contains('before:w-6')).toBe(true);
+      expect(classes.contains('before:w-2')).toBe(true);
     }
 
-    expect((stops[0] as HTMLElement).classList.contains('before:right-0')).toBe(true);
-    expect((stops[1] as HTMLElement).classList.contains('before:left-0')).toBe(true);
-    expect((stops[2] as HTMLElement).classList.contains('before:right-0')).toBe(true);
-    expect((stops[3] as HTMLElement).classList.contains('before:left-0')).toBe(true);
+    expect((stops[0] as HTMLElement).classList.contains('before:bottom-1/2')).toBe(true);
+    expect((stops[1] as HTMLElement).classList.contains('before:top-1/2')).toBe(true);
+    expect((stops[2] as HTMLElement).classList.contains('before:bottom-1/2')).toBe(true);
+    expect((stops[3] as HTMLElement).classList.contains('before:top-1/2')).toBe(true);
   });
 
-  it('applies Home and End to the focused stop and preserves the exact 0 and 255 endpoints', () => {
+  it('preserves exact 0 and 255 when Home and End target their endpoint stops', () => {
+    renderWidget();
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'This Layer black start' }), { key: 'Home' });
+    expect(activeBlendStops()).toEqual([0, 20, 200, 240]);
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'This Layer white end' }), { key: 'End' });
+    expect(activeBlendStops()).toEqual([0, 20, 200, 255]);
+  });
+
+  it('clamps a focused inner stop at its named neighbor without moving other stops', () => {
     renderWidget();
 
     fireEvent.keyDown(screen.getByRole('slider', { name: 'This Layer white start' }), { key: 'Home' });
-    expect(activeBlendStops()).toEqual([0, 10, 20, 240]);
+    expect(activeBlendStops()).toEqual([10, 20, 20, 240]);
+  });
+
+  it('clamps an inner End at its upper named neighbor without reordering the other stops', () => {
+    renderWidget();
 
     fireEvent.keyDown(screen.getByRole('slider', { name: 'This Layer black end' }), { key: 'End' });
-    expect(activeBlendStops()).toEqual([0, 20, 240, 255]);
+    expect(activeBlendStops()).toEqual([10, 200, 200, 240]);
   });
 });
