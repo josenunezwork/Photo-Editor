@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
+import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
@@ -312,6 +313,7 @@ beforeEach(() => {
     decodedBrushTips: {},
     foregroundColor: baselineForeground,
     lastPickedColor: null,
+    quickMaskActive: false,
     savedColors: [],
     toolOptions: freshToolOptions(),
     viewport: { ...baselineViewport },
@@ -329,6 +331,7 @@ afterEach(() => {
     decodedBrushTips: {},
     foregroundColor: baselineForeground,
     lastPickedColor: null,
+    quickMaskActive: false,
     savedColors: [],
     toolOptions: freshToolOptions(),
     viewport: { ...baselineViewport },
@@ -614,6 +617,44 @@ describe('ToolOptionsBar branch routing', () => {
         expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show Ready`).toBeNull();
       }
     }
+  });
+});
+
+describe('ToolOptionsBar Quick Mask truth', () => {
+  it('names selection-mask painting before brush settings and removes settings that do not apply to a mask stroke', () => {
+    renderReadyBar('brush');
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+
+    expect(screen.getByText('Quick Mask · Selection mask')).not.toBeNull();
+    expect(screen.getByRole('slider', { name: 'Brush size' })).not.toBeNull();
+    expect(screen.queryByLabelText('Tool blend mode')).toBeNull();
+    expect(screen.queryByLabelText('Symmetry painting mode')).toBeNull();
+    expect(screen.queryByText(/^Brush ·/)).toBeNull();
+  });
+
+  it('uses the paused registry family for the recovery state and removes clone source setup while it cannot act', () => {
+    renderReadyBar('clone');
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+
+    expect(screen.getByText('Quick Mask · Paused · Shift+Q')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+    expect(screen.queryByLabelText('Clone source alignment')).toBeNull();
+    expect(screen.queryByLabelText('Clone sample source')).toBeNull();
+    expect(screen.queryByText(/^Clone ·/)).toBeNull();
+
+    for (const tool of QUICK_MASK_REFUSED_TOOL_IDS) {
+      setTool(tool);
+      expect(screen.getByText('Quick Mask · Paused · Shift+Q'), tool).not.toBeNull();
+    }
+  });
+
+  it('does not invent a Quick Mask state for tools whose registered behavior is unchanged', () => {
+    renderReadyBar('move');
+    act(() => useEditorStore.setState({ quickMaskActive: true }));
+
+    expect(screen.getByLabelText('Move auto-select')).not.toBeNull();
+    expect(screen.queryByText(/^Quick Mask ·/)).toBeNull();
+    expect(useEditorStore.getState().quickMaskActive).toBe(true);
   });
 });
 

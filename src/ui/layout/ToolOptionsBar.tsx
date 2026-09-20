@@ -15,7 +15,8 @@ import { errorMessage } from '@/lib/platform/errors';
 import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
-import { toolTooltipMeta } from '@/lib/shell/toolHints';
+import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { toolHasFamily } from '@/model/toolRegistry';
 import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
 import {
   bucketConnectivityToggleItems,
@@ -154,8 +155,10 @@ export function ToolOptionsBar() {
   const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
-  const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
-  const showsSymmetry = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser';
+  const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
+  const quickMaskPausesTool = quickMaskActive && QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool);
+  const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
+  const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const positionXMeta = geometryControlMeta('x', activeLayer);
   const positionYMeta = geometryControlMeta('y', activeLayer);
@@ -434,6 +437,9 @@ export function ToolOptionsBar() {
         </div>
       </Tooltip>
       <Separator orientation="vertical" />
+      {quickMaskReroutesTool || quickMaskPausesTool ? (
+        <QuickMaskStatePill paused={quickMaskPausesTool} />
+      ) : null}
 
       {isSelectionTool ? (
         <>
@@ -608,7 +614,7 @@ export function ToolOptionsBar() {
 
       {isPaintTool ? (
         <>
-          {activeTool === 'clone' ? (
+          {activeTool === 'clone' && !quickMaskPausesTool ? (
             <ToggleGroup
               items={cloneAlignmentToggleItems()}
               label="Clone source alignment"
@@ -616,7 +622,7 @@ export function ToolOptionsBar() {
               value={options.cloneAligned ? 'aligned' : 'fixed'}
             />
           ) : null}
-          {activeTool === 'clone' || activeTool === 'heal' ? (
+          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <ToggleGroup
               items={cloneSampleSourceToggleItems()}
               label={activeTool === 'heal' ? 'Heal sample source' : 'Clone sample source'}
@@ -624,7 +630,7 @@ export function ToolOptionsBar() {
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
           ) : null}
-          {activeTool === 'eraser' && paintFixedBehavior ? (
+          {activeTool === 'eraser' && paintFixedBehavior && !quickMaskReroutesTool ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
           ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
@@ -791,26 +797,26 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           /> : null}
-          {activeTool === 'clone' || activeTool === 'heal' ? (
+          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <CloneSourceArmToggle
               armed={options.cloneSourceArmed}
               onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
               tool={activeTool}
             />
           ) : null}
-          {activeTool === 'clone' ? (
+          {activeTool === 'clone' && !quickMaskPausesTool ? (
             <ToolGuidePill
               content={toolOptionsBarCopy.cloneRecipeTooltip}
               text={cloneToolGuideText(options)}
             />
           ) : null}
-          {activeTool === 'heal' ? (
+          {activeTool === 'heal' && !quickMaskPausesTool ? (
             <ToolGuidePill
               content={toolOptionsBarCopy.healRecipeTooltip}
               text={healToolGuideText(options)}
             />
           ) : null}
-          {paintGuideText ? (
+          {paintGuideText && !quickMaskReroutesTool && !quickMaskPausesTool ? (
             <ToolGuidePill
               content="Paint recipe: active behavior, blend or erase mode, brush size, edge, opacity, flow, and spacing."
               text={paintGuideText}
@@ -852,10 +858,12 @@ export function ToolOptionsBar() {
             tooltip="How strongly each pass warps the pixels."
             value={options.liquifyStrength}
           />
-          <ToolGuidePill
-            content="Liquify warps the active raster layer; the whole stroke is one undo step. Push follows the drag; Grow, Shrink, and Twirl warp around the brush."
-            text={'Liquify · ' + LIQUIFY_MODE_LABELS[options.liquifyMode] + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
-          />
+          {!quickMaskPausesTool ? (
+            <ToolGuidePill
+              content="Liquify warps the active raster layer; the whole stroke is one undo step. Push follows the drag; Grow, Shrink, and Twirl warp around the brush."
+              text={'Liquify · ' + LIQUIFY_MODE_LABELS[options.liquifyMode] + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
+            />
+          ) : null}
         </>
       ) : null}
 
@@ -903,10 +911,12 @@ export function ToolOptionsBar() {
             onValueChange={(value) => updateToolOptions({ bucketAntialias: value === 'on' })}
             value={options.bucketAntialias ? 'on' : 'off'}
           />
-          <ToolGuidePill
-            content="Threshold controls which pixels receive the foreground fill from the clicked color."
-            text={bucketToolGuideText(options)}
-          />
+          {!quickMaskPausesTool ? (
+            <ToolGuidePill
+              content="Threshold controls which pixels receive the foreground fill from the clicked color."
+              text={bucketToolGuideText(options)}
+            />
+          ) : null}
         </>
       ) : null}
 
@@ -2141,6 +2151,20 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
         {text}
       </div>
     </Tooltip>
+  );
+}
+
+/**
+ * Names the active Quick Mask routing beside the tool identity before settings
+ * begin. The canvas uses the same registry family and hint constants, so the
+ * options bar cannot advertise a pixel stroke while the canvas edits a mask.
+ */
+function QuickMaskStatePill({ paused }: { paused: boolean }) {
+  return (
+    <ToolGuidePill
+      content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
+      text={paused ? 'Quick Mask · Paused · Shift+Q' : 'Quick Mask · Selection mask'}
+    />
   );
 }
 
