@@ -138,7 +138,8 @@ describe('sortProjects', () => {
   it('treats a zero-byte legacy retained version as unknown', () => {
     const legacyVersion = makeProject({
       documents: [makeDoc({
-        storageBytes: undefined,
+        storageBytes: 100,
+        source: { kind: 'snapshot', tileDocumentId: 'current-tile' },
         versions: [{ id: 'v1', tileDocumentId: 'legacy-tile', savedAt: 1, estimatedBytes: 0, revisionAtSave: 1 }],
       })],
     });
