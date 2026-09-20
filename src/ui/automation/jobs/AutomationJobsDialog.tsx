@@ -150,15 +150,23 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
 // ── 1. Dialog and Recovery Contracts ──────────────────────────────────────────
 
 export interface AutomationJobsDialogProps {
+  /** A one-use request from Review to expose an exact durable row. */
+  exactTarget?: AutomationJobsExactTarget | null;
   /** Open at the unresolved attention queue when the global badge prompted the visit. */
   focusAttention?: boolean;
   onOpenChange: (open: boolean) => void;
+  onExactTargetResolved?: (target: AutomationJobsExactTarget) => void;
   open: boolean;
   /** The foreground coordinator is mounted; controls remain deliberately read-only. */
   runnerConnected?: boolean;
   runner?: AutomationJobRunnerState;
   onOpenProject?: (projectId: string) => void;
   onOpenProjects?: () => void;
+}
+
+export interface AutomationJobsExactTarget {
+  readonly jobId: string;
+  readonly requestToken: string;
 }
 
 /**
@@ -244,6 +252,41 @@ export function automationJobsFocusTarget(
   isAvailable: (candidate: string) => boolean,
 ): string | null {
   return candidates.find(isAvailable) ?? null;
+}
+
+/** The row id is opaque persisted data, so CSS.escape is required for lookup. */
+export function automationJobsExactTargetSelector(target: AutomationJobsExactTarget): string {
+  return `[data-automation-job="${CSS.escape(target.jobId)}"]`;
+}
+
+export function automationJobsExactTargetResolution(
+  root: ParentNode | null,
+  target: AutomationJobsExactTarget,
+  hydrationState: 'idle' | 'loading' | 'ready' | 'error',
+): 'pending' | 'exact' | 'missing' {
+  if (!root) return 'pending';
+  if (root.querySelector(automationJobsExactTargetSelector(target))) return 'exact';
+  return hydrationState === 'ready' ? 'missing' : 'pending';
+}
+
+export function automationJobsShouldResolveExactTarget(
+  resolvedToken: string | null,
+  target: AutomationJobsExactTarget,
+): boolean {
+  return resolvedToken !== target.requestToken;
+}
+
+/** Late Jobs hydration never steals a user's typing or a nested modal's focus. */
+export function automationJobsMayTakeExactTargetFocus(
+  root: HTMLElement | null,
+  activeElement: Element | null = document.activeElement,
+): boolean {
+  if (!root || !(activeElement instanceof HTMLElement)) return true;
+  if (activeElement === root || activeElement === document.body) return true;
+  if (!root.contains(activeElement)) return false;
+  if (activeElement.matches('input, textarea, select, [contenteditable="true"]')) return false;
+  const nestedDialog = activeElement.closest<HTMLElement>('[role="dialog"]');
+  return nestedDialog === null || nestedDialog === root;
 }
 
 export interface AutomationJobReviewAcknowledgement {
@@ -1524,7 +1567,9 @@ function JobRow({
 // ── 5. Dialog Store and Render Closure ─────────────────────────────────────────
 
 export function AutomationJobsDialog({
+  exactTarget = null,
   focusAttention = false,
+  onExactTargetResolved,
   onOpenChange,
   open,
   runnerConnected = false,
@@ -1669,6 +1714,7 @@ export function AutomationJobsDialog({
   );
   const healthActionLabel = automationJobsHealthActionLabel(health);
   const didInitialFocus = useRef(false);
+  const resolvedExactTargetToken = useRef<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [reviewAcknowledgement, setReviewAcknowledgement] = useState<
@@ -1875,8 +1921,10 @@ export function AutomationJobsDialog({
   useEffect(() => {
     if (!open) {
       didInitialFocus.current = false;
+      resolvedExactTargetToken.current = null;
       return;
     }
+    if (exactTarget) return;
     if (loading || didInitialFocus.current) return;
     const destination = automationJobsFocusDestination(
       contentRef.current,
@@ -1885,7 +1933,30 @@ export function AutomationJobsDialog({
     if (!destination) return;
     didInitialFocus.current = true;
     destination.focus({ preventScroll: true });
-  }, [focusAttention, health.issues.length, loading, open, sections]);
+  }, [exactTarget, focusAttention, health.issues.length, loading, open, sections]);
+
+  useEffect(() => {
+    if (!open || loading || !exactTarget) return;
+    if (!automationJobsShouldResolveExactTarget(resolvedExactTargetToken.current, exactTarget)) return;
+    const root = contentRef.current;
+    const resolution = automationJobsExactTargetResolution(root, exactTarget, hydrationState);
+    if (resolution === 'pending') return;
+    resolvedExactTargetToken.current = exactTarget.requestToken;
+    didInitialFocus.current = true;
+    const exactRow = root?.querySelector<HTMLElement>(automationJobsExactTargetSelector(exactTarget)) ?? null;
+    const fallback = resolution === 'missing'
+      ? automationJobsFocusDestination(root, automationJobsFocusCandidates(focusAttention, true))
+      : null;
+    const destination = exactRow ?? fallback;
+    if (resolution === 'missing') {
+      setDialogAnnouncement('The requested job is not in this local Jobs snapshot. Showing the current Jobs status.');
+    }
+    if (destination && automationJobsMayTakeExactTargetFocus(root)) {
+      destination.scrollIntoView({ block: 'nearest' });
+      destination.focus({ preventScroll: true });
+    }
+    onExactTargetResolved?.(exactTarget);
+  }, [exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, sections]);
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();

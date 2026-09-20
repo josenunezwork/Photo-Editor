@@ -18,10 +18,14 @@ import {
   AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
   automationJobResumeAvailability,
   automationJobResumeHandoff,
+  automationJobsExactTargetResolution,
+  automationJobsExactTargetSelector,
   automationJobsFocusCandidates,
   automationJobsFocusTarget,
   automationJobsHealthActionLabel,
   automationJobsMayFocusAfterRefresh,
+  automationJobsMayTakeExactTargetFocus,
+  automationJobsShouldResolveExactTarget,
   automationJobCancelCopy,
   automationJobReviewAcknowledgement,
   automationJobsDialogFooter,
@@ -37,6 +41,83 @@ import { automationJobsHealth } from './automationJobsHealth';
 describe('Automation Jobs dialog contracts', () => {
   it('uses the bounded announcement duration', () => {
     expect(AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS).toBe(2000);
+  });
+});
+
+describe('Review to Jobs exact-row handoff', () => {
+  const target = { jobId: 'job.[exact]:7', requestToken: 'request-7' };
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    if (globalThis.CSS === undefined) {
+      Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: escapeCssIdentifier } });
+    }
+  });
+
+  const escapeCssIdentifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, (character) => `\\${character}`);
+
+  if (globalThis.CSS === undefined) {
+    Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: escapeCssIdentifier } });
+  }
+
+  it('uses an escaped exact-row selector across every lifecycle section', () => {
+    const root = document.createElement('div');
+    const attention = document.createElement('article');
+    attention.dataset.automationJob = target.jobId;
+    root.append(attention);
+    document.body.append(root);
+
+    expect(automationJobsExactTargetSelector(target)).toBe(
+      `[data-automation-job="${CSS.escape(target.jobId)}"]`,
+    );
+    expect(automationJobsExactTargetResolution(root, target, 'ready')).toBe('exact');
+  });
+
+  it('waits through hydration, then truthfully distinguishes a missing snapshot from an error', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+
+    expect(automationJobsExactTargetResolution(null, target, 'ready')).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'loading')).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'error')).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'ready')).toBe('missing');
+    expect(
+      automationJobsFocusTarget(
+        automationJobsFocusCandidates(false, true),
+        (candidate) => candidate === '#automation-jobs-history',
+      ),
+    ).toBe('#automation-jobs-history');
+  });
+
+  it('consumes one target token once, so refreshes and reclassification cannot refocus it', () => {
+    expect(automationJobsShouldResolveExactTarget(null, target)).toBe(true);
+    expect(automationJobsShouldResolveExactTarget('request-7', target)).toBe(false);
+    expect(automationJobsShouldResolveExactTarget('request-8', target)).toBe(true);
+  });
+
+  it('leaves user typing, editable content, and nested modal focus alone', () => {
+    const root = document.createElement('div');
+    const input = document.createElement('input');
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    const nestedDialog = document.createElement('div');
+    nestedDialog.setAttribute('role', 'dialog');
+    const nestedButton = document.createElement('button');
+    nestedDialog.append(nestedButton);
+    root.append(input, editable, nestedDialog);
+    document.body.append(root);
+
+    expect(automationJobsMayTakeExactTargetFocus(root, root)).toBe(true);
+    expect(automationJobsMayTakeExactTargetFocus(root, input)).toBe(false);
+    expect(automationJobsMayTakeExactTargetFocus(root, editable)).toBe(false);
+    expect(automationJobsMayTakeExactTargetFocus(root, nestedButton)).toBe(false);
+  });
+
+  it('keeps the target prop and escaped row selector wired into the dialog effect', () => {
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    expect(source).toContain('exactTarget?: AutomationJobsExactTarget | null');
+    expect(source).toContain('automationJobsExactTargetSelector(exactTarget)');
+    expect(source).toContain('resolvedExactTargetToken.current = exactTarget.requestToken');
   });
 });
 

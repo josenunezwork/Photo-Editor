@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
@@ -62,6 +64,20 @@ describe('openJobProjectDestination', () => {
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic' } }))).toBeNull();
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: '' } }))).toBeNull();
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 7 } }))).toBeNull();
+  });
+
+  it('forwards a one-use exact target, clears normal opens, and delays critic consumption until resolution', () => {
+    const source = readFileSync(join(process.cwd(), 'src/automationRuntime/AutomationWorkspaceHost.tsx'), 'utf8');
+    expect(source).toContain('requestToken: crypto.randomUUID()');
+    expect(source).toContain('exactTarget={jobsExactTarget}');
+    expect(source).toContain('onExactTargetResolved={onJobsExactTargetResolved}');
+    expect(source).toContain('replaceJobsExactTarget(null);');
+    const resolution = source.indexOf('const onJobsExactTargetResolved');
+    const consume = source.indexOf('consumeAutomationJobCriticNotificationsV1');
+    const eventHandler = source.indexOf('const openFromReviewedSurface');
+    expect(resolution).toBeGreaterThan(-1);
+    expect(consume).toBeGreaterThan(resolution);
+    expect(consume).toBeLessThan(eventHandler);
   });
 
   it('keeps the transient AI treatment overlay available to the global automation host', () => {

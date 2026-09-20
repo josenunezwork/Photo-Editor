@@ -141,6 +141,12 @@ export function automationJobsOpenRequest(event: Event): AutomationJobsOpenReque
     : null;
 }
 
+export interface AutomationJobsExactTarget {
+  readonly jobId: string;
+  /** A host-owned nonce prevents an older lazy dialog from consuming a newer request. */
+  readonly requestToken: string;
+}
+
 function focusProjectAutomationTrigger(): void {
   window.requestAnimationFrame(() => {
     document.querySelector<HTMLButtonElement>('[data-project-automation-open]')?.focus();
@@ -181,9 +187,16 @@ export function AutomationWorkspaceHost() {
   const hasHistory = jobs.length > 0;
   const [jobsOpen, setJobsOpen] = useState(false);
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
+  const [jobsExactTarget, setJobsExactTarget] = useState<AutomationJobsExactTarget | null>(null);
   const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
   const jobsLauncherRef = useRef<HTMLButtonElement | null>(null);
   const jobsFocusReturnRef = useRef<JobsFocusReturn | null>(null);
+  const jobsExactTargetRef = useRef<AutomationJobsExactTarget | null>(null);
+
+  const replaceJobsExactTarget = useCallback((target: AutomationJobsExactTarget | null) => {
+    jobsExactTargetRef.current = target;
+    setJobsExactTarget(target);
+  }, []);
 
   const closeWorkspace = useCallback(() => {
     const returnProjectId = projectId;
@@ -195,21 +208,24 @@ export function AutomationWorkspaceHost() {
   }, [closeProjectAutomation, projectId]);
 
   const openLauncherJobs = useCallback(() => {
+    replaceJobsExactTarget(null);
     jobsFocusReturnRef.current = { kind: 'launcher' };
     setFocusJobsAttention(automationJobsFocusAttentionForSource('launcher', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
-  }, [health.issues.length, launcherSummary.attentionCount]);
+  }, [health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
   const openWorkspaceJobs = useCallback(() => {
+    replaceJobsExactTarget(null);
     const activeElement = document.activeElement;
     jobsFocusReturnRef.current = activeElement instanceof HTMLElement
       ? { kind: 'workspace', element: activeElement }
       : null;
     setFocusJobsAttention(automationJobsFocusAttentionForSource('workspace', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
-  }, [health.issues.length, launcherSummary.attentionCount]);
+  }, [health.issues.length, launcherSummary.attentionCount, replaceJobsExactTarget]);
   const onJobsOpenChange = useCallback((nextOpen: boolean) => {
     setJobsOpen(nextOpen);
     if (!nextOpen) {
+      replaceJobsExactTarget(null);
       setFocusJobsAttention(false);
       const returnTarget = jobsFocusReturnRef.current;
       jobsFocusReturnRef.current = null;
@@ -227,7 +243,17 @@ export function AutomationWorkspaceHost() {
         jobsLauncherRef.current?.focus({ preventScroll: true });
       });
     }
-  }, []);
+  }, [replaceJobsExactTarget]);
+  const onJobsExactTargetResolved = useCallback((target: AutomationJobsExactTarget) => {
+    const current = jobsExactTargetRef.current;
+    if (current?.jobId !== target.jobId || current.requestToken !== target.requestToken) return;
+    replaceJobsExactTarget(null);
+    // The durable job remains unchanged. This consumes only the session notice
+    // after the dialog either exposed its exact row or verified it is absent.
+    void import('@/lib/automation/agent/review/agentReviewInboxChannel')
+      .then((module) => module.consumeAutomationJobCriticNotificationsV1(target.jobId))
+      .catch(() => undefined);
+  }, [replaceJobsExactTarget]);
   useEffect(() => {
     const openFromReviewedSurface = (event: Event) => {
       const request = automationJobsOpenRequest(event);
@@ -240,19 +266,15 @@ export function AutomationWorkspaceHost() {
           ? { kind: 'workspace', element: goal }
           : { kind: 'launcher' };
       }
-      if (request.kind === 'job-critic') {
-        // Opening the named record consumes its session notification. The
-        // durable digest stays in Jobs; nothing about the job's state moves.
-        void import('@/lib/automation/agent/review/agentReviewInboxChannel')
-          .then((module) => module.consumeAutomationJobCriticNotificationsV1(request.jobId))
-          .catch(() => undefined);
-      }
+      replaceJobsExactTarget(request.kind === 'job-critic'
+        ? { jobId: request.jobId, requestToken: crypto.randomUUID() }
+        : null);
       setFocusJobsAttention(false);
       setJobsOpen(true);
     };
     window.addEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
     return () => window.removeEventListener('gimpshop:open-automation-jobs', openFromReviewedSurface);
-  }, []);
+  }, [replaceJobsExactTarget]);
   const openJobProject = useCallback((projectId: string) => {
     openJobProjectDestination(
       projectId,
@@ -320,7 +342,7 @@ export function AutomationWorkspaceHost() {
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
-          <AutomationJobsDialog focusAttention={focusJobsAttention} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} open runner={runner} />
+          <AutomationJobsDialog exactTarget={jobsExactTarget} focusAttention={focusJobsAttention} onExactTargetResolved={onJobsExactTargetResolved} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} open runner={runner} />
         </Suspense>
       ) : null}
     </div>
