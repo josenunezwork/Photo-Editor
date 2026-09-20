@@ -1,0 +1,106 @@
+# UX13 — App-wide follow-through
+
+## Read first
+
+Read `AGENTS.md`, `PLAN.md`, `docs/agents/spec-authoring.md`, and the verification playbooks.
+Baseline is pushed, clean `main` at `24e84017cecccb6e56bf7a396e00e6fe5d83830d`.
+The owner approved all accepted packets from the 2026-09-19 app audit. Twenty source-review
+lanes and five independent validation assignments informed the scope. Root visually inspected
+Start, the layered sample editor and empty Ask at 1280 × 720. These observations are discovery
+evidence, not new runtime qualification.
+
+## Goal and invariants
+
+Preserve user work through editing and navigation, make status and outcomes truthful, expose
+valid actions that list limits hide, and simplify Ask and the default Pro workspace. Preserve
+pixels, Undo/Redo, document identity, recovery bytes, provider recipients, exact grants, Stop,
+and account-bound Cloud consent. No new general execution or external authority is introduced.
+
+The uncertain-output dead-end allegation was rejected: production View Output closes the settled
+workspace and reveals the retained output; reopening starts a fresh intake. ADR 0087 quarantine
+and retry restrictions remain. History snapshots are runtime timeline bookmarks, not pixel
+archives. Layer filters retain a correctly named active target; their fix is clarity, not disabling
+safe edits. Print at 72 DPI is documented behavior; onboarding changes must state physical intent.
+
+## Ownership and accepted work
+
+One writer per isolated checkout under `/private/tmp/pe-ux13-<lane>`, on corresponding
+`codex/ux13-<lane>-20260919` branches, with private copy-on-write dependencies. Integration is
+root-owned at `/private/tmp/pe-ux13-integration`. Shared source owners apply sibling wiring
+requests; independent branches do not grant permission to overlap source ownership.
+
+| Lane | Exclusive source boundary | Accepted outcomes |
+| --- | --- | --- |
+| Canvas | CanvasView, useCanvasInteraction, overlay/geometry satellites, toolHints/toolStatus | Explicit inline text settlement on every departure including context menus/IME; visible clamped controls; Gradient target feedback; truthful numeric crop ratio; assessed transform touch review |
+| IO | useDocumentIO, recovery helpers, close/recovery presentation satellites | Observable failed checkpoint deletion and retry; exact inactive-tab save route; inspectable recovery identities |
+| Tools | ToolOptionsBar and its copy | Source setup first for Clone/Heal; named gradient stop actions/focus; no invisible affine Angle edits on quad layers |
+| Commands | CommandPalette and ranking/copy/reason helpers | Full ranked category corpus before display caps; reachable categories/results; correct Replace Contents preconditions through MenuBar owner |
+| Export | ExportDialog, lib/export helpers, MenuBar | Encoded preview or honest source label; modified preset identity; frozen remaining-batch recovery; coordinated palette/menu entry paths |
+| Hub | ProjectHub, ProjectsSection, ProjectCard, browserModel, hubSearch, Start/setup | Search kind access; truthful local size ordering; useful color organization and failure feedback; deletion focus; Print intent |
+| Projects | ProjectDetail, ContinueStrip, hubModel, linkage/copy | Exact edit-count identity; named Add Current and Current tab; deletion result contract; color write feedback |
+| Layers | LayersPanel, groupCollapse/tree helpers, empty-group editorStore logic | Filtered active target clarity; Solo/Show All announcements; empty groups are leaves without inert History |
+| Inspector | PropertiesPanel/properties including BlendIf/VectorSection | Style/parameter identity; coarse action targets; exact accessible Blend If; semantic vector-anchor navigation |
+| History | HistoryPanel, copy and historyBookmarks | Stable action/deletion focus; bounded runtime fallback after storage failure; coarse snapshot controls |
+| Color | ColorPanel, savedColors, workspaceSlice/state interfaces | Final color publication in Recent; truthful palette replacement/reversal; accessible axes; shell view-preference wiring |
+| Ask | Ask presentation, context, Activity/host and reference presentation | Stable simple first request; protected project drafts; distinct and partial saved Activity with inert refresh; named example actions/focus |
+| Autopilot | AutopilotPanel, AgentRunWorkspace, Steps UI/contracts | V3 settlement-aware admission/replacement; legacy reviewed execution retained; guarded Stop focus |
+| Mission | AdaptiveBatchWorkspace, ProjectAutomationWorkspace, FullProjectRequestWorkspace | Synchronous approval pending fence; protected planning/review work on every close route |
+| Jobs | JobsDialog/view model/current run/metadata helpers | Access beyond 50 artifact metadata rows; truthful settled/processed/skipped progress |
+| Studio | CreativeStudioRoot and local satellites | Visible preview/approval retirement decision; useful prerequisite navigation; exact handle release |
+| Shell | AppShell, PanelDock/layout prefs, Preferences, NotificationCenter | Responsive focus handoff; useful new/reset Pro layout preserving custom layouts; persisted ruler/grid preferences; diagnostic outcome feedback |
+| Cloud | Sync engine/archive, Library types/db/sidecars/store projection, hosted controller and sync UI | Account-bound retained-copy management with upload disabled; finite bootstrap retry; typed visible oversize diagnosis; independently reviewed explicit exclusion if contract-compatible |
+| Cull | CullMode, cullKeys and copy | Native key activation/modal isolation; named current item; explicit end-of-set feedback without accidental verdict replacement |
+
+Root owns PLAN, CHANGELOG, manuals, this spec/index, final wiring reconciliation and serial
+integration. No worker edits global docs, scripts, dependency versions, gate budgets or unrelated
+source. New features in ADR 0068 large files require a satellite or a recorded seam price.
+
+## Evidence behind the changes
+
+- Inline commit refuses stale document identity, but the pointer handler continues and context
+  menus clear a draft directly: `CanvasView.commitInlineTextEdit`, `useCanvasInteraction` pointer
+  and context-menu paths. An independent review confirmed both and the IME queued variant.
+- Adaptive approval awaits submission sealing before busy publication; Back/Close can unmount
+  the surface before its closure queues the approved job. One-use binding prevents duplicate
+  success but does not prevent this hidden in-flight enqueue.
+- `clearRecoverySession` returns false when bytes remain; save/close/restore discard that outcome.
+- Cloud Keep rotates consent off while losing the retained-copy presentation fact. Matching
+  local project IDs suppress remote cards. Initialization catches keep authority unknown without
+  distinguishing terminal failure from loading.
+- Command results cap at 60 before group filtering; Hub search caps at 20 after category-tier
+  sorting. Valid lower-ranked matches can become unreachable.
+- Export encodes lossy data only for byte measurement and displays the original PNG snapshot.
+- Recent color publication occurs on every live drag update; saved palette merges truncate at
+  24, with only partial tooltip disclosure and no exact replacement outcome.
+- Crop W/H ignore the selected ratio; quad layers render quad geometry while Angle edits an
+  affine field that rendering supersedes.
+- Project edit counts infer identity from title/dimensions despite an existing exact linkage.
+- V1/V2 Steps admission is conflated with V3 checked-local settlement capability. Their lack of
+  V3 proof is intentional; task admission and replacement are the faulty boundary.
+
+## Verification and integration
+
+Use Node 24.20.0. Each coherent implementation runs focused meaningful regressions and
+`npm run verify:quick` before commit. Root schedules heavier quick checks in bounded slots;
+workers do not run full corpus or browser suites concurrently. Browser scenarios use the actual
+project/config names and semantic readiness from `docs/agents/e2e-discipline.md`.
+
+Each lane hands off immutable commits, changed files, exact outcomes, deviations and remaining
+risks. Independent reviewers inspect final commits. Root integrates serially, completes cross-lane
+ports, runs the frozen `npm run gate` (verify, full unit corpus, editor browser, Agent Run browser,
+five-viewport UI census and unchanged bundle limits), and inspects rendered changes. Hosted
+server/schema verification is required only if that boundary changes; live providers and real
+hosted accounts are outside this work. Native VoiceOver/OS IME and actual browser zoom are
+separate evidence, never inferred from unit or DOM assertions.
+
+## Status and deviations
+
+Implementation active. No lane or combined gate is claimed complete yet.
+
+> **DEVIATION (implementation, 2026-09-19):** The Commands writer initially applied its five-file
+> patch in main despite its assigned worktree. Root saved the exact binary diff, applied it to
+> the isolated Commands checkout, then reversed only that patch from main. Main is clean.
+> Early main-check output is not lane qualification; all final checks run in the owned checkout.
+
+Final source SHA, gate logs, browser outcomes, bundle sizes and any retained limitations will be
+recorded here after integration. No raised budget or skipped failure counts as completion.

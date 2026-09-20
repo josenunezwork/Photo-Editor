@@ -1195,3 +1195,12 @@ combined UX11/UX12 Node 24.20.0 gate on `97b3860c` (18 minutes 31 seconds):
 the five-viewport census has no baseline differences and every bundle limit passes.
 The specification records the intermediate failures, test synchronization corrections,
 and remaining native-device and live-provider qualification limits. No push is requested.
+
+## UX13 — App-wide follow-through (2026-09-19)
+
+🔵 **In progress.** The owner approved all accepted packets from the twenty-lane audit after
+UX11/UX12 was pushed at `24e84017`. Nineteen exclusive implementation checkouts cover editing
+and planning drafts, recovery, command/Library search, output review, color, project identity,
+agent Steps, Cull, direct tools, History/Inspector, Ask, Studio, Cloud and workspace layout.
+[The specification](.codex/ux13-app-wide-follow-through.md) records scope, ownership, authority
+limits, deviations and the frozen combined qualification required before completion.
