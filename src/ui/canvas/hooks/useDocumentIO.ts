@@ -1560,6 +1560,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     options: { isolateDocument?: boolean } = {},
   ): Promise<T> => withTransientDocumentLease<T>(
     async (transitionToken) => {
+      const documentBefore = useEditorStore.getState().document;
+      const tabBefore = activeDocumentTabIdRef.current;
       await openImageInDocumentTab(
         file,
         'open',
@@ -1567,10 +1569,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         true,
         transitionToken,
       );
+      if (useEditorStore.getState().document === documentBefore && activeDocumentTabIdRef.current === tabBefore) {
+        throw new Error('The image could not be opened into a document tab.');
+      }
     },
     callback,
     options,
-  ), [openImageInDocumentTab, withTransientDocumentLease]);
+  ), [activeDocumentTabIdRef, openImageInDocumentTab, withTransientDocumentLease]);
 
   const withRevertedDocumentState = useCallback(async <T,>(
     callback: (lease: AutomationDocumentLease) => Promise<T>,
