@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { reconcileProjectColorFilter } from './ProjectsSection';
+import { projectDeletionFocusTarget, reconcileProjectColorFilter } from './ProjectsSection';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
 describe('reconcileProjectColorFilter', () => {
@@ -13,6 +13,14 @@ describe('reconcileProjectColorFilter', () => {
 
   it('clears the filter when its final tag disappears so the grid cannot become unrecoverable', () => {
     expect([...reconcileProjectColorFilter(new Set(['red']), [])]).toEqual([]);
+  });
+});
+
+describe('projectDeletionFocusTarget', () => {
+  it('chooses the next survivor, then the previous one, and falls back to the empty-state action', () => {
+    expect(projectDeletionFocusTarget(['a', 'b', 'c'], 'b')).toBe('c');
+    expect(projectDeletionFocusTarget(['a', 'b'], 'b')).toBe('a');
+    expect(projectDeletionFocusTarget(['a'], 'a')).toBeNull();
   });
 });
 

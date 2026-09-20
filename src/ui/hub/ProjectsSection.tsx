@@ -41,6 +41,19 @@ export function reconcileProjectColorFilter(
 }
 
 /**
+ * The card to receive focus after a committed deletion. The next grid item wins,
+ * then the previous one; no survivor leaves focus for the empty-state action.
+ */
+export function projectDeletionFocusTarget(
+  visibleProjectIds: readonly string[],
+  deletedProjectId: string,
+): string | null {
+  const index = visibleProjectIds.indexOf(deletedProjectId);
+  if (index === -1) return null;
+  return visibleProjectIds[index + 1] ?? visibleProjectIds[index - 1] ?? null;
+}
+
+/**
  * The hub sort Select options (`data-project-sort`). Order and labels mirror the
  * design brief: Updated (default) / Name / Created / Stored Size. Size uses the
  * complete local Library footprint and sends legacy unknowns to the end.
@@ -155,25 +168,7 @@ export function ProjectsSection() {
   // at the hub rail. Search jumps use the same selected id, so they get the same
   // predictable return target when that card is present in the current filter.
   const returnFocusProjectIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (hubProjectId !== null) {
-      returnFocusProjectIdRef.current = hubProjectId;
-      return;
-    }
-
-    const projectId = returnFocusProjectIdRef.current;
-    if (!projectId) {
-      return;
-    }
-    returnFocusProjectIdRef.current = null;
-    const frame = window.requestAnimationFrame(() => {
-      const card = Array.from(window.document.querySelectorAll<HTMLButtonElement>('[data-project-card]'))
-        .find((element) => element.dataset.projectCard === projectId);
-      card?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [hubProjectId]);
+  const returnFocusEmptyActionRef = useRef(false);
 
   const handleCardDragEnter = (projectId: string, event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event)) {
@@ -363,6 +358,33 @@ export function ProjectsSection() {
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
 
+  useEffect(() => {
+    if (hubProjectId !== null) {
+      returnFocusProjectIdRef.current = hubProjectId;
+      return;
+    }
+
+    const projectId = returnFocusProjectIdRef.current;
+    const focusEmptyAction = returnFocusEmptyActionRef.current;
+    if (!projectId && !focusEmptyAction) return;
+    returnFocusProjectIdRef.current = null;
+    returnFocusEmptyActionRef.current = false;
+    const frame = window.requestAnimationFrame(() => {
+      const target = projectId
+        ? Array.from(window.document.querySelectorAll<HTMLButtonElement>('[data-project-card]'))
+          .find((element) => element.dataset.projectCard === projectId)
+        : window.document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
+      target?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [hubProjectId, projects, remoteProjects, visibleProjects]);
+
+  const handleDeleted = ({ deletedProjectId }: { deletedProjectId: string }) => {
+    const target = projectDeletionFocusTarget(visibleProjects.map((project) => project.id), deletedProjectId);
+    returnFocusProjectIdRef.current = target;
+    returnFocusEmptyActionRef.current = target === null;
+  };
+
   const trimmedCreateName = createName.trim();
   const canCreate = trimmedCreateName.length > 0;
 
@@ -466,6 +488,7 @@ export function ProjectsSection() {
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             onBack={() => selectHubProject(null)}
+            onDeleted={handleDeleted}
             onDialogOpenChange={setDetailDialogOpen}
             project={selectedProject}
           />
