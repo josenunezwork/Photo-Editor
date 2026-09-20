@@ -1990,7 +1990,7 @@ export function CanvasView() {
     }
 
     if (layer.locked) {
-      const noticeKey = `${document?.id ?? 'none'}:${layer.id}:${document?.revision ?? 0}`;
+      const noticeKey = `${document?.id ?? 'none'}:${layer.id}`;
       if (inlineTextLockNoticeRef.current !== noticeKey) {
         inlineTextLockNoticeRef.current = noticeKey;
         inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info');
@@ -5263,7 +5263,7 @@ export function CanvasView() {
         void clearRecoveryCheckpointAfterCompletedAction(
           session.tabId ?? 'current',
           cleanupRecoveryCheckpoint,
-          (retry) => showToast(recoveryCleanupFailureMessage(), 'error', { label: recoveryCleanupRetryLabel, run: retry }),
+          (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
         );
       } else {
         failedSessions.push(session);

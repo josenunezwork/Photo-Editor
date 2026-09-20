@@ -33,8 +33,8 @@ describe('inline text editor key hint', () => {
 
 describe('text edit copy', () => {
 
-  it('names the retained draft and its two lock-resolution paths', () => {
-    expect(lockedTextDraftRetainedMessage('Headline')).toBe('“Headline” is locked. Unlock it to commit the retained draft, or press Esc to cancel.');
+  it('names the retained draft and its honest restart path', () => {
+    expect(lockedTextDraftRetainedMessage('Headline')).toBe('“Headline” is locked. The draft is retained: unlock it, copy the draft if needed, then cancel and start a new text edit.');
   });
   it('keeps distinct input, capacity, and stale refusal copy in one module', () => {
     expect(textInputRefusalMessage('unsupported-input-type')).toBe('This text input is not supported here. The draft was restored.');

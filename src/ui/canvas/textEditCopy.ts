@@ -37,5 +37,5 @@ export function lockedTextLayerEditRefusalMessage(layerName: string): string {
 }
 
 export function lockedTextDraftRetainedMessage(layerName: string): string {
-  return '“' + layerName + '” is locked. Unlock it to commit the retained draft, or press Esc to cancel.';
+  return '“' + layerName + '” is locked. The draft is retained: unlock it, copy the draft if needed, then cancel and start a new text edit.';
 }
