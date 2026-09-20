@@ -155,8 +155,8 @@ Esc cancels · ⌘/Ctrl+Enter commits
 - Committing an unchanged string writes nothing. A real change produces one **Edit text**
   History entry and a toast reading `Updated <layer name>`.
 - Locked layers do not open the editor at all. If a layer becomes locked while an inline draft is
-  already open, the draft stays visible and the editor explains that you must unlock the layer or
-  cancel; it does not discard your text merely because the lock changed.
+  already open, the draft stays visible. Unlock the layer, copy the draft if needed, then cancel
+  and start a new text edit; unlocking does not resume the retained draft.
 
 Only the **content** is editable here. Typography lives in the options bar (for the next new
 layer) and in the Inspector (for the selected layer).
@@ -540,7 +540,8 @@ anchors become live:
   and keeps its own length — the standard smooth-point behaviour.
 - **Alt while dragging a handle breaks the tangent**: only the grabbed handle moves for the
   rest of that drag, leaving a corner that still has curvature on each side.
-- **Arrow keys nudge** the selected anchor 1 px in layer space, **Shift+Arrows** 10 px. A run
+- **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
+  on scaled or rotated layers. A run
   of presses coalesces into a single *Nudge anchor* History entry.
 - **Esc** during a drag abandons it with **no** History entry.
 

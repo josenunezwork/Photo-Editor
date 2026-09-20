@@ -556,7 +556,8 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 ## Advanced Details, and the specialized workspace
 
 **Advanced Details** is a collapsed section at the bottom of the conversation. It holds the
-**Editing Method** controls described above. **End Ask & Open Agent Run** at the top of the
+full supported-treatment description and **Editing Method** controls described above.
+**End Ask & Open Agent Run** at the top of the
 conversation body opens the specialized workspace with pace and review controls.
 
 It ends the Ask session — its draft is not carried across — and opens the
