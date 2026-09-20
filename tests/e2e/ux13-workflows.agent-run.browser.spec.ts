@@ -69,6 +69,7 @@ test('UX13 Steps keeps legacy V1 reviewable but only V3 re-enables the checked-l
   await expect(workspace).toContainText(AUTOPILOT_COPY.legacyStepsRequireV3);
 
   await openSteps(workspace);
+  await procedure.getByRole('button', { name: 'Clear / Replace Procedure' }).click();
   procedure = await admitProcedure(workspace, STEPS_INTAKE_FIXTURE_V3);
   await expect(procedure).toHaveAttribute(
     'data-agent-procedure-version',
