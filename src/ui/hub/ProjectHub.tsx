@@ -56,6 +56,10 @@ const AgentReviewInboxPanel = lazy(
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
 const HUB_SEARCH_LIST_ID = 'hub-search-results';
 
+function clampSearchResultIndex(index: number, resultCount: number): number {
+  return resultCount === 0 ? 0 : Math.max(0, Math.min(index, resultCount - 1));
+}
+
 /**
  * Render `text` with the fuzzy-match `ranges` wrapped in accent `<mark>`s.
  * Replicates the command-palette `highlightTitle` idiom so hub-search results
@@ -189,6 +193,11 @@ export function ProjectHub(props: ProjectHubProps) {
     ] as const;
   }, [projects, props.recentPreview, query, searchKind]);
   const orderedResults = [...projectResults, ...documentResults, ...recentResults];
+  const orderedResultIdentity = orderedResults.map(hubSearchResultId).join('|');
+  const orderedResultCount = orderedResults.length;
+  // State updates from a store render after the current event. Keep every
+  // lookup/ARIA coordinate valid in that render, then reconcile state below.
+  const activeResultIndex = clampSearchResultIndex(activeIndex, orderedResultCount);
   const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent;
   const searchActive = !!trimmedQuery;
 
@@ -197,6 +206,10 @@ export function ProjectHub(props: ProjectHubProps) {
   useEffect(() => {
     setActiveIndex(0);
   }, [trimmedQuery, searchKind]);
+
+  useEffect(() => {
+    setActiveIndex((index) => clampSearchResultIndex(index, orderedResultCount));
+  }, [orderedResultCount, orderedResultIdentity]);
 
   useEffect(() => {
     setSearchKind('all');
@@ -213,7 +226,7 @@ export function ProjectHub(props: ProjectHubProps) {
     searchListRef.current
       ?.querySelector<HTMLElement>('[data-active="true"]')
       ?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeIndex, trimmedQuery]);
+  }, [activeResultIndex, orderedResultIdentity, trimmedQuery]);
 
   // Clear any pending flash timer on unmount so it can't fire into a torn-down store.
   useEffect(
@@ -282,12 +295,12 @@ export function ProjectHub(props: ProjectHubProps) {
       }
       event.preventDefault();
       setActiveIndex((index) =>
-        Math.max(0, Math.min(index + direction, orderedResults.length - 1)),
+        clampSearchResultIndex(index + direction, orderedResults.length),
       );
       return;
     }
     if (event.key === 'Enter') {
-      const target = orderedResults[activeIndex];
+      const target = orderedResults[activeResultIndex];
       if (target) {
         event.preventDefault();
         activateSearchResult(target);
@@ -314,7 +327,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // down before the click resolved.
   const renderSearchRow = (result: HubSearchResult): ReactNode => {
     const index = orderedResults.indexOf(result);
-    const active = index === activeIndex;
+    const active = index === activeResultIndex;
 
     return (
       <div
@@ -557,8 +570,8 @@ export function ProjectHub(props: ProjectHubProps) {
             />
             <input
               aria-activedescendant={
-                orderedResults[activeIndex]
-                  ? `${HUB_SEARCH_LIST_ID}-option-${activeIndex}`
+                orderedResults[activeResultIndex]
+                  ? `${HUB_SEARCH_LIST_ID}-option-${activeResultIndex}`
                   : undefined
               }
               aria-autocomplete="list"

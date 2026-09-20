@@ -133,28 +133,40 @@ export function sortProjects(
 /**
  * The project footprint stored on this device, or `null` for a legacy snapshot
  * whose head estimate was never recorded. Handle and placeholder refs have no
- * local tile head, so their known contribution is zero; retained versions are
- * separate tile copies and always contribute their recorded estimates. Metadata
- * is included only for a complete measurement, so a precise-looking partial
- * value never outranks a complete project.
+ * local tile head, so their known contribution is zero. Snapshot heads and
+ * retained versions name physical tile documents, which may be shared while a
+ * preservation reservation is in flight; each tile contributes once only when
+ * every reference agrees on its finite non-negative estimate. Metadata is
+ * included only for a complete measurement, so a precise-looking partial value
+ * never outranks a complete project.
  */
 export function projectLocalStorageBytes(project: LibraryProject): number | null {
-  let snapshotBytes = 0;
+  const bytesByTileDocumentId = new Map<string, number>();
+  const addTile = (tileDocumentId: string, bytes: unknown): boolean => {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
+      return false;
+    }
+    const recordedBytes = bytesByTileDocumentId.get(tileDocumentId);
+    if (recordedBytes === undefined) {
+      bytesByTileDocumentId.set(tileDocumentId, bytes);
+      return true;
+    }
+    return recordedBytes === bytes;
+  };
+
   for (const document of project.documents) {
     if (document.source.kind === 'snapshot') {
-      const bytes = document.storageBytes;
-      if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
+      if (!addTile(document.source.tileDocumentId, document.storageBytes)) {
         return null;
       }
-      snapshotBytes += bytes;
     }
     for (const version of document.versions ?? []) {
-      if (!Number.isFinite(version.estimatedBytes) || version.estimatedBytes < 0) {
+      if (!addTile(version.tileDocumentId, version.estimatedBytes)) {
         return null;
       }
-      snapshotBytes += version.estimatedBytes;
     }
   }
+  const snapshotBytes = [...bytesByTileDocumentId.values()].reduce((total, bytes) => total + bytes, 0);
   return snapshotBytes + projectMetadataBytes(project);
 }
 

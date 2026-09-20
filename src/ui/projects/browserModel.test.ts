@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
@@ -106,6 +107,32 @@ describe('sortProjects', () => {
     expect(projectLocalStorageBytes(handle)).not.toBeNull();
     expect(projectLocalStorageBytes(placeholder)).not.toBeNull();
     expect(sortProjects([handle, retained, placeholder], 'size')[0]?.id).toBe('retained');
+  });
+
+  it('counts a shared snapshot head and retained version tile once', () => {
+    const sharedTile = makeProject({
+      id: 'shared-tile',
+      documents: [makeDoc({
+        storageBytes: 100,
+        source: { kind: 'snapshot', tileDocumentId: 'preserved-tile' },
+        versions: [{ id: 'v1', tileDocumentId: 'preserved-tile', savedAt: 1, estimatedBytes: 100, revisionAtSave: 1 }],
+      })],
+    });
+    const separateTile = makeProject({
+      id: 'separate-tile',
+      documents: [makeDoc({ storageBytes: 150, source: { kind: 'snapshot', tileDocumentId: 'other-tile' } })],
+    });
+    const inconsistentAlias = makeProject({
+      documents: [makeDoc({
+        storageBytes: 100,
+        source: { kind: 'snapshot', tileDocumentId: 'preserved-tile' },
+        versions: [{ id: 'v1', tileDocumentId: 'preserved-tile', savedAt: 1, estimatedBytes: 101, revisionAtSave: 1 }],
+      })],
+    });
+
+    expect(projectLocalStorageBytes(sharedTile)! - projectMetadataBytes(sharedTile)).toBe(100);
+    expect(projectLocalStorageBytes(separateTile)! - projectMetadataBytes(separateTile)).toBe(150);
+    expect(projectLocalStorageBytes(inconsistentAlias)).toBeNull();
   });
 
   it('does not mutate its input', () => {

@@ -180,6 +180,21 @@ describe('hub search result total', () => {
     expect(useLibraryStore.getState().hubProjectId).toBe('document-project');
   });
 
+  it('clamps a deep roving index when the matching corpus shrinks', () => {
+    const { rerender } = renderHub(sunsets(9));
+    const search = typeQuery('sunset');
+    for (let index = 0; index < 8; index += 1) {
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+    }
+
+    useLibraryStore.setState({ projects: sunsets(1) });
+    rerender(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+
+    expect(search.getAttribute('aria-activedescendant')).toBe('hub-search-results-option-0');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(useLibraryStore.getState().hubProjectId).toBe('p0');
+  });
+
   it('keeps the All count equal to the full pre-filter kind total', () => {
     const projects = [
       ...sunsets(2),
