@@ -221,3 +221,32 @@ out as cancelled. The test now waits for the first actual port dispatch before
 issuing the concurrent call, retains exact budget/call-count/cancellation/drift
 assertions, and aborts the held call in `finally`. Council product code and
 budgets are unchanged. Final qualification follows on this corrected test.
+
+## Final qualification
+
+The unchanged Node 24.20.0 `npm run gate` is **green** on frozen source
+`97b3860c4165dfaa525256a84d00368ceca4203b`. The full receipt is
+`/private/tmp/ux12-gate-qualified.log`; it ends with `GATE_RESULT=GREEN`.
+
+| Gate step | Result | Wall time |
+| --- | --- | --- |
+| Static checks and production build | All checks pass | 57 seconds |
+| Complete unit corpus | 1,527 files; 19,242 passed, 32 skipped | 3 minutes 25 seconds |
+| Editor browsers | 184 passed | 3 minutes 27 seconds |
+| Agent Run browsers | 262 passed | 8 minutes 7 seconds |
+| UI census | Five viewports; no baseline differences | 2 minutes 34 seconds |
+| Bundle budget | Every existing limit and residency rule passes | 1 second |
+| Total | Green | 18 minutes 31 seconds |
+
+Measured gzip sizes are 208.31 kB entry, 543.64 kB boot, 1,113.95 kB install
+precache, 632.30 kB on-demand Agent Run, and 347.08 kB non-Agent on-demand.
+WASM remains within its existing limits and install precache admits 94 URLs.
+No budget, retry count, pixel tolerance or baseline was relaxed for landing.
+The test corrections above establish real focus and lifecycle signals while
+retaining the original behavioral assertions.
+
+All eight UX12 packets and the carried UX11 work are complete. The subsequent
+commit records qualification only; it does not change executable source.
+No remote push is requested or performed. Native VoiceOver, physical touch,
+native browser zoom, native file-picker UI and live providers remain outside
+this round's new qualification.

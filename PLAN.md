@@ -1173,8 +1173,11 @@ Review waiting route. Preview-only disposal and mechanical failure recovery use 
 action row, with compact disclosure when no references are included. Circle Region revokes
 pending semantic acceptance on redraw, cancellation, replacement and unmount.
 
-**Verification in progress.** Focused regression tests pass; the combined Node 24.20.0
-landing gate follows on frozen source. No push is requested.
+**Complete.** The combined Node 24.20.0 gate passes on frozen `97b3860c`:
+1,527 unit files (19,242 passed, 32 skipped), 184 editor browser cases, 262 Agent Run
+browser cases, five census viewports without baseline differences, and every unchanged
+bundle limit. The specification retains the earlier gate failures and their corrections.
+No push is requested.
 
 
 ## UX12 — Parallel app experience improvements (2026-09-19)
@@ -1186,5 +1189,9 @@ The accepted changes cover Hub keyboard search, Quick Mask state, Inspector Add 
 canvas HUD recovery and input isolation, durable Cull saving, exact Jobs navigation, provider
 locality disclosure, and truthful Open/Import outcomes.
 
-**Verification in progress.** Lane reviews and focused regressions precede serial browser
-checks and the unchanged combined UX11/UX12 Node 24.20.0 gate. No push is requested.
+**Complete.** All eight packets pass lane review, focused regressions and the unchanged
+combined UX11/UX12 Node 24.20.0 gate on `97b3860c` (18 minutes 31 seconds):
+19,242 unit tests passed, 32 skipped; 184 editor and 262 Agent Run browser cases passed;
+the five-viewport census has no baseline differences and every bundle limit passes.
+The specification records the intermediate failures, test synchronization corrections,
+and remaining native-device and live-provider qualification limits. No push is requested.

@@ -151,3 +151,19 @@ improvement request; this record does not claim a green landing yet.
 With the explicit settlement assertion, the same two-case file repeated five
 times passes 10/10 in 22.2s. The required quick gate passes typecheck and lint;
 there are no unit files attributed to this browser-test/prose-only follow-up.
+
+## Final qualification with UX12
+
+UX11 is complete in the combined frozen source
+`97b3860c4165dfaa525256a84d00368ceca4203b`. Node 24.20.0 `npm run gate` passes
+all stages in 18 minutes 31 seconds: static/build checks, 1,527 unit files
+(19,242 passed, 32 skipped), 184 editor browser cases, 262 Agent Run browser
+cases, the five-viewport census without baseline differences, and every
+unchanged bundle limit. The full Agent Run run includes the corrected standing
+brief settlement assertion and both UX11 follow-through browser cases.
+
+The receipt is `/private/tmp/ux12-gate-qualified.log` and ends in
+`GATE_RESULT=GREEN`. UX12's specification records the intermediate gate
+failures and their bounded test corrections. This receipt changes no executable
+source; no remote push is requested or performed. Native VoiceOver, physical
+touch, native browser zoom and live providers are not newly qualified.
