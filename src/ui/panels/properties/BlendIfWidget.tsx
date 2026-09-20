@@ -72,7 +72,13 @@ function BlendIfBandTrack({
   const endPointerGesture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = pointerGesture.current;
 
-    if (!gesture || gesture.pointerId !== event.pointerId) {
+    if (!gesture) {
+      return;
+    }
+
+    if (gesture.pointerId !== event.pointerId) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
 
@@ -108,9 +114,21 @@ function BlendIfBandTrack({
         onValueCommit={onCommit}
         onLostPointerCaptureCapture={endPointerGesture}
         onPointerCancelCapture={endPointerGesture}
+        onPointerDownCapture={(event) => {
+          if (pointerGesture.current && pointerGesture.current.pointerId !== event.pointerId) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
         onPointerMoveCapture={(event) => {
           const gesture = pointerGesture.current;
-          if (!gesture || gesture.pointerId !== event.pointerId) {
+          if (!gesture) {
+            return;
+          }
+
+          if (gesture.pointerId !== event.pointerId) {
+            event.preventDefault();
+            event.stopPropagation();
             return;
           }
 
@@ -171,7 +189,13 @@ function BlendIfBandTrack({
               onPointerDown={(event) => {
                 const root = event.currentTarget.closest<HTMLElement>('[data-blend-if-track]');
 
-                if (!root || pointerGesture.current !== null || event.button > 0) {
+                if (!root || event.button > 0) {
+                  return;
+                }
+
+                if (pointerGesture.current !== null) {
+                  event.preventDefault();
+                  event.stopPropagation();
                   return;
                 }
 

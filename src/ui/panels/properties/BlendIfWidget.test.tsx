@@ -150,4 +150,28 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
 
     expect(activeBlendStops()).toEqual([20, 20, 200, 240]);
   });
+
+  it('suppresses a second pointer while a coarse thumb drag is active', () => {
+    renderWidget();
+
+    const track = globalThis.document.querySelector('[data-blend-if-track="thisLayer"]') as HTMLDivElement;
+    Object.defineProperties(track, {
+      getBoundingClientRect: { configurable: true, value: () => ({ width: 255 }) },
+      hasPointerCapture: { configurable: true, value: () => true },
+      releasePointerCapture: { configurable: true, value: () => {} },
+      setPointerCapture: { configurable: true, value: () => {} },
+    });
+    const blackStart = globalThis.document.querySelector('[data-blend-if-stop="0"]') as HTMLElement;
+    const whiteEnd = globalThis.document.querySelector('[data-blend-if-stop="3"]') as HTMLElement;
+
+    fireEvent.pointerDown(blackStart, { clientX: 20, pointerId: 7, pointerType: 'touch' });
+    fireEvent.pointerDown(whiteEnd, { clientX: 220, pointerId: 8, pointerType: 'touch' });
+    fireEvent.pointerMove(track, { clientX: 230, pointerId: 8, pointerType: 'touch' });
+    fireEvent.pointerUp(track, { clientX: 230, pointerId: 8, pointerType: 'touch' });
+    expect(activeBlendStops()).toEqual([10, 20, 200, 240]);
+
+    fireEvent.pointerMove(track, { clientX: 30, pointerId: 7, pointerType: 'touch' });
+    fireEvent.pointerUp(track, { clientX: 30, pointerId: 7, pointerType: 'touch' });
+    expect(activeBlendStops()).toEqual([20, 20, 200, 240]);
+  });
 });
