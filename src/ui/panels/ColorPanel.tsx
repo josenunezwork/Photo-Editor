@@ -121,6 +121,7 @@ function ColorPanelBody() {
   const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
   const [clearPinnedReadoutsOpen, setClearPinnedReadoutsOpen] = useState(false);
   const [hexDraft, setHexDraft] = useState('');
+  const suppressNextColorBlur = useRef(false);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const hasDocument = useEditorStore((state) => state.document !== null);
@@ -150,7 +151,11 @@ function ColorPanelBody() {
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
   const setColorForTarget = (target: ColorTarget, color: string, publishRecent = false) => (target === 'foreground' ? setForegroundColor : setBackgroundColor)(color, publishRecent);
   const setActiveColorPreview = (color: string) => setActiveColor(color, false);
-  const commitActiveColor = (color = activeColor) => publishRecentColor(color);
+  const commitActiveColor = (color = activeColor) => {
+    if (suppressNextColorBlur.current) { suppressNextColorBlur.current = false; return; }
+    publishRecentColor(color);
+  };
+  const cancelColorEditing = (color: string) => { suppressNextColorBlur.current = true; setActiveColorPreview(color); };
   const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
   const activeRgba = hexToRgba(activeColor);
   const normalizedHexDraft = normalizeHexColor(hexDraft);
@@ -536,6 +541,7 @@ function ColorPanelBody() {
 
               if (event.key === 'Escape') {
                 setHexDraft(activeColor);
+                suppressNextColorBlur.current = true;
                 event.preventDefault();
               }
             }}
@@ -577,7 +583,8 @@ function ColorPanelBody() {
           max={255}
           min={0}
           onCommit={commitActiveColor}
-          onRestore={(color) => setActiveColorPreview(color)}
+          onBegin={() => { suppressNextColorBlur.current = false; }}
+          onRestore={cancelColorEditing}
           startColor={activeColor}
           onChange={(value) => updateRgbChannel('r', value)}
           value={rgbBytes.r}
@@ -587,7 +594,8 @@ function ColorPanelBody() {
           max={255}
           min={0}
           onCommit={commitActiveColor}
-          onRestore={(color) => setActiveColorPreview(color)}
+          onBegin={() => { suppressNextColorBlur.current = false; }}
+          onRestore={cancelColorEditing}
           startColor={activeColor}
           onChange={(value) => updateRgbChannel('g', value)}
           value={rgbBytes.g}
@@ -597,7 +605,8 @@ function ColorPanelBody() {
           max={255}
           min={0}
           onCommit={commitActiveColor}
-          onRestore={(color) => setActiveColorPreview(color)}
+          onBegin={() => { suppressNextColorBlur.current = false; }}
+          onRestore={cancelColorEditing}
           startColor={activeColor}
           onChange={(value) => updateRgbChannel('b', value)}
           value={rgbBytes.b}
@@ -609,7 +618,8 @@ function ColorPanelBody() {
           max={360}
           min={0}
           onCommit={commitActiveColor}
-          onRestore={(color) => setActiveColorPreview(color)}
+          onBegin={() => { suppressNextColorBlur.current = false; }}
+          onRestore={cancelColorEditing}
           startColor={activeColor}
           onChange={(value) => updateHsvChannel('h', value)}
           value={hsvValues.h}
@@ -619,7 +629,8 @@ function ColorPanelBody() {
           max={100}
           min={0}
           onCommit={commitActiveColor}
-          onRestore={(color) => setActiveColorPreview(color)}
+          onBegin={() => { suppressNextColorBlur.current = false; }}
+          onRestore={cancelColorEditing}
           startColor={activeColor}
           onChange={(value) => updateHsvChannel('s', value)}
           value={hsvValues.s}
@@ -629,7 +640,8 @@ function ColorPanelBody() {
           max={100}
           min={0}
           onCommit={commitActiveColor}
-          onRestore={(color) => setActiveColorPreview(color)}
+          onBegin={() => { suppressNextColorBlur.current = false; }}
+          onRestore={cancelColorEditing}
           startColor={activeColor}
           onChange={(value) => updateHsvChannel('v', value)}
           value={hsvValues.v}
@@ -982,6 +994,7 @@ function ColorChannelInput({
   max,
   min,
   onCommit,
+  onBegin,
   onRestore,
   onChange,
   startColor,
@@ -993,6 +1006,7 @@ function ColorChannelInput({
   max: number;
   min: number;
   onCommit: () => void;
+  onBegin: () => void;
   onRestore: (color: string) => void;
   onChange: (value: string) => void;
   startColor: string;
@@ -1008,7 +1022,7 @@ function ColorChannelInput({
         min={min}
         onBlur={onCommit}
         onChange={(event) => onChange(event.currentTarget.value)}
-        onFocus={(event) => { event.currentTarget.dataset.startColor = startColor; }}
+        onFocus={(event) => { onBegin(); event.currentTarget.dataset.startColor = startColor; }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') { onCommit(); event.currentTarget.blur(); }
           if (event.key === 'Escape') { onRestore(event.currentTarget.dataset.startColor ?? startColor); event.preventDefault(); }

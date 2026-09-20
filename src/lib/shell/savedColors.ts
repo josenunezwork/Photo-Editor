@@ -42,10 +42,11 @@ export interface SavedPaletteReceiptCopy {
 }
 
 export function savedPaletteReceiptMessage(receipt: SavedPaletteReceiptCopy): string {
+  const added = receipt.added.length.toString() + ' ' + (receipt.added.length === 1 ? 'color' : 'colors');
   const finalCount = receipt.retained.length.toString() + ' saved ' + (receipt.retained.length === 1 ? 'color' : 'colors') + ' now';
   return receipt.evicted.length
-    ? 'Saved ' + receipt.added.length.toString() + ' colors; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + finalCount
-    : 'Saved ' + receipt.added.length.toString() + ' colors; ' + finalCount;
+    ? 'Saved ' + added + '; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + finalCount + '.'
+    : 'Saved ' + added + '; ' + finalCount + '.';
 }
 
 function readStorage(): Storage | null {
