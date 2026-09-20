@@ -103,13 +103,15 @@ function BlendIfBandTrack({
           // A pseudo target widens Radix's raw pointer coordinate before its first move, which
           // makes an endpoint jump. Pair members therefore get opposite vertical coarse halves
           // while their hit area stays centered on the exact 8px visual x-coordinate.
-          const hitHalf = index % 2 === 0 ? 'before:bottom-1/2' : 'before:top-1/2';
+          const hitHalf = index % 2 === 0
+            ? '[@media(pointer:coarse)]:before:bottom-1/2'
+            : '[@media(pointer:coarse)]:before:top-1/2';
 
           return (
             <SliderPrimitive.Thumb
               aria-label={blendIfStopAriaLabel(band, index)}
               aria-valuetext={stop.toString()}
-              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm before:absolute before:left-0 before:h-10 before:w-2 before:content-[''] ${hitHalf}`}
+              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-0 [@media(pointer:coarse)]:before:h-10 [@media(pointer:coarse)]:before:w-2 [@media(pointer:coarse)]:before:content-[''] ${hitHalf}`}
               data-blend-if-stop={index.toString()}
               key={`${band}-${index.toString()}`}
               onKeyDown={(event) => {
