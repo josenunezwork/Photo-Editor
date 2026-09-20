@@ -61,6 +61,11 @@ import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
+import {
+  EXPORT_PREVIEW_SOURCE_ERROR_LABEL,
+  EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
+  EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
+} from './exportPreviewCopy';
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportBatchSavedSummary, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
@@ -304,7 +309,7 @@ describe('ExportDialog', () => {
       expect(screen.getByTestId('export-preview-source').textContent).toBe('Encoded export preview');
 
       await selectValue(user, 'Export format', 'tiff');
-      await screen.findByRole('img', { name: 'Campaign source preview — this format cannot be displayed by the browser' });
+      await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL.toLocaleLowerCase() });
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:encoded-preview');
     } finally {
       Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
@@ -314,9 +319,9 @@ describe('ExportDialog', () => {
   it('keeps an oversized preview bounded and labels its source-pixel fallback honestly', async () => {
     renderExportDialog({ documentHeight: 12_000, documentWidth: 16_000, initialFormat: 'jpeg' });
 
-    await screen.findByRole('img', { name: 'Campaign source preview — encoded preview is unavailable at this size' });
+    await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL.toLocaleLowerCase() });
     expect(encodeMocks.encodePixelsToBlob).not.toHaveBeenCalled();
-    expect(screen.getByTestId('export-preview-source').textContent).toBe('Source preview — encoded preview is unavailable at this size');
+    expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL);
   });
 
   it.each(['jpeg', 'webp'] as const)('labels an eligible %s encoder rejection as an encoding fallback', async (format) => {
@@ -324,9 +329,9 @@ describe('ExportDialog', () => {
 
     renderExportDialog({ initialFormat: format });
 
-    await screen.findByRole('img', { name: 'Campaign source preview — encoded preview could not be prepared' });
+    await screen.findByRole('img', { name: 'Campaign ' + EXPORT_PREVIEW_SOURCE_ERROR_LABEL.toLocaleLowerCase() });
     expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('error');
-    expect(screen.getByTestId('export-preview-source').textContent).toBe('Source preview — encoded preview could not be prepared');
+    expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_ERROR_LABEL);
     expect(screen.getByText('Preview ready, but encoded size could not be measured: Encoder rejected this preview.')).toBeTruthy();
   });
 

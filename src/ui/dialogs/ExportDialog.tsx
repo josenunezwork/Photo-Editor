@@ -47,11 +47,24 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
+import { exportPreviewAssetLabel, type ExportPreviewFallbackReason } from '@/ui/dialogs/exportPreviewCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
+//   2. Dialog Contracts and Defaults         — Props, preview and batch records, and immutable defaults define the dialog boundary.
+//   3. Dialog State and Derived Export Model — One component closure derives targets, metadata, presets, and footer eligibility together.
+//   4. Preview Lifecycle                     — Snapshot capture, encoded measurement, object URLs, and fallback provenance stay in one cancellation path.
+//   5. Queue, Scope, and Preset Controls     — Queue edits, scope resolution, presets, and metadata update the shared export configuration.
+//   6. Export Batch Recovery                  — Submission, file-boundary Stop, and resumable checkpoints report disk truth.
+//   7. Dialog Surface                         — Preview, configuration, accessibility, progress, and footer controls render from the same state.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
 
 type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
 
@@ -113,6 +126,8 @@ function availableExportScope(
   return { notice: null, scope: requested };
 }
 
+// ── 2. Dialog Contracts and Defaults ────────────────────────────────────────
+
 interface ExportDialogProps {
   activeLayerExportable: boolean;
   activeLayerName: string | null;
@@ -152,7 +167,7 @@ interface ExportPreviewState {
   dataUrl: string | null;
   error: string | null;
   /** Why source pixels are shown when the requested encoded asset is absent. */
-  fallbackReason: 'too-large' | 'unsupported' | 'error' | null;
+  fallbackReason: ExportPreviewFallbackReason | null;
   height: number | null;
   measurementNote: string;
   scope: ExportScope | null;
@@ -192,6 +207,8 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   status: 'idle',
   width: null,
 };
+
+// ── 3. Dialog State and Derived Export Model ─────────────────────────────────
 
 export function ExportDialog({
   activeLayerExportable,
@@ -344,13 +361,7 @@ export function ExportDialog({
       : preview.status === 'ready'
         ? 'Live export preview ready.'
         : 'Live export preview is idle.';
-  const previewAssetLabel = preview.source === 'encoded'
-    ? 'Encoded export preview'
-    : preview.fallbackReason === 'too-large'
-      ? 'Source preview — encoded preview is unavailable at this size'
-      : preview.fallbackReason === 'unsupported'
-        ? 'Source preview — this format cannot be displayed by the browser'
-        : 'Source preview — encoded preview could not be prepared';
+  const previewAssetLabel = exportPreviewAssetLabel(preview.source, preview.fallbackReason);
   const exportConfigurationFingerprint = JSON.stringify({
     background: backgroundForFormat,
     bitDepth: deepColor ? 16 : 8,
@@ -373,6 +384,8 @@ export function ExportDialog({
     }
     return next;
   };
+
+  // ── 4. Preview Lifecycle ────────────────────────────────────────────────────
 
   useEffect(() => {
     let canceled = false;
@@ -613,6 +626,8 @@ export function ExportDialog({
     }
   }, []);
 
+  // ── 5. Queue, Scope, and Preset Controls ────────────────────────────────────
+
   const changeExportScope = (scope: ExportScope) => {
     const resolution = availableExportScope(scope, hasSelection, activeLayerExportable);
     setScopeFallbackNotice(resolution.notice);
@@ -736,6 +751,8 @@ export function ExportDialog({
     setExportMetadata(EMPTY_EXPORT_METADATA);
     setMetadataStatusMessage('Metadata cleared.');
   };
+  // ── 6. Export Batch Recovery ─────────────────────────────────────────────────
+
   const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
     if (queueError || downloadTargets.length === 0 || exporting) {
       return;
@@ -831,6 +848,8 @@ export function ExportDialog({
         total: exportBatchTotal,
       }
     : null;
+  // ── 7. Dialog Surface ────────────────────────────────────────────────────────
+
   useDialogFocusRestore(open);
   // A refusal is an answer. Each sentence is written once and then reaches the
   // user twice: as the tooltip while the control is live, and inside the
