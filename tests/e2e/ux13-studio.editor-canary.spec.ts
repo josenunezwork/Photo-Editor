@@ -24,7 +24,7 @@ async function completeStudioPreview(page: Page): Promise<Locator> {
   return studio;
 }
 
-test('UX13 Studio retains previews until the person explicitly discards them, then returns focus to the editor', async ({
+test('UX13 Studio retains previews until the person explicitly discards them, then returns focus to its opener', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -54,6 +54,6 @@ test('UX13 Studio retains previews until the person explicitly discards them, th
     .getByRole('button', { exact: true, name: 'Discard Previews' })
     .click();
   await expect(studio).toBeHidden();
-  await expect(page.locator('#canvas-workspace')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Window', exact: true })).toBeFocused();
   browserErrors.assertClean();
 });
