@@ -33,3 +33,9 @@ export function recoveryDiscardFailureMessage(count: number): string {
 
 export const recoveryDiscardPendingLabel = 'Discarding…';
 export const recoveryDiscardRetryLabel = 'Retry Discard';
+
+export function recoveryCleanupFailureMessage(): string {
+  return 'The document action completed, but its recovery checkpoint could not be deleted. The checkpoint remains on this device.';
+}
+
+export const recoveryCleanupRetryLabel = 'Retry Cleanup';

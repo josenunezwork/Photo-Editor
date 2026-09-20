@@ -12,6 +12,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { recentAssetId } from '@/lib/library/libraryDb';
+import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
@@ -732,6 +733,68 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(write).toHaveBeenCalledOnce();
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
     expect(useDocumentTabsStore.getState().tabs[0]?.kind).toBe('empty');
+  });
+
+  it('switches to an inactive tab before saving only its dialog-time file capability', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const inactive = createBlankDocument(8, 8, 'Inactive');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(inactive, { dirty: true, savedProjectName: 'inactive.gimpshop' });
+    const liveInactive = useEditorStore.getState().document!;
+    const inactiveSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().restoreDocumentSession(sourceSession);
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession), sessionTab('inactive', inactiveSession)], 'source');
+    const write = vi.fn().mockResolvedValue(undefined);
+    const handle = {
+      kind: 'file', name: 'inactive.gimpshop', queryPermission: vi.fn().mockResolvedValue('granted'),
+      createWritable: vi.fn().mockResolvedValue({ write, close: vi.fn().mockResolvedValue(undefined) }),
+    } as unknown as FileSystemFileHandle;
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast, (next) => { captured.current = next; });
+    Object.defineProperty(ports.activeDocumentTabIdRef, 'current', {
+      get: () => useDocumentTabsStore.getState().activeTabId ?? 'source',
+    });
+    ports.compositorRef.current = { invalidate: vi.fn(), readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    ports.documentFileHandlesRef.current.set('inactive', handle);
+    ports.documentFileHandleDocumentsRef.current.set('inactive', liveInactive);
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    const closing = result.current.closeDocumentTab('inactive');
+    expect(captured.current).toMatchObject({ canSave: false, canSwitchToSave: true });
+    captured.current?.resolve('switch-to-save');
+    await closing;
+
+    expect(write).toHaveBeenCalledOnce();
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
+  });
+
+  it('keeps a completed save published when recovery cleanup fails and gives the user a storage-only retry', async () => {
+    const document = createBlankDocument(8, 8, 'Saved');
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(document, showToast);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const clear = vi.spyOn(sessionRecovery, 'clearRecoverySession').mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.saveProject('saved.gimpshop')).resolves.toBe(true);
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.stringContaining('recovery checkpoint could not be deleted'),
+      'error',
+      expect.objectContaining({ label: 'Retry Cleanup' }),
+    ));
+    const retry = showToast.mock.calls.find((call) => call[2]?.label === 'Retry Cleanup')?.[2]?.run;
+    retry?.();
+    await vi.waitFor(() => expect(clear).toHaveBeenCalledTimes(2));
+
+    expect(useDocumentTabsStore.getState().tabs[0]?.dirty).toBe(false);
+    clear.mockRestore();
   });
 
   it('keeps the first close dialog resolver when a second close is requested concurrently', async () => {

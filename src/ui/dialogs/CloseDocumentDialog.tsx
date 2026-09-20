@@ -8,7 +8,8 @@ import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
 
 export interface CloseDocumentRequest {
   canSave: boolean;
-  resolve: (action: 'cancel' | 'discard' | 'save') => void;
+  canSwitchToSave?: boolean;
+  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save') => void;
   title: string;
 }
 
@@ -25,7 +26,9 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   // `=== false` rather than a truthiness check: the exit-animation frame nulls
   // `request` while `lastTitleRef` still names the document, and the copy must
   // not flip to the long sentence mid-animation.
-  const description = request?.canSave === false
+  const description = request?.canSave === false && request.canSwitchToSave
+    ? CLOSE_DOCUMENT_DIALOG_COPY.descriptionSwitchToSave(title)
+    : request?.canSave === false
     ? CLOSE_DOCUMENT_DIALOG_COPY.descriptionWithoutSave(title)
     : CLOSE_DOCUMENT_DIALOG_COPY.description(title);
 
@@ -59,6 +62,15 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
             type="button"
           >
             Save and Close
+          </button>
+        ) : null}
+        {request?.canSave === false && request.canSwitchToSave ? (
+          <button
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`}
+            onClick={() => request.resolve('switch-to-save')}
+            type="button"
+          >
+            Switch to Tab to Save
           </button>
         ) : null}
         <button

@@ -60,4 +60,17 @@ describe('CloseDocumentDialog', () => {
     expect(description).not.toContain('Save Project As…');
     expect(screen.getByRole('button', { name: 'Save and Close' })).toBeTruthy();
   });
+
+  it('routes an inactive tab with its exact file capability back through that tab before saving', async () => {
+    const user = userEvent.setup();
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: false, canSwitchToSave: true, resolve, title: 'Inactive' }} />);
+
+    expect(screen.getByRole('alertdialog').textContent).toContain(
+      CLOSE_DOCUMENT_DIALOG_COPY.descriptionSwitchToSave('Inactive'),
+    );
+    expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Switch to Tab to Save' }));
+    expect(resolve).toHaveBeenCalledWith('switch-to-save');
+  });
 });

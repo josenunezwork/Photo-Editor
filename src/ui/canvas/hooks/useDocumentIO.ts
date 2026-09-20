@@ -91,6 +91,11 @@ import {
   transientSourceRestorationHolds,
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
+import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
+import {
+  recoveryCleanupFailureMessage,
+  recoveryCleanupRetryLabel,
+} from '@/ui/canvas/recoverySessionCopy';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 
@@ -357,6 +362,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     tabOperationBusyRef,
     tabTransitionRef,
   } = ports;
+  const reportRecoveryCleanupFailure = useCallback((retry: () => void) => {
+    showToast(recoveryCleanupFailureMessage(), 'error', {
+      label: recoveryCleanupRetryLabel,
+      run: retry,
+    });
+  }, [showToast]);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -1806,6 +1817,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<
     | { action: 'cancel' | 'discard' }
     | { action: 'save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
+    | { action: 'switch-to-save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
   > => {
     if (!tab.dirty) {
       return { action: 'discard' };
@@ -1836,6 +1848,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       && documentFileHandleDocumentsRef.current.get(tab.id) === saveDocument
       ? documentFileHandlesRef.current.get(tab.id) ?? null
       : null;
+    const switchSaveDocument = tab.id !== activeDocumentTabIdRef.current
+      ? tab.session?.document ?? null
+      : null;
+    const switchSaveHandle = switchSaveDocument
+      && documentFileHandleDocumentsRef.current.get(tab.id) === switchSaveDocument
+      ? documentFileHandlesRef.current.get(tab.id) ?? null
+      : null;
 
     return new Promise((resolve) => {
       setCloseDocumentRequest({
@@ -1843,12 +1862,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // a request, not that it persisted bytes. Save and Close is reserved
         // for the exact writable file capability bound to this active tab.
         canSave: Boolean(saveDocument && saveHandle),
+        canSwitchToSave: Boolean(switchSaveDocument && switchSaveHandle),
         resolve: (action) => {
           setCloseDocumentRequest(null);
           if (action === 'save' && saveDocument && saveHandle) {
             resolve({ action, tabId: tab.id, document: saveDocument, handle: saveHandle });
+          } else if (action === 'switch-to-save' && switchSaveDocument && switchSaveHandle) {
+            resolve({ action, tabId: tab.id, document: switchSaveDocument, handle: switchSaveHandle });
           } else {
-            resolve({ action: action === 'save' ? 'cancel' : action });
+            resolve({ action: action === 'save' || action === 'switch-to-save' ? 'cancel' : action });
           }
         },
         title: tab.title,
@@ -1875,7 +1897,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     try {
       const closeChoice = await confirmCloseDocumentTab(closingTab);
       if (closeChoice.action === 'cancel') return;
-      if (closeChoice.action === 'save') {
+      if (closeChoice.action === 'switch-to-save') {
+        await switchDocumentTab(tabId);
+      }
+      if (closeChoice.action === 'save' || closeChoice.action === 'switch-to-save') {
         // Revalidate all three identities after the asynchronous dialog. This
         // is deliberately identity based: a newly bound same-name handle is
         // still a different destination and requires a fresh confirmation.
@@ -1899,7 +1924,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       try {
         if (closingTab.session) useEditorStore.getState().disposeDocumentSession(closingTab.session);
-        void clearRecoverySession(tabId);
+        void clearRecoveryCheckpointAfterCompletedAction(tabId, clearRecoverySession, reportRecoveryCleanupFailure);
       } catch (error) {
         showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
       }
@@ -1942,7 +1967,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       try {
         useEditorStore.getState().disposeDocumentSession(live);
-        void clearRecoverySession(tabId);
+        void clearRecoveryCheckpointAfterCompletedAction(tabId, clearRecoverySession, reportRecoveryCleanupFailure);
       } catch (error) {
         showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
       }
@@ -1975,7 +2000,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       documentFileHandleDocumentsRef.current.delete(tabId);
       try {
         useEditorStore.getState().disposeDocumentSession(live);
-        void clearRecoverySession(tabId);
+        void clearRecoveryCheckpointAfterCompletedAction(tabId, clearRecoverySession, reportRecoveryCleanupFailure);
       } catch (error) {
         // The target has already become the live/editor/tab authority. Do not
         // revive the source after partial cleanup.
@@ -2005,7 +2030,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -2343,7 +2368,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         if (savedTab) {
-          void clearRecoverySession(savingTabId);
+          void clearRecoveryCheckpointAfterCompletedAction(savingTabId, clearRecoverySession, reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"
@@ -2403,7 +2428,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;

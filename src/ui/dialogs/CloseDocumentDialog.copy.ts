@@ -10,4 +10,6 @@ export const CLOSE_DOCUMENT_DIALOG_COPY = {
     `Close “${title}”? Unsaved changes will be lost.`,
   descriptionWithoutSave: (title: string): string =>
     `Close “${title}”? Unsaved changes will be lost. This document has no file on this device to write back to, so Save and Close is unavailable — cancel and use Save Project As… to keep a project archive first.`,
+  descriptionSwitchToSave: (title: string): string =>
+    `Close “${title}”? Unsaved changes will be lost. Switch to this tab to recheck its opened file, then save and close it.`,
 } as const;
