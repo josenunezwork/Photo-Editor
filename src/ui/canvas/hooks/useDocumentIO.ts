@@ -58,6 +58,9 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
+import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
+
+export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
@@ -232,21 +235,6 @@ export interface DocumentIOActions {
     options?: { isolateDocument?: boolean },
   ) => Promise<T>;
   readonly openDocumentInTab: (document: EditorDocument, title: string) => Promise<void>;
-}
-
-/** Native picker filters mirror CanvasView's synchronous open-file classifier. */
-export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
-  { description: 'Images', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] } },
-  { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
-  { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
-  { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },
-  { description: 'GIMPshop projects', accept: { 'application/x-gimpshop-project': ['.gimpshoproj'] } },
-];
-
-export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.';
-
-function unsupportedDropMessage(count: number): string {
-  return `${count.toString()} unsupported file${count === 1 ? ' was' : 's were'} not opened.`;
 }
 
 
