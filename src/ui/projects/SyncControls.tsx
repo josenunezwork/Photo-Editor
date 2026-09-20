@@ -33,12 +33,15 @@ import {
   CLOUD_BACKUP_CHECKING,
   CLOUD_BACKUP_LOCAL_ONLY,
   CLOUD_BACKUP_UNAVAILABLE,
+  CLOUD_COPY_RETAINED,
+  CLOUD_DELETE_COPY,
   CLOUD_DELETE_PENDING,
   CLOUD_DOCUMENT_DOWNLOAD_FAILED,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECT_DOWNLOAD_FAILED,
   CLOUD_PROJECTS_REFRESH_FAILED,
+  CLOUD_RETRY_DELETE_COPY,
 } from './syncCopy';
 
 /**
@@ -52,8 +55,6 @@ import {
  * When no backend is registered yet (the hosted engine mounts lazily) the
  * controls stay visible but disabled with a "Cloud backup unavailable" tooltip.
  */
-
-const DELETE_RETRY_PREFIX = 'Cloud copy deletion failed:';
 
 /**
  * A disabled cloud action must remain discoverable to keyboard users. Native
@@ -435,7 +436,9 @@ export function CloudBackupSection({
   const controlsDisabledReason = authorityUnknown
     ? CLOUD_BACKUP_CHECKING
     : busy ? busyLabel ?? 'Cloud backup is in progress…' : CLOUD_BACKUP_UNAVAILABLE;
-  const deleteNeedsRetry = accountBoundDisabled && project.sync?.lastError?.startsWith(DELETE_RETRY_PREFIX) === true;
+  const retainedCopyState = accountBoundDisabled ? project.sync?.remoteCopyState : undefined;
+  const deleteNeedsRetry = retainedCopyState === 'delete-pending';
+  const hasRetainedCopy = retainedCopyState === 'retained' || deleteNeedsRetry;
 
   const setDialog = (open: boolean) => {
     setDisableOpen(open);
@@ -576,9 +579,11 @@ export function CloudBackupSection({
         ) : (
           <div className="mt-2">
             <p className="text-[11px] leading-4 text-secondary">
-              {deleteNeedsRetry ? CLOUD_DELETE_PENDING : CLOUD_BACKUP_LOCAL_ONLY}
+              {deleteNeedsRetry
+                ? CLOUD_DELETE_PENDING
+                : hasRetainedCopy ? CLOUD_COPY_RETAINED : CLOUD_BACKUP_LOCAL_ONLY}
             </p>
-            {deleteNeedsRetry ? (
+            {hasRetainedCopy ? (
               <button
                 className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40"
                 data-cloud-delete-retry="true"
@@ -586,7 +591,7 @@ export function CloudBackupSection({
                 onClick={() => disableBackup(true)}
                 type="button"
               >
-                Retry deleting cloud copy
+                {deleteNeedsRetry ? CLOUD_RETRY_DELETE_COPY : CLOUD_DELETE_COPY}
               </button>
             ) : null}
           </div>

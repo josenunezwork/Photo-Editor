@@ -8,5 +8,8 @@ export const CLOUD_PROJECT_CONTENT_UNAVAILABLE =
 export const CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL = 'Content unavailable';
 export const CLOUD_DOCUMENT_DOWNLOAD_FAILED = 'This cloud document could not be downloaded.';
 export const CLOUD_DELETE_PENDING = 'Backup is off. The cloud copy still needs to be deleted.';
+export const CLOUD_COPY_RETAINED = 'Backup is off. A copy remains in your account.';
+export const CLOUD_DELETE_COPY = 'Delete cloud copy';
+export const CLOUD_RETRY_DELETE_COPY = 'Retry deleting cloud copy';
 export const CLOUD_BACKUP_LOCAL_ONLY =
   'Off — this project stays on this device only. Turn on backup to keep a copy in your account and restore it on any device.';

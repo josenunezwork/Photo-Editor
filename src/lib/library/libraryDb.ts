@@ -1972,7 +1972,11 @@ function isLibraryProjectSyncMeta(value: unknown): value is LibraryProjectSyncMe
     && (meta.remoteRev === null || (typeof meta.remoteRev === 'number' && Number.isFinite(meta.remoteRev)))
     && (meta.lastError === null || typeof meta.lastError === 'string')
     && (meta.replacedRemoteAt === null
-      || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)));
+      || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)))
+    && (meta.remoteCopyState === undefined
+      || meta.remoteCopyState === 'retained'
+      || meta.remoteCopyState === 'delete-pending'
+      || meta.remoteCopyState === 'absent');
 }
 
 function hasExactEnumerableDataProperties(value: object, keys: readonly string[]): boolean {

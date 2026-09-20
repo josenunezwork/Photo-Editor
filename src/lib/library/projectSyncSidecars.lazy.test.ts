@@ -262,6 +262,7 @@ describe('Cloud sidecar first-use boundary', () => {
     vi.stubGlobal('navigator', { onLine: false });
     const disabledSync: LibraryProjectSyncMeta = {
       enabled: false, syncedAt: null, remoteRev: 1, lastError: null, replacedRemoteAt: null,
+      remoteCopyState: 'retained',
     };
     const reboundAuthority = await library.readProjectSyncAuthorityV1(ACCOUNT_B, seeded.project.id);
     expect(reboundAuthority.status).toBe('enabled');
@@ -270,6 +271,13 @@ describe('Cloud sidecar first-use boundary', () => {
     expect(disabled).toMatchObject({ status: 'changed', project: { sync: disabledSync }, authority: { enabled: false } });
     expect(disabled.status === 'changed' ? disabled.authority?.consentEpoch : null)
       .not.toBe(reboundAuthority.fence.consentEpoch);
+    await expect(library.readProjectSyncAuthorityV1(ACCOUNT_A, seeded.project.id)).resolves.toMatchObject({
+      status: 'local-only', reason: 'account-mismatch',
+    });
+    await expect(library.readProjectSyncDeleteFenceV2(ACCOUNT_A, seeded.project.id)).resolves.toBeNull();
+    await expect(library.readProjectSyncDeleteFenceV2(ACCOUNT_B, seeded.project.id)).resolves.toMatchObject({
+      mode: 'disabled-delete', boundUserId: ACCOUNT_B, expectedSync: { remoteCopyState: 'retained' },
+    });
     expect(factories).toBe(1);
   });
 

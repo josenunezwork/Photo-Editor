@@ -683,6 +683,7 @@ describe('createSyncEngine — refresh', () => {
       remoteRev: null,
       lastError: 'Cloud backup removed on another device',
       replacedRemoteAt: null,
+      remoteCopyState: 'absent',
     }]]);
   });
 });
@@ -1348,7 +1349,65 @@ describe('createSyncEngine — enable/disable', () => {
 
     expect(calls.deleteRemote).toEqual([]);
     expect(calls.remove).toEqual([]);
-    expect(last(state.metaUpdates)).toEqual(['p1', { enabled: false, syncedAt: null, remoteRev: null, lastError: null, replacedRemoteAt: null }]);
+    expect(calls.begin).toEqual([]);
+    expect(calls.upload).toEqual([]);
+    expect(calls.upsert).toEqual([]);
+    expect(last(state.metaUpdates)).toEqual(['p1', {
+      enabled: false,
+      syncedAt: null,
+      remoteRev: null,
+      lastError: null,
+      replacedRemoteAt: null,
+      remoteCopyState: 'retained',
+    }]);
+  });
+
+  it('deletes a retained copy through the exact disabled-consent fence', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync() });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1' })] });
+
+    await harness.engine.disableBackup('p1', { deleteRemote: false });
+    await harness.engine.disableBackup('p1', { deleteRemote: true });
+
+    expect(harness.calls.deleteRemote).toEqual(['p1']);
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({
+      enabled: false,
+      lastError: null,
+      remoteCopyState: 'absent',
+    });
+  });
+
+  it('keeps retained-copy deletion pending after failure and retries it durably', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync() });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1' })] });
+    if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    const deleteRemote = harness.api.mutations.deleteRemote;
+    harness.api.mutations.deleteRemote = vi.fn(async () => { throw new Error('offline'); });
+
+    await expect(harness.engine.disableBackup('p1', { deleteRemote: true })).rejects.toThrow('offline');
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({
+      remoteCopyState: 'delete-pending',
+      lastError: 'Cloud copy deletion failed: offline',
+    });
+
+    harness.api.mutations.deleteRemote = deleteRemote;
+    await harness.engine.disableBackup('p1', { deleteRemote: true });
+
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({
+      remoteCopyState: 'absent',
+      lastError: null,
+    });
+  });
+
+  it('reconciles a retained copy to absent when the current account inventory no longer contains it', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync() });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1' })] });
+
+    await harness.engine.disableBackup('p1', { deleteRemote: false });
+    harness.rows.delete('p1');
+    await harness.engine.refresh();
+
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({ remoteCopyState: 'absent' });
   });
 
   it('disableBackup with deleteRemote removes the row and its objects', async () => {
@@ -1615,7 +1674,14 @@ describe('createSyncEngine — deleteRemoteProject', () => {
 
     await engine.deleteRemoteProject('remote-1');
 
-    expect(last(state.metaUpdates)).toEqual(['remote-1', { enabled: false, syncedAt: null, remoteRev: null, lastError: null, replacedRemoteAt: null }]);
+    expect(last(state.metaUpdates)).toEqual(['remote-1', {
+      enabled: false,
+      syncedAt: null,
+      remoteRev: null,
+      lastError: null,
+      replacedRemoteAt: null,
+      remoteCopyState: 'absent',
+    }]);
     // Local documents are never destroyed by a remote deletion.
     const project = state.projects.find((p) => p.id === 'remote-1')!;
     expect(project.documents).toHaveLength(1);

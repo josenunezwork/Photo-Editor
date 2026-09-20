@@ -221,6 +221,12 @@ export interface LibraryProjectSyncMeta {
    * "Cloud copy replaced" notice), or `null` when no such conflict is pending.
    */
   replacedRemoteAt: number | null;
+  /**
+   * Current-account management state for a cloud copy retained after backup is
+   * disabled. This field grants no upload authority and is actionable only
+   * when joined to the exact disabled consent sidecar for the signed-in account.
+   */
+  remoteCopyState?: 'retained' | 'delete-pending' | 'absent';
 }
 
 /**

@@ -34,6 +34,8 @@ import {
 } from './SyncControls';
 import {
   CLOUD_BACKUP_CHECKING,
+  CLOUD_COPY_RETAINED,
+  CLOUD_DELETE_COPY,
   CLOUD_DOCUMENT_DOWNLOAD_FAILED,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
@@ -104,6 +106,31 @@ describe('Cloud backup authority controls', () => {
     const toggle = screen.getByRole('switch', { name: 'Back up this project to your account' });
     expect(toggle.tagName).toBe('BUTTON');
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('manages a retained copy only for the exact current-account disabled authority', () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: false };
+    const disableBackup = vi.fn(async () => undefined);
+    controls.backend = backend({ disableBackup });
+    const retained = {
+      ...project,
+      sync: { ...project.sync!, enabled: false, remoteCopyState: 'retained' as const },
+    };
+
+    const rendered = renderControls(
+      <CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />,
+    );
+
+    expect(screen.getByText(CLOUD_COPY_RETAINED)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: CLOUD_DELETE_COPY }));
+    expect(disableBackup).toHaveBeenCalledWith(project.id, { deleteRemote: true });
+
+    rendered.unmount();
+    controls.state.syncAuthorityAccountId = 'account-b';
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />);
+    expect(screen.queryByText(CLOUD_COPY_RETAINED)).toBeNull();
+    expect(screen.queryByRole('button', { name: CLOUD_DELETE_COPY })).toBeNull();
   });
 
   it('keeps refresh and placeholder download failures visible for retry', async () => {

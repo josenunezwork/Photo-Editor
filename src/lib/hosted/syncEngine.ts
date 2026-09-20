@@ -819,6 +819,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         remoteRev: null,
         lastError: 'Cloud backup removed on another device',
         replacedRemoteAt: null,
+        remoteCopyState: 'absent',
       });
       if (!ownerIsCurrent(owner, generation)) return false;
       store.publishMutation(result);
@@ -1080,6 +1081,28 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       if (!remoteIds.has(project.id)) reconciles.push(requestReconcile(project.id, null));
     }
     await Promise.all(reconciles);
+    const retainedReconciles = store.getProjects()
+      .filter((project) => project.sync?.remoteCopyState === 'retained' && !remoteIds.has(project.id))
+      .map(async (project) => {
+        const authority = await store.readAuthority(project.id);
+        if (!active) return;
+        store.publishAuthority(authority);
+        if (authority.status !== 'local-only' || authority.reason !== 'disabled'
+          || authority.project.sync?.remoteCopyState !== 'retained') return;
+        const fence = await store.readDisabledDeleteFence(project.id);
+        if (!active || !fence) return;
+        const result = await store.commitDisabledSyncMeta(fence, {
+          ...authority.project.sync,
+          enabled: false,
+          syncedAt: null,
+          remoteRev: null,
+          lastError: null,
+          replacedRemoteAt: null,
+          remoteCopyState: 'absent',
+        });
+        if (active) store.publishMutation(result);
+      });
+    await Promise.all(retainedReconciles);
     if (!active) return;
     store.setRemoteProjects(summaries);
   }
@@ -1222,6 +1245,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         remoteRev: null,
         lastError: opts.deleteRemote ? 'Cloud copy deletion is pending.' : null,
         replacedRemoteAt: null,
+        remoteCopyState: opts.deleteRemote ? 'delete-pending' : 'retained',
       });
       if (!ownerIsCurrent(owner, generation)) return;
       store.publishMutation(result);
@@ -1239,12 +1263,30 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
           expectedSync: result.project.sync,
         };
       }
-    } else if (opts.deleteRemote && authority.status === 'local-only' && authority.reason === 'disabled') {
+    } else if (opts.deleteRemote && authority.status === 'local-only' && authority.reason === 'disabled'
+      && (authority.project.sync?.remoteCopyState === 'retained'
+        || authority.project.sync?.remoteCopyState === 'delete-pending')) {
       deleteFence = await store.readDisabledDeleteFence(projectId);
     }
     if (prior) await prior;
     if (!ownerIsCurrent(owner, generation)) return;
-    if (opts.deleteRemote && deleteFence) {
+    if (!opts.deleteRemote && deleteFence) {
+      try {
+        const descriptor = await api.fetchRemote(projectId);
+        if (!ownerIsCurrent(owner, generation) || descriptor) return;
+        const absent = await store.commitDisabledSyncMeta(deleteFence, {
+          enabled: false,
+          syncedAt: null,
+          remoteRev: null,
+          lastError: null,
+          replacedRemoteAt: null,
+          remoteCopyState: 'absent',
+        });
+        if (ownerIsCurrent(owner, generation)) store.publishMutation(absent);
+      } catch {
+        // The retained decision remains manageable; Refresh can reconcile absence later.
+      }
+    } else if (opts.deleteRemote && deleteFence) {
       try {
         const descriptor = await api.fetchRemote(projectId);
         if (!ownerIsCurrent(owner, generation)) return;
@@ -1261,6 +1303,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
           remoteRev: null,
           lastError: null,
           replacedRemoteAt: null,
+          remoteCopyState: 'absent',
         });
         if (ownerIsCurrent(owner, generation)) store.publishMutation(cleared);
       } catch (error) {
@@ -1271,6 +1314,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
             remoteRev: null,
             lastError: `Cloud copy deletion failed: ${messageOf(error)}`,
             replacedRemoteAt: null,
+            remoteCopyState: 'delete-pending',
           });
           if (ownerIsCurrent(owner, generation)) store.publishMutation(failed);
         }
@@ -1467,6 +1511,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         remoteRev: null,
         lastError: 'Cloud copy deletion is pending.',
         replacedRemoteAt: null,
+        remoteCopyState: 'delete-pending',
       });
       if (!ownerIsCurrent(owner, generation)) return;
       store.publishMutation(result);
@@ -1507,6 +1552,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
             remoteRev: null,
             lastError: `Cloud copy deletion failed: ${messageOf(error)}`,
             replacedRemoteAt: null,
+            remoteCopyState: 'delete-pending',
           });
           if (ownerIsCurrent(owner, generation)) store.publishMutation(failed);
         }
