@@ -173,7 +173,10 @@ test('UX13 HEX Enter commits the normalized color without publishing an intermed
   await hex.fill('#1a2');
   await hex.press('Enter');
   await expect.poll(() => colors(page)).toMatchObject({ foreground: '#11aa22' });
-  await expect(hex).toHaveValue('#11aa22');
+  await expect(page.getByRole('textbox', {
+    name: colorHexInputMeta('foreground', '#11aa22').ariaLabel,
+    exact: true,
+  })).toHaveValue('#11aa22');
   expect((await colors(page)).recent).toEqual(['#11aa22', ...before.recent]);
   browserErrors.assertClean();
 });

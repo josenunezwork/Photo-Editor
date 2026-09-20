@@ -31,6 +31,7 @@ test('UX13 deleting a filtered Library project restores focus to its visible sur
   await library.updateProjectMetadata(first.id, { colorTag: 'red' });
   await library.updateProjectMetadata(second.id, { colorTag: 'red' });
   await expectProjectHub(page);
+  await page.locator('[data-hub-nav="projects"]').click();
 
   const firstCard = page.locator('[data-project-card="' + first.id + '"]');
   const secondCard = page.locator('[data-project-card="' + second.id + '"]');
