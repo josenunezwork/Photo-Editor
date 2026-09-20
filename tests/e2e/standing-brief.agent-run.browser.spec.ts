@@ -255,6 +255,9 @@ test('states the honest inbox position instead of replacing a standing brief tha
 
   // A second copy cannot overwrite the waiting one. The honest answer is a
   // queue position, and it still starts nothing.
+  await expect(
+    page.locator('[data-agent-workspace-preserved="hidden"]').getByLabel('Agent Run goal'),
+  ).toHaveValue(expectedGoalBlock());
   await publish.click();
   const queued = editor.locator('[data-project-brief-notice="neutral"]');
   await expect(queued).toBeVisible();

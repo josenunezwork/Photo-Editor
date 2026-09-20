@@ -134,9 +134,9 @@ trust memory and never changes the Session Review Policy dial. Under **Review ea
 current mode governs, verbatim, and the disclosure's output line reads "Each edit is applied to
 “*name*” itself, after you approve an exact preview of it."
 
-When local **Don't stop** needs a document or Library restore point, its blocker offers
-**Open or Create a Document…** or **Open Library Projects…**. These open the existing setup
-screens and preserve your request and Pace. Choose or create a project and use its
+When local **Don't stop** has no document, its blocker offers **Open or Create a Document…**.
+When the open document is not in a Library project, it offers **Open Library Projects…**.
+Both preserve your request and Pace. Choose or create a project and use its
 **Add Current Document** control to store the document; opening the screen alone starts no run.
 
 ### Mark and Steps

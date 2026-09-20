@@ -1166,8 +1166,8 @@ specification records the manual-review scope and full receipt.
 ## UX11 — Agent request follow-through (2026-09-19)
 
 Continuation after UX10. [The specification](.codex/ux11-agent-follow-through.md)
-records isolated ownership and verification. Local Instant prerequisites now link to the
-existing Start or Projects screens while preserving the request and Pace. Preparing an
+records isolated ownership and verification. Missing-document and untracked-document Instant
+blockers now link to Start or Projects while preserving the request and Pace. Preparing an
 exact preview hands focus to its review heading; typing keeps focus and gains the existing
 Review waiting route. Preview-only disposal and mechanical failure recovery use one accurate
 action row, with compact disclosure when no references are included. Circle Region revokes

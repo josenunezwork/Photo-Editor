@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Agent request follow-through — UX11 (2026-09-19)
 
-- Local Instant blockers link to the existing document and Library setup screens without losing the request or Pace.
+- Missing-document and untracked-document Instant blockers link to the existing Start and Projects screens while preserving the request and Pace.
 - Preparing an exact preview moves focus to its review heading. Typing and open dialogs keep focus, with a Review waiting action to return when ready.
 - A preview before a run offers Discard Preview. Mechanical failures have one recovery action row, and empty reference disclosures are concise.
 - Drawing again, cancelling, or replacing a Circle Region review prevents an earlier semantic acceptance from arriving late.

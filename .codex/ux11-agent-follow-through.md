@@ -120,3 +120,34 @@ the same goal/Pace; prepare an unchecked exact preview; focus the visible headin
 and image without outer-editor scroll; discard without document/History changes.
 The retained-Stop focus extension also failed with unconditional request revocation
 and passes when the proven retained generation keeps its handoff.
+
+## Landing-gate investigation
+
+The first Node 24.20.0 full gate on executable `76cfe535` passed static/build,
+1,519 unit files (19,169 passed, 32 skipped), and all 175 editor browser cases.
+It stopped with 260/261 Agent Run cases passing: the standing-brief queue-position
+case did not show its neutral notice after the second publish click. The unchanged
+full rerun produced the same result. UI census and bundle budget did not run in
+either attempt. The logs are `/private/tmp/ux11-gate.log` (15m51s) and
+`/private/tmp/ux11-gate-repeat.log` (15m56s).
+
+The isolated case passed on both candidate (9.2s) and clean baseline `fcc2eb41`
+(9.4s). The two-case file repeated five times passed 10/10 on candidate (22.8s)
+and baseline (22.5s). These comparisons do not establish a candidate regression
+or a baseline flake. Both click targets were enabled in the preserved failure
+trace, while the hidden legacy composer finished its first mount and consumed
+the original brief during the second pointer sequence. A missed event during
+that commit is an inference, not a reproduced mechanism.
+
+The queue-position browser case now waits for the exact first brief in the
+preserved hidden composer before issuing its second publish gesture. This is a
+semantic settlement signal: its goal update has already marked the composer
+occupied. The neutral-position, Hub-visible and no-visible-workspace assertions
+remain unchanged. Unit coverage separately pins pending-mailbox and occupied-
+composer queuing. No product authority, retry, timeout or click-forcing changes
+are made. Final combined qualification follows with the owner's parallel app
+improvement request; this record does not claim a green landing yet.
+
+With the explicit settlement assertion, the same two-case file repeated five
+times passes 10/10 in 22.2s. The required quick gate passes typecheck and lint;
+there are no unit files attributed to this browser-test/prose-only follow-up.
