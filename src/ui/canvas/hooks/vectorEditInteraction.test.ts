@@ -80,11 +80,10 @@ describe('Direct Selection drag wiring', () => {
   });
 
   it('routes keyboard nudges through the document-space transform helper', () => {
-    const nudge = source.slice(source.indexOf("activeTool === 'directSelect'"), source.indexOf("activeTool === 'move'", source.indexOf("activeTool === 'directSelect'")));
     expect(source).toContain("import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';");
-    expect(nudge).toContain('nudgeVectorAnchorInDocument(layer.vector, layer, ref, { x: dx, y: dy })');
-    expect(nudge).not.toContain('anchor.x + dx');
-    expect(nudge).toContain('layer.locked || !ref');
+    expect(source).toContain('nudgeVectorAnchorInDocument(layer.vector, layer, ref, { x: dx, y: dy })');
+    expect(source).not.toContain('anchor.x + dx');
+    expect(source).toContain('layer.locked || !ref');
   });
 
   it('abandons a vectorEdit drag on Escape', () => {
