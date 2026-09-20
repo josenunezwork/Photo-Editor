@@ -148,6 +148,12 @@ import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import {
+  ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
+  LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
+  LUT_IMPORT_UNAVAILABLE_REASON,
+  addPickerActiveOptionAnnouncement,
+} from './properties/addPickerCopy';
+import {
   InspectorInlineDisclosure,
   TextActionButton,
   TooltipButton,
@@ -280,7 +286,10 @@ function AddPopover({
       <Popover.Portal>
         <Popover.Content
           align="end"
-          className={contentClassName}
+          className={clsx(
+            contentClassName,
+            'flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] flex-col overflow-hidden',
+          )}
           data-gimpshop-focus-layer="true"
           sideOffset={6}
         >
@@ -364,12 +373,21 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const firstVisibleOp = firstOp(filteredCategories);
   const visibleOps = useMemo(() => flattenOps(filteredCategories), [filteredCategories]);
   const activeVisibleOp = visibleOps.find((op) => op.type === activeOpType) ?? firstVisibleOp;
+  const activeVisibleOpPosition = activeVisibleOp ? visibleOps.findIndex((op) => op.type === activeVisibleOp.type) + 1 : 0;
+  const activeVisibleOpAnnouncement = addPickerActiveOptionAnnouncement(
+    activeVisibleOp?.label ?? null,
+    activeVisibleOp ? opDescription(activeVisibleOp) : null,
+    activeVisibleOpPosition,
+    visibleOps.length,
+  );
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
+  const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
 
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
     try {
+      if (!canAddToLayer) throw new Error(LUT_IMPORT_UNAVAILABLE_REASON);
       const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
       if (!expected) throw new Error('Open or create a document before importing a 3D LUT.');
       if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error('LUT files must be between 1 byte and 2 MiB.');
@@ -382,14 +400,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     } catch (error) {
       actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');
     }
-  }, [actions, activeLayer, addLutEffect, document]);
+  }, [actions, activeLayer, addLutEffect, canAddToLayer, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
   const totalLookPresetCount = OP_PRESETS.length + customPresets.length;
   const lookPresetEmptyState = visibleLookPresetCount === 0 ? effectPresetSearchEmptyState(lookPresetSearch) : null;
   const emptyState = !activeLayer ? propertiesPanelEmptyState(Boolean(document)) : null;
-  const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
   const visibleLookPresetIds = useMemo(
     () => new Set([...filteredBuiltInLookPresets, ...filteredCustomLookPresets].map((preset) => preset.id)),
     [filteredBuiltInLookPresets, filteredCustomLookPresets],
@@ -923,8 +940,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     type="file"
                   />
                   <button
-                    className="focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                    onClick={() => lutImportInputRef.current?.click()}
+                    aria-disabled={!canAddToLayer}
+                    aria-label={canAddToLayer ? 'Import 3D LUT…' : LUT_IMPORT_UNAVAILABLE_REASON}
+                    className={clsx(
+                      'focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro',
+                      canAddToLayer ? 'hover:bg-hover hover:text-primary' : 'cursor-not-allowed opacity-40',
+                    )}
+                    onClick={() => {
+                      if (canAddToLayer) {
+                        lutImportInputRef.current?.click();
+                      }
+                    }}
                     type="button"
                   >
                     Import 3D LUT…
@@ -932,6 +958,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
                     <input
                       aria-label="Search filters and adjustments"
+                      aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
                       className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
                       onChange={(event) => setOpSearch(event.currentTarget.value)}
                       onKeyDown={(event) => {
@@ -970,7 +997,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       </button>
                     ) : null}
                   </div>
-                  <div className="space-y-3">
+                  <p aria-live="polite" className="sr-only" id={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID} role="status">
+                    {activeVisibleOpAnnouncement}
+                  </p>
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-add-picker-results="adjustments">
+                  <div className="space-y-3 pr-1">
                     {opEmptyState ? (
                       <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
                         <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -1038,6 +1069,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                         </div>
                       </div>
                     ))}
+                  </div>
                   </div>
             </AddPopover>
           </div>
@@ -3209,6 +3241,13 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const filteredStyleOptions = useMemo(() => filterLayerStyleOptions(styleOptions, styleSearch), [styleOptions, styleSearch]);
   const firstVisibleStyle = firstLayerStyleOption(filteredStyleOptions);
   const activeVisibleStyle = filteredStyleOptions.find((option) => option.type === activeStyleType) ?? firstVisibleStyle;
+  const activeVisibleStylePosition = activeVisibleStyle ? filteredStyleOptions.findIndex((option) => option.type === activeVisibleStyle.type) + 1 : 0;
+  const activeVisibleStyleAnnouncement = addPickerActiveOptionAnnouncement(
+    activeVisibleStyle?.label ?? null,
+    activeVisibleStyle?.description ?? null,
+    activeVisibleStylePosition,
+    filteredStyleOptions.length,
+  );
   const styleSearchActive = styleSearch.trim().length > 0;
   const styleEmptyState = filteredStyleOptions.length === 0 ? layerStyleSearchEmptyState(styleSearch) : null;
   const filteredBuiltInLayerStylePresets = useMemo(() => filterLayerStylePresets(LAYER_STYLE_PRESETS, stylePresetSearch), [stylePresetSearch]);
@@ -3323,6 +3362,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                 <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
                   <input
                     aria-label="Search layer styles"
+                    aria-describedby={LAYER_STYLE_PICKER_ACTIVE_OPTION_ID}
                     className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
                     onChange={(event) => setStyleSearch(event.currentTarget.value)}
                     onKeyDown={(event) => {
@@ -3361,7 +3401,11 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     </button>
                   ) : null}
                 </div>
-                <div className="space-y-1">
+                <p aria-live="polite" className="sr-only" id={LAYER_STYLE_PICKER_ACTIVE_OPTION_ID} role="status">
+                  {activeVisibleStyleAnnouncement}
+                </p>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-add-picker-results="layer-styles">
+                <div className="space-y-1 pr-1">
                   {styleEmptyState ? (
                     <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
                       <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -3404,6 +3448,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                       </Popover.Close>
                     );
                   })}
+                </div>
                 </div>
           </AddPopover>
         </div>
