@@ -36,6 +36,9 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
         || ports.isEditableTarget(event.target)
       ) return;
       if (event.code === 'Space') {
+        // Native activation must reach keyup before the browser dispatches its click.
+        if (event.target instanceof Element
+          && event.target.closest('button, summary, [role="button"]')) return;
         ports.spacePressedRef.current = true;
         ports.setSpacePanning(true);
         event.preventDefault();

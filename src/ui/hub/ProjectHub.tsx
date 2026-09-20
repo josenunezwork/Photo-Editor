@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -154,8 +155,19 @@ export function ProjectHub(props: ProjectHubProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const restoreMobileSearchFocus = useRef(false);
   const searchListRef = useRef<HTMLDivElement | null>(null);
   const searchHitTimerRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (mobileSearchOpen) {
+      searchInputRef.current?.focus({ preventScroll: true });
+    } else if (restoreMobileSearchFocus.current) {
+      restoreMobileSearchFocus.current = false;
+      mobileSearchTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [mobileSearchOpen]);
 
   const trimmedQuery = query.trim();
   // Group for display (Projects above Documents) but keep one flat, display-ordered
@@ -248,7 +260,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   // Search-field keys are owned here (and sealed with stopPropagation) so they
   // never reach the hub's global Esc handler: Arrow roving, Enter to activate,
-  // Esc to clear-then-blur.
+  // Esc clears the query before leaving the search field.
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     const direction =
       event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
@@ -272,13 +284,14 @@ export function ProjectHub(props: ProjectHubProps) {
     }
     if (event.key === 'Escape') {
       // Own Esc here so it never fights the hub's global "back / return to editor"
-      // handler: first Esc clears the query (keeping focus), second Esc blurs.
+      // handler: first Esc clears the query; second Esc exits the search field.
       event.stopPropagation();
+      event.preventDefault();
       if (query) {
-        event.preventDefault();
         setQuery('');
         return;
       }
+      restoreMobileSearchFocus.current = mobileSearchOpen;
       setMobileSearchOpen(false);
       searchInputRef.current?.blur();
     }
@@ -429,6 +442,7 @@ export function ProjectHub(props: ProjectHubProps) {
               : 'text-secondary hover:bg-hover hover:text-primary',
           )}
           data-hub-nav={compact ? undefined : meta.section}
+          data-hub-section-focus={meta.section}
           key={meta.section}
           onClick={() => navigate(meta.section)}
           ref={(node) => {
@@ -509,6 +523,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {searchVisible ? (
         <div className={clsx('relative ml-auto flex shrink-0 items-center', mobileSearchOpen && 'max-sm:flex-1')}>
           <button
+            ref={mobileSearchTriggerRef}
             aria-expanded={mobileSearchOpen}
             aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
             className={clsx(
@@ -517,7 +532,6 @@ export function ProjectHub(props: ProjectHubProps) {
             )}
             onClick={() => {
               setMobileSearchOpen(true);
-              window.requestAnimationFrame(() => searchInputRef.current?.focus());
             }}
             type="button"
           >
@@ -552,12 +566,14 @@ export function ProjectHub(props: ProjectHubProps) {
             />
             {query ? (
               <button
-                aria-label="Clear search"
+                aria-label={PROJECT_HUB_SEARCH_COPY.clearLabel}
                 className="focus-ring absolute right-1 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 onMouseDown={(event) => {
                   event.preventDefault();
+                }}
+                onClick={() => {
                   setQuery('');
-                  searchInputRef.current?.focus();
+                  searchInputRef.current?.focus({ preventScroll: true });
                 }}
                 type="button"
               >

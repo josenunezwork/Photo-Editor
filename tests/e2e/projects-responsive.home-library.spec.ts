@@ -106,13 +106,26 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       const results = page.locator('[data-hub-search-results]');
       await expectInViewport(page, results, 'project search results');
       await expect(results).toContainText('Responsive phone project');
-      const clearSearch = page.getByRole('button', { name: 'Clear search' });
+      const clearSearch = page.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.clearLabel });
       await expectInViewport(page, clearSearch, 'clear project search');
       await expectTouchTarget(clearSearch, 'clear project search');
       await clearSearch.click();
       await expect(search).toHaveValue('');
+      await expect(search).toBeFocused();
+      for (const key of ['Enter', 'Space']) {
+        await search.fill('responsive phone');
+        await clearSearch.focus();
+        await clearSearch.press(key);
+        await expect(search).toHaveValue('');
+        await expect(search).toBeFocused();
+      }
+      await search.fill('responsive phone');
+      await search.press('Escape');
+      await expect(search).toHaveValue('');
+      await expect(search).toBeFocused();
       await search.press('Escape');
       await expect(search).toBeHidden();
+      await expect(searchButton).toBeFocused();
 
       // These compact header controls retain their familiar dense desktop shape,
       // but every coarse-pointer target reaches the 40px floor.

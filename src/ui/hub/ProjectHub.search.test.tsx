@@ -8,6 +8,7 @@
  * had. `ProjectHub.ask.test.tsx` is owned by another lane; this file is additive.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
@@ -71,6 +72,39 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+describe('hub search keyboard recovery', () => {
+  it.each(['{Enter}', ' '])('clears through native %s activation and returns focus to the field', async (key) => {
+    const user = userEvent.setup();
+    renderHub(sunsets(3));
+    const search = typeQuery('sunset');
+    screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.clearLabel }).focus();
+
+    await user.keyboard(key);
+
+    expect((search as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('clears on the first Escape and returns to the mobile trigger on the second', async () => {
+    const user = userEvent.setup();
+    renderHub(sunsets(3));
+    const trigger = screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+    await user.click(trigger);
+    const search = typeQuery('sunset');
+    search.focus();
+
+    await user.keyboard('{Escape}');
+    expect((search as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(search);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    await user.keyboard('{Escape}');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+  });
+});
 
 describe('hub search result total', () => {
   it('says the list was cut instead of reporting the cap as the count', () => {
