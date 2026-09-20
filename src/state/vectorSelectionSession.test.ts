@@ -44,7 +44,7 @@ describe('vector anchor selection across document sessions', () => {
 
   it('clears the selection when creating or closing a document', () => {
     useEditorStore.getState().setVectorSelection(anchor);
-    useEditorStore.getState().newDocument(8, 8);
+    useEditorStore.getState().newDocument(8, 8, 'transparent');
     expect(useEditorStore.getState().vectorSelection).toBeNull();
     useEditorStore.getState().setVectorSelection(anchor);
     useEditorStore.getState().setDocument(null);
