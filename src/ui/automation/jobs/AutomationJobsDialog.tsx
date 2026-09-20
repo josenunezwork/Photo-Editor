@@ -50,7 +50,10 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
-import { AUTOMATION_JOBS_ARTIFACT_COPY } from './automationJobsCopy';
+import {
+  AUTOMATION_JOBS_ARTIFACT_COPY,
+  automationJobsArtifactPageSummary,
+} from './automationJobsCopy';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
 import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
@@ -697,8 +700,11 @@ function ArtifactList({
       </summary>
       <p className="mt-1 leading-4 text-secondary">
         {AUTOMATION_JOBS_ARTIFACT_COPY.retainedMetadata}
-        {' '}Showing {countNoun(displayedArtifacts.length, 'entry')} on page{' '}
-        {(resolvedPage + 1).toLocaleString()} of {pageCount.toLocaleString()}.
+        {' '}{automationJobsArtifactPageSummary(
+          displayedArtifacts.length,
+          resolvedPage + 1,
+          pageCount,
+        )}
       </p>
       <ul className="mt-2 divide-y divide-border rounded border border-border bg-panel">
         {displayedArtifacts.map((artifact) => (
@@ -2080,6 +2086,7 @@ export function AutomationJobsDialog({
   useEffect(() => {
     if (!open) {
       didInitialFocus.current = false;
+      artifactPagerFocus.current = null;
       resolvedExactTargetToken.current = null;
       unverifiedExactTargetToken.current = null;
       retryExactTargetFocusAllowance.current = null;

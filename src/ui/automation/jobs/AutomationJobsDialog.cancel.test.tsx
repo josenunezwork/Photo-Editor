@@ -19,6 +19,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { AutomationJobsDialog } from './AutomationJobsDialog';
+import { automationJobsArtifactPageSummary } from './automationJobsCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
 
 const requestJobControl = vi.fn<
@@ -190,6 +191,43 @@ describe('cancelling a live batch', () => {
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
     expect(screen.getByText(/Showing 1 entry on page 2 of 2/)).toBeTruthy();
+    expect(automationJobsArtifactPageSummary(1, 2, 2)).toBe(
+      'Showing 1 entry on page 2 of 2.',
+    );
+  });
+
+  it('clears pager focus when closing before a later reopened job update', async () => {
+    const running = batch('running');
+    running.artifacts = Array.from({ length: 51 }, (_, index) => ({
+      kind: 'report' as const,
+      id: `artifact-${index}`,
+      name: `Artifact ${index}`,
+      summary: 'Metadata only.',
+      createdAt: index,
+    }));
+    useAutomationJobsStore.setState({ jobs: [running] });
+    const onOpenChange = vi.fn();
+    const view = render(<AutomationJobsDialog open onOpenChange={onOpenChange} />);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.getElementById('automation-jobs-health-heading'),
+      ),
+    );
+    screen.getByRole('button', { name: 'Next Artifacts' }).focus();
+
+    view.rerender(<AutomationJobsDialog open={false} onOpenChange={onOpenChange} />);
+    view.rerender(<AutomationJobsDialog open onOpenChange={onOpenChange} />);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.getElementById('automation-jobs-health-heading'),
+      ),
+    );
+    const destination = document.activeElement;
+
+    await act(async () => {
+      useAutomationJobsStore.setState({ jobs: [{ ...batch('succeeded'), artifacts: running.artifacts }] });
+    });
+    expect(document.activeElement).toBe(destination);
   });
 
   it('leaves a newly focused Close control alone when a prior pager row reclassifies', async () => {
