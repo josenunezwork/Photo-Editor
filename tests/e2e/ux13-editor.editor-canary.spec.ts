@@ -55,14 +55,15 @@ async function setBlendIfStops(page: Page, stops: readonly [number, number, numb
   }, stops);
 }
 
-async function dragBlendIfStop(page: Page, stop: number, deltaX: number): Promise<void> {
+async function dragBlendIfStop(page: Page, stop: number, deltaX: number, acquisitionOffset = 0): Promise<void> {
   const thumb = page.locator(`[data-blend-if-stop="${stop.toString()}"]`).first();
   const box = await thumb.boundingBox();
   if (!box) throw new Error('Blend If stop geometry is not mounted.');
   const y = box.y + box.height / 2 + (stop % 2 === 0 ? -10 : 10);
-  await page.mouse.move(box.x + box.width / 2, y);
+  const x = box.x + box.width / 2 + acquisitionOffset;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + deltaX, y);
+  await page.mouse.move(x + deltaX, y);
   await page.mouse.up();
 }
 
@@ -268,6 +269,23 @@ test('UX13 Blend If coarse pointer targets move only their named coincident stop
     await dragBlendIfStop(page, stop, deltaX);
     await expectOnlyBlendIfStopMoved(page, stop, before);
   }
+  // The rendered mark remains eight pixels wide. These presses begin ten CSS
+  // pixels beyond its visual edge, inside the surrounding coarse target; the
+  // Radix root must still acquire the closest endpoint rather than losing the
+  // gesture to the panel. The vertical half keeps each coincident endpoint
+  // member independently addressable.
+  await setBlendIfStops(page, [0, 0, 255, 255]);
+  const leftEdgeBefore = await blendIfStops(page);
+  await dragBlendIfStop(page, 0, 1, 10);
+  const leftEdgeAfter = await blendIfStops(page);
+  expect(leftEdgeAfter[0]).toBeGreaterThan(leftEdgeBefore[0]!);
+  expect(leftEdgeAfter.slice(1)).toEqual(leftEdgeBefore.slice(1));
+  await setBlendIfStops(page, [0, 0, 255, 255]);
+  const rightEdgeBefore = await blendIfStops(page);
+  await dragBlendIfStop(page, 3, -1, -10);
+  const rightEdgeAfter = await blendIfStops(page);
+  expect(rightEdgeAfter[3]).toBeLessThan(rightEdgeBefore[3]!);
+  expect(rightEdgeAfter.slice(0, 3)).toEqual(rightEdgeBefore.slice(0, 3));
   browserErrors.assertClean();
   await context.close();
 });
