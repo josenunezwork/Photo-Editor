@@ -277,15 +277,11 @@ test('UX13 Blend If coarse pointer targets move only their named coincident stop
   await setBlendIfStops(page, [0, 0, 255, 255]);
   const leftEdgeBefore = await blendIfStops(page);
   await dragBlendIfStop(page, 0, 1, 10);
-  const leftEdgeAfter = await blendIfStops(page);
-  expect(leftEdgeAfter[0]).toBeGreaterThan(leftEdgeBefore[0]!);
-  expect(leftEdgeAfter.slice(1)).toEqual(leftEdgeBefore.slice(1));
+  await expectOnlyBlendIfStopMoved(page, 0, leftEdgeBefore);
   await setBlendIfStops(page, [0, 0, 255, 255]);
   const rightEdgeBefore = await blendIfStops(page);
   await dragBlendIfStop(page, 3, -1, -10);
-  const rightEdgeAfter = await blendIfStops(page);
-  expect(rightEdgeAfter[3]).toBeLessThan(rightEdgeBefore[3]!);
-  expect(rightEdgeAfter.slice(0, 3)).toEqual(rightEdgeBefore.slice(0, 3));
+  await expectOnlyBlendIfStopMoved(page, 3, rightEdgeBefore);
   browserErrors.assertClean();
   await context.close();
 });
