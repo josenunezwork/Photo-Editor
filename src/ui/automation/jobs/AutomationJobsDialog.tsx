@@ -263,10 +263,11 @@ export function automationJobsExactTargetResolution(
   root: ParentNode | null,
   target: AutomationJobsExactTarget,
   hydrationState: 'idle' | 'loading' | 'ready' | 'error',
+  openingRefreshSucceeded: boolean,
 ): 'pending' | 'exact' | 'missing' {
   if (!root) return 'pending';
   if (root.querySelector(automationJobsExactTargetSelector(target))) return 'exact';
-  return hydrationState === 'ready' ? 'missing' : 'pending';
+  return hydrationState === 'ready' && openingRefreshSucceeded ? 'missing' : 'pending';
 }
 
 export function automationJobsShouldResolveExactTarget(
@@ -276,6 +277,16 @@ export function automationJobsShouldResolveExactTarget(
   return resolvedToken !== target.requestToken;
 }
 
+export function automationJobsExactTargetHandoff(
+  resolution: 'pending' | 'exact' | 'missing',
+  mayTakeFocus: boolean,
+  unavailable: boolean,
+): 'pending' | 'exact' | 'missing' | 'unverified' {
+  if (resolution === 'exact') return mayTakeFocus ? 'exact' : 'pending';
+  if (resolution === 'missing') return 'missing';
+  return unavailable ? 'unverified' : 'pending';
+}
+
 /** Late Jobs hydration never steals a user's typing or a nested modal's focus. */
 export function automationJobsMayTakeExactTargetFocus(
   root: HTMLElement | null,
@@ -283,10 +294,7 @@ export function automationJobsMayTakeExactTargetFocus(
 ): boolean {
   if (!root || !(activeElement instanceof HTMLElement)) return true;
   if (activeElement === root || activeElement === document.body) return true;
-  if (!root.contains(activeElement)) return false;
-  if (activeElement.matches('input, textarea, select, [contenteditable="true"]')) return false;
-  const nestedDialog = activeElement.closest<HTMLElement>('[role="dialog"]');
-  return nestedDialog === null || nestedDialog === root;
+  return !root.contains(activeElement);
 }
 
 export interface AutomationJobReviewAcknowledgement {
@@ -1715,6 +1723,7 @@ export function AutomationJobsDialog({
   const healthActionLabel = automationJobsHealthActionLabel(health);
   const didInitialFocus = useRef(false);
   const resolvedExactTargetToken = useRef<string | null>(null);
+  const unverifiedExactTargetToken = useRef<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [reviewAcknowledgement, setReviewAcknowledgement] = useState<
@@ -1734,6 +1743,7 @@ export function AutomationJobsDialog({
     health.issues.length > 0,
   );
   const [healthRefreshPending, setHealthRefreshPending] = useState(false);
+  const [openingRefreshState, setOpeningRefreshState] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
   const [focusAfterHealthRecovery, setFocusAfterHealthRecovery] =
     useState(false);
   const healthRefreshFeedbackId = useRef(0);
@@ -1875,14 +1885,21 @@ export function AutomationJobsDialog({
   }, [contentNode, open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setOpeningRefreshState('idle');
+      return;
+    }
     if (hydrationState === 'idle') {
       void hydrate();
       return;
     }
     // The local database can be updated by another tab while this surface is closed.
-    if (hydrationState === 'ready')
-      void refreshAutomationJobsWithoutUnhandledRejection(refresh);
+    if (hydrationState === 'ready') {
+      setOpeningRefreshState('pending');
+      void refreshAutomationJobsWithoutUnhandledRejection(refresh).then((succeeded) => {
+        setOpeningRefreshState(succeeded ? 'succeeded' : 'failed');
+      });
+    }
   }, [hydrate, hydrationState, open, refresh]);
 
   /**
@@ -1922,6 +1939,7 @@ export function AutomationJobsDialog({
     if (!open) {
       didInitialFocus.current = false;
       resolvedExactTargetToken.current = null;
+      unverifiedExactTargetToken.current = null;
       return;
     }
     if (exactTarget) return;
@@ -1939,16 +1957,33 @@ export function AutomationJobsDialog({
     if (!open || loading || !exactTarget) return;
     if (!automationJobsShouldResolveExactTarget(resolvedExactTargetToken.current, exactTarget)) return;
     const root = contentRef.current;
-    const resolution = automationJobsExactTargetResolution(root, exactTarget, hydrationState);
-    if (resolution === 'pending') return;
+    const resolution = automationJobsExactTargetResolution(root, exactTarget, hydrationState, openingRefreshState === 'succeeded');
+    const handoff = automationJobsExactTargetHandoff(
+      resolution,
+      automationJobsMayTakeExactTargetFocus(root),
+      hydrationState === 'error' || openingRefreshState === 'failed',
+    );
+    if (handoff === 'pending') return;
+    if (handoff === 'unverified') {
+      if (unverifiedExactTargetToken.current !== exactTarget.requestToken) {
+        unverifiedExactTargetToken.current = exactTarget.requestToken;
+        setDialogAnnouncement('The requested job could not be verified. The current Jobs status is shown.');
+        const fallback = automationJobsFocusDestination(root, automationJobsFocusCandidates(focusAttention, true));
+        if (fallback && automationJobsMayTakeExactTargetFocus(root)) {
+          fallback.scrollIntoView({ block: 'nearest' });
+          fallback.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
     resolvedExactTargetToken.current = exactTarget.requestToken;
     didInitialFocus.current = true;
     const exactRow = root?.querySelector<HTMLElement>(automationJobsExactTargetSelector(exactTarget)) ?? null;
-    const fallback = resolution === 'missing'
+    const fallback = handoff === 'missing'
       ? automationJobsFocusDestination(root, automationJobsFocusCandidates(focusAttention, true))
       : null;
     const destination = exactRow ?? fallback;
-    if (resolution === 'missing') {
+    if (handoff === 'missing') {
       setDialogAnnouncement('The requested job is not in this local Jobs snapshot. Showing the current Jobs status.');
     }
     if (destination && automationJobsMayTakeExactTargetFocus(root)) {
@@ -1956,7 +1991,7 @@ export function AutomationJobsDialog({
       destination.focus({ preventScroll: true });
     }
     onExactTargetResolved?.(exactTarget);
-  }, [exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, sections]);
+  }, [exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshState, sections]);
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();

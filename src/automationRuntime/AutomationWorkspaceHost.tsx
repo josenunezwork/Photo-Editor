@@ -117,6 +117,7 @@ const AutomationJobsDialog = lazy(async () => ({
 type JobsFocusReturn =
   | { readonly kind: 'launcher' }
   | { readonly kind: 'workspace'; readonly element: HTMLElement }
+  | { readonly kind: 'review'; readonly opener: HTMLElement | null }
   | { readonly kind: 'project-l'; readonly token: string };
 
 export type AutomationJobsOpenRequest =
@@ -145,6 +146,37 @@ export interface AutomationJobsExactTarget {
   readonly jobId: string;
   /** A host-owned nonce prevents an older lazy dialog from consuming a newer request. */
   readonly requestToken: string;
+}
+
+export function automationJobsExactTargetMatches(
+  current: AutomationJobsExactTarget | null,
+  target: AutomationJobsExactTarget,
+): boolean {
+  return current?.jobId === target.jobId && current.requestToken === target.requestToken;
+}
+
+export function automationJobsReviewReturnTarget(
+  opener: HTMLElement | null,
+  candidates: readonly HTMLElement[],
+  isVisible: (element: HTMLElement) => boolean,
+): HTMLElement | null {
+  if (opener?.isConnected && isVisible(opener)) return opener;
+  return candidates.find((candidate) => candidate.isConnected && isVisible(candidate)) ?? null;
+}
+
+function isVisibleAutomationJobsFocusTarget(element: HTMLElement): boolean {
+  return element.getClientRects().length > 0;
+}
+
+function focusReviewReturnTarget(opener: HTMLElement | null): boolean {
+  const candidate = automationJobsReviewReturnTarget(
+    opener,
+    Array.from(document.querySelectorAll<HTMLElement>('[data-hub-section-focus="review"]')),
+    isVisibleAutomationJobsFocusTarget,
+  );
+  if (!candidate) return false;
+  candidate.focus({ preventScroll: true });
+  return true;
 }
 
 function focusProjectAutomationTrigger(): void {
@@ -240,13 +272,14 @@ export function AutomationWorkspaceHost() {
           returnTarget.element.focus({ preventScroll: true });
           return;
         }
+        if (returnTarget?.kind === 'review' && focusReviewReturnTarget(returnTarget.opener)) return;
         jobsLauncherRef.current?.focus({ preventScroll: true });
       });
     }
   }, [replaceJobsExactTarget]);
   const onJobsExactTargetResolved = useCallback((target: AutomationJobsExactTarget) => {
     const current = jobsExactTargetRef.current;
-    if (current?.jobId !== target.jobId || current.requestToken !== target.requestToken) return;
+    if (!automationJobsExactTargetMatches(current, target)) return;
     replaceJobsExactTarget(null);
     // The durable job remains unchanged. This consumes only the session notice
     // after the dialog either exposed its exact row or verified it is absent.
@@ -260,6 +293,12 @@ export function AutomationWorkspaceHost() {
       if (!request) return;
       if (request.kind === 'project-l') {
         jobsFocusReturnRef.current = request;
+      } else if (request.kind === 'job-critic') {
+        const opener = document.activeElement;
+        jobsFocusReturnRef.current = {
+          kind: 'review',
+          opener: opener instanceof HTMLElement ? opener : null,
+        };
       } else {
         const goal = document.getElementById('agent-run-goal');
         jobsFocusReturnRef.current = goal

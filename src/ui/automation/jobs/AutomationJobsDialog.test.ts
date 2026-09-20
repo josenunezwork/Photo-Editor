@@ -19,6 +19,7 @@ import {
   automationJobResumeAvailability,
   automationJobResumeHandoff,
   automationJobsExactTargetResolution,
+  automationJobsExactTargetHandoff,
   automationJobsExactTargetSelector,
   automationJobsFocusCandidates,
   automationJobsFocusTarget,
@@ -70,17 +71,18 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(automationJobsExactTargetSelector(target)).toBe(
       `[data-automation-job="${CSS.escape(target.jobId)}"]`,
     );
-    expect(automationJobsExactTargetResolution(root, target, 'ready')).toBe('exact');
+    expect(automationJobsExactTargetResolution(root, target, 'ready', false)).toBe('exact');
   });
 
   it('waits through hydration, then truthfully distinguishes a missing snapshot from an error', () => {
     const root = document.createElement('div');
     document.body.append(root);
 
-    expect(automationJobsExactTargetResolution(null, target, 'ready')).toBe('pending');
-    expect(automationJobsExactTargetResolution(root, target, 'loading')).toBe('pending');
-    expect(automationJobsExactTargetResolution(root, target, 'error')).toBe('pending');
-    expect(automationJobsExactTargetResolution(root, target, 'ready')).toBe('missing');
+    expect(automationJobsExactTargetResolution(null, target, 'ready', true)).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'loading', false)).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'error', true)).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'ready', false)).toBe('pending');
+    expect(automationJobsExactTargetResolution(root, target, 'ready', true)).toBe('missing');
     expect(
       automationJobsFocusTarget(
         automationJobsFocusCandidates(false, true),
@@ -93,6 +95,14 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(automationJobsShouldResolveExactTarget(null, target)).toBe(true);
     expect(automationJobsShouldResolveExactTarget('request-7', target)).toBe(false);
     expect(automationJobsShouldResolveExactTarget('request-8', target)).toBe(true);
+  });
+
+  it('keeps protected exact rows and unverified refreshes pending for a later Review retry', () => {
+    expect(automationJobsExactTargetHandoff('exact', false, false)).toBe('pending');
+    expect(automationJobsExactTargetHandoff('pending', true, false)).toBe('pending');
+    expect(automationJobsExactTargetHandoff('pending', true, true)).toBe('unverified');
+    expect(automationJobsExactTargetHandoff('exact', true, false)).toBe('exact');
+    expect(automationJobsExactTargetHandoff('missing', false, true)).toBe('missing');
   });
 
   it('leaves user typing, editable content, and nested modal focus alone', () => {
@@ -108,9 +118,12 @@ describe('Review to Jobs exact-row handoff', () => {
     document.body.append(root);
 
     expect(automationJobsMayTakeExactTargetFocus(root, root)).toBe(true);
+    const button = document.createElement('button');
+    root.append(button);
     expect(automationJobsMayTakeExactTargetFocus(root, input)).toBe(false);
     expect(automationJobsMayTakeExactTargetFocus(root, editable)).toBe(false);
     expect(automationJobsMayTakeExactTargetFocus(root, nestedButton)).toBe(false);
+    expect(automationJobsMayTakeExactTargetFocus(root, button)).toBe(false);
   });
 
   it('keeps the target prop and escaped row selector wired into the dialog effect', () => {
@@ -118,6 +131,8 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(source).toContain('exactTarget?: AutomationJobsExactTarget | null');
     expect(source).toContain('automationJobsExactTargetSelector(exactTarget)');
     expect(source).toContain('resolvedExactTargetToken.current = exactTarget.requestToken');
+    expect(source).toContain("openingRefreshState === 'succeeded'");
+    expect(source).toContain('automationJobsExactTargetHandoff(');
   });
 });
 

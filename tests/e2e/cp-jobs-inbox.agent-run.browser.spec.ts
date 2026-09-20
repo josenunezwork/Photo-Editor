@@ -231,6 +231,7 @@ test('UX12 Review: View in Jobs focuses the exact History card below Queued and 
   await expect(target).toContainText('Project batch succeeded with 1 selected target.');
   await expect(target.getByRole('button', { name: /Keep|Put Back|Retry/ })).toHaveCount(0);
   await jobs.getByRole('button', { name: 'Close automation jobs' }).click();
-  await expect(view).toBeFocused();
+  await expect(view).toHaveCount(0);
+  await expect(page.locator('[data-hub-section-focus="review"]:visible').first()).toBeFocused();
   errors.assertClean();
 });

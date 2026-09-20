@@ -7,6 +7,8 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 import {
   AUTOMATION_JOBS_LAUNCHER_BASE_CLASS,
   automationJobsOpenRequest,
+  automationJobsExactTargetMatches,
+  automationJobsReviewReturnTarget,
   automationJobsFocusAttentionForSource,
   automationJobsLauncherSummary,
   automationJobsLauncherPositionClass,
@@ -66,11 +68,30 @@ describe('openJobProjectDestination', () => {
     expect(automationJobsOpenRequest(new CustomEvent('open', { detail: { opener: 'job-critic', jobId: 7 } }))).toBeNull();
   });
 
+  it('returns exact Review opens to their visible opener, then a surviving Review rail before Jobs', () => {
+    const node = (isConnected: boolean) => ({ isConnected } as HTMLElement);
+    const opener = node(true);
+    const desktopReview = node(true);
+    const mobileReview = node(true);
+    const visible = new Set([opener, mobileReview]);
+    const isVisible = (element: HTMLElement) => visible.has(element);
+
+    expect(automationJobsReviewReturnTarget(opener, [desktopReview, mobileReview], isVisible)).toBe(opener);
+    expect(automationJobsReviewReturnTarget(node(false), [desktopReview, mobileReview], isVisible)).toBe(mobileReview);
+    visible.delete(mobileReview);
+    expect(automationJobsReviewReturnTarget(null, [desktopReview, mobileReview], isVisible)).toBeNull();
+  });
+
   it('forwards a one-use exact target, clears normal opens, and delays critic consumption until resolution', () => {
+    const target = { jobId: 'job-7', requestToken: 'request-7' };
+    expect(automationJobsExactTargetMatches(target, target)).toBe(true);
+    expect(automationJobsExactTargetMatches(target, { ...target, requestToken: 'stale-request' })).toBe(false);
+    expect(automationJobsExactTargetMatches(null, target)).toBe(false);
     const source = readFileSync(join(process.cwd(), 'src/automationRuntime/AutomationWorkspaceHost.tsx'), 'utf8');
     expect(source).toContain('requestToken: crypto.randomUUID()');
     expect(source).toContain('exactTarget={jobsExactTarget}');
     expect(source).toContain('onExactTargetResolved={onJobsExactTargetResolved}');
+    expect(source).toContain('[data-hub-section-focus="review"]');
     expect(source).toContain('replaceJobsExactTarget(null);');
     const resolution = source.indexOf('const onJobsExactTargetResolved');
     const consume = source.indexOf('consumeAutomationJobCriticNotificationsV1');
