@@ -21,6 +21,7 @@ import {
   automationJobsExactTargetResolution,
   automationJobsExactTargetHandoff,
   automationJobsMaySetExactTargetVerification,
+  automationJobsMayUseRetryFocusAllowance,
   automationJobsExactTargetSelector,
   automationJobsFocusCandidates,
   automationJobsFocusTarget,
@@ -133,6 +134,21 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(automationJobsMaySetExactTargetVerification(6, 6, true, 'request-7', 'request-7')).toBe(true);
     expect(automationJobsExactTargetResolution(document.createElement('div'), target, 'ready', true)).toBe('missing');
     expect(automationJobsExactTargetHandoff('missing', false, false)).toBe('missing');
+  });
+
+  it('permits only the unchanged explicit Retry control to reveal a recovered exact row', () => {
+    const retry = { id: 'retry' } as unknown as HTMLElement;
+    const otherControl = { id: 'other' } as unknown as HTMLElement;
+    const allowance = { element: retry, generation: 9, requestToken: target.requestToken };
+
+    const retryMayReveal = automationJobsMayUseRetryFocusAllowance(allowance, 9, target.requestToken, retry);
+    const movedFocusMayReveal = automationJobsMayUseRetryFocusAllowance(allowance, 9, target.requestToken, otherControl);
+    expect(retryMayReveal).toBe(true);
+    expect(automationJobsExactTargetHandoff('exact', retryMayReveal, false)).toBe('exact');
+    expect(movedFocusMayReveal).toBe(false);
+    expect(automationJobsExactTargetHandoff('exact', movedFocusMayReveal, false)).toBe('pending');
+    expect(automationJobsMayUseRetryFocusAllowance(allowance, 10, target.requestToken, retry)).toBe(false);
+    expect(automationJobsMayUseRetryFocusAllowance(allowance, 9, 'new-request', retry)).toBe(false);
   });
 
   it('leaves user typing, editable content, and nested modal focus alone', () => {

@@ -297,6 +297,23 @@ export function automationJobsMaySetExactTargetVerification(
   return open && currentGeneration === completedGeneration && currentToken === expectedToken;
 }
 
+export interface AutomationJobsRetryFocusAllowance {
+  readonly element: HTMLElement;
+  readonly generation: number;
+  readonly requestToken: string;
+}
+
+export function automationJobsMayUseRetryFocusAllowance(
+  allowance: AutomationJobsRetryFocusAllowance | null,
+  generation: number,
+  requestToken: string,
+  activeElement: Element | null = document.activeElement,
+): boolean {
+  return allowance?.generation === generation
+    && allowance.requestToken === requestToken
+    && allowance.element === activeElement;
+}
+
 /** Late Jobs hydration never steals a user's typing or a nested modal's focus. */
 export function automationJobsMayTakeExactTargetFocus(
   root: HTMLElement | null,
@@ -1736,6 +1753,7 @@ export function AutomationJobsDialog({
   const unverifiedExactTargetToken = useRef<string | null>(null);
   const exactTargetVerificationGeneration = useRef(0);
   const exactTargetTokenRef = useRef(exactTarget?.requestToken ?? null);
+  const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
   exactTargetTokenRef.current = exactTarget?.requestToken ?? null;
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
@@ -1964,6 +1982,7 @@ export function AutomationJobsDialog({
       didInitialFocus.current = false;
       resolvedExactTargetToken.current = null;
       unverifiedExactTargetToken.current = null;
+      retryExactTargetFocusAllowance.current = null;
       return;
     }
     if (exactTarget) return;
@@ -1982,9 +2001,15 @@ export function AutomationJobsDialog({
     if (!automationJobsShouldResolveExactTarget(resolvedExactTargetToken.current, exactTarget)) return;
     const root = contentRef.current;
     const resolution = automationJobsExactTargetResolution(root, exactTarget, hydrationState, openingRefreshState === 'succeeded');
+    const mayTakeFocus = automationJobsMayTakeExactTargetFocus(root)
+      || automationJobsMayUseRetryFocusAllowance(
+        retryExactTargetFocusAllowance.current,
+        exactTargetVerificationGeneration.current,
+        exactTarget.requestToken,
+      );
     const handoff = automationJobsExactTargetHandoff(
       resolution,
-      automationJobsMayTakeExactTargetFocus(root),
+      mayTakeFocus,
       hydrationState === 'error' || openingRefreshState === 'failed',
     );
     if (handoff === 'pending') return;
@@ -2001,6 +2026,7 @@ export function AutomationJobsDialog({
       return;
     }
     resolvedExactTargetToken.current = exactTarget.requestToken;
+    retryExactTargetFocusAllowance.current = null;
     didInitialFocus.current = true;
     const exactRow = root?.querySelector<HTMLElement>(automationJobsExactTargetSelector(exactTarget)) ?? null;
     const fallback = handoff === 'missing'
@@ -2144,7 +2170,13 @@ export function AutomationJobsDialog({
     const verificationGeneration = targetToken === null
       ? null
       : ++exactTargetVerificationGeneration.current;
-    if (verificationGeneration !== null) setOpeningRefreshState('pending');
+    if (verificationGeneration !== null && targetToken !== null) {
+      const activeElement = document.activeElement;
+      retryExactTargetFocusAllowance.current = activeElement instanceof HTMLElement
+        ? { element: activeElement, generation: verificationGeneration, requestToken: targetToken }
+        : null;
+      setOpeningRefreshState('pending');
+    }
     const refreshResolved =
       await refreshAutomationJobsWithoutUnhandledRejection(refresh);
     if (targetToken !== null && verificationGeneration !== null && automationJobsMaySetExactTargetVerification(
