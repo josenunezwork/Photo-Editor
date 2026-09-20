@@ -1493,13 +1493,22 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
       (element) => element.getBoundingClientRect().height,
     ),
   ).toBeGreaterThanOrEqual(44);
-  await expect(large.getByText('artifact-51.png')).toHaveCount(0);
   await large.getByText('Artifacts (51)').click();
-  await expect(large.getByText('Showing the first 50 entries.')).toBeVisible();
+  await expect(large).toContainText('Showing 50 entries on page 1 of 2.');
   await expect(large.locator('li')).toHaveCount(50);
-  await expect(large).toContainText(
-    '1 additional artifacts are retained locally but not rendered here.',
-  );
+  const nextArtifacts = large.getByRole('button', {
+    exact: true,
+    name: 'Next Artifacts',
+  });
+  await expect(nextArtifacts).toBeEnabled();
+  await nextArtifacts.click();
+  await expect(large).toContainText('Showing 1 entry on page 2 of 2.');
+  await expect(large.locator('li')).toHaveCount(1);
+  await expect(large.getByText('artifact-51.png')).toBeVisible();
+  await expect(
+    large.getByRole('button', { exact: true, name: 'Previous Artifacts' }),
+  ).toBeEnabled();
+  await expect(nextArtifacts).toBeDisabled();
 });
 
 test('copies only the safe four-line Model Activity brief without changing Jobs or Library state', async ({
