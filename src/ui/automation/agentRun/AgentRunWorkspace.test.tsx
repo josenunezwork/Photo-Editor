@@ -589,6 +589,21 @@ async function runBrowserProviderToTerminal(
   await user.click(
     await screen.findByTestId('agent-run-source-openai-browser'),
   );
+  // The direct source is selected before its separate spending acknowledgement.
+  // Both display surfaces receive the active source projection, so neither can
+  // rewrite its null provider variant as the unrelated local planner.
+  expect(
+    screen.getByLabelText('OpenAI (your API key) selected for a reviewed request')
+      .textContent,
+  ).toBe('OpenAI (your API key)');
+  const settings = screen.getByTestId('agent-run-settings');
+  expect(settings.querySelector('summary')?.textContent).toContain(
+    'OpenAI (your API key)',
+  );
+  expect(settings.textContent).not.toContain('Local planner is deterministic and on-device');
+  await user.click(settings.querySelector('summary')!);
+  expect(settings.textContent).toContain('OpenAI (your API key) Transfer Details');
+  expect(settings.textContent).toContain('The request goes directly from this browser');
   const arm = (await screen.findByTestId(
     'agent-browser-provider-arm-input',
   )) as HTMLInputElement;

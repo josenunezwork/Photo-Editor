@@ -23,6 +23,7 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 import { IntakeDisclosure } from '@/ui/automation/agentRun/workspace/intakeDisclosure';
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { AgentRunSourcePresentationV1 } from './agentRunSourcePresentation';
 
 /**
  * A budget row: the same numbers as before, plus a bar so "how much is left" is
@@ -90,7 +91,7 @@ export function AgentRunSettingsDisclosure({
   providerConnected,
   recheckDisabled,
   runId,
-  providerVariant,
+  sourcePresentation,
   spatialGoal,
   turns,
   visuals,
@@ -126,8 +127,8 @@ export function AgentRunSettingsDisclosure({
   readonly operationPolicySummary: AgentOperationPolicySummaryV1;
   readonly recheckDisabled: boolean;
   readonly runId: string | undefined;
-  /** Null is the on-device planner; otherwise names the actual provider route. */
-  readonly providerVariant: 'companion' | 'hosted' | null;
+  /** The active run source's display-only locality facts. */
+  readonly sourcePresentation: AgentRunSourcePresentationV1;
   /** True only when that exact provider route is connected right now. */
   readonly providerConnected: boolean;
   readonly spatialGoal: boolean;
@@ -139,14 +140,9 @@ export function AgentRunSettingsDisclosure({
     budget.maxMutations !== AGENT_RUN_OPERATIONAL_BUDGET.maxMutations ||
     budget.maxVisualObservations !==
       AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations;
-  const sourceLabel =
-    providerVariant === 'hosted'
-      ? 'Hosted Gemini'
-      : providerVariant === 'companion'
-        ? 'Gemini companion'
-        : 'On-device';
+  const { providerVariant, sourceLabel } = sourcePresentation;
   const transferDetails =
-    providerVariant === null
+    sourcePresentation.kind !== 'provider' || providerVariant === null
       ? null
       : agentRunTransferDetailsCopyV1({
           budget,
@@ -278,11 +274,11 @@ export function AgentRunSettingsDisclosure({
                   used={visuals}
                 />
               </div>
-              {providerVariant === null ? (
+              {sourcePresentation.kind === 'local' ? (
                 <p className="mt-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-secondary">
                   Local planner is deterministic and on-device. It makes no network request, needs no account, and every proposed edit still goes through the same review and native Undo.
                 </p>
-              ) : providerVariant === 'hosted' ? (
+              ) : sourcePresentation.kind === 'direct-provider' ? null : providerVariant === 'hosted' ? (
                 <div className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-border bg-input pl-2 text-[12px] text-secondary">
                   <span>
                     {providerConnected
@@ -355,7 +351,16 @@ export function AgentRunSettingsDisclosure({
                 onOpenProcedureSetup={onOpenProcedureSetup}
                 onTrustPolicyChange={onTrustPolicyChange}
               />
-              {providerVariant !== null && !spatialGoal && transferDetails ? (
+              {sourcePresentation.kind === 'direct-provider' && !spatialGoal ? (
+                <details className="mt-2 rounded border border-border bg-input px-2 text-[12px] leading-4 text-secondary">
+                  <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded text-[13px] font-medium text-primary">
+                    {sourceLabel} Transfer Details
+                  </summary>
+                  <p className="mt-2 pb-2">
+                    {sourcePresentation.directTransferSentence}
+                  </p>
+                </details>
+              ) : sourcePresentation.kind === 'provider' && providerVariant !== null && !spatialGoal && transferDetails ? (
                 <details className="mt-2 rounded border border-border bg-input px-2 text-[12px] leading-4 text-secondary">
                   <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded text-[13px] font-medium text-primary">
                     Google Gemini Transfer Details

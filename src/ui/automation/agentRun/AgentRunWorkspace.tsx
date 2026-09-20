@@ -482,6 +482,7 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunSettingsDisclosure } from '@/ui/automation/agentRun/run/AgentRunSettingsDisclosure';
 import { AgentRunReferenceDisclosures, AgentRunWorkspaceHeader } from '@/ui/automation/agentRun/run/AgentRunWorkspaceHeader';
+import { presentAgentRunSourceV1 } from '@/ui/automation/agentRun/run/agentRunSourcePresentation';
 import {
   admitAgentPresetPlanStepsV1,
   agentPresetPlanActMatchesV1,
@@ -12285,6 +12286,10 @@ export function AgentRunWorkspace({
       : authorityProfile === 'procedure-m'
         ? 'Procedure M'
         : 'Project L';
+  const activeSourcePresentation = presentAgentRunSourceV1({
+    providerVariant: activeProviderVariant,
+    runSource: activeRunSource,
+  });
   const agentRunSettings = (
     <AgentRunSettingsDisclosure
       authorityLocked={
@@ -12322,7 +12327,7 @@ export function AgentRunWorkspace({
       }
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
-      providerVariant={activeProviderVariant}
+      sourcePresentation={activeSourcePresentation}
       spatialGoal={spatialGoal}
       turns={turns}
       visuals={visuals}
@@ -13219,6 +13224,7 @@ export function AgentRunWorkspace({
         localAiCompanionEnabled={localAiCompanionEnabled}
         presentation={presentation}
         providerTransportKind={providerTransportKind}
+        sourcePresentation={activeSourcePresentation}
       />
       <PendingDecisionNotice
         onGoToReview={reviewWaiting.goToReview}

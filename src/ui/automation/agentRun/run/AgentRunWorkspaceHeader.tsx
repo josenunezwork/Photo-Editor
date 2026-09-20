@@ -17,12 +17,15 @@ import {
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
 } from '@/ui/automation/agentRun/workspace/keylessLocalPlannerPresentation';
 import type { CompanionState } from '@/ui/automation/agentRun/workspace/types';
+import type { AgentRunSourcePresentationV1 } from './agentRunSourcePresentation';
 
 export interface AgentRunWorkspaceHeaderProps {
   readonly companionState: CompanionState;
   readonly localAiCompanionEnabled: boolean;
   readonly presentation: 'boxed' | 'workspace';
+  /** Current ordinary-Gemini transport readiness; direct providers ignore it. */
   readonly providerTransportKind: 'companion' | 'hosted' | null;
+  readonly sourcePresentation: AgentRunSourcePresentationV1;
 }
 
 /**
@@ -37,6 +40,7 @@ export function AgentRunWorkspaceHeader({
   localAiCompanionEnabled,
   presentation,
   providerTransportKind,
+  sourcePresentation,
 }: AgentRunWorkspaceHeaderProps) {
   return (
     <div
@@ -54,7 +58,21 @@ export function AgentRunWorkspaceHeader({
       {
         // ADR 0029: a ready hosted transport gets an honest provider pill —
         // an "On-device" pill would contradict the hosted source it offers.
-        providerTransportKind === 'hosted' ? (
+        sourcePresentation.kind === 'direct-provider' ? (
+          <AgentRunHeaderStatus
+            ariaLabel={`${sourcePresentation.sourceLabel} selected for a reviewed request`}
+            tone="attention"
+          >
+            {sourcePresentation.sourceLabel}
+          </AgentRunHeaderStatus>
+        ) : sourcePresentation.kind === 'local' ? (
+          <AgentRunHeaderStatus
+            ariaLabel="Local planner runs on this device"
+            tone="ready"
+          >
+            On-device
+          </AgentRunHeaderStatus>
+        ) : providerTransportKind === 'hosted' ? (
           <AgentRunHeaderStatus
             ariaLabel="Gemini available through the hosted service"
             tone="ready"
@@ -86,10 +104,10 @@ export function AgentRunWorkspaceHeader({
           </AgentRunHeaderStatus>
         ) : (
           <AgentRunHeaderStatus
-            ariaLabel="Local planner runs on this device"
-            tone="ready"
+            ariaLabel="Gemini provider is unavailable"
+            tone="attention"
           >
-            On-device
+            Gemini Unavailable
           </AgentRunHeaderStatus>
         )
       }

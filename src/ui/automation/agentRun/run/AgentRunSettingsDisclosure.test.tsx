@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 
 import { AgentRunSettingsDisclosure } from './AgentRunSettingsDisclosure';
+import { presentAgentRunSourceV1 } from './agentRunSourcePresentation';
 import {
   AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY,
   agentOperationPolicyDegradedSentenceV1,
@@ -37,7 +38,10 @@ function settingsProps() {
       totalCount: 23,
     },
     providerConnected: false,
-    providerVariant: null,
+    sourcePresentation: presentAgentRunSourceV1({
+      providerVariant: null,
+      runSource: 'local-planner',
+    }),
     recheckDisabled: false,
     runId: 'run-1',
     spatialGoal: false,
@@ -61,7 +65,7 @@ describe('the Run Settings & Privacy footer follows the intake entry', () => {
   });
 
   it('reads the task rung\'s copy and 24-turn ceiling under the task entry', () => {
-    render(<AgentRunSettingsDisclosure {...settingsProps()} intakeEntry="autopilot-task" providerVariant="companion" />);
+    render(<AgentRunSettingsDisclosure {...settingsProps()} intakeEntry="autopilot-task" sourcePresentation={presentAgentRunSourceV1({ providerVariant: 'companion', runSource: 'gemini' })} />);
     const summary = screen.getByTestId('agent-run-settings').querySelector('summary');
     expect(summary?.textContent).toContain('Make It · Gemini companion · a new editable copy');
     expect(summary?.textContent).toContain('up to 24 turns');
@@ -131,5 +135,39 @@ describe('AgentRunSettingsDisclosure operation-policy trust guard', () => {
       ).length,
     ).toBeGreaterThan(0);
     await waitFor(expectEveryGrantDisabled);
+  });
+});
+
+describe('AgentRunSettingsDisclosure source locality', () => {
+  it.each([
+    ['openai-browser', 'OpenAI (your API key)', 'OpenAI'],
+    ['gemini-browser', 'Gemini (your API key)', 'Google Gemini'],
+  ] as const)('shows %s as a direct-key source without local copy', async (runSource, sourceLabel, recipient) => {
+    render(
+      <AgentRunSettingsDisclosure
+        {...settingsProps()}
+        sourcePresentation={presentAgentRunSourceV1({ providerVariant: null, runSource })}
+      />,
+    );
+    const settings = screen.getByTestId('agent-run-settings');
+    expect(settings.querySelector('summary')?.textContent).toContain(sourceLabel);
+    expect(settings.textContent).not.toContain('Local planner is deterministic and on-device');
+    await openSettings();
+    expect(settings.textContent).toContain(`${sourceLabel} Transfer Details`);
+    expect(settings.textContent).toContain(`sends ${recipient} this exact preview`);
+    expect(settings.textContent).not.toContain('Connection Help');
+    expect(settings.textContent).not.toContain('Recheck Connection');
+  });
+
+  it('keeps an unavailable Gemini source provider-labelled', () => {
+    render(
+      <AgentRunSettingsDisclosure
+        {...settingsProps()}
+        sourcePresentation={presentAgentRunSourceV1({ providerVariant: null, runSource: 'gemini' })}
+      />,
+    );
+    const settings = screen.getByTestId('agent-run-settings');
+    expect(settings.querySelector('summary')?.textContent).toContain('Gemini unavailable');
+    expect(settings.textContent).not.toContain('Local planner is deterministic and on-device');
   });
 });
