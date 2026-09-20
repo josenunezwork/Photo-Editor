@@ -150,7 +150,10 @@ import { VectorSection } from './properties/VectorSection';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
-  LUT_IMPORT_UNAVAILABLE_REASON,
+  LUT_IMPORT_ACTION_LABEL,
+  LUT_IMPORT_AVAILABLE_TOOLTIP,
+  LUT_IMPORT_UNAVAILABLE_ERROR,
+  LUT_IMPORT_UNAVAILABLE_TOOLTIP,
   addPickerActiveOptionAnnouncement,
 } from './properties/addPickerCopy';
 import {
@@ -387,7 +390,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
     try {
-      if (!canAddToLayer) throw new Error(LUT_IMPORT_UNAVAILABLE_REASON);
+      if (!canAddToLayer) throw new Error(LUT_IMPORT_UNAVAILABLE_ERROR);
       const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
       if (!expected) throw new Error('Open or create a document before importing a 3D LUT.');
       if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error('LUT files must be between 1 byte and 2 MiB.');
@@ -939,22 +942,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ref={lutImportInputRef}
                     type="file"
                   />
-                  <button
-                    aria-disabled={!canAddToLayer}
-                    aria-label={canAddToLayer ? 'Import 3D LUT…' : LUT_IMPORT_UNAVAILABLE_REASON}
-                    className={clsx(
-                      'focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro',
-                      canAddToLayer ? 'hover:bg-hover hover:text-primary' : 'cursor-not-allowed opacity-40',
-                    )}
-                    onClick={() => {
-                      if (canAddToLayer) {
-                        lutImportInputRef.current?.click();
-                      }
-                    }}
-                    type="button"
+                  <TooltipButton
+                    className="focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    disabled={!canAddToLayer}
+                    label={LUT_IMPORT_ACTION_LABEL}
+                    onClick={() => lutImportInputRef.current?.click()}
+                    tooltip={canAddToLayer ? LUT_IMPORT_AVAILABLE_TOOLTIP : LUT_IMPORT_UNAVAILABLE_TOOLTIP}
                   >
-                    Import 3D LUT…
-                  </button>
+                    {LUT_IMPORT_ACTION_LABEL}
+                  </TooltipButton>
                   <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
                     <input
                       aria-label="Search filters and adjustments"

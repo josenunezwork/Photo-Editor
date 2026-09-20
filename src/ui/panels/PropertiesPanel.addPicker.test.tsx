@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,7 +14,8 @@ import { PropertiesPanel } from './PropertiesPanel';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
-  LUT_IMPORT_UNAVAILABLE_REASON,
+  LUT_IMPORT_ACTION_LABEL,
+  LUT_IMPORT_UNAVAILABLE_TOOLTIP,
 } from './properties/addPickerCopy';
 
 function renderInspector(): void {
@@ -107,7 +108,7 @@ describe('Inspector Add pickers', () => {
     expect(activeLayer().styles?.[0]?.type).toBe('stroke');
   });
 
-  it('keeps the LUT import reason focusable on groups and never opens their file picker', () => {
+  it('keeps the LUT import reason focusable on groups and never opens their file picker', async () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     useEditorStore.getState().addGroup({ name: 'Retouch group' });
     const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
@@ -117,11 +118,13 @@ describe('Inspector Add pickers', () => {
     if (!(effects instanceof HTMLElement)) throw new Error('Expected the effects card.');
 
     fireEvent.click(within(effects).getByRole('button', { name: 'Add' }));
-    const importButton = screen.getByRole('button', { name: LUT_IMPORT_UNAVAILABLE_REASON });
+    const importButton = screen.getByRole('button', { name: LUT_IMPORT_ACTION_LABEL });
 
     expect(importButton.getAttribute('aria-disabled')).toBe('true');
     importButton.focus();
     expect(globalThis.document.activeElement).toBe(importButton);
+    fireEvent.pointerMove(importButton, { pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe(LUT_IMPORT_UNAVAILABLE_TOOLTIP));
     fireEvent.click(importButton);
     expect(inputClick).not.toHaveBeenCalled();
   });
