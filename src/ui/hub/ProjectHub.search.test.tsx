@@ -143,7 +143,7 @@ describe('hub search result total', () => {
     const projects = Array.from({ length: 25 }, (_, index) => ({
       ...sunsets(1)[0]!,
       id: `p${index}`,
-      documents: [{ id: `d${index}`, title: `Sunset document ${index}`, width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: `tile-${index}` }, addedAt: 0 }],
+      documents: [{ id: `d${index}`, title: `Sunset document ${index}`, width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: `tile-${index}` }, addedAt: 0 }],
     }));
     renderHub(projects);
     typeQuery('sunset');
