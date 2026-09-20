@@ -55,6 +55,18 @@ export interface CreateHistoryBookmarkOptions {
   sessionId?: string;
 }
 
+/** Whether snapshots reached browser storage or are retained only by this runtime. */
+export type HistoryBookmarkStorageState = 'persistent' | 'runtime-only';
+
+export interface HistoryBookmarkLoadResult {
+  bookmarks: HistoryBookmark[];
+  storageState: HistoryBookmarkStorageState;
+}
+
+export interface PersistHistoryBookmarksResult {
+  storageState: HistoryBookmarkStorageState;
+}
+
 interface StoredDocumentBookmarks {
   documentId: string;
   updatedAt: number;
@@ -70,6 +82,16 @@ const commandTokens = new WeakMap<Command, string>();
 let commandTokenSequence = 0;
 
 const runtimeSessionId = createRuntimeId('history-session');
+
+interface RuntimeBookmarkCache {
+  bookmarks: HistoryBookmark[];
+  storageState: HistoryBookmarkStorageState;
+}
+
+// A panel can unmount when its dock collapses. Keep only this runtime's metadata by exact
+// document id so a blocked localStorage write cannot resurrect an older list on remount.
+const runtimeBookmarksWithoutStorage = new Map<string, RuntimeBookmarkCache>();
+const runtimeBookmarksByStorage = new WeakMap<Storage, Map<string, RuntimeBookmarkCache>>();
 
 function createRuntimeId(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -269,17 +291,63 @@ function browserStorage(): Storage | null {
   }
 }
 
-export function loadHistoryBookmarks(documentId: string, storage: Storage | null = browserStorage()): HistoryBookmark[] {
-  if (!validIdentifier(documentId) || !storage) {
-    return [];
+function runtimeBookmarksFor(storage: Storage | null): Map<string, RuntimeBookmarkCache> {
+  if (!storage) return runtimeBookmarksWithoutStorage;
+  const existing = runtimeBookmarksByStorage.get(storage);
+  if (existing) return existing;
+  const created = new Map<string, RuntimeBookmarkCache>();
+  runtimeBookmarksByStorage.set(storage, created);
+  return created;
+}
+
+function cacheRuntimeBookmarks(
+  documentId: string,
+  bookmarks: readonly HistoryBookmark[],
+  storage: Storage | null,
+  storageState: HistoryBookmarkStorageState,
+): HistoryBookmarkLoadResult {
+  const retained = normalizeBookmarkList(bookmarks);
+  runtimeBookmarksFor(storage).set(documentId, { bookmarks: retained, storageState });
+  return { bookmarks: retained, storageState };
+}
+
+export function loadHistoryBookmarksWithStatus(
+  documentId: string,
+  storage: Storage | null = browserStorage(),
+): HistoryBookmarkLoadResult {
+  if (!validIdentifier(documentId)) {
+    return { bookmarks: [], storageState: 'runtime-only' };
   }
+
+  const runtimeBookmarks = runtimeBookmarksFor(storage);
+  const cached = runtimeBookmarks.get(documentId);
+  if (cached) return { bookmarks: [...cached.bookmarks], storageState: cached.storageState };
+  if (!storage) return cacheRuntimeBookmarks(documentId, [], storage, 'runtime-only');
 
   try {
     const envelope = parseEnvelope(storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY));
-    return envelope.documents.find((entry) => entry.documentId === documentId)?.bookmarks ?? [];
+    return cacheRuntimeBookmarks(
+      documentId,
+      envelope.documents.find((entry) => entry.documentId === documentId)?.bookmarks ?? [],
+      storage,
+      'persistent',
+    );
   } catch {
-    return [];
+    return cacheRuntimeBookmarks(documentId, [], storage, 'runtime-only');
   }
+}
+
+export function loadHistoryBookmarks(documentId: string, storage: Storage | null = browserStorage()): HistoryBookmark[] {
+  return loadHistoryBookmarksWithStatus(documentId, storage).bookmarks;
+}
+
+/** Reports the latest known persistence outcome without reading storage a second time. */
+export function historyBookmarkStorageState(
+  documentId: string,
+  storage: Storage | null = browserStorage(),
+): HistoryBookmarkStorageState {
+  if (!validIdentifier(documentId)) return 'runtime-only';
+  return runtimeBookmarksFor(storage).get(documentId)?.storageState ?? 'persistent';
 }
 
 export function persistHistoryBookmarks(
@@ -287,15 +355,18 @@ export function persistHistoryBookmarks(
   bookmarks: readonly HistoryBookmark[],
   storage: Storage | null = browserStorage(),
   now = Date.now(),
-): void {
+): PersistHistoryBookmarksResult {
   if (!validIdentifier(documentId) || !storage) {
-    return;
+    return validIdentifier(documentId)
+      ? { storageState: cacheRuntimeBookmarks(documentId, bookmarks, storage, 'runtime-only').storageState }
+      : { storageState: 'runtime-only' };
   }
+
+  const normalizedBookmarks = normalizeBookmarkList(bookmarks);
 
   try {
     const envelope = parseEnvelope(storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY));
     const retainedDocuments = envelope.documents.filter((entry) => entry.documentId !== documentId);
-    const normalizedBookmarks = normalizeBookmarkList(bookmarks);
 
     if (normalizedBookmarks.length > 0) {
       retainedDocuments.unshift({
@@ -310,9 +381,10 @@ export function persistHistoryBookmarks(
       documents: retainedDocuments
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, MAX_STORED_DOCUMENTS),
-    } satisfies HistoryBookmarkEnvelope));
+      } satisfies HistoryBookmarkEnvelope));
+    return { storageState: cacheRuntimeBookmarks(documentId, normalizedBookmarks, storage, 'persistent').storageState };
   } catch {
-    // Storage may be unavailable, full, or blocked. Bookmarks remain usable for this mounted panel.
+    return { storageState: cacheRuntimeBookmarks(documentId, normalizedBookmarks, storage, 'runtime-only').storageState };
   }
 }
 

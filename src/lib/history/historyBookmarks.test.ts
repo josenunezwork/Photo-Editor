@@ -6,6 +6,7 @@ import {
   deleteHistoryBookmark,
   historyBookmarkDefaultName,
   loadHistoryBookmarks,
+  loadHistoryBookmarksWithStatus,
   normalizeHistoryBookmarkName,
   persistHistoryBookmarks,
   reconcileHistoryBookmarks,
@@ -211,5 +212,28 @@ describe('history bookmark persistence', () => {
 
     expect(loadHistoryBookmarks('doc-1', storage)).toEqual([]);
     expect(() => persistHistoryBookmarks('doc-1', [bookmark], storage)).not.toThrow();
+  });
+
+  it('keeps the latest list, including an empty deletion, in this runtime when storage is blocked', () => {
+    const storage = memoryStorage();
+    storage.getItem = vi.fn(() => {
+      throw new Error('blocked');
+    });
+    storage.setItem = vi.fn(() => {
+      throw new Error('blocked');
+    });
+    const bookmark = createdBookmark(historyWith(command('Add layer')));
+
+    expect(persistHistoryBookmarks('runtime-only-doc', [bookmark], storage)).toEqual({ storageState: 'runtime-only' });
+    expect(loadHistoryBookmarksWithStatus('runtime-only-doc', storage)).toEqual({
+      bookmarks: [bookmark],
+      storageState: 'runtime-only',
+    });
+
+    expect(persistHistoryBookmarks('runtime-only-doc', [], storage)).toEqual({ storageState: 'runtime-only' });
+    expect(loadHistoryBookmarksWithStatus('runtime-only-doc', storage)).toEqual({
+      bookmarks: [],
+      storageState: 'runtime-only',
+    });
   });
 });

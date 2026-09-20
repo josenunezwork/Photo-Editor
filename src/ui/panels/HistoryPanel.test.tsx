@@ -14,7 +14,7 @@ import {
   historySnapshotRenamedToast,
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
-import { HISTORY_SNAPSHOT_CREATE_LABEL } from './historyPanelCopy';
+import { HISTORY_SNAPSHOT_CREATE_LABEL, HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
@@ -676,6 +676,96 @@ describe('HistoryPanel snapshot toast copy', () => {
 
     // The render site must reach the helper, not a second copy of the sentence.
     expect(showToast).toHaveBeenCalledWith(historySnapshotCreatedToast('Sky tone'), 'success');
+  });
+});
+
+describe('HistoryPanel snapshot and action continuity', () => {
+  it('keeps the Undo host focused after the final undo disables it', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Stable undo host'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const undo = screen.getByRole('button', { name: 'Undo Paint stroke' });
+    undo.focus();
+    fireEvent.click(undo);
+
+    expect(globalThis.document.activeElement).toBe(undo);
+    expect(undo.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('returns focus to the stable Clear host after confirmation removes history', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Stable clear host'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const clear = screen.getByRole('button', { name: 'Clear 1 history state from history' });
+    await user.click(clear);
+    await user.click(screen.getByRole('button', { name: 'Clear History' }));
+
+    await waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(clear);
+      expect(clear.getAttribute('aria-disabled')).toBe('true');
+    });
+  });
+
+  it('moves focus to the nearest remaining snapshot after deleting the focused row', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot deletion focus'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'First snapshot');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'Second snapshot');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+
+    const deleteSecond = screen.getByRole('button', { name: 'Delete snapshot Second snapshot' });
+    deleteSecond.focus();
+    await user.click(deleteSecond);
+
+    await waitFor(() => {
+      expect(globalThis.document.activeElement).toBe(screen.getByRole('button', {
+        name: 'Current snapshot: First snapshot, State 2 · Paint stroke',
+      }));
+    });
+  });
+
+  it('retains snapshot changes through a panel remount and says when storage is unavailable', async () => {
+    const user = userEvent.setup();
+    const document = createBlankDocument(8, 8, 'Runtime-only remount ' + Date.now().toString());
+    const getItem = vi.spyOn(globalThis.localStorage, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const setItem = vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    const view = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'Runtime snapshot');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+
+    expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
+    view.rerender(<CanvasActionsProvider><TooltipProvider><div /></TooltipProvider></CanvasActionsProvider>);
+    view.rerender(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    expect(screen.getByRole('button', {
+      name: 'Current snapshot: Runtime snapshot, State 2 · Paint stroke',
+    })).toBeTruthy();
+    expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
+    getItem.mockRestore();
+    setItem.mockRestore();
   });
 });
 

@@ -21,6 +21,10 @@ export const HISTORY_SNAPSHOT_EXPLAINER =
 export const HISTORY_SNAPSHOT_EMPTY_BODY =
   'No named snapshots. Create one to return to a retained timeline state quickly.';
 
+/** This runtime-only warning appears when browser storage cannot retain the snapshot names. */
+export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
+  'Snapshots are available for this editor runtime only because browser storage is unavailable.';
+
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
 export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Create named snapshot at the current history state';
 

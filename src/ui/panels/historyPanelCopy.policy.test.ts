@@ -24,6 +24,7 @@ import {
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_EXPLAINER,
+  HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   historySnapshotLimitLabel,
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
@@ -89,6 +90,7 @@ describe('the History panel says "snapshot", never "bookmark"', () => {
       ['HISTORY_SNAPSHOT_CREATE_LABEL', HISTORY_SNAPSHOT_CREATE_LABEL],
       ['HISTORY_SNAPSHOT_EMPTY_BODY', HISTORY_SNAPSHOT_EMPTY_BODY],
       ['HISTORY_SNAPSHOT_EXPLAINER', HISTORY_SNAPSHOT_EXPLAINER],
+      ['HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE', HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE],
     ] as const) {
       expect(PANEL_SOURCE, name).toContain(name);
       expect(PANEL_SOURCE, name).not.toContain(sentence);

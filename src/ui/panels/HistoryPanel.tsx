@@ -31,6 +31,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type RefObject,
 } from 'react';
 import { clsx } from 'clsx';
 
@@ -41,6 +42,7 @@ import {
   createHistoryBookmark,
   deleteHistoryBookmark,
   historyBookmarkDefaultName,
+  historyBookmarkStorageState,
   loadHistoryBookmarks,
   normalizeHistoryBookmarkName,
   persistHistoryBookmarks,
@@ -48,6 +50,7 @@ import {
   renameHistoryBookmark,
   resolveHistoryBookmark,
   type HistoryBookmark,
+  type HistoryBookmarkStorageState,
   type ResolvedHistoryBookmark,
 } from '@/lib/history/historyBookmarks';
 import {
@@ -94,6 +97,7 @@ import {
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_EXPLAINER,
+  HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   historySnapshotLimitLabel,
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
@@ -237,6 +241,8 @@ export function HistoryPanel() {
   const historyTimelineRef = useRef<HTMLDivElement | null>(null);
   const historyTimelineFocusKeyRef = useRef<string | null>(null);
   const historyTimelineBlurPendingRef = useRef(false);
+  const clearHistoryActionRef = useRef<HTMLButtonElement | null>(null);
+  const clearHistoryFocusPendingRef = useRef(false);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
     documentId: null,
     bookmarks: [],
@@ -244,6 +250,8 @@ export function HistoryPanel() {
   const [bookmarkDialog, setBookmarkDialog] = useState<HistoryBookmarkDialogState>(null);
   const [bookmarkDraftName, setBookmarkDraftName] = useState('');
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
+  const [bookmarkStorageState, setBookmarkStorageState] = useState<HistoryBookmarkStorageState>('persistent');
+  const bookmarkFocusRequestRef = useRef<{ bookmarkId: string | null; documentId: string } | null>(null);
   const activeBookmarks = useMemo(
     () => (documentId !== null && bookmarkState.documentId === documentId ? bookmarkState.bookmarks : []),
     [bookmarkState, documentId],
@@ -393,17 +401,20 @@ export function HistoryPanel() {
       setBookmarkState({ documentId: null, bookmarks: [] });
       setBookmarkDialog(null);
       setBookmarkNotice(null);
+      setBookmarkStorageState('persistent');
       return;
     }
 
     const loaded = loadHistoryBookmarks(documentId);
     const reconciliation = reconcileHistoryBookmarks(loaded, history);
+    let storageState = historyBookmarkStorageState(documentId);
 
     if (reconciliation.changed) {
-      persistHistoryBookmarks(documentId, reconciliation.bookmarks);
+      storageState = persistHistoryBookmarks(documentId, reconciliation.bookmarks).storageState;
     }
 
     setBookmarkState({ documentId, bookmarks: reconciliation.bookmarks });
+    setBookmarkStorageState(storageState);
     setBookmarkDialog(null);
     setBookmarkNotice(reconciliation.prunedCount > 0
       ? historyStaleSnapshotNotice(reconciliation.prunedCount)
@@ -422,8 +433,9 @@ export function HistoryPanel() {
       return;
     }
 
-    persistHistoryBookmarks(documentId, reconciliation.bookmarks);
+    const persisted = persistHistoryBookmarks(documentId, reconciliation.bookmarks);
     setBookmarkState({ documentId, bookmarks: reconciliation.bookmarks });
+    setBookmarkStorageState(persisted.storageState);
 
     if (reconciliation.prunedCount > 0) {
       setBookmarkNotice(historyStaleSnapshotNotice(reconciliation.prunedCount));
@@ -435,9 +447,21 @@ export function HistoryPanel() {
       return;
     }
 
-    persistHistoryBookmarks(documentId, bookmarks);
+    const persisted = persistHistoryBookmarks(documentId, bookmarks);
     setBookmarkState({ documentId, bookmarks });
+    setBookmarkStorageState(persisted.storageState);
   };
+
+  useLayoutEffect(() => {
+    const request = bookmarkFocusRequestRef.current;
+    if (!request || request.documentId !== documentId) return;
+    bookmarkFocusRequestRef.current = null;
+    const target = request.bookmarkId
+      ? [...globalThis.document.querySelectorAll<HTMLButtonElement>('[data-history-snapshot-id]')]
+        .find((candidate) => candidate.dataset.historySnapshotId === request.bookmarkId)
+      : globalThis.document.querySelector<HTMLButtonElement>('[data-history-snapshot-create]');
+    target?.focus();
+  }, [activeBookmarks, documentId]);
 
   const openCreateBookmarkDialog = () => {
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
@@ -503,6 +527,11 @@ export function HistoryPanel() {
   };
 
   const removeBookmark = (bookmark: HistoryBookmark) => {
+    const removedIndex = resolvedBookmarks.findIndex((candidate) => candidate.id === bookmark.id);
+    const fallback = resolvedBookmarks[removedIndex - 1] ?? resolvedBookmarks[removedIndex + 1] ?? null;
+    if (documentId !== null) {
+      bookmarkFocusRequestRef.current = { bookmarkId: fallback?.id ?? null, documentId };
+    }
     commitBookmarks(deleteHistoryBookmark(activeBookmarks, bookmark.id));
     setBookmarkNotice(null);
     actions?.showToast(historySnapshotDeletedToast(bookmark.name), 'success');
@@ -550,6 +579,7 @@ export function HistoryPanel() {
           disabled={!hasDocument || !hasHistoryCommands}
           icon={Trash2}
           meta={clearMeta}
+          buttonRef={clearHistoryActionRef}
           onClick={() => setClearDialogOpen(true)}
         />
         <HistoryActionButton
@@ -673,6 +703,7 @@ export function HistoryPanel() {
           createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
           currentIndex={currentIndex}
           notice={bookmarkNotice}
+          storageState={bookmarkStorageState}
           onCreate={openCreateBookmarkDialog}
           onDelete={removeBookmark}
           onJump={jumpToBookmark}
@@ -744,8 +775,17 @@ export function HistoryPanel() {
       <ConfirmDialog
         body="This permanently removes the undo and redo history for the current document. The current canvas stays unchanged. Named snapshots that point into this timeline will also be removed."
         confirmLabel="Clear History"
-        onConfirm={clearHistory}
-        onOpenChange={setClearDialogOpen}
+        onConfirm={() => {
+          clearHistoryFocusPendingRef.current = true;
+          clearHistory();
+        }}
+        onOpenChange={(open) => {
+          setClearDialogOpen(open);
+          if (!open && clearHistoryFocusPendingRef.current) {
+            clearHistoryFocusPendingRef.current = false;
+            queueMicrotask(() => clearHistoryActionRef.current?.focus());
+          }
+        }}
         open={clearDialogOpen}
         title="Clear History"
       />
@@ -808,6 +848,7 @@ function HistoryBookmarks({
   createDisabled,
   currentIndex,
   notice,
+  storageState,
   onCreate,
   onDelete,
   onJump,
@@ -817,6 +858,7 @@ function HistoryBookmarks({
   createDisabled: boolean;
   currentIndex: number;
   notice: string | null;
+  storageState: HistoryBookmarkStorageState;
   onCreate: () => void;
   onDelete: (bookmark: HistoryBookmark) => void;
   onJump: (bookmark: HistoryBookmark) => void;
@@ -851,7 +893,7 @@ function HistoryBookmarks({
               New
             </span>
           ) : (
-            <button aria-label={createLabel} className={createButtonClass} onClick={onCreate} type="button">
+            <button aria-label={createLabel} className={createButtonClass} data-history-snapshot-create onClick={onCreate} type="button">
               <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
               New
             </button>
@@ -861,6 +903,11 @@ function HistoryBookmarks({
       <p className="px-2 pb-1.5 pt-1 text-[10px] leading-4 text-muted">
         {HISTORY_SNAPSHOT_EXPLAINER}
       </p>
+      {storageState === 'runtime-only' ? (
+        <p aria-live="polite" className="border-t border-border px-2 py-1.5 text-[10px] leading-4 text-secondary" role="status">
+          {HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE}
+        </p>
+      ) : null}
       {notice ? (
         <p aria-live="polite" className="border-t border-border px-2 py-1.5 text-[10px] leading-4 text-secondary" role="status">
           {notice}
@@ -913,6 +960,7 @@ function HistoryBookmarkRow({
             'focus-ring flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover',
             current ? 'bg-active text-primary' : 'text-secondary',
           )}
+          data-history-snapshot-id={bookmark.id}
           onClick={() => onJump(bookmark)}
           type="button"
         >
@@ -927,7 +975,7 @@ function HistoryBookmarkRow({
       <Tooltip content={'Rename snapshot ' + bookmark.name} side="left">
         <button
           aria-label={'Rename snapshot ' + bookmark.name}
-          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => onRename(bookmark)}
           type="button"
         >
@@ -937,7 +985,7 @@ function HistoryBookmarkRow({
       <Tooltip content={'Delete snapshot ' + bookmark.name} side="left">
         <button
           aria-label={'Delete snapshot ' + bookmark.name}
-          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
+          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={() => onDelete(bookmark)}
           type="button"
         >
@@ -1045,11 +1093,13 @@ function HistoryEmptyState({
 }
 
 function HistoryActionButton({
+  buttonRef,
   disabled,
   icon: Icon,
   meta,
   onClick,
 }: {
+  buttonRef?: RefObject<HTMLButtonElement>;
   disabled: boolean;
   icon: LucideIcon;
   meta: HistoryPanelActionMeta;
@@ -1060,29 +1110,16 @@ function HistoryActionButton({
     disabled && 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary',
   );
 
-  if (disabled) {
-    return (
-      <Tooltip content={meta.tooltip} side="bottom">
-        <span
-          aria-disabled="true"
-          aria-label={meta.ariaLabel}
-          className={actionClassName}
-          role="button"
-          tabIndex={0}
-        >
-          <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-          {meta.label}
-        </span>
-      </Tooltip>
-    );
-  }
-
   return (
     <Tooltip content={meta.tooltip} side="bottom">
       <button
+        aria-disabled={disabled || undefined}
         aria-label={meta.ariaLabel}
         className={actionClassName}
-        onClick={onClick}
+        onClick={() => {
+          if (!disabled) onClick();
+        }}
+        ref={buttonRef}
         type="button"
       >
         <Icon aria-hidden="true" className="h-3.5 w-3.5" />
