@@ -18,7 +18,7 @@ import {
   vectorStrokeDashLength,
   vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
-import { tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import {
   anchorAt,
   convertVectorAnchor,
@@ -114,24 +114,9 @@ export function VectorSection({ layer }: { layer: Layer }) {
       return;
     }
 
-    const documentPoint = trySourceToDocumentPoint(layer, selectedAnchor);
+    const next = nudgeVectorAnchorInDocument(content, layer, selection, { x: dx, y: dy });
 
-    if (!documentPoint) {
-      return;
-    }
-
-    const target = tryDocumentToSourcePoint(layer, {
-      x: documentPoint.x + dx,
-      y: documentPoint.y + dy,
-    });
-
-    if (!target) {
-      return;
-    }
-
-    const next = moveVectorAnchor(content, selection, target);
-
-    if (next !== content) {
+    if (next && next !== content) {
       updateVectorContent(layer.id, next, 'Nudge anchor');
     }
   };
