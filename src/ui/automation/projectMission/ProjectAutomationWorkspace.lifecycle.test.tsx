@@ -48,6 +48,7 @@ vi.mock('@/ui/automation/aiTreatment/AiTreatmentWorkspace', () => ({
   AiTreatmentWorkspace: (props: Record<string, unknown>) => {
     childMocks.aiProps = props;
     const [approvalError, setApprovalError] = useState<string | null>(null);
+    const [approving, setApproving] = useState(false);
     const onApprove = props.onApprove;
     const onUseRecipe = props.onUseRecipe;
     const onUseFullProjectRequest = props.onUseFullProjectRequest;
@@ -74,15 +75,21 @@ vi.mock('@/ui/automation/aiTreatment/AiTreatmentWorkspace', () => ({
       createElement(
         'button',
         {
+          disabled: approving,
           onClick: () => {
-            if (typeof onApprove !== 'function') return;
-            void onApprove(aiArtifact, aiCanary, aiContext).catch((error: unknown) => {
-              setApprovalError(error instanceof Error ? error.message : 'Approval failed.');
-            });
+            if (typeof onApprove !== 'function' || approving) return;
+            setApproving(true);
+            setApprovalError(null);
+            void Promise.resolve()
+              .then(() => onApprove(aiArtifact, aiCanary, aiContext))
+              .catch((error: unknown) => {
+                setApprovalError(error instanceof Error ? error.message : 'Approval failed.');
+              })
+              .finally(() => setApproving(false));
           },
           type: 'button',
         },
-        'Approve AI Treatment',
+        approving ? 'Queueing…' : 'Approve AI Treatment',
       ),
       approvalError ? createElement('p', { role: 'alert' }, approvalError) : null,
     );
@@ -387,13 +394,17 @@ describe('ProjectAutomationWorkspace mounted lifecycle', () => {
 
     act(() => screen.getByRole('button', { name: 'Approve AI Treatment' }).click());
     await waitFor(() => expect(screen.getByRole('alertdialog')).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'Queueing…' }) as HTMLButtonElement).disabled).toBe(true);
     expect(onSubmit).not.toHaveBeenCalled();
     act(() => screen.getByRole('button', { name: 'Keep Editing' }).click());
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve AI Treatment' })).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'Approve AI Treatment' }) as HTMLButtonElement).disabled).toBe(false);
     expect(onSubmit).not.toHaveBeenCalled();
 
     act(() => screen.getByRole('button', { name: 'Approve AI Treatment' }).click());
     await waitFor(() => expect(screen.getByRole('alertdialog')).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'Queueing…' }) as HTMLButtonElement).disabled).toBe(true);
     act(() => screen.getByRole('button', { name: 'Discard Local Work' }).click());
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     submit.resolve(receipt);
