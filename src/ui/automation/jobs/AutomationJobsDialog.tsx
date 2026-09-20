@@ -287,6 +287,16 @@ export function automationJobsExactTargetHandoff(
   return unavailable ? 'unverified' : 'pending';
 }
 
+export function automationJobsMaySetExactTargetVerification(
+  currentGeneration: number,
+  completedGeneration: number,
+  open: boolean,
+  currentToken: string | null,
+  expectedToken: string,
+): boolean {
+  return open && currentGeneration === completedGeneration && currentToken === expectedToken;
+}
+
 /** Late Jobs hydration never steals a user's typing or a nested modal's focus. */
 export function automationJobsMayTakeExactTargetFocus(
   root: HTMLElement | null,
@@ -1724,6 +1734,9 @@ export function AutomationJobsDialog({
   const didInitialFocus = useRef(false);
   const resolvedExactTargetToken = useRef<string | null>(null);
   const unverifiedExactTargetToken = useRef<string | null>(null);
+  const exactTargetVerificationGeneration = useRef(0);
+  const exactTargetTokenRef = useRef(exactTarget?.requestToken ?? null);
+  exactTargetTokenRef.current = exactTarget?.requestToken ?? null;
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [reviewAcknowledgement, setReviewAcknowledgement] = useState<
@@ -1885,9 +1898,11 @@ export function AutomationJobsDialog({
   }, [contentNode, open]);
 
   useEffect(() => {
+    let active = true;
     if (!open) {
+      exactTargetVerificationGeneration.current += 1;
       setOpeningRefreshState('idle');
-      return;
+      return () => { active = false; };
     }
     if (hydrationState === 'idle') {
       void hydrate();
@@ -1895,12 +1910,21 @@ export function AutomationJobsDialog({
     }
     // The local database can be updated by another tab while this surface is closed.
     if (hydrationState === 'ready') {
-      setOpeningRefreshState('pending');
+      const targetToken = exactTargetTokenRef.current;
+      const generation = targetToken === null ? null : ++exactTargetVerificationGeneration.current;
+      if (generation !== null) setOpeningRefreshState('pending');
       void refreshAutomationJobsWithoutUnhandledRejection(refresh).then((succeeded) => {
+        if (targetToken === null || generation === null || !automationJobsMaySetExactTargetVerification(
+          exactTargetVerificationGeneration.current, generation, active, exactTargetTokenRef.current, targetToken,
+        )) return;
         setOpeningRefreshState(succeeded ? 'succeeded' : 'failed');
       });
     }
-  }, [hydrate, hydrationState, open, refresh]);
+    return () => {
+      active = false;
+      exactTargetVerificationGeneration.current += 1;
+    };
+  }, [exactTarget?.requestToken, hydrate, hydrationState, open, refresh]);
 
   /**
    * Scope disclosure needs a fresh local Library snapshot. Keep it separate
@@ -2116,8 +2140,18 @@ export function AutomationJobsDialog({
     if (healthRefreshPending) return;
     setHealthRefreshFeedback(null);
     setHealthRefreshPending(true);
+    const targetToken = exactTargetTokenRef.current;
+    const verificationGeneration = targetToken === null
+      ? null
+      : ++exactTargetVerificationGeneration.current;
+    if (verificationGeneration !== null) setOpeningRefreshState('pending');
     const refreshResolved =
       await refreshAutomationJobsWithoutUnhandledRejection(refresh);
+    if (targetToken !== null && verificationGeneration !== null && automationJobsMaySetExactTargetVerification(
+      exactTargetVerificationGeneration.current, verificationGeneration, open, exactTargetTokenRef.current, targetToken,
+    )) {
+      setOpeningRefreshState(refreshResolved ? 'succeeded' : 'failed');
+    }
     setHealthRefreshPending(false);
     const feedback = automationJobsRefreshFeedback(
       ++healthRefreshFeedbackId.current,

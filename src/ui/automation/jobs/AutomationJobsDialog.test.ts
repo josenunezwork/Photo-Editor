@@ -20,6 +20,7 @@ import {
   automationJobResumeHandoff,
   automationJobsExactTargetResolution,
   automationJobsExactTargetHandoff,
+  automationJobsMaySetExactTargetVerification,
   automationJobsExactTargetSelector,
   automationJobsFocusCandidates,
   automationJobsFocusTarget,
@@ -103,6 +104,35 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(automationJobsExactTargetHandoff('pending', true, true)).toBe('unverified');
     expect(automationJobsExactTargetHandoff('exact', true, false)).toBe('exact');
     expect(automationJobsExactTargetHandoff('missing', false, true)).toBe('missing');
+  });
+
+  it('rejects a closed dialog’s stale refresh result but admits the current retry result', () => {
+    expect(automationJobsMaySetExactTargetVerification(3, 2, false, 'request-7', 'request-7')).toBe(false);
+    expect(automationJobsMaySetExactTargetVerification(3, 2, true, 'request-7', 'request-7')).toBe(false);
+    expect(automationJobsMaySetExactTargetVerification(3, 3, true, 'request-8', 'request-7')).toBe(false);
+    expect(automationJobsMaySetExactTargetVerification(4, 4, true, 'request-7', 'request-7')).toBe(true);
+  });
+
+  it('keeps a deferred old-open completion from settling a reopened target', async () => {
+    let resolveOldRefresh: ((value: boolean) => void) | undefined;
+    const oldRefresh = new Promise<boolean>((resolve) => { resolveOldRefresh = resolve; });
+    const oldGeneration = 1;
+    const reopenedGeneration = 2;
+    const applyOldCompletion = oldRefresh.then((succeeded) =>
+      succeeded && automationJobsMaySetExactTargetVerification(
+        reopenedGeneration, oldGeneration, true, 'request-7', 'request-7',
+      ),
+    );
+
+    resolveOldRefresh?.(true);
+    await expect(applyOldCompletion).resolves.toBe(false);
+  });
+
+  it('lets a successful retry verify an absent target after an opening refresh failure', () => {
+    expect(automationJobsExactTargetHandoff('pending', true, true)).toBe('unverified');
+    expect(automationJobsMaySetExactTargetVerification(6, 6, true, 'request-7', 'request-7')).toBe(true);
+    expect(automationJobsExactTargetResolution(document.createElement('div'), target, 'ready', true)).toBe('missing');
+    expect(automationJobsExactTargetHandoff('missing', false, false)).toBe('missing');
   });
 
   it('leaves user typing, editable content, and nested modal focus alone', () => {
