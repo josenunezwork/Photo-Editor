@@ -228,11 +228,22 @@ describe('Reviewed Procedure boundaries', () => {
   });
 
   it('refuses a legacy replacement while a V3 checked-local task is paused', () => {
-    const v3 = { version: 'agent-procedure-v3', canSettleCheckedLocal: true } as const;
-    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, v3, 'agent-procedure-v1')).toBe(false);
-    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, v3, 'agent-procedure-v2')).toBe(false);
-    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, v3, 'agent-procedure-v3')).toBe(true);
-    expect(canReplaceCheckedLocalProcedureAdmissionV1(false, v3, 'agent-procedure-v1')).toBe(true);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, 'agent-procedure-v1')).toBe(false);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, 'agent-procedure-v2')).toBe(false);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, 'agent-procedure-v3')).toBe(true);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(false, 'agent-procedure-v1')).toBe(true);
+  });
+
+  it('keeps a cleared checked-local pause from admitting legacy steps', async () => {
+    const user = userEvent.setup();
+    renderWorkspace({ checkedLocalTaskActive: true });
+    await admitWithPaste(user, v3Procedure);
+    await screen.findByText('Reviewed Procedure V3');
+
+    await user.click(screen.getByRole('button', { name: 'Clear Procedure' }));
+    await admitWithPaste(user, readOnlyProcedure);
+    expect(await screen.findByText(/remains bound to its admitted Procedure V3/i)).toBeTruthy();
+    expect(screen.queryByText(/Read locally · 0\/4 edits/i)).toBeNull();
   });
 
   it('reduces only an accepted, proven skill terminal proof to a privacy-safe local outcome draft', () => {

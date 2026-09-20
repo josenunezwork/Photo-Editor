@@ -1331,11 +1331,12 @@ export function AgentRunWorkspace({
    * render state because the seat's label, the disclosure's Output line and
    * the blocker sentence are all derived from them on every render.
    *
-   * `stepsAdmitted` mirrors `stepsAdmittedRef` deliberately: the ref is what
-   * the minting site reads synchronously at the moment of the mint, and this
-   * is what the render reads. One writer sets both, in the same statement, so
-   * they cannot disagree — and neither is durable trust memory (decision 8:
-   * the pace is session-only and never reaches `agentTrustPolicy.ts`).
+   * `stepsAdmission` mirrors `stepsAdmissionRef` deliberately: the ref is
+   * what the minting site reads synchronously at the moment of the mint, and
+   * state is what the render reads. One writer sets both in the same
+   * statement, so the V3 settlement capability cannot disagree — and neither
+   * is durable trust memory (decision 8: the pace is session-only and never
+   * reaches `agentTrustPolicy.ts`).
    */
   const [stepsAdmission, setStepsAdmission] = useState<ReviewedProcedureAdmissionV1 | null>(null);
   const [regionMarked, setRegionMarked] = useState(false);

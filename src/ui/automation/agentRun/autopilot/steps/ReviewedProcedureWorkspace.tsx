@@ -207,10 +207,9 @@ export type ReviewedProcedureAdmissionV1 = Readonly<{
 /** A paused task cannot swap its V3 settlement witness for a legacy runner. */
 export function canReplaceCheckedLocalProcedureAdmissionV1(
   checkedLocalTaskActive: boolean,
-  current: ReviewedProcedureAdmissionV1 | null,
   nextVersion: ReviewedProcedureAdmissionV1['version'],
 ): boolean {
-  return !checkedLocalTaskActive || current?.canSettleCheckedLocal !== true || nextVersion === AGENT_PROCEDURE_V3_VERSION;
+  return !checkedLocalTaskActive || nextVersion === AGENT_PROCEDURE_V3_VERSION;
 }
 
 type ProcedureState =
@@ -578,7 +577,6 @@ export function ReviewedProcedureWorkspace({
         }
         if (!canReplaceCheckedLocalProcedureAdmissionV1(
           checkedLocalTaskActive,
-          procedureAdmission,
           admitted.version,
         )) {
           setMessage(
@@ -660,7 +658,6 @@ export function ReviewedProcedureWorkspace({
       checkedLocalTaskActive,
       failAdmission,
       isCurrentAdmissionAttempt,
-      procedureAdmission,
       releaseCurrentRun,
     ],
   );
