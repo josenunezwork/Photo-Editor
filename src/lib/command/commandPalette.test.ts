@@ -528,6 +528,19 @@ describe('commandPaletteFooterMeta', () => {
     });
   });
 
+  it('keeps the full disabled count when the rendered page contains none', () => {
+    const page = rankPaletteCommands(
+      [
+        command({ id: 'a', title: 'Matching Command A', group: 'Layer' }),
+        command({ id: 'b', title: 'Matching Command B', group: 'Layer' }),
+      ],
+      'matching command',
+    );
+
+    expect(commandPaletteFooterMeta(page, 62, 'matching command', 0, 62, 2).resultSummary)
+      .toBe('62 results - 2 disabled');
+  });
+
   it('names the selected disabled command instead of offering to run it', () => {
     const matches = rankPaletteCommands(
       [command({ id: 'a', title: 'Export As', group: 'File', enabled: false })],

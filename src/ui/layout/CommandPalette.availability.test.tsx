@@ -224,6 +224,71 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.getByText('Showing 61–61 of 61')).toBeTruthy();
   });
 
+  it('moves Arrow navigation, the active descendant, and Enter activation across result pages', () => {
+    vi.useFakeTimers();
+    const overflowingCommands = Array.from({ length: 61 }, (_, index): PaletteCommand => ({
+      enabled: true,
+      group: 'Layer',
+      id: 'layer.match.' + index,
+      run: vi.fn(),
+      title: 'Matching Layer Command ' + index,
+    }));
+    const { onOpenChange } = renderPalette(overflowingCommands);
+    const input = screen.getByRole('combobox');
+
+    fireEvent.change(input, { target: { value: 'matching layer command' } });
+    for (let index = 0; index < 60; index += 1) {
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+    }
+
+    const finalCommand = overflowingCommands[60]!;
+    expect(screen.getByRole('option', { name: /Matching Layer Command 60/ }).getAttribute('data-active')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
+    expect(screen.getByText('Showing 61–61 of 61')).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => vi.runAllTimers());
+    expect(finalCommand.run).toHaveBeenCalledOnce();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('takes modified Home and End to the complete filtered corpus boundaries', () => {
+    const overflowingCommands = Array.from({ length: 61 }, (_, index): PaletteCommand => ({
+      enabled: true,
+      group: 'Layer',
+      id: 'layer.match.' + index,
+      run: vi.fn(),
+      title: 'Matching Layer Command ' + index,
+    }));
+    renderPalette(overflowingCommands);
+    const input = screen.getByRole('combobox');
+
+    fireEvent.change(input, { target: { value: 'matching layer command' } });
+    fireEvent.keyDown(input, { key: 'End', metaKey: true });
+    expect(screen.getByRole('option', { name: /Matching Layer Command 60/ }).getAttribute('data-active')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
+
+    fireEvent.keyDown(input, { key: 'Home', metaKey: true });
+    expect(screen.getByRole('option', { name: /Matching Layer Command 0/ }).getAttribute('data-active')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
+    expect(screen.getByText('Showing 1–60 of 61')).toBeTruthy();
+  });
+
+  it('reports disabled matches from the complete corpus on every page', () => {
+    const commandsWithTrailingDisabled = Array.from({ length: 62 }, (_, index): PaletteCommand => ({
+      enabled: index < 60,
+      group: 'Layer',
+      id: 'layer.match.' + index,
+      run: vi.fn(),
+      title: 'Matching Layer Command ' + index,
+    }));
+    renderPalette(commandsWithTrailingDisabled);
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching layer command' } });
+    expect(screen.getByRole('dialog').textContent).toContain('62 results - 2 disabled');
+    fireEvent.click(screen.getByRole('button', { name: 'Next command result page' }));
+    expect(screen.getByRole('dialog').textContent).toContain('62 results - 2 disabled');
+  });
+
   it('offers every matching category and filters against the full ranked corpus', () => {
     const categoryCommands = ['Alpha', 'Bravo', 'Charlie', 'Delta'].map((group): PaletteCommand => ({
       enabled: true,
@@ -241,6 +306,8 @@ describe('CommandPalette complete result corpus', () => {
     fireEvent.click(delta);
     expect(screen.getByRole('option', { name: /Matching Delta/ })).toBeTruthy();
     expect(screen.queryByRole('option', { name: /Matching Alpha/ })).toBeNull();
+    expect(delta.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('combobox').getAttribute('aria-activedescendant')).toBe('command-option-0');
   });
 });
 

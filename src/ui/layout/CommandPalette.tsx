@@ -144,6 +144,7 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const managedFocusOnCloseRef = useRef(false);
+  const preserveActiveIndexOnPageChangeRef = useRef(false);
 
   // Ranking retains the whole corpus. The page cap is presentation-only: group
   // counts and filters must describe every match, including commands past page one.
@@ -193,7 +194,14 @@ export function CommandPalette({
     [agentOfferMatch, matches],
   );
   const emptyState = commandPaletteEmptyState(query, experienceMode);
-  const footerMeta = commandPaletteFooterMeta(displayMatches, commands.length, query, activeIndex, scopedMatches.length);
+  const footerMeta = commandPaletteFooterMeta(
+    displayMatches,
+    commands.length,
+    query,
+    activeIndex,
+    scopedMatches.length,
+    scopedMatches.filter((match) => !match.command.enabled).length,
+  );
   // Built from the rows the cheat sheet publishes, so a chord cannot be edited in
   // one surface and left behind in the other. Spelled at render time, not import
   // time, so the chord is the viewer's platform rather than the bundler's.
@@ -251,6 +259,11 @@ export function CommandPalette({
   }, [announcementText]);
 
   useEffect(() => {
+    if (preserveActiveIndexOnPageChangeRef.current) {
+      preserveActiveIndexOnPageChangeRef.current = false;
+      return;
+    }
+
     setActiveIndex(firstActiveResultIndex(displayMatches));
   }, [displayMatches]);
 
@@ -308,6 +321,27 @@ export function CommandPalette({
     });
   };
 
+  const moveActiveResultTo = (nextScopedIndex: number) => {
+    if (nextScopedIndex < 0) {
+      setActiveIndex(-1);
+      return;
+    }
+
+    const nextPage = Math.floor(nextScopedIndex / MATCH_PAGE_SIZE);
+    const nextIndexOnPage = nextScopedIndex % MATCH_PAGE_SIZE;
+
+    if (paginationMeta?.page !== nextPage) {
+      preserveActiveIndexOnPageChangeRef.current = true;
+      setResultPage(nextPage);
+    }
+    setActiveIndex(nextIndexOnPage);
+  };
+
+  const moveActiveResult = (direction: 1 | -1) => {
+    const scopedIndex = paginationMeta ? paginationMeta.start + activeIndex : activeIndex;
+    moveActiveResultTo(nextActiveResultIndex(scopedMatches, scopedIndex, direction));
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
 
@@ -321,18 +355,18 @@ export function CommandPalette({
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((current) => nextActiveResultIndex(displayMatches, current, 1));
+      moveActiveResult(1);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((current) => nextActiveResultIndex(displayMatches, current, -1));
+      moveActiveResult(-1);
     } else if (event.key === 'Home' && (event.ctrlKey || event.metaKey)) {
       // Bare Home/End belong to the text caret (WAI-ARIA combobox pattern);
       // only the modified chords jump the result list to first / last.
       event.preventDefault();
-      setActiveIndex(firstActiveResultIndex(displayMatches));
+      moveActiveResultTo(firstActiveResultIndex(scopedMatches));
     } else if (event.key === 'End' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      setActiveIndex(nextActiveResultIndex(displayMatches, 0, -1));
+      moveActiveResultTo(nextActiveResultIndex(scopedMatches, 0, -1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const match = displayMatches[activeIndex];

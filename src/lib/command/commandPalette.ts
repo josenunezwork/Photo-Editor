@@ -508,14 +508,14 @@ export function commandPaletteFooterMeta(
   query: string,
   activeIndex: number,
   totalMatchCount = matches.length,
+  totalDisabledCount = matches.filter((match) => !match.command.enabled).length,
 ): PaletteFooterMeta {
-  const disabledCount = matches.filter((match) => !match.command.enabled).length;
   const resultBase = query.trim().length === 0
     ? matches.length === totalCommands
       ? pluralize(totalCommands, 'command')
       : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
     : pluralize(totalMatchCount, 'result');
-  const resultSummary = disabledCount > 0 ? resultBase + ' - ' + disabledCount.toString() + ' disabled' : resultBase;
+  const resultSummary = totalDisabledCount > 0 ? resultBase + ' - ' + totalDisabledCount.toString() + ' disabled' : resultBase;
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
   const runHint = selected?.command.enabled
