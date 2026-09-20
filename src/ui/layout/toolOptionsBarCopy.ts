@@ -1,5 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
+import { SHORTCUTS } from '@/lib/shell/keymap';
 
 
 export const toolOptionsBarCopy = {
@@ -7,7 +8,7 @@ export const toolOptionsBarCopy = {
   next: 'Show next tool options',
   previous: 'Show previous tool options',
   quickMaskPaintState: 'Quick Mask · Selection mask',
-  quickMaskPausedState: 'Quick Mask · Paused · Shift+Q',
+  quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
 
   /**
    * The brush-tip picker's accessible name.
