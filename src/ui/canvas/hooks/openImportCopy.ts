@@ -1,4 +1,5 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
+import { countNoun } from '@/lib/shell/copyFormat';
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'Images', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] } },
   { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
@@ -13,5 +14,5 @@ export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,app
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.';
 
 export function unsupportedDropMessage(count: number): string {
-  return `${count.toString()} unsupported file${count === 1 ? ' was' : 's were'} not opened.`;
+  return `${countNoun(count, 'unsupported file')} ${count === 1 ? 'was' : 'were'} not opened.`;
 }

@@ -113,3 +113,12 @@ function automationSourceImageHasSignature(bytes: Uint8Array, mimeType: string):
 
   return false;
 }
+
+/** A canvas refusal already has a user-facing toast; callers use this to stop without duplicating it. */
+export class AutomationImageOpenRefusal extends Error {
+  constructor() { super('The image was not published.'); }
+}
+
+export function requireAutomationImagePublication(opened: boolean | void): asserts opened is true {
+  if (opened !== true) throw new AutomationImageOpenRefusal();
+}

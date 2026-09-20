@@ -44,7 +44,7 @@ import {
   automationCreativeBriefAgentPlanFromUnknown,
   type AutomationCreativeBriefAgentPlan,
 } from '@/lib/automation/recipe/creativeBriefPlan';
-import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
+import { automationSourceImageFileFromDataUrl, AutomationImageOpenRefusal, requireAutomationImagePublication } from '@/lib/automation/recipe/sourceImage';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { errorMessage } from '@/lib/platform/errors';
@@ -575,7 +575,7 @@ export function AutomationPanel() {
           confirmDiscard: false,
           executionGateAlreadyOwned: true,
         });
-        if (opened !== true) throw new Error('The image was not published.');
+        requireAutomationImagePublication(opened);
         return currentAutomationStatus();
       },
       openProjectDocument: async () => {
@@ -950,7 +950,7 @@ export function AutomationPanel() {
             confirmDiscard: false,
             executionGateAlreadyOwned: true,
           });
-          if (opened !== true) throw new Error('The image was not published.');
+          requireAutomationImagePublication(opened);
         }
         const model = OPENAI_AUTOMATION_DEFAULT_MODEL;
         const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
@@ -980,6 +980,7 @@ export function AutomationPanel() {
       });
       actions?.showToast('Mock AI edit ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
     } catch (error) {
+      if (error instanceof AutomationImageOpenRefusal) return;
       const errors = openAiAutomationErrorLines(error, 'Mock AI edit failed.');
 
       setAiHarnessErrors(errors);
@@ -1081,7 +1082,7 @@ export function AutomationPanel() {
         confirmDiscard: false,
         executionGateAlreadyOwned: true,
       });
-      if (opened !== true) throw new Error('The image was not published.');
+      requireAutomationImagePublication(opened);
       const { runOpenAiAutomationBrowserMockSmoke } = await loadOpenAiAutomationBrowser();
       return runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
@@ -1424,7 +1425,7 @@ export function AutomationPanel() {
                 confirmDiscard: false,
                 executionGateAlreadyOwned: true,
               });
-              if (opened !== true) throw new Error('The image was not published.');
+              requireAutomationImagePublication(opened);
             } else if (command.document) {
               setAiSourceImageFile(null);
               await mutationExecutor.createBlankDocumentInSession(session, command.document);
@@ -1460,6 +1461,7 @@ export function AutomationPanel() {
           });
           actions?.showToast('Ran mock OpenAI AI edit from Agent Command', 'success');
         } catch (error) {
+          if (error instanceof AutomationImageOpenRefusal) return;
           const nextErrors = openAiAutomationErrorLines(error, 'Mock AI Edit failed.');
 
           setAiHarnessErrors(nextErrors);

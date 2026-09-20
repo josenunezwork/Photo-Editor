@@ -40,6 +40,7 @@ import {
 } from '@/lib/automation/recipe/editorCommands';
 import {
   automationSourceImageFileFromDataUrl,
+  requireAutomationImagePublication,
   automationSourceImageFileName,
   automationSourceImageMimeType,
 } from '@/lib/automation/recipe/sourceImage';
@@ -334,7 +335,7 @@ async function openAutomationImageDataUrl(
     confirmDiscard: false,
     executionGateAlreadyOwned: true,
   });
-  if (opened !== true) throw new Error('The image was not published.');
+  requireAutomationImagePublication(opened);
 
   return currentAutomationStatus();
 }
