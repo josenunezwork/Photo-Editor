@@ -650,8 +650,11 @@ no document. When nothing could be restored it reads `No recovery tabs could be 
 same kept-checkpoint sentence.
 
 Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
-24 session records), it is cleared when you save that tab's project or close its tab, and it never
-leaves your device. Live tab switching, by contrast, is lossless — the two mechanisms are not
+24 session records), it normally clears when you save that tab's project or close its tab, and it
+never leaves your device. If cleanup fails, the completed save or close still stands and a warning
+explains that a checkpoint remains. Retry is offered only when the editor can identify that exact
+checkpoint; older checkpoints without this identity stay stored for explicit handling in the
+recovery prompt. Live tab switching, by contrast, is lossless — the two mechanisms are not
 interchangeable.
 
 ## Finding these commands

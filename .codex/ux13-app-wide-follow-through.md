@@ -95,7 +95,50 @@ separate evidence, never inferred from unit or DOM assertions.
 
 ## Status and deviations
 
-Implementation active. No lane or combined gate is claimed complete yet.
+Implementation is integrated and the nineteen lanes have independent source clearance.
+Combined qualification is active; no final gate or publication is claimed yet.
+
+### Bounded seam costs and retained limits
+
+- `ExportDialog` retains its existing state/encoding lifecycle and now has an accurate seven-part
+  ADR 0068 section map. New preview provenance copy is a separate `exportPreviewCopy` satellite;
+  no unrelated dialog extraction was mixed into the behavior change.
+- Inspector and Canvas share `vectorAnchorNudge` for source/document projection. The three
+  document replacement/publication paths clear `vectorSelection` atomically, including tabs
+  whose documents reuse a persisted layer ID. This small editorStore seam prevents a navigator
+  selection from silently targeting an anchor in another document.
+- Custom Blend If thumb drags own one pointer, start from the pressed value, clamp the named
+  stop, and settle one coalesced edit. Two coarse pair lanes provide 44 × 44 hit regions; coincident
+  same-pair targets can overlap, so the labeled coarse numeric controls remain the exact path for
+  each of the four stops. Native device touch/assistive-technology proof is not inferred.
+- Recovery cleanup deletes/retries only a persisted checkpoint ID under an atomic comparison.
+  Generationless legacy archives and tiled records remain stored with a truthful warning and no
+  unsafe Retry. A fresh absence read releases only the cleared tiled record's bookkeeping; a
+  newer checkpoint keeps its status and owner. Automatic review rejected the proposed ambiguous
+  legacy deletion, and this byte-preserving alternative replaced it.
+- Persistent per-snapshot Cloud exclusions remain outside the integrated changes. Automatic
+  approval review required explicit user approval for that storage-policy mutation; the exact
+  behavior was presented and remains pending. The isolated parser/type draft is preserved only
+  in the Cloud lane. Core Cloud management, finite initialization retry and visible oversized
+  diagnosis are independently reviewed and integrated without that policy.
+- Persistent touch transform review remains deferred: release-to-apply and native Undo remain
+  the existing contract. No new execution grant, provider transfer, Cloud consent, schema or RPC
+  is introduced by this round.
+
+### Preflight evidence
+
+- Root inspected the actual Pro layout and revised Ask first screen at 1280 × 720. Layers and
+  Inspector retain the main dock space; Ask keeps the draft/Keep primer, example and composer
+  visible while full capability prose is under Advanced Details.
+- The second new editor/Library/Studio browser pass passed 10 of 11 scenarios. Its sole failure
+  was a fixture reader that incorrectly required persisted Blend If data for the implicit default;
+  the reader now uses the same default contract as the widget. The first pass also caught stale
+  HEX accessible-name selection, missing Library navigation, and a Studio assertion targeting
+  canvas instead of its explicit Window opener. Corrected scenarios passed without changing
+  product behavior or weakening the behavioral assertions.
+- New Agent browser preflight caught two fixture assumptions (V1 has no version attribute and
+  a fresh empty Hub has no editor Ask entry). Their corrections and final combined gate are
+  pending. Earlier lane `verify:quick` reports are not treated as full corpus or browser proof.
 
 > **DEVIATION (implementation, 2026-09-19):** The Commands writer initially applied its five-file
 > patch in main despite its assigned worktree. Root saved the exact binary diff, applied it to
