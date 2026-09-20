@@ -236,6 +236,24 @@ describe('mounted context adapter with real persistence', () => {
     expect(screen.getByText(COPY.deletedPreview.deleted)).not.toBeNull();
   });
 
+  it('releases an orphaned rename draft after its inspected record is deleted', async () => {
+    const input = await setup();
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
+    fireEvent.change(await screen.findByRole('textbox', { name: COPY.directionName }), { target: { value: 'Soft amber' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    const record = await screen.findByRole('article', { name: COPY.record('Soft amber') });
+    fireEvent.click(within(record).getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.renameDirection }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Late amber' } });
+    const dependency = Object.values(input.owner.getSnapshot().dependencies)[0];
+    if (!dependency) throw new Error('Missing saved direction dependency');
+    await act(async () => { await input.owner.delete(dependency); });
+    await waitFor(() => expect(screen.queryByRole('form', { name: COPY.renameDirection })).toBeNull());
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveDirectionOpen }) as HTMLButtonElement).disabled).toBe(false));
+    expect(input.install).not.toHaveBeenCalled();
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
   it('keeps a shared preview and says so when an independent Save Example claimed it', async () => {
     await setup();
     fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));

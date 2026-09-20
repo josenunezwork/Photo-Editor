@@ -138,6 +138,15 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   useEffect(() => {
     if (inspected && state.inspectedRecordId !== inspectedRecordId) controller.inspect(inspectedRecordId);
   }, [controller, inspected, inspectedRecordId, state.inspectedRecordId]);
+  useEffect(() => {
+    // A rename or instruction draft belongs to the inspected record. Once a settled inventory no
+    // longer contains that record, retaining either draft hides the form while continuing to block
+    // new actions. Independent note and preference drafts are deliberately outside this cleanup.
+    if (state.inventory?.code !== 'ready' || inspectedRecordId === null || inspected) return;
+    setDismissedInspectionId(inspectedRecordId);
+    setRenaming(null); setInstruction(null); setInstructionStatus(null); setSavedIntentionFailure(false);
+    if (state.inspectedRecordId === inspectedRecordId) controller.inspect(null);
+  }, [controller, inspected, inspectedRecordId, state.inspectedRecordId, state.inventory]);
   useEffect(() => { localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId }); }, [choice, choiceScope, instruction, inspectedRecordId, note, renaming]);
   return <div className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">

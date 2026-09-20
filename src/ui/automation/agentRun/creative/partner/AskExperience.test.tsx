@@ -27,6 +27,10 @@ describe('Ask controlled continuity and admission', () => {
     render(<AskExperience {...props({ view, sourceLabel: 'Portrait' })} />);
     expect(screen.getByText('Portrait')).toBeTruthy();
     expect(screen.getByText(ASK_COPY.conversationEmptyTitle)).toBeTruthy();
+    expect(screen.getByText(ASK_COPY.conversationEmptyPrimer)).toBeTruthy();
+    const advanced = screen.getByText(ASK_COPY.advanced).closest('details');
+    expect(advanced).not.toBeNull();
+    expect(within(advanced!).getByText(ASK_COPY.conversationEmptyBody)).toBeTruthy();
     expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBeTruthy();
     expect(screen.getByText(ASK_COPY.pacingDetails)).toBeTruthy();
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');

@@ -61,7 +61,8 @@ export const ASK_COPY = Object.freeze({
   failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
   staleDraft: 'These words refer to an earlier view. Review their context before sending.',
   copyOnly: 'Your draft is preserved while this action is unavailable.',
-  conversationEmptyTitle: 'What Ask Can Change',
+  conversationEmptyTitle: 'Describe the Change',
+  conversationEmptyPrimer: 'Describe the change you want. Ask prepares a draft on this photo; your document changes only when you choose Keep.',
   conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });

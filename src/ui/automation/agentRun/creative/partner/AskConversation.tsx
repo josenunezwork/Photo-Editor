@@ -40,7 +40,7 @@ export function AskConversation({ view, messages = [], onWithdrawClause }: AskCo
         rendered nothing at all: the panel explained itself only in the manual. */}
     {messages.length === 0 && view.brief === null ? <div className="grid gap-2 rounded border border-border p-3">
       <p className="text-[12px] font-medium text-primary">{ASK_COPY.conversationEmptyTitle}</p>
-      <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p>
+      <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyPrimer}</p>
       <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p>
     </div> : null}
     {messages.length ? <ol className="grid gap-3">{messages.map(message => <li key={message.id}

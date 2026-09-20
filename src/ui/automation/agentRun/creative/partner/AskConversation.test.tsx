@@ -92,18 +92,18 @@ describe('Ask conversation clause withdrawal', () => {
 });
 
 describe('Ask conversation first-run body', () => {
-  it('says what Ask can change while the conversation is empty, and steps aside once it is not', async () => {
+  it('gives a concise first-request primer while the conversation is empty, and steps aside once it is not', async () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     const rendered = render(<AskConversation view={view} />);
     expect(screen.getByText(ASK_COPY.conversationEmptyTitle)).not.toBeNull();
-    expect(screen.getByText(ASK_COPY.conversationEmptyBody)).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.conversationEmptyPrimer)).not.toBeNull();
     expect(screen.getByText(ASK_COPY.conversationEmptyExample)).not.toBeNull();
 
     // A brief is a conversation, and so is a message: neither shares the band with the primer.
     const briefed = await creativeAssignmentCheckedViewFixtureV1();
     rendered.rerender(<AskConversation view={briefed} />);
     expect(screen.queryByText(ASK_COPY.conversationEmptyTitle)).toBeNull();
-    expect(screen.queryByText(ASK_COPY.conversationEmptyBody)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.conversationEmptyPrimer)).toBeNull();
     expect(screen.queryByText(ASK_COPY.conversationEmptyExample)).toBeNull();
 
     rendered.rerender(<AskConversation view={view} messages={[{ id: 'message-1', role: 'user', text: 'Make it warmer' }]} />);
