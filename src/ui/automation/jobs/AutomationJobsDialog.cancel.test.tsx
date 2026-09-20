@@ -148,7 +148,7 @@ describe('cancelling a live batch', () => {
     },
   );
 
-  it('keeps a 123-artifact page and restores its pager after a running batch moves to History', async () => {
+  it('keeps a 123-artifact page and restores the focused Next pager after a running batch moves to History', async () => {
     const running = batch('running');
     running.artifacts = Array.from({ length: 123 }, (_, index) => ({
       kind: 'report' as const,
@@ -162,9 +162,8 @@ describe('cancelling a live batch', () => {
 
     const next = screen.getByRole('button', { name: 'Next Artifacts' });
     fireEvent.click(next);
-    fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
-    expect(screen.getByText('Artifact 122')).toBeTruthy();
-    const focusedPager = screen.getByRole('button', { name: 'Previous Artifacts' });
+    expect(screen.getByText('Artifact 99')).toBeTruthy();
+    const focusedPager = screen.getByRole('button', { name: 'Next Artifacts' });
     focusedPager.focus();
 
     await act(async () => {
@@ -173,9 +172,50 @@ describe('cancelling a live batch', () => {
       });
     });
     await waitFor(() => {
-      expect(screen.getByText('Artifact 122')).toBeTruthy();
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Previous Artifacts' }));
+      expect(screen.getByText('Artifact 99')).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next Artifacts' }));
     });
+  });
+
+  it('uses singular entry copy on the second page of 51 retained artifacts', () => {
+    const running = batch('running');
+    running.artifacts = Array.from({ length: 51 }, (_, index) => ({
+      kind: 'report' as const,
+      id: `artifact-${index}`,
+      name: `Artifact ${index}`,
+      summary: 'Metadata only.',
+      createdAt: index,
+    }));
+    useAutomationJobsStore.setState({ jobs: [running] });
+    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
+    expect(screen.getByText(/Showing 1 entry on page 2 of 2/)).toBeTruthy();
+  });
+
+  it('leaves a newly focused Close control alone when a prior pager row reclassifies', async () => {
+    const running = batch('running');
+    running.artifacts = Array.from({ length: 51 }, (_, index) => ({
+      kind: 'report' as const,
+      id: `artifact-${index}`,
+      name: `Artifact ${index}`,
+      summary: 'Metadata only.',
+      createdAt: index,
+    }));
+    useAutomationJobsStore.setState({ jobs: [running] });
+    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.getElementById('automation-jobs-health-heading'),
+      ),
+    );
+    screen.getByRole('button', { name: 'Next Artifacts' }).focus();
+    const close = screen.getByRole('button', { name: 'Close automation jobs' });
+    close.focus();
+
+    await act(async () => {
+      useAutomationJobsStore.setState({ jobs: [{ ...batch('succeeded'), artifacts: running.artifacts }] });
+    });
+    expect(document.activeElement).toBe(close);
   });
 
   it('acknowledges the request while its durable record is still outstanding', async () => {

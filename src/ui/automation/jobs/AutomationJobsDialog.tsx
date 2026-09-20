@@ -675,7 +675,7 @@ function ArtifactList({
   job: AutomationJobRecord;
   page: number;
   onPageChange: (page: number) => void;
-  onPagerFocus: () => void;
+  onPagerFocus: (element: HTMLElement, action: 'next' | 'previous') => void;
 }) {
   const artifacts = job.artifacts;
   if (artifacts.length === 0) return null;
@@ -693,11 +693,11 @@ function ArtifactList({
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
         />
-        Artifacts ({artifacts.length.toLocaleString()})
+        Artifacts ({countNoun(artifacts.length, 'artifact')})
       </summary>
       <p className="mt-1 leading-4 text-secondary">
         {AUTOMATION_JOBS_ARTIFACT_COPY.retainedMetadata}
-        {' '}Showing {displayedArtifacts.length.toLocaleString()} entries on page{' '}
+        {' '}Showing {countNoun(displayedArtifacts.length, 'entry')} on page{' '}
         {(resolvedPage + 1).toLocaleString()} of {pageCount.toLocaleString()}.
       </p>
       <ul className="mt-2 divide-y divide-border rounded border border-border bg-panel">
@@ -723,11 +723,13 @@ function ArtifactList({
         ))}
       </ul>
       {pageCount > 1 ? (
-        <div data-automation-artifact-pager="true" className="mt-2 flex items-center justify-between gap-2" onFocusCapture={onPagerFocus}>
+        <div data-automation-artifact-pager="true" className="mt-2 flex items-center justify-between gap-2">
           <button
+            data-automation-artifact-action="previous"
             className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={resolvedPage === 0}
             onClick={() => onPageChange(resolvedPage - 1)}
+            onFocus={(event) => onPagerFocus(event.currentTarget, 'previous')}
             type="button"
           >
             {AUTOMATION_JOBS_ARTIFACT_COPY.previous}
@@ -736,9 +738,11 @@ function ArtifactList({
             Page {(resolvedPage + 1).toLocaleString()} of {pageCount.toLocaleString()}
           </span>
           <button
+            data-automation-artifact-action="next"
             className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={resolvedPage === pageCount - 1}
             onClick={() => onPageChange(resolvedPage + 1)}
+            onFocus={(event) => onPagerFocus(event.currentTarget, 'next')}
             type="button"
           >
             {AUTOMATION_JOBS_ARTIFACT_COPY.next}
@@ -865,7 +869,7 @@ function JobRow({
   artifactPage: number;
   narrationState: AutomationJobNarrationStateV1;
   onArtifactPageChange: (page: number) => void;
-  onArtifactPagerFocus: () => void;
+  onArtifactPagerFocus: (element: HTMLElement, action: 'next' | 'previous') => void;
   onNarrationStateChange: (state: AutomationJobNarrationStateV1) => void;
   onClipboardBusyChange: (busy: boolean) => void;
   onOpenProject?: (projectId: string) => void;
@@ -1852,7 +1856,11 @@ export function AutomationJobsDialog({
   healthIssueCountRef.current = health.issues.length;
   const [clipboardBusy, setClipboardBusy] = useState(false);
   const artifactPagesByJob = useRef(new Map<string, number>());
-  const artifactPagerFocusJobId = useRef<string | null>(null);
+  const artifactPagerFocus = useRef<{
+    action: 'next' | 'previous';
+    element: HTMLElement;
+    jobId: string;
+  } | null>(null);
   const jobNarrationById = useRef(new Map<string, AutomationJobNarrationStateV1>());
   const [, setArtifactPageVersion] = useState(0);
   const artifactPageForJob = useCallback(
@@ -2086,7 +2094,7 @@ export function AutomationJobsDialog({
     if (!destination) return;
     didInitialFocus.current = true;
     destination.focus({ preventScroll: true });
-  }, [exactTarget, focusAttention, health.issues.length, loading, open, sections]);
+  }, [contentNode, exactTarget, focusAttention, health.issues.length, loading, open, sections]);
 
   useEffect(() => {
     if (!open || loading || !exactTarget) return;
@@ -2255,17 +2263,20 @@ export function AutomationJobsDialog({
   }, [loading, resumeHandoff, sections]);
 
   useEffect(() => {
-    const jobId = artifactPagerFocusJobId.current;
-    if (jobId === null) return;
+    const focus = artifactPagerFocus.current;
+    if (focus === null || focus.element.isConnected) return;
     const row = Array.from(
       contentRef.current?.querySelectorAll<HTMLElement>('[data-automation-job]') ?? [],
-    ).find((candidate) => candidate.dataset.automationJob === jobId);
+    ).find((candidate) => candidate.dataset.automationJob === focus.jobId);
     const pager = row?.querySelector<HTMLElement>(
       '[data-automation-artifact-pager="true"]',
     );
-    const destination = pager?.querySelector<HTMLElement>('button:not([disabled])')
+    const destination = pager?.querySelector<HTMLElement>(
+      `button[data-automation-artifact-action="${focus.action}"]:not([disabled])`,
+    )
       ?? row?.querySelector<HTMLElement>('[data-automation-artifact-heading="true"]');
     destination?.focus({ preventScroll: true });
+    artifactPagerFocus.current = null;
   }, [sections]);
 
   const refreshHealth = async (trigger: HTMLElement) => {
@@ -2312,6 +2323,11 @@ export function AutomationJobsDialog({
           className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-1/2 sm:h-[min(800px,calc(100dvh-48px))] sm:max-h-[calc(100dvh-16px)] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
+          onFocusCapture={(event) => {
+            const focus = artifactPagerFocus.current;
+            if (focus && focus.element.isConnected && event.target !== focus.element)
+              artifactPagerFocus.current = null;
+          }}
           onOpenAutoFocus={(event) => {
             // The destination is chosen after local jobs finish hydrating, so
             // Radix's immediate default focus must not overwrite that handoff.
@@ -2548,7 +2564,9 @@ export function AutomationJobsDialog({
                                 key={job.id}
                                 onClipboardBusyChange={setClipboardLock}
                                 onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
-                                onArtifactPagerFocus={() => { artifactPagerFocusJobId.current = job.id; }}
+                                onArtifactPagerFocus={(element, action) => {
+                                  artifactPagerFocus.current = { action, element, jobId: job.id };
+                                }}
                                 onContinueInteractiveAgentRun={
                                   continueInteractiveAgentRun
                                 }
@@ -2786,7 +2804,9 @@ export function AutomationJobsDialog({
                                 key={job.id}
                                 onClipboardBusyChange={setClipboardLock}
                                 onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
-                                onArtifactPagerFocus={() => { artifactPagerFocusJobId.current = job.id; }}
+                                onArtifactPagerFocus={(element, action) => {
+                                  artifactPagerFocus.current = { action, element, jobId: job.id };
+                                }}
                                 onContinueInteractiveAgentRun={
                                   continueInteractiveAgentRun
                                 }
