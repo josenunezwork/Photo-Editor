@@ -157,6 +157,13 @@ export interface ProjectSyncBackend {
  */
 let projectSyncBackend: ProjectSyncBackend | null = null;
 
+export interface ProjectSyncBootstrap {
+  readonly accountId: string;
+  retry(): void;
+}
+
+let projectSyncBootstrap: ProjectSyncBootstrap | null = null;
+
 /** Registers (or, with `null`, clears) the process-wide project sync backend. */
 export function registerProjectSyncBackend(backend: ProjectSyncBackend | null): void {
   projectSyncBackend = backend;
@@ -165,6 +172,19 @@ export function registerProjectSyncBackend(backend: ProjectSyncBackend | null): 
 /** Returns the registered sync backend, or `null` when none is wired up. */
 export function getProjectSyncBackend(): ProjectSyncBackend | null {
   return projectSyncBackend;
+}
+
+/** Registers the current account's finite Cloud-backup initialization retry. */
+export function registerProjectSyncBootstrap(bootstrap: ProjectSyncBootstrap | null): () => void {
+  projectSyncBootstrap = bootstrap;
+  return () => {
+    if (projectSyncBootstrap === bootstrap) projectSyncBootstrap = null;
+  };
+}
+
+/** Returns a retry only when it is bound to the exact account being rendered. */
+export function getProjectSyncBootstrap(accountId: string | null): ProjectSyncBootstrap | null {
+  return projectSyncBootstrap?.accountId === accountId ? projectSyncBootstrap : null;
 }
 
 /**
@@ -271,6 +291,8 @@ interface LibraryState {
   syncAuthorityAccountId: string | null;
   /** False while the current hosted account's exact sidecars are loading. */
   syncAuthorityReady: boolean;
+  /** True after initialization settles unsuccessfully for the projected account. */
+  syncAuthorityError: boolean;
   /** Exact sidecar join projected for rendering only; IndexedDB remains authority. */
   syncAuthorityByProjectId: Record<string, boolean | undefined>;
 
@@ -492,6 +514,7 @@ interface LibraryState {
     disabledProjectIds?: readonly string[],
   ) => void;
   beginSyncAuthorityProjection: (accountId: string) => void;
+  failSyncAuthorityProjection: (accountId: string) => void;
   setProjectSyncAuthority: (accountId: string, projectId: string, enabled: boolean | undefined) => void;
   clearSyncAuthorityProjection: () => void;
   applySyncProjectPostimage: (project: LibraryProject, reorder?: boolean) => void;
@@ -566,6 +589,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   syncBusy: {},
   syncAuthorityAccountId: null,
   syncAuthorityReady: true,
+  syncAuthorityError: false,
   syncAuthorityByProjectId: {},
 
   hydrateLibrary: async () => {
@@ -1001,11 +1025,27 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const byProjectId: Record<string, boolean> = {};
     for (const projectId of enabledProjectIds) byProjectId[projectId] = true;
     for (const projectId of disabledProjectIds) byProjectId[projectId] = false;
-    set({ syncAuthorityAccountId: accountId, syncAuthorityReady: true, syncAuthorityByProjectId: byProjectId });
+    set({
+      syncAuthorityAccountId: accountId,
+      syncAuthorityReady: true,
+      syncAuthorityError: false,
+      syncAuthorityByProjectId: byProjectId,
+    });
   },
 
   beginSyncAuthorityProjection: (accountId) => {
-    set({ syncAuthorityAccountId: accountId, syncAuthorityReady: false, syncAuthorityByProjectId: {} });
+    set({
+      syncAuthorityAccountId: accountId,
+      syncAuthorityReady: false,
+      syncAuthorityError: false,
+      syncAuthorityByProjectId: {},
+    });
+  },
+
+  failSyncAuthorityProjection: (accountId) => {
+    set((state) => state.syncAuthorityAccountId === accountId && !state.syncAuthorityReady
+      ? { syncAuthorityError: true }
+      : {});
   },
 
   setProjectSyncAuthority: (accountId, projectId, enabled) => {
@@ -1020,7 +1060,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   clearSyncAuthorityProjection: () => {
-    set({ syncAuthorityAccountId: null, syncAuthorityReady: true, syncAuthorityByProjectId: {} });
+    set({
+      syncAuthorityAccountId: null,
+      syncAuthorityReady: true,
+      syncAuthorityError: false,
+      syncAuthorityByProjectId: {},
+    });
   },
 
   applySyncProjectPostimage: (project, reorder = false) => {

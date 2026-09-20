@@ -24,7 +24,11 @@ import {
   saveProjectDocumentSnapshotDetailed,
 } from '@/lib/library/projectDocuments';
 import { snapshotToSyncArchive, syncArchiveToSnapshot } from '@/lib/library/syncArchive';
-import { registerProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
+import {
+  registerProjectSyncBackend,
+  registerProjectSyncBootstrap,
+  useLibraryStore,
+} from '@/state/libraryStore';
 
 /**
  * Wires the Cloud-backup {@link ProjectSyncEngine} to the library store for the
@@ -61,20 +65,22 @@ export default function ProjectSyncController({
   userId: string;
 }): null {
   useEffect(() => {
-    let engine: ProjectSyncEngine | null = null;
+    let activeEngine: ProjectSyncEngine | null = null;
     let cancelled = false;
+    let attemptGeneration = 0;
     const binding = { userId, sessionGeneration, leaseId };
     const current = () => !cancelled && isAuthorityCurrent(binding);
-    if (current()) useLibraryStore.getState().beginSyncAuthorityProjection(userId);
-    void (async () => {
+    const bootstrap = async (attempt: number) => {
+      let candidate: ProjectSyncEngine | null = null;
+      const attemptIsCurrent = () => current() && attempt === attemptGeneration;
       try {
-        if (!current()) return;
+        if (!attemptIsCurrent()) return;
         const client = asSyncClient(getSyncClient());
         const api = await createProjectSyncApi(client, userId);
-        if (!current()) return;
+        if (!attemptIsCurrent()) return;
         const authorities = await loadProjectSyncAuthoritiesForAccountV1(userId);
-        if (!current()) return;
-        engine = createSyncEngine({
+        if (!attemptIsCurrent()) return;
+        candidate = createSyncEngine({
           accountId: userId,
           api,
           store: {
@@ -141,12 +147,13 @@ export default function ProjectSyncController({
           },
           now: Date.now,
         });
-        if (!current()) {
-          engine.dispose();
-          engine = null;
+        if (!attemptIsCurrent()) {
+          candidate.dispose();
           return;
         }
-        registerProjectSyncBackend(engine);
+        activeEngine?.dispose();
+        activeEngine = candidate;
+        registerProjectSyncBackend(candidate);
         useLibraryStore.getState().setSyncAuthorityProjection(
           userId,
           authorities.flatMap((authority) => authority.status === 'enabled' ? [authority.project.id] : []),
@@ -154,27 +161,49 @@ export default function ProjectSyncController({
             authority.status === 'local-only' && authority.reason === 'disabled' ? [authority.project.id] : []
           )),
         );
-        engine.watchStore((listener) => useLibraryStore.subscribe(
+        candidate.watchStore((listener) => useLibraryStore.subscribe(
           (state, previous) => listener(state.projects, previous.projects),
         ));
-        if (!current()) {
-          engine.dispose();
-          engine = null;
+        if (!attemptIsCurrent()) {
+          candidate.dispose();
+          if (activeEngine === candidate) activeEngine = null;
           registerProjectSyncBackend(null);
           return;
         }
         for (const authority of authorities) {
-          if (authority.status === 'enabled') void engine.backupNow(authority.project.id);
+          if (authority.status === 'enabled') void candidate.backupNow(authority.project.id);
         }
-        void engine.refresh().catch(() => undefined);
+        void candidate.refresh().catch(() => undefined);
       } catch {
-        if (current()) useLibraryStore.getState().beginSyncAuthorityProjection(userId);
+        candidate?.dispose();
+        const wasRegistered = candidate !== null && activeEngine === candidate;
+        if (wasRegistered) activeEngine = null;
+        if (attemptIsCurrent()) {
+          if (wasRegistered) registerProjectSyncBackend(null);
+          useLibraryStore.getState().failSyncAuthorityProjection(userId);
+        }
       }
-    })();
+    };
+    const start = () => {
+      if (!current()) return;
+      attemptGeneration += 1;
+      if (activeEngine) {
+        activeEngine.dispose();
+        activeEngine = null;
+        registerProjectSyncBackend(null);
+      }
+      useLibraryStore.getState().beginSyncAuthorityProjection(userId);
+      void bootstrap(attemptGeneration);
+    };
+    const bootstrapHandle = { accountId: userId, retry: start };
+    const unregisterBootstrap = registerProjectSyncBootstrap(bootstrapHandle);
+    start();
 
     return () => {
       cancelled = true;
-      engine?.dispose();
+      attemptGeneration += 1;
+      unregisterBootstrap();
+      activeEngine?.dispose();
       registerProjectSyncBackend(null);
       const state = useLibraryStore.getState();
       state.setRemoteProjects([]);

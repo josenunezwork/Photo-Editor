@@ -22,6 +22,8 @@ const controllerMocks = vi.hoisted(() => ({
   readProjectSyncWriteReplayV2: vi.fn(),
   readProjectSyncAuthorityV1: vi.fn(),
   registerProjectSyncBackend: vi.fn(),
+  registerProjectSyncBootstrap: vi.fn(),
+  bootstrap: null as { accountId: string; retry(): void } | null,
   reserveProjectSyncOperationV2: vi.fn(),
   saveProjectDocumentSnapshotDetailed: vi.fn(),
   snapshotToSyncArchive: vi.fn(),
@@ -65,6 +67,7 @@ vi.mock('@/lib/library/syncArchive', () => ({
 
 vi.mock('@/state/libraryStore', () => ({
   registerProjectSyncBackend: controllerMocks.registerProjectSyncBackend,
+  registerProjectSyncBootstrap: controllerMocks.registerProjectSyncBootstrap,
   useLibraryStore: {
     getState: controllerMocks.getState,
     subscribe: controllerMocks.subscribe,
@@ -249,6 +252,7 @@ function createStoreState(projects: LibraryProject[] = []) {
     setSyncBusy: vi.fn<(projectId: string, label: string | null) => void>(),
     setSyncAuthorityProjection: vi.fn(),
     beginSyncAuthorityProjection: vi.fn(),
+    failSyncAuthorityProjection: vi.fn(),
     setProjectSyncAuthority: vi.fn(),
     clearSyncAuthorityProjection: vi.fn(),
     applySyncProjectPostimage: vi.fn(),
@@ -410,12 +414,23 @@ beforeEach(() => {
   controllerMocks.readProjectSyncWriteReplayV2.mockReset();
   controllerMocks.readProjectSyncAuthorityV1.mockReset();
   controllerMocks.registerProjectSyncBackend.mockReset();
+  controllerMocks.registerProjectSyncBootstrap.mockReset();
   controllerMocks.reserveProjectSyncOperationV2.mockReset();
   controllerMocks.saveProjectDocumentSnapshotDetailed.mockReset();
   controllerMocks.snapshotToSyncArchive.mockReset();
   controllerMocks.subscribe.mockReset();
   controllerMocks.syncArchiveToSnapshot.mockReset();
   controllerMocks.asSyncClient.mockImplementation((value) => value);
+  controllerMocks.bootstrap = null;
+  controllerMocks.registerProjectSyncBootstrap.mockImplementation((bootstrap: {
+    accountId: string;
+    retry(): void;
+  }) => {
+    controllerMocks.bootstrap = bootstrap;
+    return () => {
+      if (controllerMocks.bootstrap === bootstrap) controllerMocks.bootstrap = null;
+    };
+  });
   controllerMocks.loadProjectDocumentSnapshot.mockImplementation(async () => null);
   controllerMocks.snapshotToSyncArchive.mockImplementation(async () => new Uint8Array([1, 2, 3]));
   unsubscribe = vi.fn();
@@ -522,13 +537,42 @@ describe('ProjectSyncController lifecycle', () => {
     expect(apiHarness.listRemote).not.toHaveBeenCalled();
   });
 
-  it('keeps the current account projection unknown when its sidecars cannot be loaded', async () => {
+  it('settles a sidecar load failure and retries the exact account initialization', async () => {
     controllerMocks.loadProjectSyncAuthoritiesForAccountV1.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
     render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
 
-    await waitFor(() => expect(storeState.beginSyncAuthorityProjection).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(storeState.failSyncAuthorityProjection).toHaveBeenCalledWith(USER_ID));
+    expect(storeState.beginSyncAuthorityProjection).toHaveBeenCalledTimes(1);
     expect(storeState.clearSyncAuthorityProjection).not.toHaveBeenCalled();
     expect(controllerMocks.registerProjectSyncBackend).not.toHaveBeenCalled();
+
+    controllerMocks.bootstrap?.retry();
+
+    await registeredBackend();
+    expect(storeState.beginSyncAuthorityProjection).toHaveBeenCalledTimes(2);
+    expect(storeState.setSyncAuthorityProjection).toHaveBeenCalledWith(USER_ID, [], []);
+  });
+
+  it('ignores an older initialization attempt after retry succeeds', async () => {
+    let resolveFirst: ((api: ProjectSyncApi) => void) | undefined;
+    let resolveSecond: ((api: ProjectSyncApi) => void) | undefined;
+    controllerMocks.createProjectSyncApi
+      .mockReturnValueOnce(new Promise<ProjectSyncApi>((resolve) => { resolveFirst = resolve; }))
+      .mockReturnValueOnce(new Promise<ProjectSyncApi>((resolve) => { resolveSecond = resolve; }));
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
+    await waitFor(() => expect(controllerMocks.createProjectSyncApi).toHaveBeenCalledTimes(1));
+
+    controllerMocks.bootstrap?.retry();
+    await waitFor(() => expect(controllerMocks.createProjectSyncApi).toHaveBeenCalledTimes(2));
+    resolveSecond!(apiHarness.api);
+    await registeredBackend();
+    resolveFirst!(apiHarness.api);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(controllerMocks.registerProjectSyncBackend.mock.calls.filter(([value]) => value !== null)).toHaveLength(1);
+    expect(storeState.failSyncAuthorityProjection).not.toHaveBeenCalled();
+    expect(controllerMocks.loadProjectSyncAuthoritiesForAccountV1).toHaveBeenCalledTimes(1);
   });
 
   it('queues a fresh backup after authority loading so edits during setup are not missed', async () => {

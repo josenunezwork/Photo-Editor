@@ -27,8 +27,10 @@ import { useEditorStore } from './editorStore';
 import {
   classifyLibraryHydrationFailure,
   getProjectSyncBackend,
+  getProjectSyncBootstrap,
   projectSyncAuthorityProjection,
   registerProjectSyncBackend,
+  registerProjectSyncBootstrap,
   useLibraryStore,
   type ProjectSyncBackend,
   type RemoteProjectSummary,
@@ -1274,10 +1276,15 @@ describe('useLibraryStore', () => {
   it('keeps the Cloud backup authority projection bound to one account', () => {
     useLibraryStore.getState().beginSyncAuthorityProjection('account-a');
     expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-1')).toBe('unknown');
+    useLibraryStore.getState().failSyncAuthorityProjection('account-b');
+    expect(useLibraryStore.getState().syncAuthorityError).toBe(false);
+    useLibraryStore.getState().failSyncAuthorityProjection('account-a');
+    expect(useLibraryStore.getState().syncAuthorityError).toBe(true);
 
     useLibraryStore.getState().setSyncAuthorityProjection('account-a', ['p-1']);
     expect(useLibraryStore.getState().syncAuthorityAccountId).toBe('account-a');
     expect(useLibraryStore.getState().syncAuthorityByProjectId).toEqual({ 'p-1': true });
+    expect(useLibraryStore.getState().syncAuthorityError).toBe(false);
     expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-1')).toBe('enabled');
     expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-2')).toBe('local-only');
 
@@ -1316,6 +1323,16 @@ describe('useLibraryStore', () => {
 
     registerProjectSyncBackend(null);
     expect(getProjectSyncBackend()).toBeNull();
+  });
+
+  it('returns the bootstrap retry only for its exact account and unregisters by identity', () => {
+    const bootstrap = { accountId: 'account-a', retry: vi.fn() };
+    const unregister = registerProjectSyncBootstrap(bootstrap);
+
+    expect(getProjectSyncBootstrap('account-a')).toBe(bootstrap);
+    expect(getProjectSyncBootstrap('account-b')).toBeNull();
+    unregister();
+    expect(getProjectSyncBootstrap('account-a')).toBeNull();
   });
 });
 

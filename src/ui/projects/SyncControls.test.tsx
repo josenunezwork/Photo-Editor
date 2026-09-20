@@ -9,11 +9,13 @@ import { TooltipProvider } from '@/ui/primitives';
 
 const controls = vi.hoisted(() => ({
   backend: null as ProjectSyncBackend | null,
+  retry: vi.fn(),
   hosted: { enabled: true, grant: { leaseId: 'lease-1' }, userId: 'account-a' },
   state: {
     syncAuthorityAccountId: 'account-a' as string | null,
     syncAuthorityByProjectId: {} as Record<string, boolean | undefined>,
     syncAuthorityReady: false,
+    syncAuthorityError: false,
     syncBusy: {} as Record<string, string | undefined>,
     updateProjectSyncMeta: vi.fn(),
   },
@@ -23,6 +25,9 @@ vi.mock('@/ui/hosted/HostedAccessGate', () => ({ useHostedAccess: () => controls
 vi.mock('@/state/libraryStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/state/libraryStore')>()),
   getProjectSyncBackend: () => controls.backend,
+  getProjectSyncBootstrap: (accountId: string | null) => (
+    accountId === controls.state.syncAuthorityAccountId ? { accountId, retry: controls.retry } : null
+  ),
   useLibraryStore: (selector: (state: typeof controls.state) => unknown) => selector(controls.state),
 }));
 
@@ -34,6 +39,8 @@ import {
 } from './SyncControls';
 import {
   CLOUD_BACKUP_CHECKING,
+  CLOUD_BACKUP_CHECK_FAILED,
+  CLOUD_BACKUP_CHECK_RETRY,
   CLOUD_COPY_RETAINED,
   CLOUD_DELETE_COPY,
   CLOUD_DOCUMENT_DOWNLOAD_FAILED,
@@ -82,7 +89,9 @@ beforeEach(() => {
   controls.state.syncAuthorityAccountId = 'account-a';
   controls.state.syncAuthorityByProjectId = {};
   controls.state.syncAuthorityReady = false;
+  controls.state.syncAuthorityError = false;
   controls.state.syncBusy = {};
+  controls.retry.mockClear();
 });
 
 afterEach(() => cleanup());
@@ -94,6 +103,17 @@ describe('Cloud backup authority controls', () => {
     expect(screen.getAllByText(CLOUD_BACKUP_CHECKING).length).toBeGreaterThan(0);
     expect(screen.getByRole('status', { name: CLOUD_BACKUP_CHECKING })).toBeTruthy();
     expect(screen.queryByRole('switch')).toBeNull();
+    expect(controls.backend?.enableBackup).not.toHaveBeenCalled();
+  });
+
+  it('settles initialization failure and retries without exposing a cloud mutation', () => {
+    controls.state.syncAuthorityError = true;
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={project} />);
+
+    expect(screen.getAllByText(CLOUD_BACKUP_CHECK_FAILED).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: CLOUD_BACKUP_CHECK_RETRY }));
+    expect(controls.retry).toHaveBeenCalledTimes(1);
     expect(controls.backend?.enableBackup).not.toHaveBeenCalled();
   });
 

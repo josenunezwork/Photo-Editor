@@ -14,6 +14,7 @@ import {
 import type { LibraryProject } from '@/lib/library/types';
 import {
   getProjectSyncBackend,
+  getProjectSyncBootstrap,
   projectSyncAuthorityProjection,
   useLibraryStore,
   type RemoteProjectSummary,
@@ -31,6 +32,8 @@ import {
 } from './syncModel';
 import {
   CLOUD_BACKUP_CHECKING,
+  CLOUD_BACKUP_CHECK_FAILED,
+  CLOUD_BACKUP_CHECK_RETRY,
   CLOUD_BACKUP_LOCAL_ONLY,
   CLOUD_BACKUP_UNAVAILABLE,
   CLOUD_COPY_RETAINED,
@@ -415,6 +418,11 @@ export function CloudBackupSection({
   ));
   const authorityEnabled = authority === 'enabled';
   const authorityUnknown = authority === 'unknown';
+  const authorityError = useLibraryStore((state) => (
+    state.syncAuthorityAccountId === hosted.userId
+    && !state.syncAuthorityReady
+    && state.syncAuthorityError
+  ));
   const accountBoundDisabled = useLibraryStore((state) => (
     state.syncAuthorityAccountId === hosted.userId
     && state.syncAuthorityByProjectId[project.id] === false
@@ -426,6 +434,7 @@ export function CloudBackupSection({
   }
 
   const backend = getProjectSyncBackend();
+  const bootstrap = getProjectSyncBootstrap(hosted.userId);
   const busy = Boolean(busyLabel);
   const enabled = authorityEnabled;
   const state = syncStateForProject(project, busyLabel, authorityEnabled);
@@ -434,7 +443,7 @@ export function CloudBackupSection({
   const writeControlsDisabled = !backend || busy || !backend.canMutateCloud;
   const toggleDisabled = authorityUnknown || !backend || busy || (!enabled && !backend.canMutateCloud);
   const controlsDisabledReason = authorityUnknown
-    ? CLOUD_BACKUP_CHECKING
+    ? authorityError ? CLOUD_BACKUP_CHECK_FAILED : CLOUD_BACKUP_CHECKING
     : busy ? busyLabel ?? 'Cloud backup is in progress…' : CLOUD_BACKUP_UNAVAILABLE;
   const retainedCopyState = accountBoundDisabled ? project.sync?.remoteCopyState : undefined;
   const deleteNeedsRetry = retainedCopyState === 'delete-pending';
@@ -497,12 +506,14 @@ export function CloudBackupSection({
           </label>
           {authorityUnknown ? (
             <span
-              aria-label={CLOUD_BACKUP_CHECKING}
+              aria-label={authorityError ? CLOUD_BACKUP_CHECK_FAILED : CLOUD_BACKUP_CHECKING}
               className="inline-flex h-5 min-w-9 items-center justify-center text-secondary"
               data-cloud-backup-checking="true"
               role="status"
             >
-              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              {authorityError
+                ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-danger" />
+                : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
             </span>
           ) : toggleDisabled ? (
             <Tooltip content={controlsDisabledReason}>
@@ -539,7 +550,19 @@ export function CloudBackupSection({
           </button>}
         </div>
 
-        {authorityUnknown ? (
+        {authorityUnknown ? authorityError ? (
+          <div className="mt-2">
+            <p className="text-[11px] leading-4 text-primary">{CLOUD_BACKUP_CHECK_FAILED}</p>
+            <button
+              className="focus-ring mt-2 h-7 rounded border border-border-control bg-input px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={!bootstrap}
+              onClick={() => bootstrap?.retry()}
+              type="button"
+            >
+              {CLOUD_BACKUP_CHECK_RETRY}
+            </button>
+          </div>
+        ) : (
           <p className="mt-2 text-[11px] leading-4 text-secondary">{CLOUD_BACKUP_CHECKING}</p>
         ) : enabled ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
