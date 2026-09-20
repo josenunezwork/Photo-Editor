@@ -13,6 +13,10 @@ import { useLibraryStore } from '@/state/libraryStore';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { CullPreviewCache } from './cullPreviewCache';
+import {
+  cullPersistenceFailure,
+  cullPersistenceRetryLabel,
+} from './cullPersistenceCopy';
 import { documentSourceBadge } from './detailModel';
 
 /** How many upcoming snapshot composites to warm in the background per move. */
@@ -27,6 +31,24 @@ const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
  * "walk every document", which is what those arms have always done.
  */
 const EMPTY_DOCUMENT_IDS: readonly string[] = [];
+
+type CullRatingMutation = {
+  readonly action: 'rating';
+  readonly documentId: string;
+  readonly documentTitle: string;
+  readonly advance: boolean;
+  readonly value: number | null;
+};
+
+type CullFlagMutation = {
+  readonly action: 'flag';
+  readonly documentId: string;
+  readonly documentTitle: string;
+  readonly advance: boolean;
+  readonly value: 'pick' | 'reject' | null;
+};
+
+type CullPersistenceMutation = CullRatingMutation | CullFlagMutation;
 
 function previewCacheKey(document: LibraryDocumentRef): string | null {
   if (document.source.kind === 'snapshot') {
@@ -143,23 +165,6 @@ export function CullMode() {
 
   // Close self (clear the request) on Esc, the Close button, or an empty set.
   const onClose = closeCull;
-  // Rate / flag straight through the store; fire-and-forget, the store persists.
-  const onRate = useCallback(
-    (ref: LibraryDocumentRef, rating: number | null) => {
-      if (projectId) {
-        void setDocumentRating(projectId, ref.id, rating);
-      }
-    },
-    [projectId, setDocumentRating],
-  );
-  const onFlag = useCallback(
-    (ref: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => {
-      if (projectId) {
-        void setDocumentFlag(projectId, ref.id, flag);
-      }
-    },
-    [projectId, setDocumentFlag],
-  );
 
   const [index, setIndex] = useState(() => {
     if (count === 0) {
@@ -179,11 +184,21 @@ export function CullMode() {
   const previewCache = useRef<CullPreviewCache | null>(null);
   const currentIdRef = useRef<string | null>(current?.id ?? null);
   currentIdRef.current = current?.id ?? null;
+  const selectionEpochRef = useRef(0);
+  const selectionIdRef = useRef<string | null>(current?.id ?? null);
+  if (selectionIdRef.current !== current?.id) {
+    selectionIdRef.current = current?.id ?? null;
+    selectionEpochRef.current += 1;
+  }
+  const cullRequestRef = useRef(cullRequest);
+  cullRequestRef.current = cullRequest;
   const mountedRef = useRef(true);
+  const persistencePendingRef = useRef(false);
 
   const [previewPixels, setPreviewPixels] = useState<PixelBuffer | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [handleError, setHandleError] = useState<string | null>(null);
+  const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
 
   const rating = current ? documentRating(current) : null;
   const flag = current ? documentFlag(current) : null;
@@ -215,6 +230,7 @@ export function CullMode() {
 
   const navigate = useCallback(
     (delta: number) => {
+      setPersistenceFailure(null);
       setIndex((prev) => {
         if (count === 0) {
           return 0;
@@ -225,6 +241,11 @@ export function CullMode() {
     },
     [count],
   );
+
+  const selectIndex = useCallback((nextIndex: number) => {
+    setPersistenceFailure(null);
+    setIndex(nextIndex);
+  }, []);
 
   // --- Preview pipeline: load the current document, prefetch the next few ---
   useEffect(() => {
@@ -341,32 +362,69 @@ export function CullMode() {
     }
   }, [current]);
 
-  // --- Rate / flag, with the mapper-defined auto-advance ---
-  const applyRating = useCallback(
-    (value: number | null, advance: boolean) => {
-      if (!current) {
-        return;
+  // --- Rate / flag, with persistence before mapper-defined auto-advance ---
+  const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
+    if (persistencePendingRef.current || !projectId) {
+      return;
+    }
+    const request = cullRequestRef.current;
+    const selectionEpoch = selectionEpochRef.current;
+    persistencePendingRef.current = true;
+    setPersistenceFailure(null);
+    try {
+      if (mutation.action === 'rating') {
+        await setDocumentRating(projectId, mutation.documentId, mutation.value);
+      } else {
+        await setDocumentFlag(projectId, mutation.documentId, mutation.value);
       }
-      onRate(current, value);
-      if (advance) {
+      if (
+        mutation.advance
+        && mountedRef.current
+        && cullRequestRef.current === request
+        && currentIdRef.current === mutation.documentId
+        && selectionEpochRef.current === selectionEpoch
+      ) {
         navigate(1);
       }
-    },
-    [current, onRate, navigate],
-  );
+    } catch {
+      if (
+        mountedRef.current
+        && cullRequestRef.current === request
+        && currentIdRef.current === mutation.documentId
+        && selectionEpochRef.current === selectionEpoch
+      ) {
+        setPersistenceFailure(mutation);
+      }
+    } finally {
+      persistencePendingRef.current = false;
+    }
+  }, [navigate, projectId, setDocumentFlag, setDocumentRating]);
 
-  const applyFlag = useCallback(
-    (value: 'pick' | 'reject' | null, advance: boolean) => {
-      if (!current) {
-        return;
-      }
-      onFlag(current, value);
-      if (advance) {
-        navigate(1);
-      }
-    },
-    [current, onFlag, navigate],
-  );
+  const applyRating = useCallback((value: number | null, advance: boolean) => {
+    if (!current) {
+      return;
+    }
+    void persistMutation({
+      action: 'rating',
+      advance,
+      documentId: current.id,
+      documentTitle: current.title,
+      value,
+    });
+  }, [current, persistMutation]);
+
+  const applyFlag = useCallback((value: 'pick' | 'reject' | null, advance: boolean) => {
+    if (!current) {
+      return;
+    }
+    void persistMutation({
+      action: 'flag',
+      advance,
+      documentId: current.id,
+      documentTitle: current.title,
+      value,
+    });
+  }, [current, persistMutation]);
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
@@ -612,6 +670,20 @@ export function CullMode() {
           </button>
         </div>
 
+        {persistenceFailure ? (
+          <div className="flex items-center gap-1.5 rounded border border-danger bg-danger-surface px-2 py-1" data-cull-persistence-error="true" role="alert">
+            <span className="text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
+            <button
+              aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+              className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong"
+              onClick={() => void persistMutation(persistenceFailure)}
+              type="button"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
+
         <div className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
           <button aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary" onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
@@ -718,7 +790,7 @@ export function CullMode() {
                 data-cull-film-current={isCurrent ? 'true' : undefined}
                 data-cull-film-item={ref.id}
                 key={ref.id}
-                onClick={() => setIndex(itemIndex)}
+                onClick={() => selectIndex(itemIndex)}
                 role="option"
                 // Roving tabindex: only the current option is tabbable, so the
                 // filmstrip is one Tab stop and cull's arrow keys move it.

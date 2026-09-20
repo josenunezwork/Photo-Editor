@@ -265,7 +265,7 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-cull-counter]')).toContainText('2 of 3');
 
-  await page.keyboard.press('3'); // rate the 2nd walked document ★3, then advance to the 3rd
+  await page.keyboard.press('3'); // persist ★3 for the 2nd walked document, then advance to the 3rd
   await expect(walked(1)).toHaveAttribute('data-project-doc-rating', '3');
   await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
 
