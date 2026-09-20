@@ -401,6 +401,8 @@ export function CullMode() {
       if (
         mountedRef.current
         && cullRequestRef.current === request
+        && currentIdRef.current === mutation.documentId
+        && selectionEpochRef.current === selectionEpoch
       ) {
         setPersistenceFailure(mutation);
       } else {
@@ -635,9 +637,10 @@ export function CullMode() {
               <button
                 aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                 aria-pressed={filled}
-                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-rating-star={star.toString()}
-                disabled={persistencePending !== null}
+                aria-disabled={persistencePending !== null}
+                data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
                 key={star}
                 // Clicking the current rating clears it (matches the tile control);
                 // clicking a different star sets it. Clicks never auto-advance —
@@ -656,13 +659,14 @@ export function CullMode() {
             aria-label="Flag as pick"
             aria-pressed={flag === 'pick'}
             className={
-              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
+              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
               (flag === 'pick'
                 ? 'border-accent bg-accent-surface text-primary'
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-pick="true"
-            disabled={persistencePending !== null}
+            aria-disabled={persistencePending !== null}
+            data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
             onClick={() => applyFlag(flag === 'pick' ? null : 'pick', false)}
             type="button"
           >
@@ -673,13 +677,14 @@ export function CullMode() {
             aria-label="Flag as reject"
             aria-pressed={flag === 'reject'}
             className={
-              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
+              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
               (flag === 'reject'
                 ? 'border-danger bg-danger-surface text-primary'
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-reject="true"
-            disabled={persistencePending !== null}
+            aria-disabled={persistencePending !== null}
+            data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
             onClick={() => applyFlag(flag === 'reject' ? null : 'reject', false)}
             type="button"
           >
@@ -699,7 +704,7 @@ export function CullMode() {
             <span className="text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
             <button
               aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-              className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong"
+              className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={() => void persistMutation(persistenceFailure)}
               type="button"
             >
@@ -709,10 +714,10 @@ export function CullMode() {
         ) : null}
 
         <div className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
-          <button aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-60" disabled={persistencePending !== null} onClick={() => navigate(-1)} type="button">
+          <button aria-disabled={persistencePending !== null} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={persistencePending ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-60" disabled={persistencePending !== null} onClick={() => navigate(1)} type="button">
+          <button aria-disabled={persistencePending !== null} aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={persistencePending ? 'true' : undefined} onClick={() => navigate(1)} type="button">
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -808,12 +813,13 @@ export function CullMode() {
                 aria-label={`Cull ${ref.title}`}
                 aria-selected={isCurrent}
                 className={
-                  'focus-ring group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro ' +
+                  'focus-ring group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
                   (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
                 }
                 data-cull-film-current={isCurrent ? 'true' : undefined}
                 data-cull-film-item={ref.id}
-                disabled={persistencePending !== null}
+                aria-disabled={persistencePending !== null}
+                data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
                 key={ref.id}
                 onClick={() => selectIndex(itemIndex)}
                 role="option"

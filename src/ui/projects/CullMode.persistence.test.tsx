@@ -117,17 +117,32 @@ describe('CullMode persistence', () => {
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
+    const ratingButton = screen.getByRole('button', { name: 'Rate 5 stars' });
+    ratingButton.focus();
     fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     fireEvent.keyDown(window, { key: '4' });
     expect(screen.getByRole('status').textContent).toContain('Saving the rating for “First photo”…');
-    expect(screen.getByRole('button', { name: 'Rate 4 stars' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Next document' }).hasAttribute('disabled')).toBe(true);
+    expect(ratingButton.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Next document' }).getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(ratingButton);
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
     expect(currentId()).toBe('first');
 
     await act(async () => pending.resolve());
     expect(currentId()).toBe('second');
+  });
+
+  it('retains filmstrip focus while its selection action is unavailable', () => {
+    const pending = deferred<void>();
+    open(vi.fn(() => pending.promise));
+
+    const filmstripButton = screen.getByRole('option', { name: 'Cull First photo' });
+    filmstripButton.focus();
+    fireEvent.keyDown(window, { key: '3' });
+
+    expect(filmstripButton.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(filmstripButton);
   });
 
   it('reports a rejected write through the global notification after Close', async () => {
