@@ -128,8 +128,11 @@ export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
   collapsedPanels: {
     layers: false,
     properties: false,
-    history: false,
-    color: false,
+    // The first Pro view reserves the two scroll groups for the work that is
+    // continuously in use. History and Color stay as adjacent headers, so the
+    // user can reach either without making the Layers list compete for rows.
+    history: true,
+    color: true,
     scopes: true,
     navigator: true,
     channels: true,

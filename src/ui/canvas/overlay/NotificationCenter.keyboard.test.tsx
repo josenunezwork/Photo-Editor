@@ -109,6 +109,7 @@ describe('Notification Center keyboard access and export', () => {
     expect(screen.getByText(notice.message)).toBeTruthy();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(clipboard).toHaveBeenCalledOnce());
+    expect(screen.getByRole('status').textContent).toBe('Diagnostic details copied.');
     const text = clipboard.mock.calls[0]![0];
     expect(text).not.toContain('SENTINEL');
     expect(JSON.parse(text)).toMatchObject({

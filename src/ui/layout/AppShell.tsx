@@ -561,6 +561,8 @@ export function AppShell() {
   const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deliveringNarrowAutomationCommandRef = useRef(false);
+  const panelDockFocusSurfaceRef = useRef<'narrow' | 'wide' | null>(null);
+  const previousNarrowWorkspaceRef = useRef(narrowWorkspace);
   const previousShowPanelsRef = useRef(showPanels);
   const previousEssentialPanelRef = useRef(activeEssentialPanel);
   const previousCollapsedPanelsRef = useRef(collapsedPanels);
@@ -578,6 +580,46 @@ export function AppShell() {
       setNarrowPanelSheetContext('inspector');
     }
   }, [narrowWorkspace]);
+
+  useEffect(() => {
+    const rememberPanelDockFocusSurface = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        panelDockFocusSurfaceRef.current = null;
+      } else if (target.closest('[data-narrow-panel-sheet], [data-narrow-panel-sheet-trigger]')) {
+        panelDockFocusSurfaceRef.current = 'narrow';
+      } else if (target.closest('#editor-panel-dock')) {
+        panelDockFocusSurfaceRef.current = 'wide';
+      } else {
+        panelDockFocusSurfaceRef.current = null;
+      }
+    };
+
+    document.addEventListener('focusin', rememberPanelDockFocusSurface);
+    return () => document.removeEventListener('focusin', rememberPanelDockFocusSurface);
+  }, []);
+
+  useEffect(() => {
+    const wasNarrow = previousNarrowWorkspaceRef.current;
+    previousNarrowWorkspaceRef.current = narrowWorkspace;
+    if (wasNarrow === narrowWorkspace || !showPanels || zenMode || hubOpen) {
+      return;
+    }
+
+    const removedSurface = panelDockFocusSurfaceRef.current;
+    if (narrowWorkspace && removedSurface === 'wide') {
+      window.requestAnimationFrame(() => {
+        narrowPanelTriggerRef.current?.focus({ preventScroll: true });
+      });
+      return;
+    }
+
+    if (!narrowWorkspace && removedSurface === 'narrow') {
+      window.requestAnimationFrame(() => {
+        document.getElementById('editor-panel-dock')?.focus({ preventScroll: true });
+      });
+    }
+  }, [hubOpen, narrowWorkspace, showPanels, zenMode]);
 
   useEffect(() => {
     const previous = previousShowPanelsRef.current;

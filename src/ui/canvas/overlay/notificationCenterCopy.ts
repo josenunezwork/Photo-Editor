@@ -8,5 +8,8 @@
  * the label.
  */
 export const NOTIFICATION_CENTER_COPY = {
+  diagnosticsCopied: 'Diagnostic details copied.',
+  diagnosticsDownloaded: 'Diagnostic details downloaded.',
+  diagnosticsUnavailable: 'Diagnostic details could not be exported.',
   liveOverflow: (hidden: number) => hidden.toString() + ' more in Recent notifications',
 } as const;

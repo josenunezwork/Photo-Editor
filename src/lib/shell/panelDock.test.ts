@@ -289,6 +289,15 @@ describe('panel dock width storage', () => {
 });
 
 describe('panel dock layout storage', () => {
+  it('starts a fresh Pro layout with Layers and Inspector open while keeping History and Color reachable', () => {
+    expect(DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels).toMatchObject({
+      color: true,
+      history: true,
+      layers: false,
+      properties: false,
+    });
+  });
+
   it('loads saved panel visibility and collapse state with defaults for missing panels', () => {
     const stored = {
       collapsedPanels: {

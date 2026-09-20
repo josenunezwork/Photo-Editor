@@ -296,6 +296,32 @@ describe('PanelDock panel header show-only gesture', () => {
 });
 
 describe('PanelDock group scrolling chrome', () => {
+  it('keeps the first Pro layout focused on Layers and Inspector while History and Color remain direct headers', () => {
+    useEditorStore.setState({
+      collapsedPanels: {
+        layers: false,
+        properties: false,
+        history: true,
+        color: true,
+        scopes: true,
+        navigator: true,
+        channels: true,
+        project: true,
+      },
+      experienceMode: 'pro',
+    });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /^Collapse Layers panel\./ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Collapse Inspector panel\./ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Expand History panel\./ }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: /^Expand Color panel\./ }).getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('names all three panels the stack group actually contains', () => {
     useEditorStore.setState({ experienceMode: 'pro' });
     render(
@@ -305,7 +331,7 @@ describe('PanelDock group scrolling chrome', () => {
     );
 
     const header = document.querySelector('[data-pro-dock-group-header="stack"]');
-    // Layers, History and Color all live here, and Color ships expanded.
+    // Layers, History and Color all live here; the latter two stay one header away.
     expect(header?.textContent).toContain('Stack, history & color');
     expect(header?.textContent).toContain('Keep Layers visible while you tune the Inspector');
   });

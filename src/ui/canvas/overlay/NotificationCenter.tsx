@@ -31,13 +31,15 @@ const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   success: 'border-success-border bg-success-surface',
 };
 
-async function exportDiagnostics(): Promise<void> {
+type DiagnosticExportOutcome = 'copied' | 'downloaded' | 'unavailable';
+
+async function exportDiagnostics(): Promise<DiagnosticExportOutcome> {
   const text = serializeDiagnostics();
 
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
-      return;
+      return 'copied';
     } catch {
       /* fall through to the download fallback below */
     }
@@ -53,7 +55,10 @@ async function exportDiagnostics(): Promise<void> {
     anchor.click();
     document.body.removeChild(anchor);
     URL.revokeObjectURL(href);
+    return 'downloaded';
   }
+
+  return 'unavailable';
 }
 
 interface NotificationCenterProps {
@@ -77,6 +82,7 @@ function toneIcon(tone: EditorNotification['tone']) {
 
 export function NotificationCenter({ active, history, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
+  const [diagnosticExportNotice, setDiagnosticExportNotice] = useState<string | null>(null);
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -88,6 +94,16 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       window.requestAnimationFrame(() => triggerRef.current?.focus());
     }
   }, []);
+  const exportDiagnosticDetails = async () => {
+    const outcome = await exportDiagnostics();
+    setDiagnosticExportNotice(
+      outcome === 'copied'
+        ? NOTIFICATION_CENTER_COPY.diagnosticsCopied
+        : outcome === 'downloaded'
+          ? NOTIFICATION_CENTER_COPY.diagnosticsDownloaded
+          : NOTIFICATION_CENTER_COPY.diagnosticsUnavailable,
+    );
+  };
 
   useEffect(() => {
     if (!open) {
@@ -163,7 +179,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                 <Bell aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
                 <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary">Recent notifications</span>
                 <Tooltip content="Export diagnostic details for a bug report" side="top">
-                  <IconButton label="Export diagnostics" onClick={() => void exportDiagnostics()} size="sm">
+                  <IconButton label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
                     <Download aria-hidden="true" className="h-3 w-3" />
                   </IconButton>
                 </Tooltip>
@@ -183,6 +199,11 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                   <X aria-hidden="true" className="h-3 w-3" />
                 </IconButton>
               </header>
+              {diagnosticExportNotice ? (
+                <p aria-live="polite" className="border-b border-border px-2.5 py-1.5 text-[11px] text-secondary" role="status">
+                  {diagnosticExportNotice}
+                </p>
+              ) : null}
               <div className="min-h-0 overflow-y-auto p-1.5">
                 {[...history].reverse().map((notification) => (
                   <div className="flex items-start gap-2 rounded px-2 py-2 hover:bg-hover" key={notification.id}>

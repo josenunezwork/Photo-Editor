@@ -51,7 +51,7 @@ vi.mock('@/automationRuntime/AutomationWorkspaceHost', () => ({
 }));
 vi.mock('@/ui/layout/PanelDock', () => ({
   PanelDock: () => (
-    <div data-panel-dock="mounted">
+    <div data-panel-dock="mounted" id="editor-panel-dock">
       <button type="button">Panel dock action</button>
     </div>
   ),
@@ -456,6 +456,35 @@ describe('AppShell Agent workspace lifetime', () => {
 });
 
 describe('AppShell narrow inspector drawer', () => {
+  it('hands focused dock control to the narrow drawer trigger at the 699 px boundary', async () => {
+    setViewportWidth(700);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    const panelAction = await screen.findByRole('button', { name: 'Panel dock action' });
+    panelAction.focus();
+    setViewportWidth(699);
+
+    await waitFor(() => expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Open Inspector drawer' }),
+    ));
+  });
+
+  it('does not steal focus at the 699 px boundary when the dock did not hold it', async () => {
+    setViewportWidth(700);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    const outside = document.createElement('button');
+    outside.textContent = 'Outside dock';
+    document.body.append(outside);
+    outside.focus();
+
+    setViewportWidth(699);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Inspector drawer' })).toBeTruthy());
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
   it('keeps the closed drawer mounted and inert, opens it accessibly, and restores trigger focus after Escape', async () => {
     setViewportWidth(600);
     useEditorStore.setState({
