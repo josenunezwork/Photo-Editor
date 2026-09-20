@@ -470,6 +470,7 @@ export function MenuBar() {
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
+  const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);
   // Narrowed to `.zoom` on purpose: `setViewport` allocates a fresh object per
   // pan pointermove, so subscribing the whole viewport re-rendered the entire
   // menu bar on every pan frame. StatusBar still needs panX/panY.
@@ -1679,6 +1680,11 @@ export function MenuBar() {
     state.sortSavedColorsByHue();
     actions?.showToast('Sorted saved palette by hue', 'success');
   }, [actions]);
+  const undoSavedPaletteChange = useCallback(() => {
+    if (useEditorStore.getState().undoSavedPaletteChange()) {
+      actions?.showToast('Restored the previous saved palette', 'success');
+    }
+  }, [actions]);
   const copyDocumentStatus = useCallback(() => {
     const state = useEditorStore.getState();
 
@@ -2302,7 +2308,14 @@ export function MenuBar() {
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
-          { label: 'Replace Contents…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked), onSelect: () => actions?.replaceContentsFilePicker() },
+          {
+            label: 'Replace Contents…',
+            sideEffect: 'external',
+            opensDialog: true,
+            disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked),
+            disabledReason: paletteDisabledReason('File', 'Replace Contents'),
+            onSelect: () => actions?.replaceContentsFilePicker(),
+          },
           { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
           // Each sample tour item replaces the open document with a fetched
           // sample, so they carry File's external class explicitly rather than
@@ -2488,6 +2501,12 @@ export function MenuBar() {
                 disabled: savedColors.length <= 1,
                 disabledReason: 'Save at least 2 colors before sorting the palette',
                 onSelect: sortSavedPalette,
+              },
+              {
+                label: 'Undo Saved Palette Change',
+                disabled: savedPaletteUndo === null,
+                disabledReason: 'Change the saved palette before undoing it',
+                onSelect: undoSavedPaletteChange,
               },
               { label: '-' },
               {
@@ -3468,7 +3487,7 @@ export function MenuBar() {
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
-    saveRecentColors, savedColors, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
+    saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setActiveTool, setAdjustmentScope,
     setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setCasDialogOpen,
     setClearHistoryDialogOpen, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
@@ -3477,7 +3496,7 @@ export function MenuBar() {
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, ungroupLayer, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    toggleRulers, undo, undoLabel, undoSavedPaletteChange, ungroupLayer, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
   ]);
 
   // In hub mode only File and Help stay visible — the other menus are

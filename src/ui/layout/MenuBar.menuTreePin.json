@@ -18,14 +18,14 @@
           {
             "label": "Place as Layer…",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "disabledReason": "Open or create a document before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
           },
           {
             "label": "Replace Contents…",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "disabledReason": "Open or create a document before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -59,7 +59,7 @@
           {
             "label": "Close Document",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "disabledReason": "Open or create a document before replacing contents",
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"
           },
@@ -379,6 +379,11 @@
                 "disabled": true,
                 "disabledReason": "Save at least 2 colors before sorting the palette",
                 "sideEffect": "external"
+              },
+              {
+                "label": "Undo Saved Palette Change",
+                "disabled": true,
+                "disabledReason": "Change the saved palette before undoing it"
               },
               {
                 "label": "-"
@@ -2278,7 +2283,7 @@
           {
             "label": "Replace Contents…",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "disabledReason": "Open or create a document before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -2632,6 +2637,11 @@
                 "disabled": true,
                 "disabledReason": "Save at least 2 colors before sorting the palette",
                 "sideEffect": "external"
+              },
+              {
+                "label": "Undo Saved Palette Change",
+                "disabled": true,
+                "disabledReason": "Change the saved palette before undoing it"
               },
               {
                 "label": "-"
@@ -4523,7 +4533,7 @@
           {
             "label": "Replace Contents…",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "disabledReason": "Open or create a document before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -4861,6 +4871,11 @@
                 "disabled": true,
                 "disabledReason": "Save at least 2 colors before sorting the palette",
                 "sideEffect": "external"
+              },
+              {
+                "label": "Undo Saved Palette Change",
+                "disabled": true,
+                "disabledReason": "Change the saved palette before undoing it"
               },
               {
                 "label": "-"

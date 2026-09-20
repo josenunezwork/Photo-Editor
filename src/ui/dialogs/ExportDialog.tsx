@@ -7,7 +7,7 @@ import { clsx } from 'clsx';
 
 import { errorMessage } from '@/lib/platform/errors';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
-import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, type ExportFormat } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat } from '@/lib/export/encode';
 import {
   EXPORT_METADATA_CHARACTER_LIMITS,
   exportMetadataHasValues,
@@ -154,14 +154,24 @@ interface ExportPreviewState {
   height: number | null;
   measurementNote: string;
   scope: ExportScope | null;
+  /** Whether the visible asset is the requested encoded file or source pixels. */
+  source: 'encoded' | 'source';
   sourceHeight: number | null;
   sourceWidth: number | null;
   status: 'idle' | 'loading' | 'ready' | 'error';
   width: number | null;
 }
 
+interface PartialExportBatch {
+  completed: number;
+  fingerprint: string;
+  targets: ExportDownloadTarget[];
+  total: number;
+}
+
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PRESET_NONE = '__none__';
+const EXPORT_PRESET_MODIFIED = '__modified__';
 const EXPORT_QUICK_SCALES = [0.5, 1, 2, 3] as const;
 /** 16-bit output never passes the 8-bit resampler, so its queue is one native-size target. */
 const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
@@ -173,6 +183,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   height: null,
   measurementNote: 'Waiting for the compositor preview.',
   scope: null,
+  source: 'source',
   sourceHeight: null,
   sourceWidth: null,
   status: 'idle',
@@ -219,6 +230,7 @@ export function ExportDialog({
   // may have edited since — and so a stopped batch keeps counting the files it
   // actually started with.
   const [exportProgress, setExportProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [partialBatch, setPartialBatch] = useState<PartialExportBatch | null>(null);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
   const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
@@ -236,6 +248,7 @@ export function ExportDialog({
   // truth for "Saved N of M files." and the state is only what renders.
   const exportCompletedRef = useRef(0);
   const exportAbortRef = useRef<AbortController | null>(null);
+  const previewObjectUrlRef = useRef<string | null>(null);
   const deepColorAvailable = actions?.deepColorExportAvailable() ?? false;
   // 16-bit is TIFF-only (ADR 0017); on other formats the stored choice is inert.
   const deepColor = exportFormat === 'tiff' && bitDepth === 16;
@@ -304,6 +317,23 @@ export function ExportDialog({
     { value: EXPORT_PRESET_NONE, label: presets.length > 0 ? 'Choose a saved preset' : 'No saved presets yet' },
     ...presets.map((preset) => ({ value: preset.name, label: preset.name })),
   ];
+  const selectedPreset = presets.find((preset) => preset.name === selectedPresetName) ?? null;
+  const selectedPresetIsModified = selectedPreset !== null && (
+    selectedPreset.format !== exportFormat
+    || selectedPreset.background !== backgroundForFormat
+    || selectedPreset.quality !== exportQuality
+    || selectedPreset.previewBackdrop !== previewBackdrop
+    || selectedPreset.scope !== exportScope
+    || selectedPreset.sizes.length !== sizeTargets.length
+    || selectedPreset.sizes.some((target, index) => {
+      const current = sizeTargets[index];
+      return !current || current.scale !== target.scale || current.suffix !== target.suffix;
+    })
+  );
+  const presetPickerOptions = selectedPresetIsModified
+    ? [...presetOptions, { value: EXPORT_PRESET_MODIFIED, label: 'Modified — ' + selectedPresetName }]
+    : presetOptions;
+  const presetPickerValue = selectedPresetIsModified ? EXPORT_PRESET_MODIFIED : selectedPresetName;
   const previewStatusText = preview.status === 'loading'
     ? 'Updating live export preview and encoded size.'
     : preview.status === 'error'
@@ -311,6 +341,31 @@ export function ExportDialog({
       : preview.status === 'ready'
         ? 'Live export preview ready.'
         : 'Live export preview is idle.';
+  const previewAssetLabel = preview.source === 'encoded'
+    ? 'Encoded export preview'
+    : 'Source preview — this format cannot be displayed by the browser';
+  const exportConfigurationFingerprint = JSON.stringify({
+    background: backgroundForFormat,
+    bitDepth: deepColor ? 16 : 8,
+    documentId,
+    documentRevision,
+    format: exportFormat,
+    metadata: metadataForFormat ?? null,
+    quality: exportQuality,
+    scope: exportScope,
+    targets: downloadTargets,
+  });
+  const partialBatchInvalid = partialBatch !== null && partialBatch.fingerprint !== exportConfigurationFingerprint;
+
+  const replacePreviewObjectUrl = (blob: Blob | null): string | null => {
+    const previous = previewObjectUrlRef.current;
+    const next = blob && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : null;
+    previewObjectUrlRef.current = next;
+    if (previous && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(previous);
+    }
+    return next;
+  };
 
   useEffect(() => {
     let canceled = false;
@@ -359,9 +414,11 @@ export function ExportDialog({
     if (!open) {
       previewRequestRef.current += 1;
       snapshotCacheRef.current = null;
+      replacePreviewObjectUrl(null);
       setPreview(INITIAL_EXPORT_PREVIEW_STATE);
       setExporting(false);
       setExportProgress(null);
+      setPartialBatch(null);
       exportAbortRef.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Defaults seed only on the closed-to-open edge; the following effect handles live scope availability without resetting other form state.
@@ -386,6 +443,7 @@ export function ExportDialog({
 
     const requestId = previewRequestRef.current + 1;
     previewRequestRef.current = requestId;
+    replacePreviewObjectUrl(null);
     let canceled = false;
     const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
     const captureMaxEdge = estimateEligibility.eligible
@@ -396,6 +454,7 @@ export function ExportDialog({
     setPreview((current) => ({
       ...current,
       byteSize: null,
+      dataUrl: null,
       error: null,
       measurementNote: deepMeasurementNote ?? estimateEligibility.reason,
       scope: exportScope,
@@ -440,11 +499,13 @@ export function ExportDialog({
 
           let byteSize: number | null = null;
           let measurementNote = deepMeasurementNote ?? estimateEligibility.reason;
+          let encodedPreviewBlob: Blob | null = null;
 
           if (estimateEligibility.eligible && deepMeasurementNote === null) {
             try {
               if (exportFormat === 'png' && !metadataForFormat && Math.abs(activeTarget.scale - 1) < 0.0001) {
                 byteSize = snapshot.blob.size;
+                encodedPreviewBlob = snapshot.blob;
               } else {
                 const imageData = await decodeBlobToImageData(snapshot.blob);
                 const encoded = await encodePixelsToBlob({
@@ -464,6 +525,7 @@ export function ExportDialog({
                   scale: activeTarget.scale,
                 });
                 byteSize = encoded.size;
+                encodedPreviewBlob = encoded;
               }
             } catch (error) {
               measurementNote = error instanceof Error
@@ -473,13 +535,17 @@ export function ExportDialog({
           }
 
           if (!canceled && requestId === previewRequestRef.current) {
+            const encodedPreview = encodedPreviewBlob !== null
+              && isBrowserDisplayableExportFormat(exportFormat)
+              && typeof URL.createObjectURL === 'function';
             setPreview({
               byteSize,
-              dataUrl: snapshot.dataUrl,
+              dataUrl: encodedPreview ? replacePreviewObjectUrl(encodedPreviewBlob) : snapshot.dataUrl,
               error: null,
               height: snapshot.height,
               measurementNote,
               scope: exportScope,
+              source: encodedPreview ? 'encoded' : 'source',
               sourceHeight: snapshot.sourceHeight,
               sourceWidth: snapshot.sourceWidth,
               status: 'ready',
@@ -523,6 +589,14 @@ export function ExportDialog({
     open,
   ]);
 
+  useEffect(() => () => {
+    const url = previewObjectUrlRef.current;
+    previewObjectUrlRef.current = null;
+    if (url && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  }, []);
+
   const changeExportScope = (scope: ExportScope) => {
     const resolution = availableExportScope(scope, hasSelection, activeLayerExportable);
     setScopeFallbackNotice(resolution.notice);
@@ -564,6 +638,9 @@ export function ExportDialog({
     setActiveSizeIndex((current) => Math.min(current > index ? current - 1 : current, next.length - 1));
   };
   const applyPreset = (name: string) => {
+    if (name === EXPORT_PRESET_MODIFIED) {
+      return;
+    }
     setSelectedPresetName(name);
 
     if (name === EXPORT_PRESET_NONE) {
@@ -643,25 +720,36 @@ export function ExportDialog({
     setExportMetadata(EMPTY_EXPORT_METADATA);
     setMetadataStatusMessage('Metadata cleared.');
   };
-  const submit = async () => {
+  const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
     if (queueError || downloadTargets.length === 0 || exporting) {
       return;
     }
 
-    const total = downloadTargets.length;
+    const resuming = mode === 'remaining' && partialBatch !== null && !partialBatchInvalid;
+    const runTargets = resuming ? partialBatch.targets.slice(partialBatch.completed) : downloadTargets;
+    const completedBeforeRun = resuming ? partialBatch.completed : 0;
+    const total = resuming ? partialBatch.total : runTargets.length;
+    const fingerprint = resuming ? partialBatch.fingerprint : exportConfigurationFingerprint;
+
+    if (runTargets.length === 0) {
+      return;
+    }
+
     const controller = new AbortController();
 
     exportAbortRef.current = controller;
-    exportCompletedRef.current = 0;
+    exportCompletedRef.current = completedBeforeRun;
     setExporting(true);
     setExportError(null);
-    setExportProgress({ completed: 0, total });
+    setExportProgress({ completed: completedBeforeRun, total });
+    setPartialBatch(null);
 
     try {
-      await onSubmit(downloadTargets, exportScope, metadataForFormat, deepColor ? 16 : 8, {
+      await onSubmit(runTargets, exportScope, metadataForFormat, deepColor ? 16 : 8, {
         onProgress: (completed, count) => {
-          exportCompletedRef.current = completed;
-          setExportProgress({ completed, total: count });
+          const allCompleted = completedBeforeRun + completed;
+          exportCompletedRef.current = allCompleted;
+          setExportProgress({ completed: allCompleted, total: completedBeforeRun + count });
         },
         signal: controller.signal,
       });
@@ -670,6 +758,12 @@ export function ExportDialog({
       // leave the queue on screen rather than vanishing with a half-done job.
       if (controller.signal.aborted) {
         setExportError(exportBatchOutcomeMessage(exportCompletedRef.current, total));
+        setPartialBatch({
+          completed: exportCompletedRef.current,
+          fingerprint,
+          targets: resuming ? partialBatch.targets : runTargets,
+          total,
+        });
 
         return;
       }
@@ -684,6 +778,14 @@ export function ExportDialog({
       setExportError(total > 1 && exportCompletedRef.current > 0
         ? exportBatchOutcomeMessage(exportCompletedRef.current, total, reason)
         : reason);
+      if (total > 1 && exportCompletedRef.current > 0) {
+        setPartialBatch({
+          completed: exportCompletedRef.current,
+          fingerprint,
+          targets: resuming ? partialBatch.targets : runTargets,
+          total,
+        });
+      }
     } finally {
       exportAbortRef.current = null;
       setExporting(false);
@@ -805,7 +907,7 @@ export function ExportDialog({
             className="flex min-h-0 flex-1 flex-col"
             onSubmit={(event) => {
               event.preventDefault();
-              void submit();
+              void submit(partialBatch && !partialBatchInvalid ? 'remaining' : 'fresh');
             }}
           >
             <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
@@ -829,7 +931,7 @@ export function ExportDialog({
                 <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
                   {preview.dataUrl ? (
                     <img
-                      alt={(documentName ?? 'Document') + ' export preview'}
+                      alt={(documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
                       className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
                       draggable={false}
                       src={preview.dataUrl}
@@ -853,6 +955,7 @@ export function ExportDialog({
                 </div>
 
                 <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
+                  <div className="text-[10px] text-secondary" data-export-preview-source={preview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
                     <ToggleGroup
@@ -1298,8 +1401,8 @@ export function ExportDialog({
                       disabledTooltip="Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings."
                       label="Saved export preset"
                       onChange={applyPreset}
-                      options={presetOptions}
-                      value={selectedPresetName}
+                      options={presetPickerOptions}
+                      value={presetPickerValue}
                     />
                     <TooltipIconButton
                       disabled={selectedPresetName === EXPORT_PRESET_NONE}
@@ -1376,6 +1479,13 @@ export function ExportDialog({
                     characters at the dialog's phone width. The file-name preview
                     above stays truncated — shortening a name is correct. */}
                 {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
+                {partialBatch ? (
+                  <div className="mt-1 text-[10px] leading-4 text-secondary" role="status">
+                    {partialBatchInvalid
+                      ? 'Export settings or the document changed. Restart All uses the current settings.'
+                      : 'Export Remaining continues with the frozen settings and file list.'}
+                  </div>
+                ) : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 {/* The run's spoken channel, mounted whether or not an export is
@@ -1416,6 +1526,16 @@ export function ExportDialog({
                     {exportFooterAction.label}
                   </button>
                 </Tooltip>
+                {partialBatch ? (
+                  <button
+                    className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
+                    disabled={exporting || Boolean(queueError)}
+                    onClick={() => { void submit('restart'); }}
+                    type="button"
+                  >
+                    Restart All
+                  </button>
+                ) : null}
                 <button
                   className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
                   disabled={exporting || Boolean(queueError) || downloadTargets.length === 0}
@@ -1424,7 +1544,9 @@ export function ExportDialog({
                   {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
                   {exporting
                     ? exportEncodingLabel
-                    : downloadTargets.length > 1
+                    : partialBatch && !partialBatchInvalid
+                      ? 'Export Remaining'
+                      : downloadTargets.length > 1
                       ? 'Export ' + countNoun(downloadTargets.length, 'file')
                       : 'Export file'}
                 </button>

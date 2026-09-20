@@ -81,6 +81,15 @@ export function exportMimeType(format: ExportFormat): string {
   return 'image/png';
 }
 
+/**
+ * Formats an image element can render from an object URL in the browsers we
+ * support. PDF and TIFF need a source-pixel fallback; treating either as an
+ * image preview would show an empty frame while claiming it is the export.
+ */
+export function isBrowserDisplayableExportFormat(format: ExportFormat): boolean {
+  return format === 'png' || format === 'jpeg' || format === 'webp' || format === 'avif' || format === 'bmp';
+}
+
 export function exportExtension(format: ExportFormat): string {
   if (format === 'jpeg') {
     return 'jpg';

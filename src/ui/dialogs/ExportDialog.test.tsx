@@ -288,6 +288,29 @@ afterEach(() => {
 });
 
 describe('ExportDialog', () => {
+  it('uses the encoded browser image and revokes its stale object URL before a source fallback', async () => {
+    const createObjectURL = vi.fn(() => 'blob:encoded-preview');
+    const revokeObjectURL = vi.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+
+    try {
+      const user = userEvent.setup();
+      renderExportDialog({ initialFormat: 'jpeg' });
+
+      const encoded = await screen.findByRole('img', { name: 'Campaign encoded export preview' });
+      expect(encoded.getAttribute('src')).toBe('blob:encoded-preview');
+      expect(screen.getByTestId('export-preview-source').textContent).toBe('Encoded export preview');
+
+      await selectValue(user, 'Export format', 'tiff');
+      await screen.findByRole('img', { name: 'Campaign source preview — this format cannot be displayed by the browser' });
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:encoded-preview');
+    } finally {
+      Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    }
+  });
+
   it('switches formats and exposes only the controls each encoder can honor', async () => {
     const user = userEvent.setup();
     const onQualityChange = vi.fn();
@@ -669,7 +692,7 @@ describe('ExportDialog', () => {
 
         controls.onProgress(completed, targets.length);
 
-        if (completed === 2) {
+        if (completed === 2 && onSubmit.mock.calls.length === 1) {
           await paused;
         }
 
@@ -702,8 +725,14 @@ describe('ExportDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeTruthy();
     await waitFor(() => expect(
-      (screen.getByRole('button', { name: 'Export 8 files' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Export Remaining' }) as HTMLButtonElement).disabled,
     ).toBe(false));
+    expect(screen.getByRole('button', { name: 'Restart All' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Export Remaining' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect((onSubmit.mock.calls[1]?.[0] as ExportDownloadTargetList)).toHaveLength(5);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
   it('leads a part-way failed queue with the count it actually wrote', async () => {
