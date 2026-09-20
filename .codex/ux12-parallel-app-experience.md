@@ -188,3 +188,25 @@ all target-size, density and scroll assertions intact. No product edit is needed
 The receipt is `/private/tmp/ux12-gate.log` (4 minutes 23 seconds); browser,
 census and bundle steps do not run after that failure. A fresh full gate follows
 on the corrected frozen source.
+
+The second full gate on `ffbaab18` passes static/build checks (57 seconds) and
+all 1,527 unit files (19,242 passed, 32 skipped; 3 minutes 26 seconds), then
+stops at editor browsers: 182 passed, two failed in 3 minutes 29 seconds.
+All nine new UX12 editor canaries pass. The full receipt is
+`/private/tmp/ux12-gate-repeat.log` (7 minutes 52 seconds); Agent Run, census
+and bundle steps do not run.
+
+- The wand canary retained keyboard focus on an options button while requesting
+  Space-pan. The native-activation correction correctly leaves Space with that
+  button, so the subsequent canvas press made an extra selection. The test now
+  explicitly focuses the workspace before the pan and additionally proves view
+  movement with no selection or undo entry. It passes three repeated browser
+  runs in 11.8 seconds, retaining the final selection and one-undo assertions.
+- The checkpoint canary's no-alert and unchanged store counts did not witness
+  restoration. Independent trace review confirms the loss UI is a status, and
+  the capture raced CanvasView's keyed canvas replacement. It now observes the
+  actual native loss/restoration cycle and the existing renderer-health signal
+  before its unchanged pixel-equality and GPU-backed undo checks. Three repeated
+  browser runs pass in 16.3 seconds. No engine or recovery product code changes.
+
+A fresh full gate follows on these test-only synchronization corrections.

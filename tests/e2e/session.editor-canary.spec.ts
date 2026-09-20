@@ -291,18 +291,37 @@ test('an exact raw checkpoint restores WebGL pixels and GPU-backed history after
   });
   expect(extensionAvailable).toBe(true);
 
-  await page.evaluate(() => {
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
     const gl = canvas?.getContext('webgl2');
     const extension = gl?.getExtension('WEBGL_lose_context');
 
-    if (!extension) {
-      throw new Error('WEBGL_lose_context is unavailable.');
+    if (!canvas || !extension) {
+      reject(new Error('WEBGL_lose_context is unavailable.'));
+      return;
     }
 
+    canvas.addEventListener('webglcontextlost', () => {
+      canvas.addEventListener('webglcontextrestored', () => resolve(), { once: true });
+      window.setTimeout(() => extension.restoreContext(), 100);
+    }, { once: true });
     extension.loseContext();
-    window.setTimeout(() => extension.restoreContext(), 100);
-  });
+  }));
+
+  // The restored native context precedes CanvasView's replacement renderer.
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((settle) => {
+    const fallback = window.setTimeout(() => settle(false), 100);
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: {
+        kind: 'status',
+        ownerToken: 'raw-checkpoint-status',
+        settle: (value: { rendererHealthy: boolean }) => {
+          window.clearTimeout(fallback);
+          settle(value.rendererHealthy);
+        },
+      },
+    }));
+  })), { timeout: GPU_PHASE_TIMEOUT_MS }).toBe(true);
 
   await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 15_000 });
   await expect

@@ -118,12 +118,19 @@ test('wand hover preview stays presentation-only and real click keeps the select
   await expect(workspace).toHaveAttribute('data-wand-preview-bounds', '0,0,32,32');
 
   // A captured Space-pan cannot retain the pre-pan preview outside the canvas.
+  // Space activates a focused options control; this gesture belongs to the canvas.
+  await workspace.focus();
+  const beforePan = await getStatus(page);
   await page.keyboard.down('Space');
   await page.mouse.down();
   await expect(workspace).toHaveAttribute('data-wand-preview-active', 'false');
   await page.mouse.move(seed.x + 20, seed.y + 10);
   await page.mouse.up();
   await page.keyboard.up('Space');
+  const afterPan = await getStatus(page);
+  expect(afterPan.viewport).not.toEqual(beforePan.viewport);
+  expect(afterPan.selection).toBeNull();
+  expect(afterPan.history.undoCount).toBe(0);
 
   await page.keyboard.press('b');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
