@@ -23,6 +23,7 @@ export const ASK_COPY = Object.freeze({
   useWholePhoto: 'Use Whole Photo',
   source: 'Assignment photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask', advanced: 'Advanced Details',
+  pacingDetails: 'Choose How Ask Helps',
   markArea: 'Mark Area', markUnavailable: 'Prepare a checked draft before marking an area.',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',

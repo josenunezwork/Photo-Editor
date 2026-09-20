@@ -244,7 +244,7 @@ describe('Ask series mount and saved Activity', () => {
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
-    const heading = await screen.findByRole('heading', { name: SERIES_COPY.title });
+    const heading = await screen.findByRole('heading', { name: /Saved Series/ });
     expect(savedRecords.list).toHaveBeenCalledWith('project-1');
     const card = heading.closest('article')!;
     fireEvent.click(within(card).getByRole('button', { name: ACTIVITY_COPY.openReview }));

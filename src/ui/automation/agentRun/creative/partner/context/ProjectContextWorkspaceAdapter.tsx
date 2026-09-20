@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
@@ -29,6 +29,17 @@ export interface ProjectContextWorkspaceAdapterProps {
   readonly allowProjectForget?: boolean;
   /** Current live request action; no durable record or generalized preference is implied. */
   readonly onUseWrittenIntentionForEdit?: (text: string) => boolean;
+  /** Inert, unsaved fields retained by the Ask host for this selected project only. */
+  readonly localDraft?: ProjectContextLocalDraft;
+  readonly onLocalDraftChange?: (draft: ProjectContextLocalDraft) => void;
+}
+
+export interface ProjectContextLocalDraft {
+  readonly note: Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }> | null;
+  readonly choice: Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }> | null;
+  readonly choiceScope: 'assignment' | 'project';
+  readonly renaming: Readonly<{ dependency: ContextDependencyV1; name: string }> | null;
+  readonly instruction: Readonly<{ text: string; list: ProjectInstructionListV1 }> | null;
 }
 
 export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
@@ -42,6 +53,10 @@ export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdap
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
   const projects = useLibraryStore(state => state.projects);
   const [projectId, setProjectId] = useState(props.handoff?.projectId ?? '');
+  const [localDrafts, setLocalDrafts] = useState<Readonly<Record<string, ProjectContextLocalDraft>>>({});
+  const retainLocalDraft = useCallback((selectedProjectId: string, draft: ProjectContextLocalDraft) => {
+    setLocalDrafts(current => current[selectedProjectId] === draft ? current : { ...current, [selectedProjectId]: draft });
+  }, []);
   const handoffProjectId = props.handoff?.projectId, handoffId = props.handoff?.id;
   useEffect(() => { if (handoffProjectId) setProjectId(handoffProjectId); }, [handoffProjectId, handoffId]);
   const selected = projects.find(project => project.id === projectId);
@@ -52,14 +67,16 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
         {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
     </label>
-    {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} projectId={selected.id} />
+    {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} projectId={selected.id}
+      localDraft={localDrafts[selected.id]}
+      onLocalDraftChange={draft => retainLocalDraft(selected.id, draft)} />
       : <><p className="text-[12px] text-secondary">{COPY.noProject}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onReturnToConversation}>{COPY.return}</button></>}
   </div>;
 }
 
-function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, captureDirection, handoff, ...presentation }:
-  ProjectContextWorkspaceMountProps & { readonly projectId: string }) {
+function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, captureDirection, handoff, localDraft, onLocalDraftChange, ...presentation }:
+  ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly localDraft?: ProjectContextLocalDraft; readonly onLocalDraftChange: (draft: ProjectContextLocalDraft) => void }) {
   const { controller, snapshot } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
   return <>
@@ -68,23 +85,23 @@ function SelectedProjectContextWorkspace({ projectId, assignmentId, installConte
       {handoff.mode === 'preview' && <button type="button" className={ASK_CONTROL_CLASS} disabled={snapshot.busy || snapshot.inventory?.code !== 'ready'}
         onClick={() => { void controller.includeReviewed(handoff); }}>{COPY.includeReviewed}</button>}
     </section>}
-    <ProjectContextWorkspaceAdapter {...presentation} controller={controller} />
+    <ProjectContextWorkspaceAdapter {...presentation} controller={controller} localDraft={localDraft} onLocalDraftChange={onLocalDraftChange} />
   </>;
 }
 
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */
 export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
-  onReturnToConversation, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit }: ProjectContextWorkspaceAdapterProps) {
+  onReturnToConversation, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange }: ProjectContextWorkspaceAdapterProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
   const [temperatureSelected, setTemperatureSelected] = useState(true);
-  const [note, setNote] = useState<Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }> | null>(null);
-  const [choice, setChoice] = useState<Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }> | null>(null);
-  const [choiceScope, setChoiceScope] = useState<'assignment' | 'project'>('assignment');
-  const [renaming, setRenaming] = useState<Readonly<{ dependency: ContextDependencyV1; name: string }> | null>(null);
+  const [note, setNote] = useState<Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }> | null>(localDraft?.note ?? null);
+  const [choice, setChoice] = useState<Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }> | null>(localDraft?.choice ?? null);
+  const [choiceScope, setChoiceScope] = useState<'assignment' | 'project'>(localDraft?.choiceScope ?? 'assignment');
+  const [renaming, setRenaming] = useState<Readonly<{ dependency: ContextDependencyV1; name: string }> | null>(localDraft?.renaming ?? null);
   const [choiceFailure, setChoiceFailure] = useState(false);
   const [confirmingForget, setConfirmingForget] = useState(false);
-  const [instruction, setInstruction] = useState<Readonly<{ text: string; list: ProjectInstructionListV1 }> | null>(null);
+  const [instruction, setInstruction] = useState<Readonly<{ text: string; list: ProjectInstructionListV1 }> | null>(localDraft?.instruction ?? null);
   const [instructionStatus, setInstructionStatus] = useState<ProjectInstructionStatusV1 | null>(null);
   const [savedIntentionFailure, setSavedIntentionFailure] = useState(false);
   const available: CreativeAssignmentActionAvailabilityV1 = state.busy ? { enabled: false, reason: 'busy' }
@@ -111,6 +128,9 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === state.inspectedRecordId) : null;
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
+  const localDraftChangeRef = useRef(onLocalDraftChange);
+  localDraftChangeRef.current = onLocalDraftChange;
+  useEffect(() => { localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction }); }, [choice, choiceScope, instruction, note, renaming]);
   return <div className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!canCaptureDirection || state.busy || !available.enabled || formOpen}

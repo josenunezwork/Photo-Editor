@@ -40,6 +40,26 @@ async function setup(presentation: Partial<ComponentProps<typeof ProjectContextW
 }
 
 describe('mounted context adapter with real persistence', () => {
+  it('retains an unsaved project note across project selection without writing or including it', async () => {
+    const other = { id: 'other', name: 'Daylight Portraits', createdAt: 2, updatedAt: 2, documents: [],
+      brief: { objective: 'Soft light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
+    await saveProject(other); useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, other] });
+    const install = vi.fn();
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}
+      canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
+    const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
+    fireEvent.change(selector, { target: { value: 'project' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveNote }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveNote }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.note }), { target: { value: 'Keep the window light natural' } });
+    fireEvent.change(selector, { target: { value: 'other' } });
+    await waitFor(() => expect(screen.getByText('Daylight Portraits')).toBeTruthy());
+    fireEvent.change(selector, { target: { value: 'project' } });
+    expect((await screen.findByRole('textbox', { name: COPY.note }) as HTMLInputElement).value).toBe('Keep the window light natural');
+    expect(install).not.toHaveBeenCalled();
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
   it('requires explicit project selection before mounting stored context or capturing a direction', async () => {
     const install = vi.fn(() => true), capture = vi.fn(async (_projectId: string) => ({ example, preview: pngFixture(), isCurrent: () => true }));
     render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}

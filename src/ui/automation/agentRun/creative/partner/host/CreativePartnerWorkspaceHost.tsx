@@ -161,7 +161,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
-  const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
+  const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
@@ -373,7 +373,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       }
       if (cancelled) return;
       setSavedSeries(collected);
-      setSavedSeriesStatus(unavailable && collected.length === 0 ? 'unavailable' : 'ready');
+      setSavedSeriesStatus(unavailable ? collected.length === 0 ? 'unavailable' : 'partial' : 'ready');
     })();
     return () => { cancelled = true; };
   }, [body, consumedProjectId, libraryProjects, retry]);
@@ -455,8 +455,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           }} onStop={target => {
             if (target.kind === 'assignment' && target.id === view.assignmentId) onInput({ type: 'stop' });
           }} />
-          {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable'
-            ? <p role="status" className="text-[12px] leading-5 text-secondary">{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading : COPY.savedSeriesUnavailable}</p> : null}
+          {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable' || savedSeriesStatus === 'partial'
+            ? <div className="grid gap-2"><p role="status" className="text-[12px] leading-5 text-secondary">{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading
+              : savedSeriesStatus === 'partial' ? COPY.savedSeriesPartial : COPY.savedSeriesUnavailable}</p>
+              {savedSeriesStatus !== 'loading' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRetry(value => value + 1)}>{COPY.refreshSavedReviews}</button> : null}</div> : null}
         </>, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
           decisionId: regionReview.decisionId,
           content: <RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}

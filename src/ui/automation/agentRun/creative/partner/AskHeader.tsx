@@ -27,6 +27,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
   readonly titleId: string;
   readonly bodyId: string;
   readonly conversationButtonRef?: Ref<HTMLButtonElement>;
+  /** The first request keeps optional pacing controls behind a deliberate disclosure. */
+  readonly simplifiedEmpty?: boolean;
 }
 
 /**
@@ -60,7 +62,7 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef }: AskHeaderProps) {
+export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef, simplifiedEmpty = false }: AskHeaderProps) {
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
   // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
   const involvementIsSelect = new Set(view.involvement.qualified).size > 1;
@@ -91,10 +93,14 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
         <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
         {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
       </div>
-      <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
+      {simplifiedEmpty ? <details className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis}`}>
+        <summary className="focus-ring min-h-11 cursor-pointer rounded border border-border px-3 py-2 text-[12px] text-primary">{ASK_COPY.pacingDetails}</summary>
+        <div className={`mt-2 ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}><AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
+          onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} /></div>
+      </details> : <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
         <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
-      </div>
+      </div>}
     </div>
   </header>;
 }

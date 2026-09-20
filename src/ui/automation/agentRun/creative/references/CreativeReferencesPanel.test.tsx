@@ -11,7 +11,6 @@ import { appendCreativeMemoryEventV1, loadCreativeExamplesV1 } from '@/lib/libra
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createCreativeReferenceHostV1, CREATIVE_REFERENCE_HOST_COPY as copy } from './creativeReferenceHost';
-import { CREATIVE_REFERENCE_COPY as referenceCopy } from './referenceCopy';
 import { CreativeReferencesPanel } from './CreativeReferencesPanel';
 
 beforeEach(async () => {
@@ -40,14 +39,14 @@ it('connects explicit Save, reviewed Use and actual Delete controls to the real 
   await waitFor(() => expect(screen.getByRole('button', { name: copy.save }).hasAttribute('disabled')).toBe(false));
   expect(capture).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: copy.save }));
-  await screen.findByRole('button', { name: referenceCopy.useExample });
+  await screen.findByRole('button', { name: /Use Saved Temperature:/ });
   expect(capture).toHaveBeenCalledOnce();
   expect(onPropose).not.toHaveBeenCalled();
   expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', events: [] });
-  fireEvent.click(screen.getByRole('button', { name: referenceCopy.useExample }));
+  fireEvent.click(screen.getByRole('button', { name: /Use Saved Temperature:/ }));
   await waitFor(() => expect(onPropose).toHaveBeenCalledExactlyOnceWith({ templateId: 'temperature-v1', temperaturePermille: 180 }));
-  fireEvent.click(screen.getByRole('button', { name: referenceCopy.deleteExample }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: referenceCopy.useExample })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: /Delete Example:/ }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Use Saved Temperature:/ })).toBeNull());
   expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [], events: [] });
   view.unmount(); host.dispose();
 });
@@ -88,8 +87,8 @@ it('borrows a named trusted version and persists a witnessed preference only thr
   await screen.findByText(copy.memoryPaused);
   expect(screen.getByRole('button', { name: copy.preferenceAction('Use This Warmth') }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByRole('button', { name: copy.save }).hasAttribute('disabled')).toBe(false);
-  expect(screen.getByRole('button', { name: referenceCopy.useExample }).hasAttribute('disabled')).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: referenceCopy.deleteExample }));
+  expect(screen.getByRole('button', { name: /Use Saved Temperature:/ }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: /Delete Example:/ }));
   await waitFor(() => expect(screen.queryByRole('button', { name: copy.preferenceAction('Use This Warmth') })).toBeNull());
   view.unmount(); host.dispose();
 });

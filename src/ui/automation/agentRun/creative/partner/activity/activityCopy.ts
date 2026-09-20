@@ -13,6 +13,8 @@ export const ACTIVITY_COPY = {
   working: 'Work in progress', paused: 'Work paused', queued: 'Waiting to start',
   failed: 'Could not complete', unreviewed: 'Result needs review', putBack: 'Previous version restored',
   noPublication: 'No saved-version receipt', unchanged: 'Unchanged recommendation',
+  savedSeries: (id: string) => `Saved Series ${id}`,
+  savedAt: (time: string) => `Saved activity updated ${time}`,
 } as const;
 export function activityProgressCopy(completed: number, total: number): string {
   return `${completed} of ${countNoun(total, 'target')} settled`;

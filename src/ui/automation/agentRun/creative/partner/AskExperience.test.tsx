@@ -22,6 +22,16 @@ function noSource(): CreativeAssignmentViewV1 {
 }
 
 describe('Ask controlled continuity and admission', () => {
+  it('keeps the first request focused on the photo identity, primer, and composer', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    render(<AskExperience {...props({ view, sourceLabel: 'Portrait' })} />);
+    expect(screen.getByText('Portrait')).toBeTruthy();
+    expect(screen.getByText(ASK_COPY.conversationEmptyTitle)).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBeTruthy();
+    expect(screen.getByText(ASK_COPY.pacingDetails)).toBeTruthy();
+    expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+  });
+
   it('retains words through cancelled subject selection and does not submit on photo arrival', () => {
     const onOpenPhoto = vi.fn();
     const input = props({ view: noSource(), draft: { text: 'less glare', context: null }, onOpenPhoto });
