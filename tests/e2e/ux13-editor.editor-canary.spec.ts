@@ -32,11 +32,15 @@ async function openPalette(page: Page): Promise<void> {
 
 async function blendIfStops(page: Page): Promise<readonly number[]> {
   return page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const [{ useEditorStore }, { DEFAULT_BLEND_IF }] = await Promise.all([
+      import('/src/state/editorStore.ts'),
+      import('/src/model/Layer.ts'),
+    ]);
     const document = useEditorStore.getState().document;
     const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId);
-    if (!layer?.blendIf) throw new Error('The Blend If fixture did not retain its stop values.');
-    const { blackFull, blackFade, whiteFade, whiteFull } = layer.blendIf.thisLayer;
+    if (!layer) throw new Error('The Blend If fixture needs an active layer.');
+    // A fully open range is intentionally represented by an absent property in persisted layers.
+    const { blackFull, blackFade, whiteFade, whiteFull } = (layer.blendIf ?? DEFAULT_BLEND_IF).thisLayer;
     return [blackFull, blackFade, whiteFade, whiteFull];
   });
 }
