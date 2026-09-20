@@ -23,7 +23,9 @@ describe('presentAgentRunSourceV1', () => {
       const presentation = presentAgentRunSourceV1({ runSource, providerVariant: null });
       expect(presentation.kind).not.toBe('local');
       expect(presentation.sourceLabel).not.toBe('On-device');
-      expect(presentation.directTransferSentence).toMatch(/directly from this browser/u);
+      expect(presentation.kind).toBe('direct-provider');
+      if (presentation.kind === 'direct-provider')
+        expect(presentation.directTransferSentence).toMatch(/directly from this browser/u);
     }
   });
 });

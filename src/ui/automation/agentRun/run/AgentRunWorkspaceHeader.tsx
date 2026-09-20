@@ -16,15 +16,14 @@ import {
   KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
 } from '@/ui/automation/agentRun/workspace/keylessLocalPlannerPresentation';
-import type { CompanionState } from '@/ui/automation/agentRun/workspace/types';
 import type { AgentRunSourcePresentationV1 } from './agentRunSourcePresentation';
 
 export interface AgentRunWorkspaceHeaderProps {
-  readonly companionState: CompanionState;
-  readonly localAiCompanionEnabled: boolean;
   readonly presentation: 'boxed' | 'workspace';
-  /** Current ordinary-Gemini transport readiness; direct providers ignore it. */
-  readonly providerTransportKind: 'companion' | 'hosted' | null;
+  /** Exact active-route connectivity, shared with Run Settings & Privacy. */
+  readonly providerConnected: boolean;
+  /** True only while the active companion route itself is being checked. */
+  readonly providerChecking: boolean;
   readonly sourcePresentation: AgentRunSourcePresentationV1;
 }
 
@@ -36,10 +35,9 @@ export interface AgentRunWorkspaceHeaderProps {
  * one line.
  */
 export function AgentRunWorkspaceHeader({
-  companionState,
-  localAiCompanionEnabled,
   presentation,
-  providerTransportKind,
+  providerConnected,
+  providerChecking,
   sourcePresentation,
 }: AgentRunWorkspaceHeaderProps) {
   return (
@@ -72,33 +70,37 @@ export function AgentRunWorkspaceHeader({
           >
             On-device
           </AgentRunHeaderStatus>
-        ) : providerTransportKind === 'hosted' ? (
-          <AgentRunHeaderStatus
-            ariaLabel="Gemini available through the hosted service"
-            tone="ready"
-          >
-            Hosted Gemini Ready
-          </AgentRunHeaderStatus>
-        ) : localAiCompanionEnabled ? (
+        ) : sourcePresentation.providerVariant === 'hosted' ? (
           <AgentRunHeaderStatus
             ariaLabel={
-              companionState === 'ready'
+              providerConnected
+                ? 'Gemini available through the hosted service'
+                : 'Gemini hosted service unavailable'
+            }
+            tone={providerConnected ? 'ready' : 'attention'}
+          >
+            {providerConnected ? 'Hosted Gemini Ready' : 'Hosted Gemini Unavailable'}
+          </AgentRunHeaderStatus>
+        ) : sourcePresentation.providerVariant === 'companion' ? (
+          <AgentRunHeaderStatus
+            ariaLabel={
+              providerConnected
                 ? 'Gemini companion connected'
-                : companionState === 'checking'
+                : providerChecking
                   ? 'Checking Gemini companion'
                   : 'Gemini companion unavailable'
             }
             tone={
-              companionState === 'ready'
+              providerConnected
                 ? 'ready'
-                : companionState === 'checking'
+                : providerChecking
                   ? 'checking'
                   : 'attention'
             }
           >
-            {companionState === 'ready'
+            {providerConnected
               ? 'Gemini Ready'
-              : companionState === 'checking'
+              : providerChecking
                 ? 'Checking…'
                 : 'Gemini Offline'}
           </AgentRunHeaderStatus>

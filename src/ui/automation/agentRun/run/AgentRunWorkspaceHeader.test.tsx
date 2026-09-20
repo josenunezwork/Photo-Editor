@@ -14,10 +14,9 @@ describe('AgentRunWorkspaceHeader source locality', () => {
   ] as const)('shows %s as the selected direct-key source', (runSource, sourceLabel) => {
     render(
       <AgentRunWorkspaceHeader
-        companionState="unavailable"
-        localAiCompanionEnabled={false}
         presentation="workspace"
-        providerTransportKind={null}
+        providerConnected={false}
+        providerChecking={false}
         sourcePresentation={presentAgentRunSourceV1({ providerVariant: null, runSource })}
       />,
     );
@@ -29,14 +28,26 @@ describe('AgentRunWorkspaceHeader source locality', () => {
   it('keeps a null ordinary provider transport provider-labelled', () => {
     render(
       <AgentRunWorkspaceHeader
-        companionState="unavailable"
-        localAiCompanionEnabled={false}
         presentation="workspace"
-        providerTransportKind={null}
+        providerConnected={false}
+        providerChecking={false}
         sourcePresentation={presentAgentRunSourceV1({ providerVariant: null, runSource: 'gemini' })}
       />,
     );
     expect(screen.getByRole('status').textContent).toBe('Gemini Unavailable');
     expect(screen.queryByText('On-device')).toBeNull();
+  });
+
+  it('keeps a disconnected locked hosted route visibly hosted', () => {
+    render(
+      <AgentRunWorkspaceHeader
+        presentation="workspace"
+        providerConnected={false}
+        providerChecking={false}
+        sourcePresentation={presentAgentRunSourceV1({ providerVariant: 'hosted', runSource: 'gemini' })}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe('Hosted Gemini Unavailable');
+    expect(screen.queryByText('Gemini Ready')).toBeNull();
   });
 });

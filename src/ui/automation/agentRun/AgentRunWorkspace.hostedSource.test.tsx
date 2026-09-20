@@ -460,7 +460,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     );
 
     await waitFor(() => expect(companion.getStatus).toHaveBeenCalledTimes(2));
-    expect(screen.getByText('Gemini Ready')).toBeTruthy();
+    expect(screen.getByText('Hosted Gemini Unavailable')).toBeTruthy();
     expect(prepare.disabled).toBe(true);
     expect(settings.textContent).toContain(
       AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,

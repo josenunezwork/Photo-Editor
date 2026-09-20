@@ -12290,6 +12290,14 @@ export function AgentRunWorkspace({
     providerVariant: activeProviderVariant,
     runSource: activeRunSource,
   });
+  const activeProviderConnected =
+    activeProviderVariant !== null &&
+    companionState === 'ready' &&
+    providerTransportKind === activeProviderVariant;
+  const activeProviderChecking =
+    activeProviderVariant === 'companion' &&
+    companionState === 'checking' &&
+    providerTransportKind === 'companion';
   const agentRunSettings = (
     <AgentRunSettingsDisclosure
       authorityLocked={
@@ -12320,11 +12328,7 @@ export function AgentRunWorkspace({
         operationPolicy.status === 'unreadable' ? operationPolicy.code : undefined
       }
       operationPolicySummary={operationPolicySummary}
-      providerConnected={
-        activeProviderVariant !== null &&
-        companionState === 'ready' &&
-        providerTransportKind === activeProviderVariant
-      }
+      providerConnected={activeProviderConnected}
       recheckDisabled={Boolean(controllerRef.current)}
       runId={runIdRef.current ?? undefined}
       sourcePresentation={activeSourcePresentation}
@@ -13220,10 +13224,9 @@ export function AgentRunWorkspace({
       onKeyUp={keyboard.onKeyUp}
     >
       <AgentRunWorkspaceHeader
-        companionState={companionState}
-        localAiCompanionEnabled={localAiCompanionEnabled}
         presentation={presentation}
-        providerTransportKind={providerTransportKind}
+        providerConnected={activeProviderConnected}
+        providerChecking={activeProviderChecking}
         sourcePresentation={activeSourcePresentation}
       />
       <PendingDecisionNotice
