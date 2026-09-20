@@ -293,13 +293,9 @@ describe('ColorPanel color editing', () => {
     await user.click(input);
     await user.clear(input);
     await user.type(input, '#123456');
-    // Isolate the key handler from the source-owned stale-blur defect: the real
-    // blur currently commits this valid draft before React lands the reset.
-    const escapeBlur = vi.spyOn(input, 'blur').mockImplementation(() => undefined);
     await user.keyboard('{Escape}');
     expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
     expect(input.value).toBe('#aabbcc');
-    expect(escapeBlur).toHaveBeenCalledOnce();
   });
 
   it('clamps and rounds every RGB channel before updating the active store color', () => {
