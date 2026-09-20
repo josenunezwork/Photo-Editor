@@ -1,10 +1,28 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { CREATIVE_PREFERENCE_CHOICES_COPY as preferenceCopy } from '@/ui/automation/agentRun/creative/references/creativePreferenceChoices';
 import { CREATIVE_SESSION_COPY as sessionCopy } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 import { CREATIVE_REFERENCE_HOST_COPY as hostCopy } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
 import { CREATIVE_REFERENCE_COPY as referenceCopy } from '@/ui/automation/agentRun/creative/references/referenceCopy';
 import { acceptCcRegion, ccNativeUndo, ccSourceFixture, importCcFixture, openCcLocalWorkspace, readCcDocument, requestCcAudition } from './cc-fixtures';
 import { canvasArtifact, collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+
+async function savedExampleActions(panel: Locator) {
+  const article = panel.locator('article');
+  await expect(article).toHaveCount(1);
+  const identity = await article.getAttribute('aria-label');
+  if (!identity) throw new Error('The saved example article has no accessible identity.');
+  return {
+    article,
+    deleteExample: article.getByRole('button', {
+      name: referenceCopy.deleteSavedExample(identity),
+      exact: true,
+    }),
+    useExample: article.getByRole('button', {
+      name: referenceCopy.useSavedExample(identity),
+      exact: true,
+    }),
+  };
+}
 
 /** Real mounted editor and native browser decoding; DB access below is observation only. */
 test('CC references: explicit local comparison, saved result reload, reviewed reuse and actual deletion', async ({ page }, testInfo) => {
@@ -50,7 +68,8 @@ test('CC references: explicit local comparison, saved result reload, reviewed re
   await openCcLocalWorkspace(page);
   await requestCcAudition(page);
   panel = page.locator('[data-creative-references-panel="true"]');
-  await expect(panel.getByRole('button', { name: referenceCopy.useExample, exact: true })).toBeEnabled();
+  const savedExample = await savedExampleActions(panel);
+  await expect(savedExample.useExample).toBeEnabled();
   expect(await readExamples()).toEqual(saved);
   const beforeReuse = await readCcDocument(page);
   // Exercise the already-loaded local editor without network access; cold PWA
@@ -58,12 +77,13 @@ test('CC references: explicit local comparison, saved result reload, reviewed re
   await page.context().setOffline(true);
   await panel.getByRole('button', { name: hostCopy.refresh, exact: true }).click();
   await expect(panel.getByText(hostCopy.loaded, { exact: true })).toBeVisible();
-  await panel.getByRole('button', { name: referenceCopy.useExample, exact: true }).click();
+  await savedExample.useExample.click();
   await expect(panel.getByText(hostCopy.proposed, { exact: true })).toBeVisible();
   expect(await readCcDocument(page)).toEqual(beforeReuse);
   expect(await readExamples()).toEqual(saved);
-  await panel.getByRole('button', { name: referenceCopy.deleteExample, exact: true }).click();
+  await savedExample.deleteExample.click();
   await expect(panel.getByText(hostCopy.deleted, { exact: true })).toBeVisible();
+  await expect(savedExample.article).toHaveCount(0);
   expect(await readExamples()).toMatchObject({ code: 'ready', examples: [], events: [] });
   expect(await page.evaluate(async ({ projectId, exampleId }) => {
     const { readCreativeExamplePreviewV1 } = await import('/src/lib/library/creativeExampleDb.ts');
@@ -93,7 +113,7 @@ test('CC references: a kept regional pair refuses whole-photo reuse without clai
   await expect(experience).toHaveAttribute('data-phase', 'kept');
   const before = await readCcDocument(page);
   const frame = await canvasArtifact(page, testInfo, 'cc-reference-before-refused-use');
-  await panel.getByRole('button', { name: referenceCopy.useExample, exact: true }).click();
+  await (await savedExampleActions(panel)).useExample.click();
   await expect(panel.getByText(hostCopy.failed, { exact: true })).toBeVisible();
   await expect(panel.getByText(hostCopy.proposed, { exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(before);
@@ -124,7 +144,7 @@ for (const closePanel of [false, true]) {
     expect(stored.examples).toHaveLength(1);
     expect(stored.examples[0]!.example.assignmentId).toBeNull();
     expect(stored.events).toEqual([]);
-    await panel.getByRole('button', { name: referenceCopy.useExample, exact: true }).click();
+    await (await savedExampleActions(panel)).useExample.click();
     await expect(panel.getByText(hostCopy.proposed, { exact: true })).toBeVisible();
     await experience.getByRole('button', { name: sessionCopy.keep, exact: true }).click();
     await expect(experience).toHaveAttribute('data-phase', 'kept');

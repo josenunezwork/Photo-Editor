@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { CREATIVE_SESSION_COPY as COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 import { CREATIVE_REFERENCE_HOST_COPY as HOST_COPY } from '@/ui/automation/agentRun/creative/references/creativeReferenceHost';
 import { CREATIVE_REFERENCE_COPY as REFERENCE_COPY } from '@/ui/automation/agentRun/creative/references/referenceCopy';
@@ -11,6 +11,17 @@ import {
   readCcNativeOracle, readCcNativeSummary, requestCcAudition, restoreCcNativeRecorder,
 } from './cc-fixtures';
 import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
+
+async function savedExampleUse(panel: Locator): Promise<Locator> {
+  const article = panel.locator('article');
+  await expect(article).toHaveCount(1);
+  const identity = await article.getAttribute('aria-label');
+  if (!identity) throw new Error('The saved example article has no accessible identity.');
+  return article.getByRole('button', {
+    name: REFERENCE_COPY.useSavedExample(identity),
+    exact: true,
+  });
+}
 
 /** CC6 owns Save/reload/Delete coverage. This case owns the session/region/Keep handoff. */
 test('CC-R1: using a saved temperature resets old region authority and the next correction preserves its new reference', async ({ page }, testInfo) => {
@@ -33,8 +44,7 @@ test('CC-R1: using a saved temperature resets old region authority and the next 
     await expectCcHitTarget(save);
     await save.click();
     await expect(panel.getByText(HOST_COPY.saved, { exact: true })).toBeVisible();
-    const useExample = panel.getByRole('button', { name: REFERENCE_COPY.useExample, exact: true });
-    await expect(useExample).toHaveCount(1);
+    const useExample = await savedExampleUse(panel);
     await expectCcHitTarget(useExample);
 
     const retainedDraft = 'Make this region a little warmer next';

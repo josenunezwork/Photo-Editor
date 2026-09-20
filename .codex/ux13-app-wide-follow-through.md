@@ -171,6 +171,29 @@ Combined qualification is active; no final gate or publication is claimed yet.
   51 on page two. Its stale heading-based parent locator now uses the exact seeded job ID plus
   an explicit visibility assertion before checking absent controls. The two built-artifact Jobs
   progress assertions were aligned with the same settled/processed/skipped label grammar.
+- The third gate on `413d8288` passed verify (58 seconds), the same complete unit corpus
+  (19,394 passed, 32 existing skips; 3 minutes 27 seconds), and all 195 editor browser cases
+  (3 minutes 39 seconds). Root interrupted the Agent browser stage after repeated stale
+  control locators, so this run has no completed Agent, census, bundle or green-gate claim.
+  Saved-example actions now include their identity, optional pacing lives inside its disclosure,
+  and saved series use the Activity card title. The original thirteen affected journeys passed
+  on `24e84017` in 57.6 seconds; the revised journeys passed in 58.1 seconds. Exact document,
+  history, provider-wire, deletion/blob and explicit Keep assertions remain in place.
+- The five-viewport census found the longer Transform status hint truncated in five Ask
+  surfaces. The compact hint retains scale/rotate gestures and the release/Undo contract.
+  Its 28 focused unit cases passed, and the repeated census passed with no differences from
+  the unchanged baseline. Root also inspected the desktop Ask screenshot and confirmed the
+  complete hint is visible. Evidence: `/private/tmp/ux13-census-preflight-final.log`.
+- Packaged-artifact checks passed: the standalone batch Jobs journey in 25.4 seconds and
+  the agentic Ask/Jobs pair in 27.3 seconds. Ask initially compared its viewport before and
+  after opening the narrower column; the unchanged baseline reproduced the exact fit change.
+  Its fixture now waits for the reported viewport to center in the actual canvas box, proves
+  every other imported status field unchanged, then retains all complete status comparisons
+  through review and explicit Keep. An independent source review cleared this signal-based
+  repair. These requests use intercepted provider replies, not live-provider qualification.
+  Logs: `/private/tmp/ux13-shipped-artifact-final.log`,
+  `/private/tmp/ux13-agentic-ask-baseline.log`, and
+  `/private/tmp/ux13-agentic-artifact-repair-final.log`.
 
 > **DEVIATION (implementation, 2026-09-19):** The Commands writer initially applied its five-file
 > patch in main despite its assigned worktree. Root saved the exact binary diff, applied it to

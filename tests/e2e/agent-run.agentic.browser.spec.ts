@@ -73,10 +73,11 @@ const CANNED_PROVIDER_REPLY = {
 
 /** The slice of the shipped automation status this suite reads. */
 interface AgenticStatus {
-  document: { name: string; revision: number } | null;
+  document: { name: string; revision: number; width: number; height: number } | null;
   experienceMode: 'essentials' | 'pro';
   history: { redoCount: number; undoCount: number };
   structure: { layerCount: number; maskCount: number };
+  viewport: { zoom: number; panX: number; panY: number };
 }
 
 interface AgenticAutomationWindow {
@@ -813,12 +814,26 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   }
   await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'cp18-model-photo.png', mimeType: 'image/png', buffer: PNG.sync.write(picture) });
   await expect.poll(async () => (await agenticStatus(page)).structure.layerCount).toBe(1);
-  const original = await agenticStatus(page);
+  const imported = await agenticStatus(page);
   await agentRunShortcut(page).click();
   const host = page.locator('[data-creative-partner-host="true"]');
   const composer = host.locator('[data-ask-composer="true"]');
   await expect(composer).toBeVisible();
-  await host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true }).selectOption('finish-draft');
+  // Opening Ask refits an untouched viewport; capture review invariants after that layout settles.
+  await expect.poll(() => page.evaluate(() => {
+    const status = (window as AgenticAutomationWindow).gimpshopAutomation?.getStatus();
+    const box = document.getElementById('canvas-workspace')?.getBoundingClientRect();
+    if (!status?.document || !box) return false;
+    const { zoom, panX, panY } = status.viewport;
+    return panX === Math.round((box.width - status.document.width * zoom) / 2)
+      && panY === Math.round((box.height - status.document.height * zoom) / 2);
+  }), { message: 'The untouched imported photo has not fitted the Ask canvas layout.' }).toBe(true);
+  const original = await agenticStatus(page);
+  expect(original).toEqual({ ...imported, viewport: original.viewport });
+  await host.getByText(ASK_COPY.pacingDetails, { exact: true }).click();
+  const involvement = host.getByRole('combobox', { name: ASK_COPY.involvement, exact: true });
+  await expect(involvement).toBeVisible();
+  await involvement.selectOption('finish-draft');
   await host.getByText(ASK_COPY.advanced, { exact: true }).click();
   await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();

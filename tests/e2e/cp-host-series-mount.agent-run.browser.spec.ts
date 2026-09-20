@@ -82,7 +82,10 @@ test('CP19 public Ask: Review a Series opens an unprepared launcher that survive
   await expect(page.locator('#project-hub')).toBeVisible();
   const reopened = await openPublicAsk(page, 'hub');
   await reopened.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
-  const card = reopened.getByRole('article').filter({ hasText: SERIES_COPY.title }).filter({ hasText: project.name });
+  const card = reopened
+    .getByRole('article')
+    .filter({ hasText: ACTIVITY_COPY.savedSeries('cp19-series-1') })
+    .filter({ hasText: project.name });
   await expect(card).toHaveCount(1);
   const openReview = card.getByRole('button', { name: ACTIVITY_COPY.openReview, exact: true });
   await expectCcHitTarget(openReview);

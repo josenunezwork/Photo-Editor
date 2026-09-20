@@ -346,7 +346,10 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   await expect(restore).toHaveCount(0);
   const reopened = await openPublicAsk(page, 'hub');
   await reopened.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
-  const card = reopened.getByRole('article').filter({ hasText: COPY.title }).filter({ hasText: seeded.projectName });
+  const card = reopened
+    .getByRole('article')
+    .filter({ hasText: ACTIVITY_COPY.savedSeries('') })
+    .filter({ hasText: seeded.projectName });
   await expect(card.first()).toBeVisible({ timeout: 60_000 });
   const openReview = card.first().getByRole('button', { name: ACTIVITY_COPY.openReview, exact: true });
   await expectCcHitTarget(openReview);

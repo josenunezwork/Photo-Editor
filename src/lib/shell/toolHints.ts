@@ -177,7 +177,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to transform.';
     }
 
-    return 'Drag handles to scale, drag outside to rotate; release applies, Undo reverts, Enter applies, Esc cancels.';
+    return 'Drag handles to scale or outside to rotate; release applies, Undo reverts.';
   }
 
   if (activeTool === 'magneticLasso') {
