@@ -64,7 +64,7 @@ function BlendIfBandTrack({
         <span className="text-[11px] text-secondary">{BLEND_IF_BAND_LABEL[band]}</span>
       </div>
       <SliderPrimitive.Root
-        className="relative flex h-5 w-full touch-none select-none items-center"
+        className="relative flex h-5 w-full touch-none select-none items-center [@media(pointer:coarse)]:h-10"
         max={255}
         min={0}
         minStepsBetweenThumbs={0}
@@ -103,7 +103,7 @@ function BlendIfBandTrack({
           <SliderPrimitive.Thumb
             aria-label={blendIfStopAriaLabel(band, index)}
             aria-valuetext={stop.toString()}
-            className="focus-ring block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110"
+            className="focus-ring block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6"
             key={`${band}-${index.toString()}`}
           />
         ))}

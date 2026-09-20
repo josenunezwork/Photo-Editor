@@ -116,6 +116,24 @@ describe('Inspector vector anchor commands', () => {
     expect(screen.getByText('Anchor 2 of 4 · corner')).toBeTruthy();
   });
 
+  it('selects and nudges an anchor through the semantic navigator without canvas input', () => {
+    renderInspectorWithShapeLayer();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next anchor' }));
+    expect(useEditorStore.getState().vectorSelection).toEqual({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Next anchor' }));
+    expect(useEditorStore.getState().vectorSelection).toEqual({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 });
+    expect(screen.getByRole('button', { name: 'Next anchor' }).getAttribute('aria-disabled')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nudge selected anchor right' }));
+
+    const anchor = useEditorStore.getState().document?.layers
+      .find((layer) => layer.id === useEditorStore.getState().document?.activeLayerId)
+      ?.vector?.shapes[0]?.path.subpaths[0]?.anchors[1];
+    expect(anchor).toMatchObject({ x: 31, y: 10 });
+    expect(historyLabels()).toEqual(['Add shape layer', 'Nudge anchor']);
+  });
+
   it('converts the selected anchor through one named History step', () => {
     renderInspectorWithShapeLayer();
     act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));

@@ -3112,6 +3112,7 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
 type LayerStyleParamGestureOptions = Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>;
 
 interface LayerStyleSliderControlProps {
+  accessibleLabel: string;
   spec: StyleParamSpec;
   styleId: string;
   value: number;
@@ -3120,7 +3121,7 @@ interface LayerStyleSliderControlProps {
 }
 
 /** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
-function LayerStyleSliderControl({ spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
+function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
   const min = spec.min ?? 0;
   const max = spec.max ?? 100;
   const step = spec.step ?? 1;
@@ -3177,7 +3178,7 @@ function LayerStyleSliderControl({ spec, styleId, value, defaultValue, onSet }: 
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
         <Slider
-          label={spec.label}
+          label={accessibleLabel}
           max={max}
           min={min}
           onChange={write}
@@ -3186,7 +3187,7 @@ function LayerStyleSliderControl({ spec, styleId, value, defaultValue, onSet }: 
           value={value}
         />
         <NumberInput
-          label={spec.label}
+          label={accessibleLabel}
           max={max}
           min={min}
           onChange={(event) => {
@@ -3576,7 +3577,8 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           const moveStyleDown = stackMoveTarget(styleIds, index, 'down');
 
           return (
-            <div
+            <section
+              aria-label={styleLabel + ' layer style'}
               className={clsx(
                 'relative rounded border border-border bg-canvas p-2 transition-opacity duration-150 ease-pro',
                 draggingStyleId === style.id && 'opacity-50',
@@ -3632,11 +3634,11 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     <div className="truncate text-[10px] text-muted">{layerStyleMetaText(style)}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-1">
                   <Tooltip content={moveStyleUpLabel} side="left">
                     <button
                       aria-label={moveStyleUpLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       disabled={!moveStyleUp}
                       onClick={() => {
                         if (moveStyleUp) {
@@ -3651,7 +3653,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   <Tooltip content={moveStyleDownLabel} side="left">
                     <button
                       aria-label={moveStyleDownLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       disabled={!moveStyleDown}
                       onClick={() => {
                         if (moveStyleDown) {
@@ -3666,7 +3668,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   <Tooltip content={resetStyleLabel} side="left">
                     <button
                       aria-label={resetStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       disabled={styleAtDefault}
                       onClick={() => resetLayerStyleParams(layer.id, style.id)}
                       type="button"
@@ -3677,7 +3679,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   <Tooltip content={toggleStyleLabel} side="left">
                     <button
                       aria-label={toggleStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       onClick={() => toggleLayerStyle(style.id)}
                       type="button"
                     >
@@ -3687,7 +3689,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   <Tooltip content={duplicateStyleLabel} side="left">
                     <button
                       aria-label={duplicateStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       onClick={() => duplicateLayerStyle(style.id)}
                       type="button"
                     >
@@ -3697,7 +3699,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   <Tooltip content={deleteStyleLabel} side="left">
                     <button
                       aria-label={deleteStyleLabel}
-                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                       onClick={() => deleteLayerStyle(style.id)}
                       type="button"
                     >
@@ -3716,7 +3718,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
                         <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-                          <input className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
+                          <input aria-label={styleLabel + ' ' + spec.label} className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
                           <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
                         </label>
                       </div>
@@ -3727,7 +3729,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     return (
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
-                        <Select label={spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
+                        <Select label={styleLabel + ' ' + spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
                       </div>
                     );
                   }
@@ -3736,6 +3738,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   const numericDefault = typeof styleDefaults[spec.name] === 'number' ? (styleDefaults[spec.name] as number) : undefined;
                   return (
                     <LayerStyleSliderControl
+                      accessibleLabel={styleLabel + ' ' + spec.label}
                       defaultValue={numericDefault}
                       key={spec.name}
                       onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
@@ -3746,7 +3749,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   );
                 })}
               </div>
-            </div>
+            </section>
           );
         })
       )}

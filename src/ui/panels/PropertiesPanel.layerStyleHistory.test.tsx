@@ -127,6 +127,15 @@ afterEach(() => {
 });
 
 describe('Inspector layer-style slider history', () => {
+  it('names each style parameter with its style identity', () => {
+    renderInspectorWithDropShadow();
+
+    expect(screen.getByRole('region', { name: 'Drop Shadow layer style' })).toBeTruthy();
+    expect(screen.getByLabelText('Drop Shadow Color')).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Drop Shadow Distance' })).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'Drop Shadow Distance' })).toBeTruthy();
+  });
+
   it('collapses one Distance drag into a single undoable entry', () => {
     renderInspectorWithDropShadow();
     expect(distance()).toBe(8);

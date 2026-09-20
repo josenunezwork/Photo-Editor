@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Layers, Search, Spline, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Search, Spline, Trash2 } from 'lucide-react';
 
 import {
   rasterizeVectorLayerDisabledReason,
@@ -18,7 +18,13 @@ import {
   vectorStrokeDashLength,
   vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
-import { anchorAt, convertVectorAnchor, deleteVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vectorPathEdit';
+import {
+  anchorAt,
+  convertVectorAnchor,
+  deleteVectorAnchor,
+  moveVectorAnchor,
+  vectorSelectionSummary,
+} from '@/lib/vector/vectorPathEdit';
 import type { Layer } from '@/model/Layer';
 import {
   cloneVectorContent,
@@ -49,6 +55,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
   const updateVectorContent = useEditorStore((state) => state.updateVectorContent);
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
+  const setVectorSelection = useEditorStore((state) => state.setVectorSelection);
   const content = layer.vector;
 
   if (!content) {
@@ -65,8 +72,13 @@ export function VectorSection({ layer }: { layer: Layer }) {
   // The ref is positional, so it is only trusted while it still resolves.
   const selectedAnchor = vectorSelection ? anchorAt(content, vectorSelection) : null;
   const selection = selectedAnchor ? vectorSelection : null;
+  const anchorRefs = content.shapes.flatMap((candidate, shapeIndex) => (
+    candidate.path.subpaths.flatMap((subpath, subpathIndex) => (
+      subpath.anchors.map((_, anchorIndex) => ({ shapeIndex, subpathIndex, anchorIndex }))
+    ))
+  ));
   const selectionDisabledReason = editDisabledReason
-    ?? (selection === null ? 'Select an anchor on the canvas with Direct Selection (A) first' : null);
+    ?? (selection === null ? 'Select an anchor in the navigator first' : null);
   // Delete previews its own refusal so the reason is visible BEFORE the click:
   // the pure op returns null rather than leaving a subpath below its minimum.
   const deletePreview = selection ? deleteVectorAnchor(content, selection) : null;
@@ -94,6 +106,38 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
     patch(target);
     updateVectorContent(layer.id, next, label);
+  };
+
+  const nudgeSelectedAnchor = (dx: number, dy: number) => {
+    if (!selection || !selectedAnchor || editDisabled) {
+      return;
+    }
+
+    const next = moveVectorAnchor(content, selection, {
+      x: selectedAnchor.x + dx,
+      y: selectedAnchor.y + dy,
+    });
+
+    if (next !== content) {
+      updateVectorContent(layer.id, next, 'Nudge anchor');
+    }
+  };
+
+  const selectedAnchorPosition = selection
+    ? anchorRefs.findIndex((ref) => (
+      ref.shapeIndex === selection.shapeIndex
+      && ref.subpathIndex === selection.subpathIndex
+      && ref.anchorIndex === selection.anchorIndex
+    ))
+    : -1;
+  const selectAdjacentAnchor = (direction: -1 | 1) => {
+    const fallback = direction === -1 ? anchorRefs.length - 1 : 0;
+    const nextIndex = selectedAnchorPosition === -1 ? fallback : selectedAnchorPosition + direction;
+    const next = anchorRefs[nextIndex];
+
+    if (next) {
+      setVectorSelection(next);
+    }
   };
 
   return (
@@ -348,6 +392,73 @@ export function VectorSection({ layer }: { layer: Layer }) {
       <div className="flex items-center justify-between pt-1">
         <span className="text-[11px] text-muted">Anchor</span>
         <span className="numeric text-[10px] text-muted">{vectorSelectionSummary(content, selection)}</span>
+      </div>
+
+      <div aria-label="Anchor navigator" className="space-y-1" role="group">
+        <p className="text-[11px] text-muted">Choose an anchor, then use the arrow controls to nudge it.</p>
+        <div className="grid grid-cols-2 gap-1">
+          <TextActionButton
+            disabled={anchorRefs.length === 0 || selectedAnchorPosition === 0}
+            icon={<ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Previous anchor"
+            onClick={() => selectAdjacentAnchor(-1)}
+            tooltip="Select the previous anchor"
+          />
+          <TextActionButton
+            disabled={anchorRefs.length === 0 || selectedAnchorPosition === anchorRefs.length - 1}
+            icon={<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />}
+            label="Next anchor"
+            onClick={() => selectAdjacentAnchor(1)}
+            tooltip="Select the next anchor"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-1" role="list">
+          {anchorRefs.map((ref, index) => {
+            const anchor = anchorAt(content, ref);
+            const selected = selection !== null
+              && selection.shapeIndex === ref.shapeIndex
+              && selection.subpathIndex === ref.subpathIndex
+              && selection.anchorIndex === ref.anchorIndex;
+            const label = 'Select anchor ' + (index + 1).toString() + ' of ' + anchorRefs.length.toString();
+
+            return (
+              <div key={`${ref.shapeIndex}-${ref.subpathIndex}-${ref.anchorIndex}`} role="listitem">
+                <button
+                  aria-current={selected ? 'true' : undefined}
+                  aria-label={label}
+                  className={clsx(
+                    'focus-ring flex h-7 w-full items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
+                    selected ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+                  )}
+                  onClick={() => setVectorSelection(ref)}
+                  type="button"
+                >
+                  <span>Anchor {(index + 1).toString()}</span>
+                  <span className="numeric text-[10px] text-muted">
+                    {anchor ? `${Math.round(anchor.x).toString()}, ${Math.round(anchor.y).toString()}` : ''}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {([
+            ['Nudge selected anchor left', ArrowLeft, -1, 0],
+            ['Nudge selected anchor up', ArrowUp, 0, -1],
+            ['Nudge selected anchor down', ArrowDown, 0, 1],
+            ['Nudge selected anchor right', ArrowRight, 1, 0],
+          ] as const).map(([label, Icon, dx, dy]) => (
+            <TextActionButton
+              disabled={selectionDisabledReason !== null}
+              icon={<Icon aria-hidden="true" className="h-3.5 w-3.5" />}
+              key={label}
+              label={label}
+              onClick={() => nudgeSelectedAnchor(dx, dy)}
+              tooltip={selectionDisabledReason ?? label}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-1">
