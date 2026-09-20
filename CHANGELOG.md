@@ -14,6 +14,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Everyday editor interaction — UX12 (2026-09-19)
+
+- Hub search supports Enter and Space on Clear and restores the mobile search button after Escape closes the field.
+- Quick Mask identifies the mask target or paused tool before ordinary tool options. Empty selections keep Deselect and Invert available; selection and crop controls no longer pass presses or scrolling into canvas tools.
+- Inspector Add pickers keep their results in a local scroll area, announce the active keyboard choice, and explain when LUT import needs another layer type.
+- Cull shows saving progress, advances after durable keyboard ratings or flags, and preserves focus and an exact retry when saving fails.
+- Review opens the exact Jobs result once, with recovery for missing or temporarily unavailable jobs and focus protection while typing.
+- Agent Run's header and Settings describe the same active provider. Direct API-key sources name their recipient; only the local planner claims on-device processing.
+
 ### Agent request follow-through — UX11 (2026-09-19)
 
 - Missing-document and untracked-document Instant blockers link to the existing Start and Projects screens while preserving the request and Pace.

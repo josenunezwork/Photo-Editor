@@ -1175,3 +1175,16 @@ pending semantic acceptance on redraw, cancellation, replacement and unmount.
 
 **Verification in progress.** Focused regression tests pass; the combined Node 24.20.0
 landing gate follows on frozen source. No push is requested.
+
+
+## UX12 — Parallel app experience improvements (2026-09-19)
+
+The owner requested independent app lanes with bounded subagents. Six UX leads examined
+Library, editor navigation, panels, canvas interaction, document I/O and agent workflows;
+eight exclusive implementation packets converge in the [specification](.codex/ux12-parallel-app-experience.md).
+The accepted changes cover Hub keyboard search, Quick Mask state, Inspector Add pickers,
+canvas HUD recovery and input isolation, durable Cull saving, exact Jobs navigation, provider
+locality disclosure, and truthful Open/Import outcomes.
+
+**Verification in progress.** Lane reviews and focused regressions precede serial browser
+checks and the unchanged combined UX11/UX12 Node 24.20.0 gate. No push is requested.

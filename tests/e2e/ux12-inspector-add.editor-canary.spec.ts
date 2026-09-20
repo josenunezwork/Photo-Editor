@@ -32,18 +32,11 @@ async function seedInspectorDocument(page: Page): Promise<void> {
 async function assertAddPickerGeometry(
   page: Page,
   viewport: { height: number; width: number },
-  documentCssZoom: number,
 ): Promise<void> {
   await page.setViewportSize(viewport);
   await openFreshEditor(page);
   await seedInspectorDocument(page);
-  if (documentCssZoom !== 1) {
-    // Playwright cannot change browser page zoom. This explicitly tests only
-    // in-page CSS zoom geometry and Radix's available-height cap.
-    await page.evaluate((zoom) => {
-      document.documentElement.style.zoom = zoom.toString();
-    }, documentCssZoom);
-  }
+
 
   const effects = page.locator('[data-inspector-primary="effects"]');
   await expect(effects).toBeVisible();
@@ -85,14 +78,16 @@ async function assertAddPickerGeometry(
   expect(localReachability.popup.bottom).toBeLessThanOrEqual(localReachability.viewport.height);
   expect(localReachability.popup.right).toBeLessThanOrEqual(localReachability.viewport.width);
   expect(localReachability.scrollTop).toBeGreaterThan(0);
-  expect(localReachability.active.top).toBeGreaterThanOrEqual(localReachability.results.top);
-  expect(localReachability.active.bottom).toBeLessThanOrEqual(localReachability.results.bottom);
+  // Native scrolling rounds offsets while line-height retains fractional CSS pixels.
+  expect(localReachability.active.top).toBeGreaterThanOrEqual(localReachability.results.top - 1);
+  expect(localReachability.active.bottom).toBeLessThanOrEqual(localReachability.results.bottom + 1);
   expect(localReachability.search.top).toBeGreaterThanOrEqual(localReachability.popup.top);
   expect(localReachability.search.bottom).toBeLessThanOrEqual(localReachability.popup.bottom);
   expect(localReachability.importControl.top).toBeGreaterThanOrEqual(localReachability.popup.top);
   expect(localReachability.importControl.bottom).toBeLessThanOrEqual(localReachability.popup.bottom);
 
   await search.fill('Vibrance');
+  await search.press('ArrowDown');
   await expect(page.locator('#' + ADJUSTMENT_PICKER_ACTIVE_OPTION_ID)).toHaveText(/^Vibrance, 2 of 2\./u);
   await search.press('Enter');
   await expect(page.getByRole('textbox', { name: 'Search filters and adjustments', exact: true })).toBeHidden();
@@ -104,13 +99,13 @@ async function assertAddPickerGeometry(
 
 test('Inspector Add picker contains its long list in a 360×420 narrow viewport', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await assertAddPickerGeometry(page, { height: 420, width: 360 }, 1);
+  await assertAddPickerGeometry(page, { height: 420, width: 360 });
   browserErrors.assertClean();
 });
 
-test('Inspector Add picker contains its long list with 200% document CSS zoom', async ({ page }) => {
+test('Inspector Add picker contains its long list in a reduced 720×420 layout viewport', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await assertAddPickerGeometry(page, { height: 840, width: 720 }, 2);
+  await assertAddPickerGeometry(page, { height: 420, width: 720 });
   browserErrors.assertClean();
 });
 
@@ -150,7 +145,8 @@ test('Inspector LUT import blocks groups before the file picker and accepts an a
   await blockedImport.focus();
   await expect(blockedImport).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveText(LUT_IMPORT_UNAVAILABLE_TOOLTIP);
-  await blockedImport.click();
+  await blockedImport.press('Enter');
+  await blockedImport.press('Space');
   await expect(page.locator('html')).toHaveAttribute('data-lut-picker-opened', 'false');
   browserErrors.assertClean();
 });

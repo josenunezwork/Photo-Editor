@@ -290,6 +290,7 @@ function AddPopover({
       <Popover.Portal>
         <Popover.Content
           align="end"
+          collisionPadding={8}
           className={clsx(
             contentClassName,
             'flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] flex-col overflow-hidden',

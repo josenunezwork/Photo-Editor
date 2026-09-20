@@ -331,6 +331,8 @@ export function automationJobsMayTakeExactTargetFocus(
 ): boolean {
   if (!root || !(activeElement instanceof HTMLElement)) return true;
   if (activeElement === root || activeElement === document.body) return true;
+  const focusLayer = activeElement.closest('[role="dialog"], [role="alertdialog"], [data-gimpshop-focus-layer="true"]');
+  if (focusLayer && focusLayer !== root) return false;
   return !root.contains(activeElement);
 }
 

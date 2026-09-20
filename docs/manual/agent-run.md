@@ -301,11 +301,13 @@ Above the regions sit three things that belong to the whole surface:
   cannot select a region, a file destination, or a source tab, or run an unavailable capability.
 - **Agent Operation Policy** — opens the policy editor. Its summary line reads "*N* of *M*
   tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
-- A status pill: **Hosted Gemini Ready** when the hosted source is eligible,
-  **Gemini Ready** / **Checking…** / **Gemini Offline** where a companion is configured, and
-  **On-device** otherwise. Direct BYO-key sources currently also show this fallback, so
-  it can be misleading. Check the **Run source** and recipient-labelled consent card; see
-  [the current copy limitation](#google-gemini-transfer-details).
+- A source status pill and **Run Settings & Privacy** describe the same active source,
+  including the source locked into an exact preview. **On-device** identifies only the
+  local planner. Direct-key sources name **OpenAI (your API key)** or **Gemini (your API key)**;
+  selecting either source does not claim its key is armed or its connection is ready.
+  Hosted and companion Gemini show readiness for that exact route, or an unavailable
+  state when it cannot be used. The recipient-labelled consent card describes the
+  exact data proposed for sharing.
 
 ### Pace, Mark, and Steps
 
@@ -861,11 +863,11 @@ plain statement:
 > Local planner is deterministic and on-device. It makes no network request, needs no account, and
 > every proposed edit still goes through the same review and native Undo.
 
-**Current copy limitation:** the local-planner paragraph above and the **On-device** pill
-can also appear when **OpenAI (your API key)** or **Gemini (your API key)** is selected.
-Those labels do not make a provider run local-only. Check **Run source**, the **Provider keys**
-arming control, and recipient-labelled preview consent for the actual destination and the
-exact data proposed for sharing.
+For **OpenAI (your API key)** and **Gemini (your API key)**, the header names the provider
+and Settings describes direct transfer from this browser to that recipient. The local-planner
+paragraph does not appear for these sources. **Provider keys** still controls arming, and the
+recipient-labelled preview consent describes the exact data proposed for sharing. If an exact
+preview locks a source, the header and Settings continue to describe that locked source.
 
 ---
 

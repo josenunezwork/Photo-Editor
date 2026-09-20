@@ -106,4 +106,46 @@ Independent Sol review found no blocking event or focus issue. Node 24
 The Hub section focus markers support the Jobs return path after its originating
 session notice is consumed.
 
-Parallel implementation and combined verification remain in progress.
+The six cleared UI packets and root keyboard work are integrated. Independent
+Sol reviews cover their final source; root's additional cross-lane review found
+and fixed late exact-job focus behind a portaled confirmation dialog and the
+first companion probe incorrectly showing Offline. The mounted Jobs regression
+fails without the portal guard; 46 focused Jobs tests pass with it. Provider
+initial-probe and locked-route regressions cover their distinct display states.
+
+Serialized Chromium evidence:
+
+- Library/Cull: all eight existing journeys pass, including durable keyboard
+  advance, real pointer controls and persisted metadata.
+- Canvas HUD: four cases pass, including a document-scale pixel digest and
+  unchanged history after the Bucket tool's selection-HUD Fit press, empty
+  selection recovery, and phone crop/view-bar wheel isolation.
+- Quick Mask: its 375 px case passes with the complete status pill visible at
+  the initial horizontal scroll position.
+- Inspector: three cases pass in 11.9 seconds, covering 360 × 420 and 720 × 420
+  layouts, last-result reachability, local scrolling, active-choice announcement,
+  keyboard application and ineligible LUT refusal. Popup bounds remain strict;
+  active-row bounds allow one CSS pixel for native scroll rounding (the observed
+  mismatch was 0.25 px). Root adds an 8 px popup collision inset.
+- Jobs: all four CP15/exact-target cases pass in 12.9 seconds. Valid terminal
+  records exercise a non-first History row, actual focus/reveal, notice
+  consumption, unchanged job outcomes and return to the surviving Review rail.
+
+Browser runs exposed fixture defects before they reached their intended checks:
+the phone Inspector needed its drawer and internal tab, the hidden LUT input
+must exist before registering an observer, and a disabled control is tested by
+keyboard activation rather than a Playwright click that waits for enabled state.
+The initial Jobs fixture was rejected by the real decoder; replacement terminal
+records are decoder-validated and cannot be claimed by the runner. These setup
+corrections do not establish product defects.
+
+The artificial document-CSS-zoom experiment placed Radix's popup outside the
+viewport; it is not native browser page zoom. The accepted browser evidence
+uses reduced layout viewports directly and makes no native 200% zoom claim.
+A root desktop visual review confirms the Inspector's contained list, fixed
+search and preserved sample canvas. Native zoom, VoiceOver and physical touch
+remain unqualified.
+
+Node 24 integration `verify:quick` passes (22 files, 217 tests); the corrected
+provider manual passes `docs:check`. Open/Import is still under final review,
+and the frozen combined full gate remains pending.
