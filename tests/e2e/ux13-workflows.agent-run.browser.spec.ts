@@ -4,6 +4,9 @@ import {
   STEPS_INTAKE_FIXTURE_V1,
   STEPS_INTAKE_FIXTURE_V3,
 } from '@/ui/automation/agentRun/autopilot/steps/stepsIntakeFixtures';
+import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { STEPS_PAUSE_COPY } from '@/ui/automation/agentRun/autopilot/steps/stepsPauseCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 import {
   installReadyCompanion,
@@ -11,9 +14,8 @@ import {
   openSteps,
   primaryAgentAction,
 } from './agent-run-support';
-import { collectBrowserErrors, selectAgentIntakePace } from './helpers';
+import { collectBrowserErrors, openFreshEditor, openLayeredSample, selectAgentIntakePace } from './helpers';
 import { openPublicAsk } from './cp-acceptance-fixtures';
-import { openFreshEditor } from './helpers';
 
 async function admitProcedure(
   workspace: Locator,
@@ -54,20 +56,19 @@ test('UX13 Steps keeps legacy V1 reviewable but only V3 re-enables the checked-l
 
   await openSteps(workspace);
   let procedure = await admitProcedure(workspace, STEPS_INTAKE_FIXTURE_V1);
-  await expect(procedure).toHaveAttribute(
-    'data-agent-procedure-version',
-    'agent-procedure-v1',
-  );
-  await expect(procedure).toContainText('Step status');
-  await expect(primaryAgentAction(workspace)).toBeDisabled();
-  await expect(workspace).toContainText(
-    'This Steps list uses Procedure V1 or V2. It remains available for reviewed local execution; load a Procedure V3 step list before pressing Make It.',
-  );
+  await expect(procedure).toHaveAttribute('data-agent-procedure-status', 'ready');
+  await expect(procedure.getByRole('checkbox')).toBeVisible();
+  await expect(procedure.getByRole('button', { name: 'Prepare Local Preview' })).toBeDisabled();
+  await expect(procedure.getByRole('button', { name: 'Run Until Next Review' })).toBeDisabled();
   expect(requestCount()).toBe(0);
 
-  await procedure
-    .getByRole('button', { name: 'Clear / Replace Procedure' })
+  await workspace
+    .getByRole('button', { name: STEPS_PAUSE_COPY.backToRequest })
     .click();
+  await expect(primaryAgentAction(workspace)).toBeDisabled();
+  await expect(workspace).toContainText(AUTOPILOT_COPY.legacyStepsRequireV3);
+
+  await openSteps(workspace);
   procedure = await admitProcedure(workspace, STEPS_INTAKE_FIXTURE_V3);
   await expect(procedure).toHaveAttribute(
     'data-agent-procedure-version',
@@ -77,6 +78,9 @@ test('UX13 Steps keeps legacy V1 reviewable but only V3 re-enables the checked-l
     'data-agent-intake-steps',
     'true',
   );
+  await workspace
+    .getByRole('button', { name: STEPS_PAUSE_COPY.backToRequest })
+    .click();
   await expect(primaryAgentAction(workspace)).toBeEnabled();
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
@@ -87,9 +91,10 @@ test('UX13 Ask keeps a first request in its stable composer while optional pacin
 }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
+  await openLayeredSample(page);
   const ask = await openPublicAsk(page);
   const composer = ask.locator('[data-ask-composer="true"]');
-  const pacing = ask.getByText('Choose How Ask Helps', { exact: true });
+  const pacing = ask.getByText(ASK_COPY.pacingDetails, { exact: true });
 
   await expect(composer).toBeFocused();
   await expect(pacing).toBeVisible();
