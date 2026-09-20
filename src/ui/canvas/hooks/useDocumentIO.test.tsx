@@ -6,7 +6,8 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
-import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { createRasterLayer } from '@/model/Layer';
+import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
@@ -15,7 +16,7 @@ import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from 
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
+import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -30,10 +31,12 @@ vi.mock('@/lib/export/encode', async (importOriginal) => ({
 vi.mock('@/lib/image/open', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/image/open')>(),
   decodeToDocument: vi.fn(),
+  decodeToLayer: vi.fn(),
+  probePlacedImageSourceSize: vi.fn(),
 }));
 
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
-import { decodeToDocument } from '@/lib/image/open';
+import { decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from '@/lib/image/open';
 
 function sessionTab(id: string, session: EditorDocumentSession): DocumentTabSession {
   return {
@@ -120,7 +123,9 @@ describe('useDocumentIO', () => {
 
     await result.current.handleCanvasDrop([image, text], []);
 
+    expect(openImage).toHaveBeenCalledTimes(1);
     expect(openImage).toHaveBeenCalledWith(image, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(unsupportedDropMessage(1), 'info');
   });
 
@@ -137,6 +142,7 @@ describe('useDocumentIO', () => {
     expect(outcome).toEqual({ opened: false });
     expect(Object.isFrozen(outcome)).toBe(true);
     expect(Object.getPrototypeOf(outcome)).toBeNull();
+    expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
   });
 
@@ -390,13 +396,16 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.getState().setDocument(opened, { dirty: false });
     const openedSession = useEditorStore.getState().captureDocumentSession();
     useEditorStore.getState().restoreDocumentSession(sourceSession);
-    const fillerBytes = MAX_DOCUMENT_TABS_SESSION_BYTES
+    const firstFillerBytes = MAX_DOCUMENT_TAB_SESSION_BYTES - estimateDocumentSessionBytes(sourceSession);
+    const secondFillerBytes = MAX_DOCUMENT_TABS_SESSION_BYTES
       - estimateDocumentSessionBytes(sourceSession)
       - estimateDocumentSessionBytes(openedSession)
+      - firstFillerBytes
       + 1;
     useDocumentTabsStore.getState().publish([
       sessionTab('source', sourceSession),
-      { ...sessionTab('filler', sourceSession), id: 'filler', title: 'Filler', memoryBytes: fillerBytes },
+      { ...sessionTab('filler-a', sourceSession), id: 'filler-a', title: 'Filler A', memoryBytes: firstFillerBytes },
+      { ...sessionTab('filler-b', sourceSession), id: 'filler-b', title: 'Filler B', memoryBytes: secondFillerBytes },
     ], 'source');
     const showToast = vi.fn();
     const recent = vi.fn();
@@ -408,7 +417,7 @@ describe('useDocumentLifecycle close ordering', () => {
     }, { afterPublished: () => { recent(); success(); } })).resolves.toBe(false);
 
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
-    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler']);
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
     expect(recent).not.toHaveBeenCalled();
@@ -427,7 +436,11 @@ describe('useDocumentLifecycle close ordering', () => {
       caps: { maxTextureSize: 4096 },
       resources: { disposeAll: vi.fn() },
     } as never;
-    const capture = vi.fn();
+    const capture = vi.fn(() => {
+      const activeTab = useDocumentTabsStore.getState().tabs.find((tab) => tab.id === useDocumentTabsStore.getState().activeTabId);
+      expect(activeTab?.kind).toBe('document');
+      expect(activeTab?.session?.document).toBe(opened);
+    });
     ports.captureRecentAssetRef.current = capture;
     const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
     const token = Object.freeze({});
@@ -454,16 +467,25 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.getState().setDocument(opened, { dirty: false });
     const openedSession = useEditorStore.getState().captureDocumentSession();
     useEditorStore.getState().restoreDocumentSession(sourceSession);
+    const firstFillerBytes = MAX_DOCUMENT_TAB_SESSION_BYTES - estimateDocumentSessionBytes(sourceSession);
+    const secondFillerBytes = MAX_DOCUMENT_TABS_SESSION_BYTES
+      - estimateDocumentSessionBytes(sourceSession)
+      - estimateDocumentSessionBytes(openedSession)
+      - firstFillerBytes
+      + 1;
     useDocumentTabsStore.getState().publish([
       sessionTab('source', sourceSession),
       {
-        ...sessionTab('filler', sourceSession),
-        id: 'filler',
-        title: 'Filler',
-        memoryBytes: MAX_DOCUMENT_TABS_SESSION_BYTES
-          - estimateDocumentSessionBytes(sourceSession)
-          - estimateDocumentSessionBytes(openedSession)
-          + 1,
+        ...sessionTab('filler-a', sourceSession),
+        id: 'filler-a',
+        title: 'Filler A',
+        memoryBytes: firstFillerBytes,
+      },
+      {
+        ...sessionTab('filler-b', sourceSession),
+        id: 'filler-b',
+        title: 'Filler B',
+        memoryBytes: secondFillerBytes,
       },
     ], 'source');
     vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: 'Color profile preserved.' } as never);
@@ -486,12 +508,71 @@ describe('useDocumentLifecycle close ordering', () => {
     )).resolves.toBe(false);
 
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
-    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler']);
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
     rememberRecentFile.mockRestore();
+  });
+
+  it('keeps a committed Place command when a Recents observer throws', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const layer = createRasterLayer({ name: 'Placed', width: 4, height: 4 });
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 4096 },
+      resources: {},
+      disposeLayerResource: vi.fn(),
+    } as never;
+    const file = new File(['placed'], 'placed.png', { type: 'image/png' });
+    vi.mocked(probePlacedImageSourceSize).mockResolvedValueOnce({
+      file,
+      width: 4,
+      height: 4,
+      source: { width: 4, height: 4 },
+    } as never);
+    vi.mocked(decodeToLayer).mockResolvedValueOnce({ layer, warning: null } as never);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.recentFiles !== previous.recentFiles) throw new Error('Recents observer failed');
+    });
+
+    try {
+      await expect(result.current.openImageInDocumentTab(file, 'place')).resolves.toBe(true);
+    } finally {
+      unsubscribe();
+    }
+
+    const placed = useEditorStore.getState().document!;
+    expect(placed.id).toBe(source.id);
+    expect(placed.revision).toBeGreaterThan(source.revision);
+    expect(placed.layers.some((candidate) => candidate.id === layer.id)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Place image');
+    expect(ports.captureRecentAssetRef.current).toHaveBeenCalledWith('placed.png', 'image', undefined);
+    expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
+  });
+
+  it('reports one Place refusal when no compositor can publish a mutation', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.openImageInDocumentTab(
+      new File(['placed'], 'placed.png', { type: 'image/png' }),
+      'place',
+    )).resolves.toBe(false);
+
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(ports.captureRecentAssetRef.current).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(PLACE_IMAGE_UNAVAILABLE_MESSAGE, 'error');
   });
 
   it('retires an old writable backing handle before replacing its tab document', () => {

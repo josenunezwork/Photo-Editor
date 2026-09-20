@@ -13,6 +13,8 @@ export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,app
 
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.';
 
+export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed.';
+
 export function unsupportedDropMessage(count: number): string {
   return `${countNoun(count, 'unsupported file')} ${count === 1 ? 'was' : 'were'} not opened.`;
 }

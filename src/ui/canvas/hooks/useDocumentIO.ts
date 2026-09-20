@@ -90,6 +90,7 @@ import {
   transientRecoveryCheckpointDisposition,
   transientSourceRestorationHolds,
 } from '@/ui/canvas/transientDocumentLifecycle';
+import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
 
@@ -547,8 +548,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           y: Math.round((currentDocument.height - layer.size.h) * 0.5),
         },
       });
+      const deferredPublication: OpenPublicationEffect[] = [];
+      if (options.recordRecent !== false) {
+        deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
+        deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
+      }
+      if (warning) deferredPublication.push(() => { showToast(warning, 'info'); });
+      let commitWitness: ReturnType<typeof commitDocumentChange>;
       try {
-        commitDocumentChange(
+        commitWitness = commitDocumentChange(
           'Place image',
           currentDocument,
           replaceLayers(currentDocument, layers, layer.id),
@@ -558,13 +566,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         compositor.disposeLayerResource(layer.id);
         throw error;
       }
-      deferOpenPublication(options, () => {
-        if (options.recordRecent !== false) {
-          rememberRecentFile(file.name, 'image');
-          captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
-        }
-        if (warning) showToast(warning, 'info');
-      });
+      const publishedDocument = useEditorStore.getState().document;
+      if (
+        commitWitness
+        && commitWitness.documentId === documentWitness.id
+        && commitWitness.revision > documentWitness.revision
+        && publishedDocument?.id === commitWitness.documentId
+        && publishedDocument.revision === commitWitness.revision
+      ) flushOpenPublicationEffects(deferredPublication);
     },
     [captureRecentAssetRef, commitDocumentChange, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, rememberRecentFile, setLoadedDocument, showToast, sourceDocumentEditIsActive, tabTransitionRef],
   );
@@ -1327,14 +1336,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const after = useEditorStore.getState().document;
         return Boolean(after && before && after !== before && after.id === before.id && after.revision > before.revision);
       };
+      const reportPlaceResult = async (): Promise<boolean> => {
+        const opened = await placeImage();
+        if (!opened) showToast(PLACE_IMAGE_UNAVAILABLE_MESSAGE, 'error');
+        return opened;
+      };
       if (options.executionGateAlreadyOwned) {
-        return placeImage();
+        return reportPlaceResult();
       }
       const capability = automationExecutionGate.getCapability();
       if (!capability.available && capability.reason !== 'web-locks-rejected') {
-        return placeImage();
+        return reportPlaceResult();
       }
-      return automationExecutionGate.runExclusive(placeImage);
+      return automationExecutionGate.runExclusive(reportPlaceResult);
     }
 
     const publicationEffects: OpenPublicationEffect[] = [];
@@ -1357,7 +1371,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     );
     return opened;
 
-  }, [openImage, runAsNewDocumentTab]);
+  }, [openImage, runAsNewDocumentTab, showToast]);
 
   /**
    * CR9 § 3A — the transient lease, made independent of what opened the tab.
