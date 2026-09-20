@@ -72,6 +72,7 @@ export const AUTOPILOT_COPY = Object.freeze({
   localOutputNeedsDocument: 'Open or create a document to run supported local edits with a Library restore point.',
   reviewedOutputNeedsDocument: 'Open or create a document to review edits on it.',
   providerUnavailable: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
+  legacyStepsRequireV3: 'This Steps list uses Procedure V1 or V2. It remains available for reviewed local execution; load a Procedure V3 step list before pressing Make It.',
   capabilityExamples: 'It can work with supported adjustments, looks, layers, selections, transforms, text, and canvas geometry.',
   providerLimits: `Up to ${countNoun(AGENT_AUTOPILOT_MAX_TURNS_V1, 'planning step')}, ${countNoun(AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_V1, 'provider request')}, ${AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1} edit attempts, ${AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1} visual checks, and ${AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1 / 60_000} minutes, whichever comes first.`,
   outputFromDocument: (name: string) => `A new editable copy of “${name}” will be created. Your original stays protected.`,
@@ -153,6 +154,8 @@ export const AGENT_INTAKE_MARK_DONE_COPY = 'Region marked — change it';
 export const AGENT_INTAKE_STEPS_COPY = 'Steps';
 
 export interface AgentIntakeBlockerStateV1 {
+  /** A legacy Steps admission cannot settle a checked-local Make It task. */
+  readonly checkedLocalAdmissionBlocker: boolean;
   /** A previous task is still settling or still preparing its output. */
   readonly finishingPrevious: boolean;
   /** Local automation (the execution seam) has published its actions. */
@@ -188,6 +191,7 @@ export function agentIntakeBlockerV1(
   if (state.finishingPrevious) return AUTOPILOT_COPY.finishingPrevious;
   if (!state.executionReady) return AUTOPILOT_COPY.executionUnavailable;
   if (!state.operationPolicyReady) return AUTOPILOT_COPY.policyUnavailable;
+  if (state.checkedLocalAdmissionBlocker) return AUTOPILOT_COPY.legacyStepsRequireV3;
   if (state.entry === 'reviewed-run') return null;
   if (state.entry === 'instant-run') return state.restorePointBlocker;
   if (!state.outputServiceReady) return AUTOPILOT_COPY.outputUnavailable;

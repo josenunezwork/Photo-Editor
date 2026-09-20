@@ -109,6 +109,30 @@ describe('AutopilotPanel', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  it('hands focus to the terminal status once when Stop removes its control', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(panel({
+      run: { kind: 'working', operation: 'verify-output', stage: 'checking-output' },
+    }));
+    const stop = screen.getByRole('button', { name: AUTOPILOT_COPY.stop });
+    stop.focus();
+    await user.click(stop);
+    rerender(panel({
+      run: { kind: 'terminal', outcome: 'stopped', outputAvailable: false },
+    }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
+
+    // A later terminal render is not another Stop-originated handoff.
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    rerender(panel({
+      run: { kind: 'terminal', outcome: 'failed', outputAvailable: false },
+    }));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
   it('reports a rejected admission beside the disclosure without starting anything', () => {
     render(panel({ admissionFailed: true }));
     expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.admissionFailed);
@@ -193,6 +217,7 @@ describe('AutopilotPanel', () => {
     */
     const ready = {
       entry: 'autopilot-task' as const,
+      checkedLocalAdmissionBlocker: false,
       executionReady: true,
       finishingPrevious: false,
       operationPolicyReady: true,
@@ -205,6 +230,7 @@ describe('AutopilotPanel', () => {
     expect(agentIntakeBlockerV1({ ...ready, operationPolicyReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.policyUnavailable);
     expect(agentIntakeBlockerV1({ ...ready, outputServiceReady: false, providerConfigured: false })).toBe(AUTOPILOT_COPY.outputUnavailable);
     expect(agentIntakeBlockerV1({ ...ready, providerConfigured: false })).toBe(AUTOPILOT_COPY.providerUnavailable);
+    expect(agentIntakeBlockerV1({ ...ready, checkedLocalAdmissionBlocker: true })).toBe(AUTOPILOT_COPY.legacyStepsRequireV3);
     expect(agentIntakeBlockerV1(ready)).toBeNull();
     // The words name the gesture, not a place.
     expect(AUTOPILOT_COPY.providerUnavailable).not.toContain('Autopilot');
@@ -220,6 +246,7 @@ describe('AutopilotPanel', () => {
   it('follows the entry: nothing for the reviewed seat, the restore point for Instant', () => {
     const blocked = {
       entry: 'reviewed-run' as const,
+      checkedLocalAdmissionBlocker: false,
       executionReady: true,
       finishingPrevious: false,
       operationPolicyReady: true,

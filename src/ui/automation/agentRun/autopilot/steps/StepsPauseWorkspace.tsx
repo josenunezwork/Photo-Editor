@@ -4,6 +4,7 @@ import type { AgentProcedureTerminalOutcomeProofV3 } from '@/lib/automation/proc
 import { STEPS_PAUSE_COPY } from './stepsPauseCopy';
 import {
   ReviewedProcedureWorkspace,
+  type ReviewedProcedureAdmissionV1,
   type ReviewedProcedureExecutionLease,
 } from './ReviewedProcedureWorkspace';
 
@@ -32,8 +33,8 @@ export interface StepsPauseWorkspaceProps {
   /** Synchronous cross-workspace exclusion; never defer this authority to React state. */
   readonly acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;
   readonly executionAvailable: boolean;
-  /** Observation only; the host declares the run's `proofRule` from it. */
-  readonly onAdmissionChange?: (admitted: boolean) => void;
+  /** Observation only; the host declares a checked-local task only from V3. */
+  readonly onAdmissionChange?: (admission: ReviewedProcedureAdmissionV1 | null) => void;
   /** Present only while a run is paused on its steps. */
   readonly onPauseCancelled?: () => void;
   /** Present only before a run; returns to the checked request without changing admission. */
@@ -104,6 +105,7 @@ export function StepsPauseWorkspace({
       </p>
       <ReviewedProcedureWorkspace
         acquireExecutionLease={acquireExecutionLease}
+        checkedLocalTaskActive={paused}
         executionAvailable={executionAvailable}
         onAdmissionChange={onAdmissionChange}
         onTerminalOutcomeProof={paused ? onTerminalOutcomeProof : undefined}

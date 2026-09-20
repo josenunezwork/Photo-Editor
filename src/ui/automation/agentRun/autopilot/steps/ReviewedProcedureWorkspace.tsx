@@ -26,7 +26,7 @@
  * If you are here to reduce size: the duplication worth removing is *inside*
  * this file, not between the files.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Play, Square } from 'lucide-react';
 
@@ -39,6 +39,7 @@ import {
 import { buildAgentObservationV1 } from '@/lib/automation/agent/review/agentObservation';
 import {
   AGENT_PROCEDURE_REGISTRY,
+  AGENT_PROCEDURE_VERSION,
   runAgentProcedureV1,
   type AgentProcedureCheckpointV1,
   type AgentProcedureResult,
@@ -170,7 +171,9 @@ export interface ReviewedProcedureWorkspaceProps {
    * `proofRule` at the single grant-minting site — the declaration ADR 0088
    * calls "what the person supplied beside the prompt".
    */
-  readonly onAdmissionChange?: (admitted: boolean) => void;
+  readonly onAdmissionChange?: (admission: ReviewedProcedureAdmissionV1 | null) => void;
+  /** A live checked-local task may retain only the V3 procedure that can settle it. */
+  readonly checkedLocalTaskActive?: boolean;
   /**
    * OAS M3 (ADR 0088) — observation only, beside `onAdmissionChange`: the V3
    * runner's own one-way terminal-outcome proof, forwarded unchanged to a host
@@ -186,6 +189,28 @@ export interface ReviewedProcedureWorkspaceProps {
   readonly onTerminalOutcomeProof?: (
     proof: AgentProcedureTerminalOutcomeProofV3,
   ) => void;
+}
+
+/**
+ * The versioned admission report for a Steps host. V1/V2 remain fully
+ * executable in reviewed mode, while only V3 has the terminal-proof contract
+ * a checked-local Autopilot task needs in order to settle truthfully.
+ */
+export type ReviewedProcedureAdmissionV1 = Readonly<{
+  readonly version:
+    | typeof AGENT_PROCEDURE_VERSION
+    | typeof AGENT_PROCEDURE_V2_VERSION
+    | typeof AGENT_PROCEDURE_V3_VERSION;
+  readonly canSettleCheckedLocal: boolean;
+}>;
+
+/** A paused task cannot swap its V3 settlement witness for a legacy runner. */
+export function canReplaceCheckedLocalProcedureAdmissionV1(
+  checkedLocalTaskActive: boolean,
+  current: ReviewedProcedureAdmissionV1 | null,
+  nextVersion: ReviewedProcedureAdmissionV1['version'],
+): boolean {
+  return !checkedLocalTaskActive || current?.canSettleCheckedLocal !== true || nextVersion === AGENT_PROCEDURE_V3_VERSION;
 }
 
 type ProcedureState =
@@ -252,6 +277,7 @@ function resultCopy(result: AgentProcedureResult | null): string {
 // ── 3. Reviewed V1 Workspace ──────────────────────────────────────────────────
 
 export function ReviewedProcedureWorkspace({
+  checkedLocalTaskActive = false,
   executionAvailable,
   acquireExecutionLease,
   onAdmissionChange,
@@ -282,14 +308,30 @@ export function ReviewedProcedureWorkspace({
    * holders below and clears the other two, so their disjunction is the whole
    * answer to "does this shell hold an admitted procedure?" without a single
    * branch of the import fence, the envelope unwrap or the version dispatch
-   * changing. A V1 audit, a V2 admission and a V3 admission all count: the
-   * host declares `checked-local` for a step list, not for one version of one.
+   * changing. Every admitted version remains readable and reviewed-executable;
+   * only V3 reports the terminal-proof capability a checked-local task needs.
    */
-  const procedureAdmitted =
-    audit !== null || v2Admission !== null || v3Admission !== null;
+  const procedureAdmission = useMemo<ReviewedProcedureAdmissionV1 | null>(() => {
+    if (v3Admission !== null)
+      return Object.freeze({
+        version: AGENT_PROCEDURE_V3_VERSION,
+        canSettleCheckedLocal: true,
+      });
+    if (v2Admission !== null)
+      return Object.freeze({
+        version: AGENT_PROCEDURE_V2_VERSION,
+        canSettleCheckedLocal: false,
+      });
+    if (audit !== null)
+      return Object.freeze({
+        version: AGENT_PROCEDURE_VERSION,
+        canSettleCheckedLocal: false,
+      });
+    return null;
+  }, [audit, v2Admission, v3Admission]);
   useEffect(() => {
-    onAdmissionChange?.(procedureAdmitted);
-  }, [onAdmissionChange, procedureAdmitted]);
+    onAdmissionChange?.(procedureAdmission);
+  }, [onAdmissionChange, procedureAdmission]);
   const [message, setMessage] = useState(
     'Paste a reviewed procedure JSON. No data is sent to Gemini or saved to Jobs.',
   );
@@ -534,6 +576,16 @@ export function ReviewedProcedureWorkspace({
           setMessage('Procedure import was rejected: ' + admitted.code + '.');
           return;
         }
+        if (!canReplaceCheckedLocalProcedureAdmissionV1(
+          checkedLocalTaskActive,
+          procedureAdmission,
+          admitted.version,
+        )) {
+          setMessage(
+            'This paused checked-local task remains bound to its admitted Procedure V3. Stop this task before replacing its steps with Procedure V1 or V2.',
+          );
+          return;
+        }
         // Drop untrusted source text once only normalized, frozen procedure/audit data remains.
         setRawJson('');
         procedureGenerationRef.current += 1;
@@ -604,7 +656,13 @@ export function ReviewedProcedureWorkspace({
         );
       }
     },
-    [failAdmission, isCurrentAdmissionAttempt, releaseCurrentRun],
+    [
+      checkedLocalTaskActive,
+      failAdmission,
+      isCurrentAdmissionAttempt,
+      procedureAdmission,
+      releaseCurrentRun,
+    ],
   );
 
   /**

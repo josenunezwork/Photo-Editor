@@ -16,7 +16,12 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 
-import { procedureSkillOutcomeDraft, ReviewedProcedureWorkspace } from './ReviewedProcedureWorkspace';
+import {
+  procedureSkillOutcomeDraft,
+  ReviewedProcedureWorkspace,
+  canReplaceCheckedLocalProcedureAdmissionV1,
+  type ReviewedProcedureAdmissionV1,
+} from './ReviewedProcedureWorkspace';
 import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
@@ -120,7 +125,11 @@ function installLocalStatus(document: Document): void {
   } as unknown as NonNullable<typeof window.gimpshopAutomation>;
 }
 
-function renderWorkspace(options: { executionAvailable?: boolean } = {}) {
+function renderWorkspace(options: {
+  checkedLocalTaskActive?: boolean;
+  executionAvailable?: boolean;
+  onAdmissionChange?: (admission: ReviewedProcedureAdmissionV1 | null) => void;
+} = {}) {
   const snapshotComposite = vi.fn(async () => ({
     blob: new window.Blob(['local preview'], { type: 'image/png' }),
     dataUrl: 'data:image/png;base64,abc',
@@ -146,8 +155,10 @@ function renderWorkspace(options: { executionAvailable?: boolean } = {}) {
       <ActionsRegistrar actions={actions}>
         <ActionStateProbe />
         <ReviewedProcedureWorkspace
+          checkedLocalTaskActive={options.checkedLocalTaskActive}
           executionAvailable={options.executionAvailable ?? true}
           acquireExecutionLease={acquireExecutionLease}
+          onAdmissionChange={options.onAdmissionChange}
         />
       </ActionsRegistrar>
     </CanvasActionsProvider>,
@@ -195,6 +206,35 @@ afterEach(() => {
 });
 
 describe('Reviewed Procedure boundaries', () => {
+  it('reports whether the admitted version can settle a checked-local task', async () => {
+    const user = userEvent.setup();
+    const onAdmissionChange = vi.fn();
+    renderWorkspace({ onAdmissionChange });
+
+    await admitWithPaste(user, readOnlyProcedure);
+    await waitFor(() => expect(onAdmissionChange).toHaveBeenLastCalledWith({
+      version: 'agent-procedure-v1',
+      canSettleCheckedLocal: false,
+    }));
+
+    cleanup();
+    onAdmissionChange.mockClear();
+    renderWorkspace({ onAdmissionChange });
+    await admitWithPaste(user, v3Procedure);
+    await waitFor(() => expect(onAdmissionChange).toHaveBeenLastCalledWith({
+      version: 'agent-procedure-v3',
+      canSettleCheckedLocal: true,
+    }));
+  });
+
+  it('refuses a legacy replacement while a V3 checked-local task is paused', () => {
+    const v3 = { version: 'agent-procedure-v3', canSettleCheckedLocal: true } as const;
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, v3, 'agent-procedure-v1')).toBe(false);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, v3, 'agent-procedure-v2')).toBe(false);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(true, v3, 'agent-procedure-v3')).toBe(true);
+    expect(canReplaceCheckedLocalProcedureAdmissionV1(false, v3, 'agent-procedure-v1')).toBe(true);
+  });
+
   it('reduces only an accepted, proven skill terminal proof to a privacy-safe local outcome draft', () => {
     const lineage = { skillId: 'audited-v3', version: 1, artifactDigest: 'a'.repeat(64), assignments: [{ key: 'show-visible', value: true }] } as const;
     const accepted = {

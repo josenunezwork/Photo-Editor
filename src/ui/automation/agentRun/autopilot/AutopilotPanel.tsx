@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleAlert, CircleStop, Square, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   AUTOPILOT_BLOCKER_DESCRIPTION_ID,
@@ -158,6 +158,8 @@ export function AutopilotPanel({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [resumedTerminalKey, setResumedTerminalKey] = useState<string | null>(null);
   const statusId = useId();
+  const terminalStatusRef = useRef<HTMLParagraphElement>(null);
+  const stopFocusPendingRef = useRef(false);
   const working = run.kind === 'working' || submitting;
   const unavailable = availability.unavailableReason !== null;
   const runTerminalKey = run.kind === 'terminal' ? `${run.outcome}:${run.outputAvailable}` : null;
@@ -166,6 +168,14 @@ export function AutopilotPanel({
 
   useEffect(() => {
     if (run.kind !== 'terminal') setResumedTerminalKey(null);
+  }, [run.kind]);
+
+  useEffect(() => {
+    if (!stopFocusPendingRef.current || run.kind !== 'terminal') return;
+    stopFocusPendingRef.current = false;
+    // Stop removes its own control. Move focus only when that removal left the
+    // document body active; a later user or modal focus decision always wins.
+    if (document.activeElement === document.body) terminalStatusRef.current?.focus();
   }, [run.kind]);
 
   const status = terminal
@@ -207,7 +217,7 @@ export function AutopilotPanel({
         <div className={`grid gap-2 rounded border p-2 ${terminalStyle?.className ?? ''}`} data-autopilot-result-card="true">
           <div className="flex gap-2">
             {terminalStyle ? <terminalStyle.Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${terminalStyle.iconClassName}`} /> : null}
-            <p aria-live="polite" className="text-[12px] leading-4 text-primary" id={statusId} role="status">{status}</p>
+            <p aria-live="polite" className="text-[12px] leading-4 text-primary outline-none" id={statusId} ref={terminalStatusRef} role="status" tabIndex={-1}>{status}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {terminal.outputAvailable && onViewOutput ? <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover" onClick={onViewOutput} type="button">
@@ -234,7 +244,7 @@ export function AutopilotPanel({
         </div>
         {working ? (
           <div className="flex flex-wrap gap-2">
-            <button className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onStop} type="button">
+            <button className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={() => { stopFocusPendingRef.current = true; onStop(); }} type="button">
               <Square aria-hidden="true" className="h-3.5 w-3.5" />{AUTOPILOT_COPY.stop}
             </button>
           </div>

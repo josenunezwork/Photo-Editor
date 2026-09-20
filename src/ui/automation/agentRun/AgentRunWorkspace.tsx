@@ -25,6 +25,7 @@ import {
   type AutopilotRunStateV1,
   type AutopilotAvailabilityV1,
 } from '@/ui/automation/agentRun/autopilot/AutopilotPanel';
+import type { ReviewedProcedureAdmissionV1 } from '@/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace';
 import {
   advanceAgentAutopilotCommittedSuccessorV1,
   consumeAgentAutopilotCallProofV1,
@@ -1320,7 +1321,7 @@ export function AgentRunWorkspace({
    * it. The shell reports its own admission; nothing else may write this, and
    * the only reader is the `proofRule` argument at the single minting site.
    */
-  const stepsAdmittedRef = useRef(false);
+  const stepsAdmissionRef = useRef<ReviewedProcedureAdmissionV1 | null>(null);
   const [stepsIntakeOpen, setStepsIntakeOpen] = useState(false);
   /*
    * ── OAS M4 (ADR 0088, root's decisions 7–9 and 16) — the one intake ───────
@@ -1336,7 +1337,7 @@ export function AgentRunWorkspace({
    * they cannot disagree — and neither is durable trust memory (decision 8:
    * the pace is session-only and never reaches `agentTrustPolicy.ts`).
    */
-  const [stepsAdmitted, setStepsAdmitted] = useState(false);
+  const [stepsAdmission, setStepsAdmission] = useState<ReviewedProcedureAdmissionV1 | null>(null);
   const [regionMarked, setRegionMarked] = useState(false);
   const [intakePace, setIntakePace] = useState<AgentIntakePaceV1>(
     AGENT_INTAKE_DEFAULT_PACE_V1,
@@ -12273,7 +12274,7 @@ export function AgentRunWorkspace({
    */
   const intakeProofRule = deriveAgentIntakeProofRuleV1({
     pace: intakePace,
-    procedure: stepsAdmitted,
+    procedure: stepsAdmission?.canSettleCheckedLocal === true,
     region: regionMarked,
   });
   const intakeRoute: AgentIntakeRouteV1 =
@@ -12931,7 +12932,7 @@ export function AgentRunWorkspace({
   const deriveIntakeProofRule = (): AgentAutopilotProofRuleV1 =>
     deriveAgentIntakeProofRuleV1({
       pace: intakePace,
-      procedure: stepsAdmittedRef.current,
+      procedure: stepsAdmissionRef.current?.canSettleCheckedLocal === true,
       region: regionMarked,
     });
   const makeIt = () => {
@@ -13043,6 +13044,8 @@ export function AgentRunWorkspace({
    * the order is the whole of the message.
    */
   const intakeBlocker = agentIntakeBlockerV1({
+    checkedLocalAdmissionBlocker:
+      stepsAdmission !== null && !stepsAdmission.canSettleCheckedLocal,
     entry: intakeEntry,
     executionReady: executionAvailable,
     finishingPrevious: executionOwner !== null || autopilotPreparationCount > 0,
@@ -13149,7 +13152,7 @@ export function AgentRunWorkspace({
       if (clearPrompt) updateGoal('');
       focus.afterFrame({ preventScroll: true, target: 'goalInput' });
     },
-    stepsAdmitted,
+    stepsAdmitted: stepsAdmission?.canSettleCheckedLocal === true,
     stop: stopAutopilot,
     submitting: autopilotSubmitting,
     viewOutput:
@@ -13262,9 +13265,9 @@ export function AgentRunWorkspace({
               setStepsIntakeOpen(false);
               focus.afterFrame({ preventScroll: true, target: ['stepsIntakeButton', 'goalInput'] });
             }}
-            onAdmissionChange={(admitted) => {
-              stepsAdmittedRef.current = admitted;
-              setStepsAdmitted(admitted);
+            onAdmissionChange={(admission) => {
+              stepsAdmissionRef.current = admission;
+              setStepsAdmission(admission);
             }}
             onPauseCancelled={stepsPause.cancelPause}
             onTerminalOutcomeProof={stepsPause.settlePause}
