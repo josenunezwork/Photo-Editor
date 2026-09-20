@@ -490,7 +490,8 @@ function createAutomationBridgeInstance({
       if (ref.source.kind === 'placeholder') throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
       const materialization = await materializeProjectDocuments([ref]);
       if (materialization.files.length === 0) throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
-      await actions.openFileList(materialization.files, { executionGateAlreadyOwned: true });
+      const outcome = await actions.openFileByMode(materialization.files[0], 'open', { executionGateAlreadyOwned: true });
+      requireAutomationImagePublication(outcome.opened);
       return currentAutomationStatus();
     },
     publishReport: publishExecutorReport,

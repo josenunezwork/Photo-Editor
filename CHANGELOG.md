@@ -22,6 +22,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Cull shows saving progress, advances after durable keyboard ratings or flags, and preserves focus and an exact retry when saving fails.
 - Review opens the exact Jobs result once, with recovery for missing or temporarily unavailable jobs and focus protection while typing.
 - Agent Run's header and Settings describe the same active provider. Direct API-key sources name their recipient; only the local planner claims on-device processing.
+- Open and Import report success only after the requested document is published. Mixed drops preserve new-tab intent, failed Library opens keep the Hub in place, and automation stops before using an older document. Recent items and success messages follow publication; a later notification failure cannot undo a successful Place.
 
 ### Agent request follow-through — UX11 (2026-09-19)
 

@@ -144,6 +144,8 @@ describe('AutomationPanel image publication call paths', () => {
     expect(harness.openAiMockSmoke).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('AI edit harness result')).toBeNull();
     expect(harnessElement?.getAttribute('data-automation-openai-report-status')).not.toBe('succeeded');
+    expect(harnessElement?.getAttribute('data-automation-openai-mock-verification')).toBe('failed');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run OpenAI mock source image smoke' }).disabled).toBe(false);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(CANVAS_OPEN_ERROR, 'error');
   });

@@ -147,5 +147,36 @@ search and preserved sample canvas. Native zoom, VoiceOver and physical touch
 remain unqualified.
 
 Node 24 integration `verify:quick` passes (22 files, 217 tests); the corrected
-provider manual passes `docs:check`. Open/Import is still under final review,
-and the frozen combined full gate remains pending.
+provider manual passes `docs:check`.
+
+Open/Import exposes an explicit publication outcome. New-tab success, Recents,
+opaque-token capture and warnings wait for final tab admission; rollback keeps
+the original document and metadata. Place queues its observers until the exact
+live commit witness advances revision and catches each observer separately.
+A no-compositor Place reports one opener-owned refusal. Native image-family
+picker descriptors and the HTML accept value share the supported-file contract.
+Project archives retain their route before document-tab capacity checks.
+
+Linked-file Project Detail and Project Panel callers leave the Hub and record
+an open only after success. Transient image leases reject a refused open before
+leasing the restored source. Bridge and Panel consumers stop before model or
+recipe continuation, retain failed/idle terminal state, and suppress only a
+second public error. Library automation uses the exact single-file outcome
+before returning the current document's status.
+
+The IO browser canary passes (1 case, 8.3 seconds): a mixed PNG/text drop opens
+the image in a second tab and explains the omitted file; unsupported and corrupt
+opens each report once; the corrupt open preserves document identity, revision,
+history, layer count and both tabs; returning to the original tab preserves its
+initial state. Low-level publication and rollback regressions cover deferred
+Recents and a throwing Place observer. Publishing Recents before final admission
+makes the rollback test fail. Mounted Panel refusal regressions fail with two
+toasts on the old catch paths and pass with one error and no continuation on the
+candidate; true-outcome controls still run. The Library Bridge false/true cases
+cover real handle materialization and require the newly published result.
+Restoring its outcome-blind `openFileList` call makes both Library regressions
+fail, including the refused promise resolving with the old document's status.
+Final IO integration `verify:quick` passes on Node 24 (6 changed files, 79 tests),
+including all eight mounted consumer cases; the lifecycle suite passes 40 tests.
+
+The frozen combined full gate remains pending.
