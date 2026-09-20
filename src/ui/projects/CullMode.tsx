@@ -47,7 +47,6 @@ type CullRatingMutation = {
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
-  readonly endOfSet: boolean;
   readonly value: number | null;
 };
 
@@ -56,7 +55,6 @@ type CullFlagMutation = {
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
-  readonly endOfSet: boolean;
   readonly value: 'pick' | 'reject' | null;
 };
 
@@ -181,6 +179,8 @@ export function CullMode() {
     () => orderCullDocuments(projectDocuments, requestedIds),
     [projectDocuments, requestedIds],
   );
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
   const initialIndex = cullRequest?.initialIndex ?? 0;
 
   const count = documents.length;
@@ -426,7 +426,7 @@ export function CullMode() {
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
-        if (mutation.endOfSet) {
+        if (documentsRef.current.at(-1)?.id === mutation.documentId) {
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
         } else {
@@ -459,12 +459,11 @@ export function CullMode() {
     void persistMutation({
       action: 'rating',
       advance,
-      endOfSet: advance && safeIndex === count - 1,
       documentId: current.id,
       documentTitle: current.title,
       value,
     });
-  }, [count, current, isComplete, persistMutation, safeIndex]);
+  }, [current, isComplete, persistMutation]);
 
   const applyFlag = useCallback((value: 'pick' | 'reject' | null, advance: boolean) => {
     if (!current || isComplete) {
@@ -473,12 +472,11 @@ export function CullMode() {
     void persistMutation({
       action: 'flag',
       advance,
-      endOfSet: advance && safeIndex === count - 1,
       documentId: current.id,
       documentTitle: current.title,
       value,
     });
-  }, [count, current, isComplete, persistMutation, safeIndex]);
+  }, [current, isComplete, persistMutation]);
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
@@ -490,12 +488,17 @@ export function CullMode() {
       // shortcut-boundary selector counts [role="dialog"]/[role="listbox"] as
       // editable — which matches cull's own self-focused root and filmstrip and
       // would swallow every cull key.
-      if (isTextEntryTarget(event.target) || isCullInteractiveTarget(event.target, rootRef.current)) {
+      if (isTextEntryTarget(event.target)) {
         return;
       }
       const action = cullKeyAction(event.key);
       if (!action) {
         // Leave Enter (activate a focused button) and Tab (the focus trap) alone.
+        return;
+      }
+      // Space is a native activation key for focused controls. Other mapped Cull
+      // keys remain active on a filmstrip option or control, avoiding root-only use.
+      if (event.key === ' ' && isCullInteractiveTarget(event.target, rootRef.current)) {
         return;
       }
       // A portalled dialog or focus layer owns every shortcut until it settles.

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -178,19 +179,31 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('first');
   });
 
-  it('leaves Space available for a focused native control and keeps root shortcuts fast', () => {
+  it('leaves Space available for a focused native control while other Cull shortcuts stay active', async () => {
     const setDocumentRating = vi.fn(async () => undefined);
-    open(setDocumentRating);
+    const setDocumentFlag = vi.fn(async () => undefined);
+    open(setDocumentRating, setDocumentFlag);
+    const user = userEvent.setup();
 
     const ratingButton = screen.getByRole('button', { name: 'Rate 3 stars' });
     ratingButton.focus();
-    expect(fireEvent.keyDown(ratingButton, { key: ' ' })).toBe(true);
-    expect(setDocumentRating).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    await waitFor(() => expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 3));
+    expect(currentId()).toBe('first');
 
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
-    root.focus();
-    fireEvent.keyDown(root, { key: '3' });
-    expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 3);
+    await user.keyboard('4');
+    await waitFor(() => expect(setDocumentRating).toHaveBeenLastCalledWith('project', 'first', 4));
+    expect(currentId()).toBe('second');
+
+    const filmstripButton = screen.getByRole('option', { name: /Cull “First photo”/ });
+    filmstripButton.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(currentId()).toBe('second');
+    await user.keyboard('{ArrowLeft}');
+    expect(currentId()).toBe('first');
+    await user.keyboard('p');
+    await waitFor(() => expect(setDocumentFlag).toHaveBeenCalledWith('project', 'first', 'pick'));
+    expect(currentId()).toBe('second');
   });
 
   it('yields every shortcut to a modal above Cull', () => {
@@ -244,5 +257,21 @@ describe('CullMode persistence', () => {
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
     await act(async () => second.resolve());
+  });
+
+  it('derives final-photo completion from the ordered set after a pending write settles', async () => {
+    const pending = deferred<void>();
+    const setDocumentRating = vi.fn(() => pending.promise);
+    open(setDocumentRating);
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    fireEvent.keyDown(root, { key: '5' });
+    act(() => {
+      useLibraryStore.setState({ projects: [project([documentRef('first')])] });
+    });
+    await act(async () => pending.resolve());
+
+    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
+    expect(currentId()).toBe('first');
   });
 });

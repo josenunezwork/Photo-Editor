@@ -269,10 +269,17 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(walked(1)).toHaveAttribute('data-project-doc-rating', '3');
   await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
 
-  await page.keyboard.press('p'); // pick the 3rd, advance (clamped at the last item)
+  await page.keyboard.press('p'); // pick the 3rd, then settle at the explicit final-photo boundary
   await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'pick');
+  await expect(page.locator('[data-cull-complete]')).toBeVisible();
 
-  await page.keyboard.press('x'); // reject the 3rd (replaces pick), advance (clamped)
+  // Native activation of the completion control restores Cull-root focus before
+  // the next shortcut can deliberately change the final photo.
+  await page.locator('[data-cull-reenter]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-cull-complete]')).toBeHidden();
+
+  await page.keyboard.press('x'); // reject the 3rd (replaces pick), then return to the boundary
   await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'reject');
 
   await page.keyboard.press('0'); // clear the 3rd's rating (already unrated), NO advance
