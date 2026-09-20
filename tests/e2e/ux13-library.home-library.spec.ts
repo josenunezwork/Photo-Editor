@@ -28,10 +28,15 @@ test('UX13 deleting a filtered Library project restores focus to its visible sur
   const library = libraryApi(page);
   const first = await library.createProject('UX13 delete first');
   const second = await library.createProject('UX13 delete second');
+  await library.updateProjectMetadata(first.id, { colorTag: 'red' });
+  await library.updateProjectMetadata(second.id, { colorTag: 'red' });
   await expectProjectHub(page);
 
   const firstCard = page.locator('[data-project-card="' + first.id + '"]');
   const secondCard = page.locator('[data-project-card="' + second.id + '"]');
+  await expect(firstCard).toBeVisible();
+  await expect(secondCard).toBeVisible();
+  await page.locator('[data-project-color-chip="red"]').click();
   await expect(firstCard).toBeVisible();
   await expect(secondCard).toBeVisible();
   await firstCard.click();
