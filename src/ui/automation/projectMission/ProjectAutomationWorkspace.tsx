@@ -511,12 +511,7 @@ export function ProjectAutomationWorkspace({
 
   const handleClose = () => {
     if (closeBlocked) return;
-    if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
-      discardAction.current = onClose;
-      setDiscardLocalCleanupOpen(true);
-      return;
-    }
-    onClose();
+    requestDiscardBefore(onClose);
   };
   const requestDiscardBefore = useCallback((action: () => void): boolean => {
     if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
@@ -1301,7 +1296,10 @@ export function ProjectAutomationWorkspace({
             cancelLabel="Keep Editing"
             confirmLabel={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).confirmLabel}
             onConfirm={() => { const action = discardAction.current ?? onClose; discardAction.current = null; action(); }}
-            onOpenChange={setDiscardLocalCleanupOpen}
+            onOpenChange={(open) => {
+              setDiscardLocalCleanupOpen(open);
+              if (!open) discardAction.current = null;
+            }}
             open={discardLocalCleanupOpen}
             title={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).title}
           />
