@@ -149,13 +149,13 @@ describe('StartSection', () => {
     expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
   });
 
-  it('names the direct print-sized preset as pixels at 72 DPI', async () => {
+  it('creates the direct Letter print preset at its stated 300 DPI', async () => {
     const input = props({ experienceMode: 'pro' });
     renderStart(input);
 
-    const preset = screen.getByRole('button', { name: 'Create Print Pixels canvas, 2550 × 3300 px · 72 DPI · Transparent background' });
-    expect(preset.textContent).toContain('Print Pixels');
+    const preset = screen.getByRole('button', { name: 'Create Letter Print canvas, Letter · 8.5 × 11 in · 300 DPI · 2550 × 3300 px · Transparent background' });
+    expect(preset.textContent).toContain('Letter · 8.5 × 11 in · 300 DPI');
     await userEvent.setup().click(preset);
-    expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 72, fill: 'transparent' });
+    expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 300, fill: 'transparent' });
   });
 });

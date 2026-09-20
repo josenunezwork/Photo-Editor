@@ -10,6 +10,7 @@ import {
   type EmptyCanvasSampleTourItem,
 } from '@/lib/shell/emptyCanvas';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { Tooltip } from '@/ui/primitives';
@@ -246,28 +247,32 @@ export function StartSection({
           <div className="mt-3 rounded border border-border bg-panel-raised px-4 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Canvas presets</div>
-              <div className="text-[10px] text-secondary">Transparent, 72 DPI</div>
+              <div className="text-[10px] text-secondary">Transparent background</div>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
-                // This direct action creates pixels at the shared 72-DPI quick
-                // preset density. It must not call itself “Print”: 2550 × 3300
-                // pixels only becomes US Letter at 300 DPI. The setup dialog
-                // remains the explicit path for a chosen physical density.
-                const presetMeta = emptyCanvasPresetMeta(
-                  preset.label === 'Print' ? { ...preset, label: 'Print Pixels' } : preset,
-                );
+                const printPreset = preset.label === 'Print';
+                const dpi = printPreset ? 300 : 72;
+                const presetMeta = emptyCanvasPresetMeta(preset, dpi);
+                const physicalSize = `${dimensionText(8.5, 11, '')} in`;
+                const label = printPreset ? 'Letter Print' : presetMeta.label;
+                const summary = printPreset
+                  ? `Letter · ${physicalSize} · ${dpi} DPI · ${dimensionText(preset.width, preset.height)}`
+                  : presetMeta.subtitle;
+                const accessibleSummary = printPreset
+                  ? `Create ${label} canvas, ${summary} · Transparent background`
+                  : presetMeta.ariaLabel;
 
                 return (
-                  <Tooltip content={presetMeta.tooltip} key={preset.label} side="top">
+                  <Tooltip content={printPreset ? accessibleSummary : presetMeta.tooltip} key={preset.label} side="top">
                     <button
-                      aria-label={presetMeta.ariaLabel}
+                      aria-label={accessibleSummary}
                       className="focus-ring rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                      onClick={() => onCreateNewDocument({ width: preset.width, height: preset.height, dpi: 72, fill: 'transparent' })}
+                      onClick={() => onCreateNewDocument({ width: preset.width, height: preset.height, dpi, fill: 'transparent' })}
                       type="button"
                     >
-                      <span className="block text-[12px] font-medium text-primary">{presetMeta.label}</span>
-                      <span className="numeric mt-0.5 block text-[10px] text-muted">{presetMeta.subtitle}</span>
+                      <span className="block text-[12px] font-medium text-primary">{label}</span>
+                      <span className="numeric mt-0.5 block text-[10px] text-muted">{summary}</span>
                     </button>
                   </Tooltip>
                 );
