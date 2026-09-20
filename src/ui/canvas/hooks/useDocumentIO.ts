@@ -3243,7 +3243,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
     const openable = files.filter(isOpenableFile);
     const [first, ...rest] = openable;
-    if (!first) return;
+    if (!first) {
+      if (files.length > 0) showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+      return;
+    }
 
     const unsupported = files.length - openable.length;
     if (unsupported > 0) showToast(unsupportedDropMessage(unsupported), 'info');

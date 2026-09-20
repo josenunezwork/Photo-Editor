@@ -15,6 +15,7 @@ import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from 
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
+import { UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -26,7 +27,13 @@ vi.mock('@/lib/export/encode', async (importOriginal) => ({
   downloadBlob: vi.fn(),
 }));
 
+vi.mock('@/lib/image/open', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/image/open')>(),
+  decodeToDocument: vi.fn(),
+}));
+
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { decodeToDocument } from '@/lib/image/open';
 
 function sessionTab(id: string, session: EditorDocumentSession): DocumentTabSession {
   return {
@@ -114,7 +121,7 @@ describe('useDocumentIO', () => {
     await result.current.handleCanvasDrop([image, text], []);
 
     expect(openImage).toHaveBeenCalledWith(image, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
-    expect(showToast).toHaveBeenCalledWith('1 unsupported file was not opened.', 'info');
+    expect(showToast).toHaveBeenCalledWith(unsupportedDropMessage(1), 'info');
   });
 
   it('returns a frozen refusal for an unsupported direct file and reports it once', async () => {
@@ -130,7 +137,24 @@ describe('useDocumentIO', () => {
     expect(outcome).toEqual({ opened: false });
     expect(Object.isFrozen(outcome)).toBe(true);
     expect(Object.getPrototypeOf(outcome)).toBeNull();
-    expect(showToast).toHaveBeenCalledWith('This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.', 'error');
+    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+  });
+
+  it('reports an all-unsupported picker selection instead of silently returning', async () => {
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: () => false, isOpenableName: () => false, isPhotoshop: () => false, isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true,
+      openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() }, latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    await result.current.openPickedFiles([new File(['x'], 'notes.txt', { type: 'text/plain' })], 'open');
+
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
   });
 
   it('opens the first supported file in the requested mode and fans remaining files into tabs', async () => {
@@ -389,6 +413,85 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
     expect(recent).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
+  });
+
+  it('flushes the actual image-loader Recent token and warning only after the tab publishes', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: 'Color profile preserved.' } as never);
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 4096 },
+      resources: { disposeAll: vi.fn() },
+    } as never;
+    const capture = vi.fn();
+    ports.captureRecentAssetRef.current = capture;
+    const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
+    const token = Object.freeze({});
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.openImageInDocumentTab(
+      new File(['image'], 'opened.png', { type: 'image/png' }),
+      'open',
+      { recentCaptureToken: token },
+    )).resolves.toBe(true);
+
+    expect(useDocumentTabsStore.getState().activeTabId).not.toBe('source');
+    expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
+    expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
+    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info');
+    rememberRecentFile.mockRestore();
+  });
+
+  it('discards actual image-loader Recents and warnings when post-loader tab capture exceeds memory', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(opened, { dirty: false });
+    const openedSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().restoreDocumentSession(sourceSession);
+    useDocumentTabsStore.getState().publish([
+      sessionTab('source', sourceSession),
+      {
+        ...sessionTab('filler', sourceSession),
+        id: 'filler',
+        title: 'Filler',
+        memoryBytes: MAX_DOCUMENT_TABS_SESSION_BYTES
+          - estimateDocumentSessionBytes(sourceSession)
+          - estimateDocumentSessionBytes(openedSession)
+          + 1,
+      },
+    ], 'source');
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: 'Color profile preserved.' } as never);
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 4096 },
+      resources: { disposeAll: vi.fn(), disposeLayerResource: vi.fn() },
+      invalidate: vi.fn(),
+    } as never;
+    const capture = vi.fn();
+    ports.captureRecentAssetRef.current = capture;
+    const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.openImageInDocumentTab(
+      new File(['image'], 'opened.png', { type: 'image/png' }),
+      'open',
+      { recentCaptureToken: Object.freeze({}) },
+    )).resolves.toBe(false);
+
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler']);
+    expect(rememberRecentFile).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
+    rememberRecentFile.mockRestore();
   });
 
   it('retires an old writable backing handle before replacing its tab document', () => {

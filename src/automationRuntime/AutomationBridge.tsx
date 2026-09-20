@@ -330,10 +330,11 @@ async function openAutomationImageDataUrl(
 
   const file = await automationSourceImageFileFromDataUrl(payload);
 
-  await actions.openImageFile(file, payload.mode ?? 'open', {
+  const opened = await actions.openImageFile(file, payload.mode ?? 'open', {
     confirmDiscard: false,
     executionGateAlreadyOwned: true,
   });
+  if (opened !== true) throw new Error('The image was not published.');
 
   return currentAutomationStatus();
 }

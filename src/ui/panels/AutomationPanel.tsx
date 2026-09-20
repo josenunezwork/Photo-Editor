@@ -571,10 +571,11 @@ export function AutomationPanel() {
       openImageDataUrl: async (payload) => {
         if (!actions) throw new Error('Canvas actions are not ready for image import.');
         const file = await automationSourceImageFileFromDataUrl(payload);
-        await actions.openImageFile(file, payload.mode ?? 'open', {
+        const opened = await actions.openImageFile(file, payload.mode ?? 'open', {
           confirmDiscard: false,
           executionGateAlreadyOwned: true,
         });
+        if (opened !== true) throw new Error('The image was not published.');
         return currentAutomationStatus();
       },
       openProjectDocument: async () => {
@@ -945,10 +946,11 @@ export function AutomationPanel() {
 
       const run = await mutationExecutor.withSession(async (session) => {
         if (aiSourceImageFile && actions) {
-          await actions.openImageFile(aiSourceImageFile, 'open', {
+          const opened = await actions.openImageFile(aiSourceImageFile, 'open', {
             confirmDiscard: false,
             executionGateAlreadyOwned: true,
           });
+          if (opened !== true) throw new Error('The image was not published.');
         }
         const model = OPENAI_AUTOMATION_DEFAULT_MODEL;
         const { runOpenAiAutomationBrowserMockEdit } = await loadOpenAiAutomationBrowser();
@@ -1075,10 +1077,11 @@ export function AutomationPanel() {
       const run = await mutationExecutor.withSession(async (session) => {
       setAiSourceImageFile(file);
       setAiRunSourceImageLabel(file.name);
-      await actions.openImageFile(file, 'open', {
+      const opened = await actions.openImageFile(file, 'open', {
         confirmDiscard: false,
         executionGateAlreadyOwned: true,
       });
+      if (opened !== true) throw new Error('The image was not published.');
       const { runOpenAiAutomationBrowserMockSmoke } = await loadOpenAiAutomationBrowser();
       return runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
@@ -1417,10 +1420,11 @@ export function AutomationPanel() {
               const file = await automationSourceImageFileFromDataUrl(command.sourceImage);
               commandSourceImageName = file.name;
               setAiSourceImageFile(file);
-              await actions.openImageFile(file, command.sourceImage.mode ?? 'open', {
+              const opened = await actions.openImageFile(file, command.sourceImage.mode ?? 'open', {
                 confirmDiscard: false,
                 executionGateAlreadyOwned: true,
               });
+              if (opened !== true) throw new Error('The image was not published.');
             } else if (command.document) {
               setAiSourceImageFile(null);
               await mutationExecutor.createBlankDocumentInSession(session, command.document);
