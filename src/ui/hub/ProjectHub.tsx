@@ -636,7 +636,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       }}
                       type="button"
                     >
-                      {label} <span className="numeric text-muted">{total}</span>
+                      {label} <span className="numeric text-secondary">{total}</span>
                     </button>
                   ))}
                 </div>

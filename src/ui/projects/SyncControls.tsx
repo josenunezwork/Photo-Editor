@@ -556,7 +556,7 @@ export function CloudBackupSection({
           <div className="mt-2">
             <p className="text-[11px] leading-4 text-primary">{CLOUD_BACKUP_CHECK_FAILED}</p>
             <button
-              className="focus-ring mt-2 h-7 rounded border border-border-control bg-input px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring mt-2 h-7 rounded border border-control bg-input px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
               disabled={!bootstrap}
               onClick={() => bootstrap?.retry()}
               type="button"
