@@ -1088,6 +1088,39 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().toolOptions.gradientColorMode).toBe('custom');
   });
 
+  it('keeps gradient stop identities distinct when two additions share a clock tick', async () => {
+    const user = userEvent.setup();
+    setOptions({ gradientColorMode: 'custom' });
+    renderReadyBar('gradient');
+    await user.click(screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' }));
+
+    const originalIds = new Set(useEditorStore.getState().toolOptions.gradientStops.map((stop) => stop.id));
+    const dateNow = vi.spyOn(Date, 'now').mockReturnValue(1_726_000_000_000);
+    await clickEnabled(user, 'Add stop');
+    await clickEnabled(user, 'Add stop');
+    dateNow.mockRestore();
+
+    const addedStops = useEditorStore.getState().toolOptions.gradientStops.filter((stop) => !originalIds.has(stop.id));
+    expect(addedStops).toHaveLength(2);
+    expect(new Set(addedStops.map((stop) => stop.id)).size).toBe(2);
+
+    const [editedStop, deletedStop] = addedStops;
+    if (!editedStop || !deletedStop) throw new Error('Expected two distinct added gradient stops.');
+    const ordinalFor = (id: string) => useEditorStore.getState().toolOptions.gradientStops.findIndex((stop) => stop.id === id) + 1;
+
+    fireEvent.change(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(ordinalFor(editedStop.id))), { target: { value: '#123456' } });
+    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === editedStop.id)?.color).toBe('#123456');
+    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe('#ffffff');
+
+    fireEvent.change(screen.getByLabelText(toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id))), { target: { value: '90' } });
+    expect(ordinalFor(editedStop.id)).toBeGreaterThan(ordinalFor(deletedStop.id));
+
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(ordinalFor(deletedStop.id)) }));
+    expect(useEditorStore.getState().toolOptions.gradientStops.some((stop) => stop.id === deletedStop.id)).toBe(false);
+    expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === editedStop.id)?.color).toBe('#123456');
+    expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(ordinalFor(editedStop.id)) }));
+  });
+
   it('writes transform geometry in document units and exposes a focusable reason when the raster layer locks', () => {
     renderReadyBar('transform');
     const layer = activeLayerOf(useEditorStore.getState().document);

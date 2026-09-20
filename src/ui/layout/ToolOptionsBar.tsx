@@ -115,6 +115,20 @@ const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
 const TOOL_OPTIONS_HORIZONTAL_PADDING_PX = 24;
 
+function nextGradientStopId(stops: readonly GradientStop[]): string {
+  const prefix = `gradient-stop-${Date.now().toString(36)}`;
+  const ids = new Set(stops.map((stop) => stop.id));
+  let id = prefix;
+  let suffix = 0;
+
+  while (ids.has(id)) {
+    suffix += 1;
+    id = `${prefix}-${suffix.toString(36)}`;
+  }
+
+  return id;
+}
+
 // ── 2. Tool Options Orchestrator ──────────────────────────────────────────────
 
 export function ToolOptionsBar() {
@@ -1284,7 +1298,7 @@ function GradientRampEditor({
     onChange(normalizeGradientStops([
       ...normalized,
       {
-        id: `gradient-stop-${Date.now().toString(36)}`,
+        id: nextGradientStopId(normalized),
         offset: (widestStart + widestEnd) / 2,
         color: '#ffffff',
         opacity: 1,
