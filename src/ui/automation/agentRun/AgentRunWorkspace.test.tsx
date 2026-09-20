@@ -705,6 +705,19 @@ describe('Agent Run operational authority', () => {
     ).toBe(true);
   });
 
+  it('keeps an explicitly selected Gemini source checking during its initial companion probe', async () => {
+    const probe = deferred<{ readonly ready: boolean }>();
+    companion.getStatus.mockReturnValue(probe.promise);
+    installDocument();
+    renderWorkspace();
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('agent-run-source-gemini'));
+
+    expect(screen.getByLabelText('Checking Gemini companion').textContent).toBe('Checking…');
+    expect(screen.queryByText('Gemini Offline')).toBeNull();
+  });
+
   it('keeps a strictly local recovery preview available when the locked provider disconnects', async () => {
     const user = userEvent.setup();
     installDocument();

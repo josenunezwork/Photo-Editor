@@ -12296,8 +12296,7 @@ export function AgentRunWorkspace({
     providerTransportKind === activeProviderVariant;
   const activeProviderChecking =
     activeProviderVariant === 'companion' &&
-    companionState === 'checking' &&
-    providerTransportKind === 'companion';
+    companionState === 'checking';
   const agentRunSettings = (
     <AgentRunSettingsDisclosure
       authorityLocked={
