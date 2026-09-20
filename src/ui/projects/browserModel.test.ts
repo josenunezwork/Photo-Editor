@@ -135,6 +135,17 @@ describe('sortProjects', () => {
     expect(projectLocalStorageBytes(inconsistentAlias)).toBeNull();
   });
 
+  it('treats a zero-byte legacy retained version as unknown', () => {
+    const legacyVersion = makeProject({
+      documents: [makeDoc({
+        storageBytes: undefined,
+        versions: [{ id: 'v1', tileDocumentId: 'legacy-tile', savedAt: 1, estimatedBytes: 0, revisionAtSave: 1 }],
+      })],
+    });
+
+    expect(projectLocalStorageBytes(legacyVersion)).toBeNull();
+  });
+
   it('does not mutate its input', () => {
     const input = [makeProject({ id: 'a', updatedAt: 1 }), makeProject({ id: 'b', updatedAt: 2 })];
     const before = input.map((project) => project.id);

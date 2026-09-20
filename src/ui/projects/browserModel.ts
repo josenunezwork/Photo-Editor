@@ -136,14 +136,14 @@ export function sortProjects(
  * local tile head, so their known contribution is zero. Snapshot heads and
  * retained versions name physical tile documents, which may be shared while a
  * preservation reservation is in flight; each tile contributes once only when
- * every reference agrees on its finite non-negative estimate. Metadata is
+ * every reference agrees on its finite positive estimate. Metadata is
  * included only for a complete measurement, so a precise-looking partial value
  * never outranks a complete project.
  */
 export function projectLocalStorageBytes(project: LibraryProject): number | null {
   const bytesByTileDocumentId = new Map<string, number>();
   const addTile = (tileDocumentId: string, bytes: unknown): boolean => {
-    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
       return false;
     }
     const recordedBytes = bytesByTileDocumentId.get(tileDocumentId);
