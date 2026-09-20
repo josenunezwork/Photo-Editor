@@ -83,6 +83,13 @@ type RgbChannel = 'r' | 'g' | 'b';
 type HsvChannel = 'h' | 's' | 'v';
 type ColorTarget = 'foreground' | 'background';
 
+function savedPaletteReceiptMessage(receipt: { added: readonly string[]; evicted: readonly string[]; retained: readonly string[] }): string {
+  const retained = receipt.retained.length.toString() + ' retained ' + (receipt.retained.length === 1 ? 'color' : 'colors');
+  return receipt.evicted.length
+    ? 'Saved ' + receipt.added.length.toString() + ' colors; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + retained
+    : 'Saved ' + receipt.added.length.toString() + ' colors; ' + retained;
+}
+
 function clampedInteger(value: string, min: number, max: number): number {
   const parsed = Number(value);
 
@@ -261,8 +268,8 @@ function ColorPanelBody() {
   };
 
   const saveContrastPair = () => {
-    addSavedColors([foregroundColor, backgroundColor]);
-    actions?.showToast('Saved contrast pair to palette', 'success');
+    const receipt = addSavedColors([foregroundColor, backgroundColor]);
+    actions?.showToast(savedPaletteReceiptMessage(receipt), 'success');
   };
 
   const pasteActiveHex = async () => {
@@ -297,8 +304,7 @@ function ColorPanelBody() {
   const pasteSavedPalette = async () => {
     try {
       const colors = await readPaletteFromClipboard();
-      addSavedColors(colors);
-      actions?.showToast('Pasted ' + colors.length.toString() + ' palette ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
+      actions?.showToast(savedPaletteReceiptMessage(addSavedColors(colors)), 'success');
     } catch (error) {
       actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX/CSS palette.'), 'error');
     }
@@ -328,8 +334,7 @@ function ColorPanelBody() {
   };
 
   const saveGeneratedPalette = (label: string, colors: readonly string[]) => {
-    addSavedColors(colors);
-    actions?.showToast('Saved ' + colors.length.toString() + ' ' + label + ' ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
+    actions?.showToast(savedPaletteReceiptMessage(addSavedColors(colors)), 'success');
   };
 
   const copyGeneratedPalette = async (label: string, colors: readonly string[]) => {
@@ -369,8 +374,7 @@ function ColorPanelBody() {
   };
 
   const saveRecentPalette = () => {
-    addSavedColors(recentColors);
-    actions?.showToast('Saved ' + recentColors.length.toString() + ' recent ' + (recentColors.length === 1 ? 'color' : 'colors'), 'success');
+    actions?.showToast(savedPaletteReceiptMessage(addSavedColors(recentColors)), 'success');
   };
 
   const clearRecentPalette = () => {

@@ -48,6 +48,12 @@ export interface WorkspaceSliceState {
   effectSoloTarget: EffectSoloTarget | null;
 }
 
+export interface SavedPaletteMutationReceipt {
+  added: string[];
+  evicted: string[];
+  retained: string[];
+}
+
 export interface WorkspaceSliceActions {
   setActiveTool(tool: ToolId): void;
   setAppearanceTheme(theme: ThemeMode): void;
@@ -59,11 +65,11 @@ export interface WorkspaceSliceActions {
   setBackgroundColor(color: string, publishRecent?: boolean): void;
   publishRecentColor(color: string): void;
   clearRecentColors(): void;
-  addSavedColor(color: string): void;
-  addSavedColors(colors: readonly string[]): void;
-  clearSavedColors(): void;
-  deleteSavedColor(color: string): void;
-  sortSavedColorsByHue(): void;
+  addSavedColor(color: string): SavedPaletteMutationReceipt;
+  addSavedColors(colors: readonly string[]): SavedPaletteMutationReceipt;
+  clearSavedColors(): SavedPaletteMutationReceipt;
+  deleteSavedColor(color: string): SavedPaletteMutationReceipt;
+  sortSavedColorsByHue(): SavedPaletteMutationReceipt;
   undoSavedPaletteChange(): boolean;
   swapColors(): void;
   resetColors(): void;
@@ -157,6 +163,10 @@ function stringListsEqual(left: readonly string[], right: readonly string[]): bo
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
+function savedPaletteReceipt(current: readonly string[], next: readonly string[]): SavedPaletteMutationReceipt {
+  return { added: next.filter((color) => !current.includes(color)), evicted: current.filter((color) => !next.includes(color)), retained: [...next] };
+}
+
 function savedPaletteChange(current: readonly string[], next: string[]): Partial<WorkspaceSliceState> {
   if (stringListsEqual(next, current)) return {};
   persistSavedColors(next);
@@ -185,11 +195,11 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setBackgroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const backgroundColor = normalizeHexColor(color); return backgroundColor ? { backgroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, backgroundColor) } : {}) } : {}; }); },
     publishRecentColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const normalized = normalizeHexColor(color); return normalized ? { recentColors: recentColorsWith(state.recentColors, normalized) } : {}; }); },
     clearRecentColors: () => { assertWorkspaceMutationAllowed(); set((state) => state.recentColors.length ? { recentColors: [] } : {}); },
-    addSavedColor: (color) => set((state) => savedPaletteChange(state.savedColors, savedColorsWith(state.savedColors, color))),
-    addSavedColors: (colors) => set((state) => savedPaletteChange(state.savedColors, savedColorsWithMany(state.savedColors, colors))),
-    clearSavedColors: () => set((state) => savedPaletteChange(state.savedColors, [])),
-    deleteSavedColor: (color) => set((state) => savedPaletteChange(state.savedColors, savedColorsWithout(state.savedColors, color))),
-    sortSavedColorsByHue: () => set((state) => savedPaletteChange(state.savedColors, sortSavedColorsByHue(state.savedColors))),
+    addSavedColor: (color) => { const before = ports.get().savedColors; const next = savedColorsWith(before, color); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
+    addSavedColors: (colors) => { const before = ports.get().savedColors; const next = savedColorsWithMany(before, colors); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
+    clearSavedColors: () => { const before = ports.get().savedColors; set(() => savedPaletteChange(before, [])); return savedPaletteReceipt(before, []); },
+    deleteSavedColor: (color) => { const before = ports.get().savedColors; const next = savedColorsWithout(before, color); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
+    sortSavedColorsByHue: () => { const before = ports.get().savedColors; const next = sortSavedColorsByHue(before); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
     undoSavedPaletteChange: () => {
       const previous = ports.get().savedPaletteUndo;
       if (!previous) return false;

@@ -462,7 +462,7 @@ describe('ColorPanel contrast and external color actions', () => {
 
     await user.click(screen.getByRole('button', { name: /^Save contrast pair foreground/ }));
     expect(useEditorStore.getState().savedColors).toEqual(['#777777', '#ffffff']);
-    expect(actions.showToast).toHaveBeenCalledWith('Saved contrast pair to palette', 'success');
+    expect(actions.showToast).toHaveBeenCalledWith('Saved 2 colors; 2 retained colors', 'success');
 
     await user.click(screen.getByRole('button', { name: /^Set foreground to readable #000000/ }));
     expect(useEditorStore.getState().foregroundColor).toBe('#000000');
