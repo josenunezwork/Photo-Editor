@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
@@ -9,7 +9,7 @@ import {
 
 import { collectBrowserErrors, getStatus, openFreshEditor, settleRender } from './helpers';
 
-async function seedInspectorDocument(page: import('@playwright/test').Page): Promise<void> {
+async function seedInspectorDocument(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
   await expect.poll(async () => {
     const document = (await getStatus(page)).document;
@@ -20,23 +20,30 @@ async function seedInspectorDocument(page: import('@playwright/test').Page): Pro
   const drawerTrigger = page.getByRole('button', { name: 'Open Inspector drawer' });
   if (await drawerTrigger.isVisible()) {
     await drawerTrigger.click();
-    await expect(page.getByRole('dialog', { name: 'Inspector' })).toBeVisible();
+    const drawer = page.getByRole('dialog', { name: 'Inspector' });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('tab', { name: /^Inspector panel/u }).click();
     return;
   }
 
   await page.getByRole('tab', { name: /^Inspector panel/u }).click();
 }
 
-test('Inspector Add picker keeps long results contained at a 360×420 CSS viewport with 200% document CSS zoom', async ({ page }) => {
-  const browserErrors = collectBrowserErrors(page);
-  await page.setViewportSize({ width: 360, height: 420 });
+async function assertAddPickerGeometry(
+  page: Page,
+  viewport: { height: number; width: number },
+  documentCssZoom: number,
+): Promise<void> {
+  await page.setViewportSize(viewport);
   await openFreshEditor(page);
   await seedInspectorDocument(page);
-  // Playwright cannot change the browser's page-zoom setting. This exercises the
-  // equivalent in-page CSS zoom geometry, including Radix's available-height cap.
-  await page.evaluate(() => {
-    document.documentElement.style.zoom = '2';
-  });
+  if (documentCssZoom !== 1) {
+    // Playwright cannot change browser page zoom. This explicitly tests only
+    // in-page CSS zoom geometry and Radix's available-height cap.
+    await page.evaluate((zoom) => {
+      document.documentElement.style.zoom = zoom.toString();
+    }, documentCssZoom);
+  }
 
   const effects = page.locator('[data-inspector-primary="effects"]');
   await expect(effects).toBeVisible();
@@ -93,6 +100,17 @@ test('Inspector Add picker keeps long results contained at a 360×420 CSS viewpo
     const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     return module.useEditorStore.getState().document?.layers.find((layer) => layer.id === module.useEditorStore.getState().activeLayerId)?.effects.at(-1)?.type;
   })).toBe('vibrance');
+}
+
+test('Inspector Add picker contains its long list in a 360×420 narrow viewport', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await assertAddPickerGeometry(page, { height: 420, width: 360 }, 1);
+  browserErrors.assertClean();
+});
+
+test('Inspector Add picker contains its long list with 200% document CSS zoom', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await assertAddPickerGeometry(page, { height: 840, width: 720 }, 2);
   browserErrors.assertClean();
 });
 
