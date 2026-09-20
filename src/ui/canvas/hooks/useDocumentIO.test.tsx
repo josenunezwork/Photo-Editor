@@ -781,7 +781,7 @@ describe('useDocumentLifecycle close ordering', () => {
     ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     const clear = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint')
-      .mockResolvedValueOnce({ outcome: 'failed', witness: { checkpointId: 'save-v1', tabId: 'source', tileDocumentId: 'recovery/source' } })
+      .mockResolvedValueOnce({ outcome: 'failed', witness: { legacy: null, tabId: 'source', tiled: { checkpointId: 'save-v1', name: 'Saved', revision: 0, savedAt: 1, tileDocumentId: 'recovery/source' } } })
       .mockResolvedValueOnce({ outcome: 'cleared', witness: null });
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
