@@ -48,14 +48,23 @@ export function selectionHudSummary(
   return size + footprint + featherLabel;
 }
 
+/** Explains the distinct, edit-blocking all-zero selection state. */
+export function selectionHudEmptySummary(): string {
+  return 'Selection is empty · no pixels will be affected';
+}
+
 function compactNumber(value: number): string {
   const rounded = Math.round(value);
   return Math.abs(value - rounded) < 0.05 ? rounded.toString() : value.toFixed(1);
 }
 
 export function selectionStatusCopyText(selection: Selection | null | undefined): string {
-  if (!selection?.bounds) {
+  if (!selection) {
     return 'No active selection';
+  }
+
+  if (!selection.bounds) {
+    return ['Selection: empty', 'No pixels will be affected'].join('\n');
   }
 
   const coverage = selection.data.reduce((total, value) => total + value, 0);

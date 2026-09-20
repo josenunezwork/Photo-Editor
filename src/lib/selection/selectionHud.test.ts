@@ -6,6 +6,7 @@ import {
   selectionBoundsFootprintPercent,
   selectionHudActionLabel,
   selectionHudActionTooltip,
+  selectionHudEmptySummary,
   selectionHudSummary,
   selectionStatusCopyText,
 } from './selectionHud';
@@ -53,6 +54,13 @@ describe('selection HUD helpers', () => {
 
   it('formats no-selection status for handoff copy', () => {
     expect(selectionStatusCopyText(null)).toBe('No active selection');
+  });
+
+  it('keeps an all-zero selection distinct from an absent selection', () => {
+    const empty = createSelectionFromMask(2, 2, new Float32Array(4));
+
+    expect(selectionHudEmptySummary()).toBe('Selection is empty · no pixels will be affected');
+    expect(selectionStatusCopyText(empty)).toBe(['Selection: empty', 'No pixels will be affected'].join('\n'));
   });
 
   it('formats selection bounds, feather, and weighted coverage for handoff copy', () => {

@@ -179,6 +179,48 @@ describe('crop commit controls', () => {
     // The wider pair must scroll rather than push the geometry fields off canvas.
     expect(strip).toContain('max-w-[calc(100%-12px)]');
     expect(strip).toContain('overflow-x-auto');
+    expect(strip).toContain('onWheel={(event) => event.stopPropagation()}');
+  });
+});
+
+function selectionHud(): string {
+  const start = CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty) ? (');
+  expect(start).toBeGreaterThan(-1);
+  const end = CANVAS_VIEW.indexOf('<CanvasViewBar onZoomReadout={showZoomReadout} />', start);
+  expect(end).toBeGreaterThan(start);
+
+  return CANVAS_VIEW.slice(start, end);
+}
+
+describe('selection HUD recovery and input boundary', () => {
+  it('keeps an empty mask visible and offers only recovery actions', () => {
+    const hud = selectionHud();
+
+    expect(CANVAS_VIEW).toContain('const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;');
+    expect(hud).toContain("data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}");
+    expect(hud).toContain("role={selectionIsEmpty ? 'status' : undefined}");
+    expect(hud).toContain('selectionHudEmptySummary()');
+    expect(hud).toContain('{selectionBounds ? (');
+    expect(hud).toContain("selectionHudActionLabel('fit')");
+    expect(hud).toContain("selectionHudActionLabel('deselect')");
+    expect(hud).toContain("selectionHudActionLabel('invert')");
+    expect(hud).toContain("selectionHudActionLabel('copy')");
+  });
+
+  it('stops selection HUD presses before the canvas tool handler and gives every action the coarse floor', () => {
+    const hud = selectionHud();
+
+    expect(hud).toContain('onPointerDown={(event) => event.stopPropagation()}');
+    expect(hud.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(4);
+    expect(hud.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(4);
+  });
+});
+
+describe('canvas chrome scroll boundaries', () => {
+  it('keeps native scroll inside the view bar instead of forwarding it to canvas zoom', () => {
+    const bar = bottomControlsBar();
+
+    expect(bar).toContain('onWheel={(event) => event.stopPropagation()}');
   });
 });
 
