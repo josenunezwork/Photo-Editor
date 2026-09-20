@@ -178,6 +178,24 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('cullTooltip(cullFilter, visibleDocuments.length)');
   });
 
+  it('counts edits only for the exact project/ref link of the live document', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('getProjectDocumentLink(activeDocument.id)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('activeLink?.projectId === project.id && activeLink.refId === ref.id');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('activeDocument.name.trim() === ref.title');
+  });
+
+  it('names the exact current tab before it starts a Library capture', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null');
+    expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('await addCurrentDocument({ projectId: project.id, document: activeDocument, actions, addDocumentToProject, fidelity });');
+  });
+
+  it('reports a rejected color write with the affected project name', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, tag).catch(() => {');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, null).catch(() => {');
+    expect(PROJECT_DETAIL_SOURCE).toContain("PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error'");
+  });
+
   it('keeps the project automation action at 44px on a coarse pointer, enabled or refused', () => {
     // `h-11 sm:h-9` keyed the target on viewport width alone, so a tablet in
     // landscape — a coarse pointer at 1024-1366px — dropped both the live

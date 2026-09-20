@@ -44,6 +44,7 @@ import type {
   LibraryProject,
 } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
@@ -71,7 +72,8 @@ import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
-import { rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
 import type { ArchiveResultItem } from './projectArchiveResultModel';
 import {
@@ -220,12 +222,19 @@ interface ProjectDetailProps {
   project: LibraryProject;
   /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
+  /** Reports a committed deletion before the parent restores grid focus. */
+  onDeleted?: (result: ProjectDetailDeletionResult) => void;
   /**
    * Notifies the parent section whether a confirm dialog owned by this view is
    * open. Retained from the overlay era for API stability; the hub shell owns Esc
    * now, so the flag is informational (each dialog owns its own Esc via Radix).
    */
   onDialogOpenChange: (open: boolean) => void;
+}
+
+/** Identity passed to the grid only after this project's deletion committed. */
+export interface ProjectDetailDeletionResult {
+  deletedProjectId: string;
 }
 
 /**
@@ -241,7 +250,7 @@ interface ProjectDetailProps {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDetailProps) {
+export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
   const renameProject = useLibraryStore((state) => state.renameProject);
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
@@ -260,6 +269,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
+  const activeTabTitle = useDocumentTabsStore((state) => (
+    state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
+  ));
   const hosted = useHostedAccess();
 
   const [titleDraft, setTitleDraft] = useState(project.name);
@@ -538,6 +550,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         await deleteProject(project.id);
       }
       setDeleteOpen(false);
+      onDeleted?.({ deletedProjectId: project.id });
       onBack();
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_CLEANUP_COPY.deleteFailed;
@@ -574,6 +587,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       setWorking(false);
     }
   };
+
+  const activeDocumentName = activeTabTitle?.trim() || activeDocument?.name.trim() || 'Untitled';
 
   const handleAddCurrent = async () => {
     if (!activeDocument || !actions || working) return;
@@ -1029,7 +1044,11 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               }
               data-project-color={tag}
               key={tag}
-              onClick={() => void setProjectColor(project.id, tag)}
+              onClick={() => {
+                void setProjectColor(project.id, tag).catch(() => {
+                  actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
+                });
+              }}
               type="button"
             >
               <span
@@ -1049,7 +1068,11 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
             }
             data-project-color-none="true"
-            onClick={() => void setProjectColor(project.id, null)}
+            onClick={() => {
+              void setProjectColor(project.id, null).catch(() => {
+                actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
+              });
+            }}
             type="button"
           >
             <span
@@ -1170,23 +1193,23 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               {exportBusy ? 'Exporting…' : 'Export project…'}
             </button>}
           </Tooltip>
-          <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open or create a document before adding it'} side="left">
+          <Tooltip content={canAddCurrent ? PROJECT_DETAIL_COPY.addCurrentTooltip(activeDocumentName) : 'Open or create a document before adding it'} side="left">
             {!canAddCurrent ? <DisabledProjectAction
-              ariaLabel="Add current document"
+              ariaLabel={PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-project-add-current': 'true' }}
             >
               <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-              Add current document
+              {PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
             </DisabledProjectAction> : <button
-              aria-label="Add current document"
+              aria-label={PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               data-project-add-current="true"
               onClick={() => void handleAddCurrent()}
               type="button"
             >
               <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-              Add current document
+              {PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
             </button>}
           </Tooltip>
         </div>
@@ -1318,15 +1341,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         >
           {visibleDocuments.map((ref) => {
             const isPlaceholder = ref.source.kind === 'placeholder';
-            // Best-effort "edits since added": only derivable against a live open
-            // document, matched conservatively by title + dimensions so an
-            // unrelated tab never colours another ref's figure.
-            const matchesActive = Boolean(
-              activeDocument &&
-                activeDocument.name.trim() === ref.title &&
-                activeDocument.width === ref.width &&
-                activeDocument.height === ref.height,
-            );
+            // Revision counts belong only to the exact project/ref captured by this live document.
+            const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
+            const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
             const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
             const rating = documentRating(ref);
             const flag = documentFlag(ref);

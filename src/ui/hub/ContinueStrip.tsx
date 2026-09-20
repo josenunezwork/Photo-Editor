@@ -9,6 +9,8 @@ import { continueStripCards } from './hubModel';
 export interface ContinueStripProps {
   /** The open document tabs; only `kind:'document'` entries render as cards. */
   tabs: readonly DocumentTabSummary[];
+  /** Exact active tab identity; titles are not unique. */
+  activeTabId?: string | null;
   /** Activate a tab and leave the hub for the editor (owned by the caller). */
   onContinue: (tabId: string) => void;
 }
@@ -20,8 +22,8 @@ export interface ContinueStripProps {
  * "jump back in" affordance, not a gallery). Clicking a card returns to that tab
  * in the editor via `onContinue`. Renders nothing when no document tab exists.
  */
-export function ContinueStrip({ tabs, onContinue }: ContinueStripProps) {
-  const cards = continueStripCards(tabs);
+export function ContinueStrip({ activeTabId = null, tabs, onContinue }: ContinueStripProps) {
+  const cards = continueStripCards(tabs, activeTabId);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [hasRightOverflow, setHasRightOverflow] = useState(false);
 
@@ -69,9 +71,11 @@ export function ContinueStrip({ tabs, onContinue }: ContinueStripProps) {
           <div className="flex w-max min-w-full gap-2">
             {cards.map((card) => (
               <button
+                aria-current={card.isCurrent ? 'page' : undefined}
                 aria-label={card.dirty ? `Continue editing ${card.title} (unsaved changes)` : `Continue editing ${card.title}`}
                 className="group focus-ring flex max-w-[220px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
                 data-hub-tab-card={card.tabId}
+                data-hub-tab-current={card.isCurrent ? 'true' : undefined}
                 key={card.tabId}
                 onClick={() => onContinue(card.tabId)}
                 type="button"
@@ -81,6 +85,7 @@ export function ContinueStrip({ tabs, onContinue }: ContinueStripProps) {
                   <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
                 ) : null}
                 <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
+                {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
               </button>
             ))}
           </div>

@@ -121,6 +121,7 @@ export interface ContinueTabCard {
   tabId: string;
   title: string;
   dirty: boolean;
+  isCurrent: boolean;
 }
 
 /**
@@ -129,8 +130,8 @@ export interface ContinueTabCard {
  * to continue), preserving tab order. An empty result means the strip does not
  * render at all.
  */
-export function continueStripCards(tabs: readonly DocumentTabSummary[]): ContinueTabCard[] {
+export function continueStripCards(tabs: readonly DocumentTabSummary[], activeTabId: string | null): ContinueTabCard[] {
   return tabs
     .filter((tab) => tab.kind === 'document')
-    .map((tab) => ({ tabId: tab.id, title: tab.title, dirty: tab.dirty }));
+    .map((tab) => ({ tabId: tab.id, title: tab.title, dirty: tab.dirty, isCurrent: tab.id === activeTabId }));
 }

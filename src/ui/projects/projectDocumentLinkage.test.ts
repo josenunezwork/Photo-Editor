@@ -49,4 +49,12 @@ describe('projectDocumentLinkage', () => {
     expect(getProjectDocumentLink('doc-1')).toBeUndefined();
     expect(getProjectDocumentLink('doc-2')).toBeUndefined();
   });
+
+  it('keeps same-name documents separate because links key exact live document ids', () => {
+    rememberProjectDocumentLink('document-a', { projectId: 'project-a', refId: 'ref-a' });
+    rememberProjectDocumentLink('document-b', { projectId: 'project-a', refId: 'ref-b' });
+
+    expect(getProjectDocumentLink('document-a')).toEqual({ projectId: 'project-a', refId: 'ref-a' });
+    expect(getProjectDocumentLink('document-b')).toEqual({ projectId: 'project-a', refId: 'ref-b' });
+  });
 });
