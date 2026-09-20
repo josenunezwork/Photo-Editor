@@ -10,6 +10,7 @@ import {
   openLayeredSample,
   settleRender,
 } from './helpers';
+import { documentPointOnScreen } from './editor-canary-fixtures';
 
 async function installHudSelection(page: Parameters<typeof getStatus>[0], empty: boolean): Promise<void> {
   await page.evaluate(async (isEmpty) => {
@@ -126,12 +127,13 @@ test.describe('at 390 x 844 with a coarse pointer', () => {
       const editor = await import('/src/state/editorStore.ts');
       editor.useEditorStore.getState().setActiveTool('crop');
     });
-    const canvas = page.locator('#canvas-workspace');
-    const box = await canvas.boundingBox();
-    if (!box) throw new Error('Canvas workspace bounds are unavailable for crop strip scrolling.');
-    await page.mouse.move(box.x + 40, box.y + 40);
+    const document = (await getStatus(page)).document;
+    if (!document) throw new Error('Canvas HUD crop fixture requires an open document.');
+    const start = await documentPointOnScreen(page, Math.floor(document.width * 0.25), Math.floor(document.height * 0.25));
+    const end = await documentPointOnScreen(page, Math.floor(document.width * 0.75), Math.floor(document.height * 0.75));
+    await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(box.x + 220, box.y + 180);
+    await page.mouse.move(end.x, end.y, { steps: 5 });
     await page.mouse.up();
     const apply = page.getByRole('button', { name: 'Apply crop' });
     await expect(apply).toBeVisible();
