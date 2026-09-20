@@ -154,7 +154,9 @@ Esc cancels · ⌘/Ctrl+Enter commits
 - **Cancel** is equivalent to Esc.
 - Committing an unchanged string writes nothing. A real change produces one **Edit text**
   History entry and a toast reading `Updated <layer name>`.
-- Locked layers do not open the editor at all.
+- Locked layers do not open the editor at all. If a layer becomes locked while an inline draft is
+  already open, the draft stays visible and the editor explains that you must unlock the layer or
+  cancel; it does not discard your text merely because the lock changed.
 
 Only the **content** is editable here. Typography lives in the options bar (for the next new
 layer) and in the Inspector (for the selected layer).
@@ -557,7 +559,10 @@ refuses them all, and Undo restores the exact prior geometry. The selection clea
 switch layer, document, or tool.
 
 The Inspector's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
-and adds two anchor commands:
+and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
+live anchor list: select an anchor there, then use its four 1 px nudge controls or the canvas arrow
+keys. It uses the existing Direct Selection state, so the canvas and Inspector stay on the same
+anchor. Its Convert and Delete controls remain available without a canvas pointer hit.
 
 - **Convert anchor** — corner → smooth derives handles from the neighbouring anchors (one
   third of each adjacent segment, the conventional choice); smooth → corner drops both

@@ -146,8 +146,11 @@ Two buttons under the goal field open a reviewed moment — a **pause** — befo
 [Local Region Treatment](ai-and-automation.md#mark-regions-locally--local-region-treatment) lane
 hosted inside this run; once a region is marked the button reads **Region marked — change it** and
 the run will be minted `marked-region`. **Steps** opens the steps pause, where you paste or load a
-procedure exactly as [Reviewed procedures](reviewed-procedures.md) describes; a step list admitted
-there declares `checked-local`. **Back to Request** closes the pre-run form, preserves the admitted
+procedure exactly as [Reviewed procedures](reviewed-procedures.md) describes. A step list admitted
+there declares `checked-local`, but a **Make It** task that needs terminal checked-local proof
+requires **Procedure V3**. V1 and V2 procedures remain available through their existing reviewed
+local runners; they do not enable Make It, and the pause names the V3 requirement rather than
+inventing a proof or silently upgrading a procedure. **Back to Request** closes the pre-run form, preserves the admitted
 step list and returns focus to **Review Steps** beside the prompt. During a paused run,
 **Close Steps** leaves the run paused. A pause spends no
 turn, provider request, observation, or edit attempt, and it mints its own one-use capability beside
@@ -317,7 +320,9 @@ Below that sit the intake's own controls: the **Pace** choice (**Don't stop** / 
 keyless build a run is planned entirely on-device by the local planner, and where a Gemini
 companion is configured the same intake runs against it. The **Run source** disclosure tells you
 which source is active. A human-imported `agent-procedure-v1`, `agent-procedure-v2`, or
-`agent-procedure-v3` JSON enters through **Steps**, not through a workflow of its own.
+`agent-procedure-v3` JSON enters through **Steps**, not through a workflow of its own. During a
+checked-local Make It pause, replacing or clearing a V3 procedure cannot reopen the legacy path;
+only another V3 procedure can provide the required terminal witness until the task stops.
 
 Only one automation holds the shared execution lease at a time: while a run, a pause, or an exact
 recovery holds it, the intake controls are locked until it finishes or is stopped. The authority

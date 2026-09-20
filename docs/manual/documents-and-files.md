@@ -50,11 +50,13 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 | Preset | Size |
 | --- | --- |
 | HD | 1920 × 1080 |
-| Print | 2550 × 3300 |
+| Letter Print | 2550 × 3300 |
 | Square | 2048 × 2048 |
 
-The same three presets appear in the Project Hub's Start section, in a **Canvas presets** block
-("Transparent, 72 DPI"). In Pro that block is always visible; in Essentials it sits behind the
+The same three presets appear in the Project Hub's Start section. **Letter Print** is
+**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Document**
+dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
+In Pro the **Canvas presets** block is always visible; in Essentials it sits behind the
 **More starting options** disclosure. Each tile's tooltip spells out the full setup, for example
 `Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
 

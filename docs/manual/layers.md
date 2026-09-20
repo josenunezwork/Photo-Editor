@@ -506,6 +506,10 @@ defaults** (disabled when already at defaults), **Enable/Disable**, **Duplicate*
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
 enables or disables the whole stack at once.
 
+On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
+Inspector dock. Every color, choice, slider, and numeric control names its style, so equivalent
+parameters on different cards remain distinguishable.
+
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
 commits a single `Change layer style` command and Undo returns to the look you had before you
 started. Typing a value into a style's numeric field, and double-clicking its scrubby readout to

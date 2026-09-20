@@ -97,12 +97,13 @@ summary line read **Workspace default**. When it is live, pressing it opens a co
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
-> History), show rulers, and hide the pixel grid. The current document, layers, and history stay
+> Inspector), show rulers, and hide the pixel grid. The current document, layers, and history stay
 > unchanged.
 
 The confirm button is labelled **Reset Workspace**. What the reset restores: the panel dock shown,
-panel width back to 288 px, the default collapsed/expanded panel set in Pro (including collapsed
-Scopes and Navigator) or **Layers** as the focused panel in Essentials — each without rewriting
+panel width back to 288 px, the default collapsed/expanded panel set in Pro (Layers and Inspector
+expanded; History, Color, Scopes, and Navigator collapsed) or **Layers** as the focused panel in
+Essentials — each without rewriting
 the other workspace's preserved panel state — rulers and guides on, guide snapping on, annotations
 shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Before/After effects
 comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
@@ -126,7 +127,7 @@ picker.
 | Theme and accent | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
-| Show rulers, show pixel grid | No — session state, back to rulers on / grid off |
+| Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
 | Foreground and background colour | No — back to the defaults above |
 
 Saved-locally means this browser profile on this device. Nothing here travels in a `.gimpshop`

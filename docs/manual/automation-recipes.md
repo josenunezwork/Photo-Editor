@@ -426,11 +426,12 @@ dialog says how many.
 
 ### What a completed report tells you
 
-Processed, skipped, and exported counts, plus FIFO ordering and — once enough work has completed —
+Settled, processed, skipped, and exported counts, plus FIFO ordering and — once enough work has completed —
 observed throughput and an estimated remaining time. Those estimates use attempt time and exclude
 queue and pause time; they are observations, not a performance promise. Exported bytes are
 deliberately not retained, and a browser download *request* is not proof that your operating system
-saved the file.
+saved the file. The retained-artifacts disclosure pages through all retained metadata rows in groups
+of 50; Jobs never retains the output file bytes.
 
 ---
 

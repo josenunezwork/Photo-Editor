@@ -14,6 +14,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX13 — clearer Library, editing, and automation recovery (2026-09-19)
+
+- The Project Hub’s **Letter Print** start tile now creates an 8.5 × 11 in, 300 DPI canvas, while New Document continues to respect its selected DPI.
+- **Stored Size** now sorts the complete known local Library footprint, including retained versions without double-counting shared tiles; legacy unknown sizes remain honestly unmeasured.
+- Hub search exposes every matching Projects, Documents, and Recents kind before its visible-row cap, and Continue editing marks the exact active tab as **Current**.
+- Cull preserves native control activation, announces the named destination, and requires **Review final photo** before another keyboard change after the final photo settles.
+- Command palette filters and counts cover the full result corpus; **Next**/**Previous**, boundary arrows, and modified Home/End reach commands beyond the 60-row page.
+- Recent colors publish only after a color change settles, cancelled spectrum gestures add none, and **Undo Palette Change** can restore the palette state before a recent mutation or eviction.
+- History snapshot names have a bounded runtime-only fallback when browser storage is unavailable; it survives panel remounts but never promises reload survival or pixel storage.
+- Export for Web distinguishes browser-encoded previews from TIFF/PDF source-pixel fallbacks, marks changed presets **Modified**, and lets stopped or failed batches export only remaining files.
+- An inline text draft remains available when its layer is locked, and the vector Inspector now offers an accessible anchor navigator and coarse-pointer-friendly style controls.
+- Ask makes partial saved metadata explicit and can refresh it locally; Steps requires Procedure V3 for checked-local Make It settlement while V1/V2 remain reviewed local procedures.
+- Project Intent and Creative Studio require an explicit discard decision for active local review work, while Jobs show settled/processed/skipped counts and page every retained artifact metadata row without storing output bytes.
+- Cloud backup now has finite account-bound initialization retry, managed retained copies after backup is turned off, and document-specific oversized-archive diagnosis; standalone builds remain without Cloud backup.
+
 ### Everyday editor interaction — UX12 (2026-09-19)
 
 - Hub search supports Enter and Space on Clear and restores the mobile search button after Escape closes the field.

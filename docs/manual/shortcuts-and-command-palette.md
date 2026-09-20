@@ -111,10 +111,11 @@ their current enabled or unavailable state; a remove-object search also surfaces
 selection has to be made first.
 
 Results are sorted **runnable commands first**, then by score. Recently used commands get a small
-ranking bonus that decays with age. At most **60** results are shown. While a query is typed the
-footer counts only what it found (*N results*, plus *- M disabled* when some cannot run) — it does
-not say that the 60-row cap truncated anything. The *N of M commands* form appears only with an
-empty search box, where it reports the cap against the full catalog.
+ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
+filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.
+While a query is typed the footer counts the full filtered corpus (*N results*, plus *- M disabled*
+when some cannot run), not merely the visible page. The *N of M commands* form appears only with an
+empty search box and likewise reports the full catalog.
 
 ### Narrowing by group
 
@@ -123,9 +124,8 @@ As soon as a query returns results, an insight strip appears above the list:
 - **Best <command title>** — the top runnable result.
 - A badge naming why it matched: **Title match**, **Alias: <word>**, or **<Group> match**.
 - A count: *N runnable results - M unavailable results*.
-- **Filter chips**: **All**, plus up to three of the most common groups in the current result set,
-  each with its own count. Click one to restrict the list to that group. Typing anything new clears
-  the filter.
+- **Filter chips**: **All** and every matching group, each with its own count. Click one to restrict
+  the list to that group. Typing anything new clears the filter.
 
 ### When nothing matches
 
@@ -154,9 +154,10 @@ Ranking of ordinary results is untouched, and the row never enters Recents and c
 
 ### Running
 
-Move with **↑** and **↓** (the list wraps). **Cmd/Ctrl+Home** jumps to the first *runnable* result
-and **Cmd/Ctrl+End** to the last row, runnable or not — bare Home and End belong to the text caret in
-the search box. Press
+Move with **↑** and **↓** (the list wraps across result pages while keeping the active row visible).
+**Cmd/Ctrl+Home** jumps to the first *runnable* result and **Cmd/Ctrl+End** to the last row in the
+complete filtered corpus, runnable or not — bare Home and End belong to the text caret in the search
+box. Press
 **Enter** to run the highlighted row, or click it. The footer states exactly what Enter will do:
 *Enter to run <command title>*.
 
@@ -211,6 +212,7 @@ Its tooltip is *Clear recent commands*.
 | Close | Esc |
 | Move through results | ↑ ↓ |
 | First / last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
+| Move between result pages | Next / Previous, or ↑ / ↓ at a page boundary |
 | Run the highlighted result | Enter |
 | Pin or unpin the highlighted result | Option+S / Alt+S |
 | Move between cards on the Essentials home | Tab / Shift+Tab |

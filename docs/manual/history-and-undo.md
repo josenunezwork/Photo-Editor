@@ -294,8 +294,9 @@ Snapshot records are written to browser local storage under `gimpshop.historyBoo
 the 24 most recently updated documents and ignoring any stored payload larger than 256 KB. Each
 anchor is nevertheless bound to the in-memory history session. Commands cannot
 survive a reload, so stored snapshots from a previous session are pruned rather than resolved to the
-wrong state. If local storage is unavailable, full, or blocked, snapshots still work for the mounted
-panel; they just are not written down.
+wrong state. If local storage is unavailable, full, or blocked, a bounded 24-document runtime
+fallback keeps the latest snapshot names across panel remounts in the current browser runtime. The
+panel identifies that state as runtime-only: it does not survive a reload and does not archive pixels.
 
 ---
 
@@ -489,8 +490,9 @@ first. Watch the Memory tile — its bar turns the danger color at 90% — and u
 Save Project before long snapshot-heavy sessions.
 
 **Storage is unavailable and snapshot names are not sticking.**
-Snapshot records need browser local storage. If it is unavailable, full, or blocked, the write is
-skipped silently and the snapshots remain usable only for the mounted panel. More generally, browser
+Snapshot records normally need browser local storage. If it is unavailable, full, or blocked, the
+bounded runtime fallback keeps the latest snapshot names across panel remounts in this browser
+runtime. Reloading still removes them because their command anchors are in memory, and browser
 storage can be cleared outside the app; its survival is not guaranteed.
 
 ---

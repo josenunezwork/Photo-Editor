@@ -510,6 +510,10 @@ That is the whole point of the lane. It has no bridge to the editor, no canary, 
 and no proposal execution. The disclosure block above the consent checkbox says it in one line:
 *"Planning only: this cannot execute, create Jobs, or authorize a canary."*
 
+Leaving a local Project Intent draft, plan, comparison, or reviewer work asks for an explicit
+discard decision. **Back** keeps the local review mounted; discard removes only that local planning
+state and still cannot edit, queue, or authorize work.
+
 In a static or hosted build the lane is titled **Review an Existing Project Intent Plan** and offers
 only **Import Plan JSON** — *"This static build reviews portable Project Intent Plan JSON only. It
 has no provider endpoint, provider key, or plan-creation controls."*

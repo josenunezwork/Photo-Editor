@@ -198,7 +198,9 @@ colour and the target it will fill.
 **Saved** — your persistent palette, capped at **24** colours and stored in this
 browser's local storage. The header badge reads `N/24`; when it is full, the
 tooltip warns *"Saved palette full. Saving a new color removes the oldest saved
-color."* Header actions:
+color."* The panel provides **Undo Palette Change** for the most recent palette mutation,
+including a full-palette eviction; it restores the exact prior palette for this workspace session.
+Header actions:
 
 - **Extract palette from image** — median-cut quantizes the current composite
   into **eight** representative swatches and adds them. Disabled with no document
@@ -224,8 +226,9 @@ them as CSS tokens, or save them to the palette.
 black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shade
 70**. Same three header actions.
 
-**Recent** — the last **12** colours applied to either swatch, newest first; the
-section header counts how many of the 12 slots are in use this session.
+**Recent** — the last **12** colours whose application has settled on either swatch, newest first;
+the section header counts how many of the 12 slots are in use this session. A cancelled spectrum
+gesture restores its starting colour and adds no recent entry.
 Recent colours are **session-only**: they start empty every time the app loads
 and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
 save them all into the palette, or clear them.

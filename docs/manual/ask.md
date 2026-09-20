@@ -534,7 +534,10 @@ Each card carries a truthful outcome — *Kept in the editor*, *Checked draft; n
 *Saved version confirmed*, *Work stopped*, *Could not complete*, *Completion unconfirmed*,
 *Previous version restored* — with **Open Review** and, where it applies, **Stop**. Saved series
 records are metadata only: *Historical snapshots are unavailable. Saved metadata does not restart
-work.*
+work.* If a saved metadata read is partial, Activity says so and offers **Refresh Saved Reviews**;
+that refresh only rereads local records. Saved examples identify their ordinal, saved time, and
+recorded treatment metadata. Their **Use** and **Delete** controls name the exact example, and
+deleting one moves focus to the next available example.
 
 ---
 

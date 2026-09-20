@@ -140,7 +140,10 @@ document.
 
 The left half renders a live preview built from a real compositor snapshot of the current document
 revision, re-rendered (after a short debounce) whenever scope, format, matte, quality, metadata, or
-scale change. While it works it shows **Rendering preview…**.
+scale change. While it works it shows **Rendering preview…**. Where the browser can display the
+selected encoded format, this is the encoded-output preview. TIFF and PDF instead state that the
+preview uses source pixels, because presenting that source preview as browser-decoded output would
+be misleading.
 
 Under the image:
 
@@ -288,7 +291,8 @@ Points worth knowing:
 backdrop, and the whole size queue — in this browser, up to 12 presets, names up to 40 characters.
 Type a name in **Name this setup** and press **Save** (or Enter). Applying one reports *"Applied
 <name>."*, and adds *"Export scope fell back to Document."* when the stored scope is unavailable.
-The trash button deletes the selected preset.
+The trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
+you save it again or apply another preset.
 
 If browser storage is unavailable the app is explicit: *"Saved <name> for this session, but browser
 storage is unavailable."* Bit depth is intentionally not part of a preset.
@@ -299,7 +303,9 @@ The footer summarises the outcome — either `1 file · <name>` or `N files with
 and the action button reads **Export file** or **Export N files**. While encoding it reads
 **Encoding…** and the dialog cannot be closed. Files are encoded and downloaded one at a time, each
 producing an **Exported <file name>** confirmation, and each remembered in **Open Recent**. The
-dialog closes when the whole queue completes; if it cannot start, the footer shows an error and the
+dialog closes when the whole queue completes. If a batch stops or fails, completed files remain
+settled and the dialog offers **Export Remaining** to continue only the unfinished targets, or
+**Restart All** to begin the full queue again. If it cannot start, the footer shows an error and the
 dialog stays open. A refusal states its reason over up to three lines, so the whole sentence is
 readable.
 

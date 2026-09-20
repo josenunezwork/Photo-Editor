@@ -77,8 +77,8 @@ that expands the field when tapped. See *Searching your library* below.
 
 **Continue editing.** Whenever at least one document tab is open, a **Continue editing**
 strip appears above the active section with one card per open document — its title and, if
-unsaved, a dot. Clicking a card activates that tab and returns you to the editor. The strip
-is deliberately text-only, not a gallery.
+unsaved, a dot. The exact active tab is marked **Current**. Clicking a card activates that tab and
+returns you to the editor. The strip is deliberately text-only, not a gallery.
 
 Your current section is remembered while you move in and out of the editor during a
 session. It is not persisted across reloads, and neither is the project grid's sort order
@@ -180,9 +180,11 @@ account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in
 This Device** button appears beside **New project** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
-**Sorting** offers **Updated** (the default), **Name**, **Created**, and **Size**. Updated
-and Created sort newest first; Name is case-insensitive A→Z; Size sorts largest-first on
-the project's stored metadata size, not on its on-device snapshot bytes.
+**Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated
+and Created sort newest first; Name is case-insensitive A→Z. **Stored Size** sorts largest-first
+by the complete known local Library footprint: snapshot heads and retained versions are counted
+once per stored tile, with project metadata included. A legacy record whose snapshot size is not
+known sorts after measured projects rather than pretending it is zero bytes.
 
 **Colour filter chips** render only the colours actually in use across your projects, with
 an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
@@ -434,8 +436,8 @@ fabricates a preview it does not have.
 
 **Filmstrip** (bottom): a horizontally scrolling strip of thumbnails, with flag and rating
 badges, marking the current document. It is a single Tab stop; the current thumbnail is the
-tabbable one, and it scrolls itself into view as you advance. Clicking a thumbnail jumps
-straight to it.
+tabbable one, and it scrolls itself into view as you advance. Its name includes the document title,
+rating, and pick/reject state. Clicking a thumbnail jumps straight to it.
 
 Keys:
 
@@ -451,12 +453,17 @@ Keys:
 | **Esc** | Close cull mode |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
-reaching for the mouse; clearing deliberately stays put so you can re-judge. Clicking the
+reaching for the mouse; clearing deliberately stays put so you can re-judge. After a durable
+keyboard rating or pick/reject on the final photo, Cull enters a completion boundary. It keeps that
+photo selected and offers **Review final photo**; choose it before making another Cull change.
+Clicking the
 stars or flag buttons with the mouse never advances, so you can keep adjusting the same
 photo. The digits **6**–**9** are deliberately swallowed while culling so the global
 opacity shortcuts cannot change a layer underneath you. Keys typed into a text field are
-never intercepted, and Esc yields to any dialog stacked above cull. Closing returns focus
-to the **Cull** button you opened it from.
+never intercepted, and Esc yields to any dialog stacked above cull. Native Space/Enter activation
+on a focused control is preserved; the Cull keys remain available on its controls and filmstrip
+except while a dialog or other focus layer is above Cull. Closing returns focus to the **Cull**
+button you opened it from.
 
 ## Version history
 
@@ -578,9 +585,11 @@ Ties use the project's update or recent file's timestamp. Matched characters are
 notes match shows a short excerpt around the first hit, and a document row shows
 *"in &lt;project name&gt;"* underneath.
 
-Search shows at most twenty results. When more matched, a line under the list says so — *"Showing
-the top 20 of 37 matches for 'sunset'. Keep typing to narrow."* — and screen readers hear the same
-sentence. Arrowing through the results keeps the highlighted row in view.
+All matching kinds are available before the twenty-row presentation cap. Use the **All**,
+**Projects**, **Documents**, or **Recents** filter to reach a matching kind that would otherwise be
+below the initial rows. When more results remain in the selected filter, the list says so — for
+example, *"Showing the top 20 of 37 matches for ‘sunset’. Keep typing to narrow."* — and screen
+readers hear the same sentence. Arrowing through the results keeps the highlighted row in view.
 
 Keys inside the search field:
 
@@ -682,14 +691,17 @@ engine pulls the remote list once when it connects (that is, when you sign in), 
 you open the hub's **Projects** section, and the
 header **Refresh cloud projects** button pulls it on demand. While the engine is
 still connecting, the cloud controls stay visible but non-operable with the tooltip *"Cloud
-backup unavailable."*
+backup unavailable."* If initialization fails, it settles on an error rather than checking
+indefinitely. **Retry checking Cloud backup** starts a fresh account-bound check; Cloud actions stay
+unavailable until that exact check succeeds.
 
 **What uploads, per opted-in project:** the project's metadata (name, notes, colour tag,
 timestamps, and each document's metadata including its small thumbnail), plus one lossless
 `.gimpshop` archive per **snapshot** document. Each document archive is capped at **50
-MiB**; a document over that is skipped rather than uploaded, and the badge flips to
-**Backup error** with *"1 document too large to back up"* as the reason you get by hovering
-it.
+MiB**. The backup preflight completes for every included snapshot before it starts a Cloud write;
+an oversized archive leaves the backup in **Backup error** and names the affected document, its
+measured archive size, and the limit. Reduce that document's size and retry. Other archive failures
+remain generic rather than being misreported as a size problem.
 
 **What never uploads:** documents backed by an on-disk **File** handle — those are your own
 files and stay on the device that holds them. When a project has any, the section says so:
@@ -707,7 +719,10 @@ lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened
 
 - Turning the switch off opens **Turn Off Cloud Backup**: *"Keep the cloud copy of "*name*",
   or delete it? Turning off backup stops future uploads either way; your local project stays
-  on this device."* Choose **Keep cloud copy** or **Delete cloud copy**.
+  on this device."* Choose **Keep cloud copy** or **Delete cloud copy**. Keeping a copy turns
+  uploads off and leaves an account-bound local management state; **Delete cloud copy** is available
+  only while that state still matches the signed-in account. A failed deletion stays available as
+  **Retry deleting cloud copy**.
 - Deleting a local project offers the **Also delete the cloud backup** checkbox described
   above.
 - **Delete from cloud** on a remote card is a real deletion, confirmed by a dialog that
