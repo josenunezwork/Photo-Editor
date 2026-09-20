@@ -5,7 +5,11 @@ import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
-import { COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import {
+  COMMAND_PALETTE_PAGE_COPY,
+  COMMAND_PALETTE_SHORTCUT_HINTS,
+  commandPaletteFavoriteCommandAriaLabel,
+} from '@/lib/command/commandPaletteCopy';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
 import {
@@ -20,6 +24,7 @@ import {
   commandPaletteEmptyState,
   commandPaletteFooterMeta,
   commandPaletteGroupFilterItems,
+  commandPalettePaginationMeta,
   commandPaletteOptionAriaLabel,
   commandPaletteQueryInsight,
   commandPaletteRecentCommandItems,
@@ -57,6 +62,7 @@ interface CommandPaletteProps {
 }
 
 const LIST_ID = 'command-palette-list';
+const MATCH_PAGE_SIZE = 60;
 // A burst of keystrokes recomputes the result state on every pass; announcing
 // each one would talk over the typist. This is the settle the WAI-ARIA combobox
 // pattern asks for, and the same "one sentence, no competing announcement"
@@ -130,6 +136,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
+  const [resultPage, setResultPage] = useState(0);
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
@@ -138,13 +145,29 @@ export function CommandPalette({
   const listRef = useRef<HTMLUListElement>(null);
   const managedFocusOnCloseRef = useRef(false);
 
-  const unscopedMatches = useMemo(() => rankPaletteCommands(commands, query, 60, recentCommandIds), [commands, query, recentCommandIds]);
-  const groupFilterItems = commandPaletteGroupFilterItems(unscopedMatches, groupFilter);
-  const activeGroupFilter = groupFilterItems.find((item) => item.group !== null && item.active)?.group ?? null;
-  const matches = useMemo(
-    () => activeGroupFilter ? unscopedMatches.filter((match) => match.command.group === activeGroupFilter) : unscopedMatches,
-    [activeGroupFilter, unscopedMatches],
+  // Ranking retains the whole corpus. The page cap is presentation-only: group
+  // counts and filters must describe every match, including commands past page one.
+  const fullRankedMatches = useMemo(
+    () => rankPaletteCommands(commands, query, commands.length, recentCommandIds),
+    [commands, query, recentCommandIds],
   );
+  const groupFilterItems = commandPaletteGroupFilterItems(fullRankedMatches, groupFilter);
+  const activeGroupFilter = groupFilterItems.find((item) => item.group !== null && item.active)?.group ?? null;
+  const scopedMatches = useMemo(
+    () => activeGroupFilter ? fullRankedMatches.filter((match) => match.command.group === activeGroupFilter) : fullRankedMatches,
+    [activeGroupFilter, fullRankedMatches],
+  );
+  const paginationMeta = useMemo(
+    () => commandPalettePaginationMeta(scopedMatches.length, MATCH_PAGE_SIZE, resultPage),
+    [resultPage, scopedMatches.length],
+  );
+  const matches = useMemo(() => {
+    if (!paginationMeta) {
+      return scopedMatches;
+    }
+
+    return scopedMatches.slice(paginationMeta.start, paginationMeta.end);
+  }, [paginationMeta, scopedMatches]);
   // The existing command ID gates artifact and surface availability. This row
   // drafts words in Ask; capability is assessed only after explicit submission.
   const agentOpenCommand = useMemo(
@@ -152,7 +175,7 @@ export function CommandPalette({
     [commands],
   );
   const agentOfferCandidate = agentOpenCommand?.enabled
-    ? commandPaletteAgentOfferCandidateGoal(query, matches)
+    ? commandPaletteAgentOfferCandidateGoal(query, scopedMatches)
     : null;
   const agentOfferGoal = commandPaletteAskDraftGoal(agentOfferCandidate);
   const agentOfferMatch = useMemo(() => {
@@ -170,14 +193,14 @@ export function CommandPalette({
     [agentOfferMatch, matches],
   );
   const emptyState = commandPaletteEmptyState(query, experienceMode);
-  const footerMeta = commandPaletteFooterMeta(displayMatches, commands.length, query, activeIndex);
+  const footerMeta = commandPaletteFooterMeta(displayMatches, commands.length, query, activeIndex, scopedMatches.length);
   // Built from the rows the cheat sheet publishes, so a chord cannot be edited in
   // one surface and left behind in the other. Spelled at render time, not import
   // time, so the chord is the viewer's platform rather than the bundler's.
   const footerKeyStrip = COMMAND_PALETTE_SHORTCUT_HINTS
     .map((hint) => shortcutDisplayLabel(hint.footer))
     .join(' · ');
-  const queryInsight = commandPaletteQueryInsight(matches, query);
+  const queryInsight = commandPaletteQueryInsight(scopedMatches, query);
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
   const closeMeta = commandPaletteCloseMeta(experienceMode);
   const suggestedQueries = useMemo(
@@ -208,11 +231,18 @@ export function CommandPalette({
       managedFocusOnCloseRef.current = false;
       setQuery('');
       setGroupFilter(null);
+      setResultPage(0);
       setAnnouncement('');
       setRecentCommandIds(loadRecentCommands());
       setFavoriteCommandIds(loadFavoriteCommands());
     }
   }, [open]);
+
+  useEffect(() => {
+    if (paginationMeta && paginationMeta.page !== resultPage) {
+      setResultPage(paginationMeta.page);
+    }
+  }, [paginationMeta, resultPage]);
 
   useEffect(() => {
     const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
@@ -374,6 +404,7 @@ export function CommandPalette({
                 setQuery(event.currentTarget.value);
                 setAskDraftFailure(null);
                 setGroupFilter(null);
+                setResultPage(0);
               }}
               placeholder={ASK_ENTRY_COPY.searchPlaceholder}
               ref={inputRef}
@@ -402,6 +433,7 @@ export function CommandPalette({
                 onClick={() => {
                   setQuery('');
                   setGroupFilter(null);
+                  setResultPage(0);
                   inputRef.current?.focus();
                 }}
                 tabIndex={hasQuery ? 0 : -1}
@@ -586,6 +618,7 @@ export function CommandPalette({
                   onClick={() => {
                     setQuery(item.query);
                     setGroupFilter(null);
+                    setResultPage(0);
                     inputRef.current?.focus();
                   }}
                   onKeyDown={(event) => event.stopPropagation()}
@@ -630,6 +663,7 @@ export function CommandPalette({
                     key={item.group ?? 'all'}
                     onClick={() => {
                       setGroupFilter(item.group);
+                      setResultPage(0);
                       inputRef.current?.focus();
                     }}
                     onKeyDown={(event) => event.stopPropagation()}
@@ -652,6 +686,7 @@ export function CommandPalette({
                 onClick={() => {
                   setQuery('');
                   setGroupFilter(null);
+                  setResultPage(0);
                   inputRef.current?.focus();
                 }}
                 type="button"
@@ -835,6 +870,38 @@ export function CommandPalette({
               </div>
             </div>
           )}
+
+          {paginationMeta && !showContextualHome ? (
+            <nav
+              aria-label={COMMAND_PALETTE_PAGE_COPY.navigationAriaLabel}
+              className="flex items-center justify-between border-t border-border bg-panel px-3 py-1.5 text-[11px] text-secondary"
+            >
+              <span className="numeric">
+                {COMMAND_PALETTE_PAGE_COPY.summary(paginationMeta.start + 1, paginationMeta.end, scopedMatches.length)}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <button
+                  aria-label={COMMAND_PALETTE_PAGE_COPY.previousAriaLabel}
+                  className="focus-ring rounded border border-border bg-input px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
+                  disabled={paginationMeta.page === 0}
+                  onClick={() => setResultPage((current) => Math.max(0, current - 1))}
+                  type="button"
+                >
+                  {COMMAND_PALETTE_PAGE_COPY.previousLabel}
+                </button>
+                <span className="numeric text-muted">{COMMAND_PALETTE_PAGE_COPY.pageLabel(paginationMeta.page + 1, paginationMeta.pageCount)}</span>
+                <button
+                  aria-label={COMMAND_PALETTE_PAGE_COPY.nextAriaLabel}
+                  className="focus-ring rounded border border-border bg-input px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
+                  disabled={paginationMeta.page >= paginationMeta.pageCount - 1}
+                  onClick={() => setResultPage((current) => Math.min(paginationMeta.pageCount - 1, current + 1))}
+                  type="button"
+                >
+                  {COMMAND_PALETTE_PAGE_COPY.nextLabel}
+                </button>
+              </span>
+            </nav>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-panel-raised px-3 py-1.5 text-[11px] text-secondary">
             <span className="flex items-center gap-1">

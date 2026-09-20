@@ -21,6 +21,7 @@ import {
   commandPaletteGroupFilterItems,
   commandPaletteLauncherMeta,
   commandPaletteOptionAriaLabel,
+  commandPalettePaginationMeta,
   commandPaletteQueryInsight,
   commandPaletteRecentCommandItems,
   commandPaletteSuggestedQueryItems,
@@ -726,6 +727,7 @@ describe('commandPaletteGroupFilterItems', () => {
       'Look Presets',
       'Type Style Presets',
       'Image',
+      'Layer Effects Presets',
     ]);
   });
 
@@ -736,6 +738,38 @@ describe('commandPaletteGroupFilterItems', () => {
       ['All', true],
       ['Look Presets', false],
     ]);
+  });
+
+  it('keeps every matching category available instead of stopping after three', () => {
+    const matches = rankPaletteCommands(
+      ['Alpha', 'Bravo', 'Charlie', 'Delta'].map((group) => command({
+        id: group.toLowerCase(),
+        title: 'Match ' + group,
+        group,
+      })),
+      'match',
+    );
+
+    expect(commandPaletteGroupFilterItems(matches, null).map((item) => item.label)).toEqual(
+      expect.arrayContaining(['All', 'Alpha', 'Bravo', 'Charlie', 'Delta']),
+    );
+  });
+});
+
+describe('commandPalettePaginationMeta', () => {
+  it('keeps a row cap presentational and exposes the continuation page', () => {
+    expect(commandPalettePaginationMeta(61, 60, 0)).toEqual({
+      end: 60,
+      page: 0,
+      pageCount: 2,
+      start: 0,
+    });
+    expect(commandPalettePaginationMeta(61, 60, 1)).toEqual({
+      end: 61,
+      page: 1,
+      pageCount: 2,
+      start: 60,
+    });
   });
 });
 

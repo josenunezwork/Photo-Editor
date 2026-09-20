@@ -83,6 +83,22 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     return currentStateReason;
   }
 
+  if (title === 'Replace Contents') {
+    if (!hasDocument) {
+      return 'Open or create a document before replacing contents';
+    }
+
+    if (!activeLayer || activeLayer.type !== 'raster') {
+      return 'Select a raster layer before replacing contents';
+    }
+
+    if (activeLayer.locked) {
+      return 'Unlock the active raster layer before replacing contents';
+    }
+
+    return currentStateReason;
+  }
+
   if (title === 'Merge Down') {
     return mergeDownReason ?? 'Select a non-group layer above another non-group layer';
   }

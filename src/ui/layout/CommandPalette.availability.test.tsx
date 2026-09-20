@@ -204,6 +204,46 @@ describe('CommandPalette unavailable-reason chip', () => {
   });
 });
 
+describe('CommandPalette complete result corpus', () => {
+  it('keeps a formerly capped match reachable on the next page', () => {
+    const overflowingCommands = Array.from({ length: 61 }, (_, index): PaletteCommand => ({
+      enabled: true,
+      group: 'Layer',
+      id: 'layer.match.' + index,
+      run: vi.fn(),
+      title: 'Matching Layer Command ' + index,
+    }));
+    renderPalette(overflowingCommands);
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching layer command' } });
+
+    expect(screen.queryByRole('option', { name: /Matching Layer Command 60/ })).toBeNull();
+    expect(screen.getByText('Showing 1–60 of 61')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next command result page' }));
+    expect(screen.getByRole('option', { name: /Matching Layer Command 60/ })).toBeTruthy();
+    expect(screen.getByText('Showing 61–61 of 61')).toBeTruthy();
+  });
+
+  it('offers every matching category and filters against the full ranked corpus', () => {
+    const categoryCommands = ['Alpha', 'Bravo', 'Charlie', 'Delta'].map((group): PaletteCommand => ({
+      enabled: true,
+      group,
+      id: 'match.' + group.toLowerCase(),
+      run: vi.fn(),
+      title: 'Matching ' + group,
+    }));
+    renderPalette(categoryCommands);
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'matching' } });
+
+    const delta = screen.getByRole('button', { name: 'Filter command palette to 1 result in Delta' });
+    expect(delta).toBeTruthy();
+    fireEvent.click(delta);
+    expect(screen.getByRole('option', { name: /Matching Delta/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Matching Alpha/ })).toBeNull();
+  });
+});
+
 describe('CommandPalette footer key strip', () => {
   // The strip used to be a hard-coded literal carrying two macOS glyphs, shown
   // to every viewer: a Windows or Linux user was told `⌥S` for a chord their

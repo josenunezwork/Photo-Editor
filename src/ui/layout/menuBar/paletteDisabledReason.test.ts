@@ -77,6 +77,17 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Edit', 'Cut Pixels', LIVE)).toBe('Unavailable in the current document state');
   });
 
+  it('names the actual Replace Contents predicate failure', () => {
+    expect(paletteDisabledReason('File', 'Replace Contents', EMPTY))
+      .toBe('Open or create a document before replacing contents');
+    expect(paletteDisabledReason('File', 'Replace Contents', { ...LIVE, activeLayer: group() }))
+      .toBe('Select a raster layer before replacing contents');
+    expect(paletteDisabledReason('File', 'Replace Contents', { ...LIVE, activeLayer: raster({ locked: true }) }))
+      .toBe('Unlock the active raster layer before replacing contents');
+    expect(paletteDisabledReason('File', 'Replace Contents', LIVE))
+      .toBe('Unavailable in the current document state');
+  });
+
   it('passes the merge-down reason through, with its own fallback', () => {
     expect(paletteDisabledReason('Layer', 'Merge Down', { ...LIVE, mergeDownReason: 'Bottom layer has nothing below it' }))
       .toBe('Bottom layer has nothing below it');

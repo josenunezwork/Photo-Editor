@@ -54,6 +54,13 @@ export interface PaletteFooterMeta {
   runHint: string;
 }
 
+export interface PalettePaginationMeta {
+  end: number;
+  page: number;
+  pageCount: number;
+  start: number;
+}
+
 export interface PaletteQueryInsight {
   groupBreakdown: Array<{ count: number; group: string }>;
   matchSource: string;
@@ -500,13 +507,14 @@ export function commandPaletteFooterMeta(
   totalCommands: number,
   query: string,
   activeIndex: number,
+  totalMatchCount = matches.length,
 ): PaletteFooterMeta {
   const disabledCount = matches.filter((match) => !match.command.enabled).length;
   const resultBase = query.trim().length === 0
     ? matches.length === totalCommands
       ? pluralize(totalCommands, 'command')
       : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
-    : pluralize(matches.length, 'result');
+    : pluralize(totalMatchCount, 'result');
   const resultSummary = disabledCount > 0 ? resultBase + ' - ' + disabledCount.toString() + ' disabled' : resultBase;
   const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
@@ -519,6 +527,28 @@ export function commandPaletteFooterMeta(
   return {
     resultSummary,
     runHint,
+  };
+}
+
+/** Keeps the visual row cap from changing the match set that filtering reports. */
+export function commandPalettePaginationMeta(
+  totalMatchCount: number,
+  pageSize: number,
+  requestedPage: number,
+): PalettePaginationMeta | null {
+  if (totalMatchCount <= pageSize) {
+    return null;
+  }
+
+  const pageCount = Math.ceil(totalMatchCount / pageSize);
+  const page = Math.min(Math.max(0, requestedPage), pageCount - 1);
+  const start = page * pageSize;
+
+  return {
+    end: Math.min(totalMatchCount, start + pageSize),
+    page,
+    pageCount,
+    start,
   };
 }
 
@@ -555,7 +585,6 @@ function commandGroupBreakdown(matches: readonly PaletteCommandMatch[]): Array<{
 
       return a.firstIndex - b.firstIndex;
     })
-    .slice(0, 3)
     .map(({ count, group }) => ({ count, group }));
 }
 
