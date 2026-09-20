@@ -1,0 +1,254 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as Dialog from '@radix-ui/react-dialog';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createInteractiveAgentRunJobPlan, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import * as library from '@/lib/library/libraryDb';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+
+import { AutomationJobsDialog } from './AutomationJobsDialog';
+
+vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
+  useAutomationJobCoordinator: () => ({
+    markJobReviewed: vi.fn(),
+    requestJobControl: vi.fn(),
+    setJobNotBefore: vi.fn(),
+    setJobPinned: vi.fn(),
+  }),
+}));
+
+vi.mock('./AutomationJobCriticDisclosure', () => ({
+  default: () => null,
+  automationJobCriticDigestLoadedNotifier: () => undefined,
+  useAutomationJobTerminalCriticSummary: () => null,
+}));
+
+type Deferred = {
+  promise: Promise<void>;
+  reject: (reason?: unknown) => void;
+  resolve: () => void;
+};
+
+function deferred(): Deferred {
+  let resolvePromise: (() => void) | undefined;
+  let rejectPromise: ((reason?: unknown) => void) | undefined;
+  const promise = new Promise<void>((resolve, reject) => {
+    resolvePromise = resolve;
+    rejectPromise = reject;
+  });
+  return {
+    promise,
+    reject: (reason) => rejectPromise?.(reason),
+    resolve: () => resolvePromise?.(),
+  };
+}
+
+function recoveredJob(): AutomationJobRecord {
+  return {
+    schemaVersion: 1,
+    id: 'recovered-job',
+    dedupeKey: 'recovered-job',
+    createdAt: 1,
+    updatedAt: 2,
+    pinned: false,
+    plan: createInteractiveAgentRunJobPlan(),
+    attempts: [],
+    steps: [],
+    artifacts: [],
+    control: { kind: 'none' },
+    nextEventSequence: 0,
+    fencingEpoch: 0,
+    status: 'succeeded',
+    lease: null,
+    outcome: { kind: 'succeeded', completedAt: 2 },
+  };
+}
+
+function ExternalDialogPortal(): ReactNode {
+  return (
+    <Dialog.Root modal={false} open>
+      <Dialog.Portal>
+        <Dialog.Content aria-label="External dialog">
+          <input aria-label="External dialog input" />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+const initialJobs = useAutomationJobsStore.getState();
+const initialLibrary = useLibraryStore.getState();
+let scrollCalls: HTMLElement[];
+let scrollIntoViewDescriptor: PropertyDescriptor | undefined;
+let cssDescriptor: PropertyDescriptor | undefined;
+
+const escapeCssIdentifier = (value: string): string =>
+  value.replace(/[^a-zA-Z0-9_-]/g, (character) => `\\${character}`);
+
+beforeEach(() => {
+  cssDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'CSS');
+  if (globalThis.CSS === undefined || typeof globalThis.CSS.escape !== 'function') {
+    Object.defineProperty(globalThis, 'CSS', {
+      configurable: true,
+      value: { escape: escapeCssIdentifier },
+    });
+  }
+  scrollCalls = [];
+  scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value(this: HTMLElement) {
+      scrollCalls.push(this);
+    },
+  });
+  useAutomationJobsStore.setState({
+    ...initialJobs,
+    hydrationState: 'ready',
+    jobs: [],
+    error: null,
+    refreshError: null,
+    hydrate: vi.fn(async () => undefined),
+  });
+  useLibraryStore.setState({
+    ...initialLibrary,
+    hydrated: true,
+    hydrationStatus: 'ready',
+    projects: [],
+  });
+  vi.spyOn(library, 'loadProjectsStrict').mockResolvedValue([]);
+  vi.spyOn(library, 'loadProjectStrict').mockResolvedValue(null);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  if (scrollIntoViewDescriptor) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollIntoViewDescriptor);
+  } else {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  }
+  if (cssDescriptor) {
+    Object.defineProperty(globalThis, 'CSS', cssDescriptor);
+  } else {
+    delete (globalThis as { CSS?: unknown }).CSS;
+  }
+  useAutomationJobsStore.setState(initialJobs);
+  useLibraryStore.setState(initialLibrary);
+});
+
+async function mountFailedOpeningRefresh(extra: ReactNode = null) {
+  const openingRefresh = deferred();
+  const retryRefresh = deferred();
+  const refresh = vi
+    .fn<() => Promise<void>>()
+    .mockReturnValueOnce(openingRefresh.promise)
+    .mockReturnValueOnce(retryRefresh.promise);
+  const onExactTargetResolved = vi.fn();
+  useAutomationJobsStore.setState({ refresh });
+  render(
+    <>
+      <AutomationJobsDialog
+        exactTarget={{ jobId: 'recovered-job', requestToken: 'request-recovered' }}
+        onExactTargetResolved={onExactTargetResolved}
+        onOpenChange={() => undefined}
+        open
+        runnerConnected
+      />
+      {extra}
+    </>,
+  );
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    useAutomationJobsStore.setState({ error: 'opening refresh failed' });
+    openingRefresh.reject(new Error('opening refresh failed'));
+  });
+  const retry = await screen.findByRole('button', { name: 'Retry Loading Jobs' });
+  return { onExactTargetResolved, refresh, retry, retryRefresh };
+}
+
+describe('mounted exact Jobs target recovery', () => {
+  it('focuses and scrolls the recovered exact row after a focused Retry', async () => {
+    const { onExactTargetResolved, retry, retryRefresh } = await mountFailedOpeningRefresh();
+    expect(document.querySelector('[data-automation-job="recovered-job"]')).toBeNull();
+
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    await act(async () => {
+      fireEvent.click(retry);
+      useAutomationJobsStore.setState({
+        error: null,
+        jobs: [recoveredJob()],
+        refreshError: null,
+      });
+      retryRefresh.resolve();
+    });
+
+    await waitFor(() => {
+      const row = document.querySelector<HTMLElement>('[data-automation-job="recovered-job"]');
+      expect(row).not.toBeNull();
+      expect(document.activeElement).toBe(row);
+      expect(scrollCalls).toContain(row);
+    });
+    expect(onExactTargetResolved).toHaveBeenCalledOnce();
+    expect(onExactTargetResolved).toHaveBeenCalledWith({
+      jobId: 'recovered-job',
+      requestToken: 'request-recovered',
+    });
+  });
+
+  it.each([
+    ['focus moved to an input', 'input'],
+    ['the Retry control was clicked while another control stayed focused', 'close'],
+  ] as const)('%s without revealing or consuming the exact target', async (_label, focusTarget) => {
+    const { onExactTargetResolved, retry, retryRefresh } = await mountFailedOpeningRefresh();
+    const dialog = screen.getByRole('dialog');
+    const protectedFocus = focusTarget === 'input'
+      ? Object.assign(document.createElement('input'), { type: 'text' })
+      : screen.getByRole('button', { name: 'Close automation jobs' });
+    if (focusTarget === 'input') dialog.append(protectedFocus);
+    protectedFocus.focus();
+    expect(document.activeElement).toBe(protectedFocus);
+
+    await act(async () => {
+      fireEvent.click(retry);
+      useAutomationJobsStore.setState({
+        error: null,
+        jobs: [recoveredJob()],
+        refreshError: null,
+      });
+      retryRefresh.resolve();
+    });
+
+    const row = await screen.findByText('Interactive Agent Run');
+    await waitFor(() => expect(document.activeElement).not.toBe(row.closest('[data-automation-job]')));
+    expect(onExactTargetResolved).not.toHaveBeenCalled();
+    expect(scrollCalls).not.toContain(row.closest('[data-automation-job]'));
+  });
+
+  it('does not steal focus from a nested modal rendered through an external portal', async () => {
+    const { onExactTargetResolved, retry, retryRefresh } = await mountFailedOpeningRefresh(<ExternalDialogPortal />);
+    const nestedInput = document.querySelector<HTMLInputElement>('input[aria-label="External dialog input"]');
+    expect(nestedInput).not.toBeNull();
+    if (!nestedInput) return;
+    nestedInput.focus();
+    expect(document.activeElement).toBe(nestedInput);
+
+    await act(async () => {
+      fireEvent.click(retry);
+      useAutomationJobsStore.setState({
+        error: null,
+        jobs: [recoveredJob()],
+        refreshError: null,
+      });
+      retryRefresh.resolve();
+    });
+
+    const row = await screen.findByText('Interactive Agent Run');
+    await waitFor(() => expect(document.activeElement).not.toBe(row.closest('[data-automation-job]')));
+    expect(onExactTargetResolved).not.toHaveBeenCalled();
+    expect(scrollCalls).not.toContain(row.closest('[data-automation-job]'));
+  });
+});
