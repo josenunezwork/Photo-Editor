@@ -1198,9 +1198,14 @@ and remaining native-device and live-provider qualification limits. No push is r
 
 ## UX13 — App-wide follow-through (2026-09-19)
 
-🔵 **In progress.** The owner approved all accepted packets from the twenty-lane audit after
-UX11/UX12 was pushed at `24e84017`. Nineteen exclusive implementation checkouts cover editing
+**Complete for the approved scope.** The owner approved the accepted packets from the
+twenty-lane audit after UX11/UX12 was pushed at `24e84017`. Nineteen exclusive implementation checkouts cover editing
 and planning drafts, recovery, command/Library search, output review, color, project identity,
 agent Steps, Cull, direct tools, History/Inspector, Ask, Studio, Cloud and workspace layout.
 [The specification](.codex/ux13-app-wide-follow-through.md) records scope, ownership, authority
-limits, deviations and the frozen combined qualification required before completion.
+limits, deviations and final qualification. The unchanged Node 24.20.0 gate on `5476efc1` passed
+in 18 minutes 58 seconds: 19,394 unit tests passed with 32 existing skips, all 195 editor and
+264 Agent Run browser cases passed, the five-viewport census has no baseline differences,
+and every bundle limit passes. Three affected packaged-artifact journeys also passed with
+mocked provider replies. This round is local; no new publication is claimed. Persistent Cloud
+snapshot exclusions remain unapproved and outside the integrated scope.

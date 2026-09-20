@@ -26,6 +26,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Export for Web distinguishes browser-encoded previews from TIFF/PDF source-pixel fallbacks, marks changed presets **Modified**, and lets stopped or failed batches export only remaining files.
 - An inline text draft remains available when its layer is locked, and the vector Inspector now offers an accessible anchor navigator and coarse-pointer-friendly style controls.
 - Ask makes partial saved metadata explicit and can refresh it locally; Steps requires Procedure V3 for checked-local Make It settlement while V1/V2 remain reviewed local procedures.
+- Ask keeps the first request focused on the composer, with optional pacing and advanced controls in disclosures. New or reset Pro workspaces prioritize Layers and Inspector while History and Color start collapsed; saved custom layouts remain intact.
 - Project Intent and Creative Studio require an explicit discard decision for active local review work, while Jobs show settled/processed/skipped counts and page every retained artifact metadata row without storing output bytes.
 - Cloud backup now has finite account-bound initialization retry, managed retained copies after backup is turned off, and document-specific oversized-archive diagnosis; standalone builds remain without Cloud backup.
 

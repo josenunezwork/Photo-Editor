@@ -95,8 +95,10 @@ separate evidence, never inferred from unit or DOM assertions.
 
 ## Status and deviations
 
-Implementation is integrated and the nineteen lanes have independent source clearance.
-Combined qualification is active; no final gate or publication is claimed yet.
+The approved implementation is complete and the nineteen lanes have independent source
+clearance. The unchanged combined gate is green on source revision
+`5476efc185baf477f9434ebb13b98384255e523e`. This is local qualification, not a remote publication
+or live-provider claim. Persistent Cloud snapshot exclusions remain outside the approved scope.
 
 ### Bounded seam costs and retained limits
 
@@ -200,5 +202,29 @@ Combined qualification is active; no final gate or publication is claimed yet.
 > the isolated Commands checkout, then reversed only that patch from main. Main is clean.
 > Early main-check output is not lane qualification; all final checks run in the owned checkout.
 
-Final source SHA, gate logs, browser outcomes, bundle sizes and any retained limitations will be
-recorded here after integration. No raised budget or skipped failure counts as completion.
+## Final qualification
+
+The frozen Node 24.20.0 gate on `5476efc185baf477f9434ebb13b98384255e523e` exited zero and
+printed `GATE_RESULT=GREEN` in 18 minutes 58 seconds. The complete log is
+`/private/tmp/ux13-gate-final-4.log`; no source, runner, census baseline or budget changed during
+the run. The final pre-commit quick check also passed all 262 selected tests across 22 files.
+
+| Gate stage | Final evidence | Time |
+| --- | --- | --- |
+| Verify | App/scripts types, lint/imports, documentation, UI/automation/hosted contracts, build and comments passed | 58 seconds |
+| Complete unit corpus | 1,533 files passed; 19,394 tests passed; 32 existing skips | 3 minutes 28 seconds |
+| Editor browser | All 195 cases passed | 3 minutes 41 seconds |
+| Agent Run browser | All 264 cases passed | 8 minutes 15 seconds |
+| UI census | All five viewports passed; no differences from the unchanged baseline | 2 minutes 34 seconds |
+| Bundle | All gzip, residency, WASM and install-precache guards passed | 1 second |
+
+Final gzip measurements and unchanged limits are entry 211.79/340.00 kB, boot 548.07/700.00 kB,
+install-precached 1124.76/1126.00 kB, on-demand Agent Run 633.82/642.00 kB, and non-Agent
+on-demand 348.69/356.00 kB. Install-precache headroom remains narrow at 1.24 kB; future source
+changes need the same runtime and guard, not a budget increase.
+
+The three separately targeted packaged-artifact journeys and root's rendered palette/Ask
+inspections are recorded above. Native VoiceOver/OS IME, physical touch devices, actual browser
+zoom, live providers and hosted-account/server behavior remain separate qualification. No new
+schema/RPC or per-snapshot Cloud exclusion policy is included. Documentation-only closeout
+follows the qualified source revision; remote publication is not part of this round.
