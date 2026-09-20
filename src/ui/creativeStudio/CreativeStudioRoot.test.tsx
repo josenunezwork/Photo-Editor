@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
+import { studioExitCopy, studioStageCopy } from './creativeStudioCopy';
 import type { CreativeStudioReviewPresentationV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from '@/ui/canvas/hooks/useAgentCanvasGateway';
@@ -308,7 +309,7 @@ describe('CreativeStudioRoot', () => {
         const id = button.getAttribute('aria-describedby');
         expect(id, `${label} refused with no reason`).not.toBeNull();
         expect(document.getElementById(id!)?.textContent).toBe(
-          'Complete all four required Brief fields to continue to local preview generation.',
+          studioStageCopy.completeBrief,
         );
       }
     }
@@ -353,7 +354,7 @@ describe('CreativeStudioRoot', () => {
     expect(blocked.hasAttribute('disabled')).toBe(true);
     const id = blocked.getAttribute('aria-describedby');
     expect(document.getElementById(id!)?.textContent).toBe(
-      'Complete all four required Brief fields to continue to local preview generation.',
+      studioStageCopy.completeBrief,
     );
 
     // Back to Brief to supply what was missing, then forward again.
@@ -415,7 +416,7 @@ describe('CreativeStudioRoot', () => {
     for (const button of screen.getAllByRole('button', { name: 'Delivery' })) {
       expect(button.hasAttribute('disabled')).toBe(true);
       expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-        'Generate local previews before reviewing a direction.',
+        studioStageCopy.generatePreviews,
       );
     }
     expect(screen.queryByRole('button', { name: 'Draft This Direction as an Agent Run Goal' })).toBeNull();
@@ -547,13 +548,38 @@ describe('CreativeStudioRoot', () => {
     for (const button of screen.getAllByRole('button', { name: 'Review & Approve' })) {
       expect(button.hasAttribute('disabled')).toBe(true);
       expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-        'Generate local previews before reviewing a direction.',
+        studioStageCopy.generatePreviews,
       );
     }
     await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalled());
     for (const navigation of screen.getAllByRole('navigation', { name: 'Creative Studio stages' })) {
       expect(navigation.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
     }
+  });
+
+  it('retires an approved Brand A review when the Brief changes to Brand B', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await fillBrief(user);
+    const brandColors = screen.getByPlaceholderText('#1a2b3c, #f0f0f2');
+    await user.type(brandColors, '#1a2b3c, #f0f0f2');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    const preview = await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
+    fireEvent.load(preview);
+    await user.click(screen.getByRole('radio', { name: /Editorial Clarity/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
+    await user.click(screen.getByRole('button', { name: 'Approve Exact Direction' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exact Direction Approved' })).toBeTruthy());
+    await user.click(screen.getAllByRole('button', { name: 'Brief' })[0]);
+    const replacement = screen.getByPlaceholderText('#1a2b3c, #f0f0f2');
+    await user.clear(replacement);
+    await user.type(replacement, '#334455, #f5f5f5');
+    await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalledOnce());
+    for (const button of screen.getAllByRole('button', { name: 'Delivery' })) expect(button.hasAttribute('disabled')).toBe(true);
   });
 
   it('shows a local image preview in the reference list and review dialog', async () => {
@@ -742,13 +768,13 @@ describe('CreativeStudioRoot', () => {
     await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
     await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
     await user.click(screen.getAllByRole('button', { name: 'Close Creative Studio' })[0]);
-    expect(await screen.findByRole('dialog', { name: 'Leave Creative Studio?' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: studioExitCopy.title })).toBeTruthy();
     expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Keep Reviewing' }));
-    expect(screen.queryByRole('dialog', { name: 'Leave Creative Studio?' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: studioExitCopy.keepReviewing }));
+    expect(screen.queryByRole('dialog', { name: studioExitCopy.title })).toBeNull();
     expect(screen.getByRole('img', { name: 'Local candidate preview: Editorial Clarity' })).toBeTruthy();
     await user.click(screen.getAllByRole('button', { name: 'Close Creative Studio' })[0]);
-    await user.click(screen.getByRole('button', { name: 'Discard Previews' }));
+    await user.click(screen.getByRole('button', { name: studioExitCopy.discardPreviews }));
     expect(onClose).toHaveBeenCalledOnce();
     await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalledOnce());
   });
@@ -761,7 +787,7 @@ describe('CreativeStudioRoot', () => {
     await user.type(brief, 'quiet confidence');
     await user.click(screen.getAllByRole('button', { name: 'Close Creative Studio' })[0]);
     expect(onClose).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('dialog', { name: 'Leave Creative Studio?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: studioExitCopy.title })).toBeNull();
     view.rerender(<Harness><CreativeStudioRoot active={false} focusRequest={1} onClose={onClose} /></Harness>);
     view.rerender(<Harness><CreativeStudioRoot active focusRequest={2} onClose={onClose} /></Harness>);
     expect(screen.getByDisplayValue('quiet confidence')).toBeTruthy();

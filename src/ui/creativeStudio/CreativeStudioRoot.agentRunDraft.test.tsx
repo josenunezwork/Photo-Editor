@@ -224,6 +224,23 @@ describe('CreativeStudioRoot Agent Run goal draft', () => {
     await waitFor(() => expect(draftButton().hasAttribute('disabled')).toBe(false));
     expect(offer).toHaveBeenCalledOnce();
   });
+
+  it('does not hand off a late draft result after Studio closes externally', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    const onPause = vi.fn();
+    const pending: { resolve?: (value: { code: 'draft-published'; text: string }) => void } = {};
+    offer.mockImplementation(() => new Promise((resolve) => { pending.resolve = resolve as (value: { code: 'draft-published'; text: string }) => void; }));
+    const view = render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={onPause} /></Harness>);
+    await reachApprovedDelivery(user);
+    await user.click(draftButton());
+    for (const close of screen.getAllByRole('button', { name: 'Close Creative Studio' })) expect(close.hasAttribute('disabled')).toBe(true);
+    view.rerender(<Harness actions={actions}><CreativeStudioRoot active={false} focusRequest={2} onClose={vi.fn()} onPause={onPause} /></Harness>);
+    if (!pending.resolve) throw new Error('Expected the draft offer to be pending');
+    pending.resolve({ code: 'draft-published', text: 'Objective: ...' });
+    await Promise.resolve();
+    expect(onPause).not.toHaveBeenCalled();
+  });
 });
 
 /*
