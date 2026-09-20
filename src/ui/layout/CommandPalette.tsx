@@ -189,9 +189,15 @@ export function CommandPalette({
       void agentOpenCommand.run();
     }, agentOpenCommand.managesFocusOnClose);
   }, [agentOfferGoal, agentOpenCommand]);
+  const navigableMatches = useMemo(
+    () => (agentOfferMatch ? [...scopedMatches, agentOfferMatch] : scopedMatches),
+    [agentOfferMatch, scopedMatches],
+  );
+  const agentOfferBelongsOnCurrentPage = agentOfferMatch !== null
+    && (!paginationMeta || paginationMeta.page === paginationMeta.pageCount - 1);
   const displayMatches = useMemo(
-    () => (agentOfferMatch ? [...matches, agentOfferMatch] : matches),
-    [agentOfferMatch, matches],
+    () => (agentOfferBelongsOnCurrentPage && agentOfferMatch ? [...matches, agentOfferMatch] : matches),
+    [agentOfferBelongsOnCurrentPage, agentOfferMatch, matches],
   );
   const emptyState = commandPaletteEmptyState(query, experienceMode);
   const footerMeta = commandPaletteFooterMeta(
@@ -321,16 +327,22 @@ export function CommandPalette({
     });
   };
 
-  const moveActiveResultTo = (nextScopedIndex: number) => {
-    if (nextScopedIndex < 0) {
+  const moveActiveResultTo = (nextNavigableIndex: number) => {
+    if (nextNavigableIndex < 0) {
       setActiveIndex(-1);
       return;
     }
 
-    const nextPage = Math.floor(nextScopedIndex / MATCH_PAGE_SIZE);
-    const nextIndexOnPage = nextScopedIndex % MATCH_PAGE_SIZE;
+    const isAgentOffer = agentOfferMatch !== null && nextNavigableIndex === scopedMatches.length;
+    const nextPage = isAgentOffer
+      ? paginationMeta?.pageCount ? paginationMeta.pageCount - 1 : 0
+      : Math.floor(nextNavigableIndex / MATCH_PAGE_SIZE);
+    const nextIndexOnPage = isAgentOffer
+      ? scopedMatches.length - nextPage * MATCH_PAGE_SIZE
+      : nextNavigableIndex % MATCH_PAGE_SIZE;
+    const renderedPage = paginationMeta?.page ?? 0;
 
-    if (paginationMeta?.page !== nextPage) {
+    if (renderedPage !== nextPage) {
       preserveActiveIndexOnPageChangeRef.current = true;
       setResultPage(nextPage);
     }
@@ -338,8 +350,10 @@ export function CommandPalette({
   };
 
   const moveActiveResult = (direction: 1 | -1) => {
-    const scopedIndex = paginationMeta ? paginationMeta.start + activeIndex : activeIndex;
-    moveActiveResultTo(nextActiveResultIndex(scopedMatches, scopedIndex, direction));
+    const scopedIndex = activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
+      ? scopedMatches.length
+      : (paginationMeta ? paginationMeta.start : 0) + activeIndex;
+    moveActiveResultTo(nextActiveResultIndex(navigableMatches, scopedIndex, direction));
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -363,10 +377,10 @@ export function CommandPalette({
       // Bare Home/End belong to the text caret (WAI-ARIA combobox pattern);
       // only the modified chords jump the result list to first / last.
       event.preventDefault();
-      moveActiveResultTo(firstActiveResultIndex(scopedMatches));
+      moveActiveResultTo(firstActiveResultIndex(scopedMatches.length > 0 ? scopedMatches : navigableMatches));
     } else if (event.key === 'End' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      moveActiveResultTo(nextActiveResultIndex(scopedMatches, 0, -1));
+      moveActiveResultTo(nextActiveResultIndex(scopedMatches.length > 0 ? scopedMatches : navigableMatches, 0, -1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const match = displayMatches[activeIndex];

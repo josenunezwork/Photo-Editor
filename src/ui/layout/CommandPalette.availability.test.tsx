@@ -245,6 +245,10 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.getByRole('option', { name: /Matching Layer Command 60/ }).getAttribute('data-active')).toBe('true');
     expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
     expect(screen.getByText('Showing 61–61 of 61')).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(screen.getByRole('option', { name: /Matching Layer Command 59/ }).getAttribute('data-active')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-59');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
     act(() => vi.runAllTimers());
     expect(finalCommand.run).toHaveBeenCalledOnce();
@@ -287,6 +291,49 @@ describe('CommandPalette complete result corpus', () => {
     expect(screen.getByRole('dialog').textContent).toContain('62 results - 2 disabled');
     fireEvent.click(screen.getByRole('button', { name: 'Next command result page' }));
     expect(screen.getByRole('dialog').textContent).toContain('62 results - 2 disabled');
+  });
+
+  it('lets keyboard users inspect a disabled result across pages without activating it', () => {
+    const disabledCommands = Array.from({ length: 61 }, (_, index): PaletteCommand => ({
+      disabledReason: 'Open a document first',
+      enabled: false,
+      group: 'Layer',
+      id: 'layer.disabled.' + index,
+      run: vi.fn(),
+      title: 'Matching Disabled Layer ' + index,
+    }));
+    const { onOpenChange } = renderPalette(disabledCommands);
+    const input = screen.getByRole('combobox');
+
+    fireEvent.change(input, { target: { value: 'matching disabled layer' } });
+    for (let index = 0; index < 60; index += 1) {
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+    }
+    expect(screen.getByRole('option', { name: /Matching Disabled Layer 60/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(disabledCommands[60]!.run).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('resets an unpaged Arrow selection when the query or group changes', () => {
+    const smallCorpus: PaletteCommand[] = [
+      { enabled: true, group: 'Alpha', id: 'alpha.match', run: vi.fn(), title: 'Matching Alpha' },
+      { enabled: true, group: 'Bravo', id: 'bravo.match', run: vi.fn(), title: 'Matching Bravo' },
+    ];
+    renderPalette(smallCorpus);
+    const input = screen.getByRole('combobox');
+
+    fireEvent.change(input, { target: { value: 'matching' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.change(input, { target: { value: 'matching bravo' } });
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
+    expect(screen.getByRole('option', { name: /Matching Bravo/ }).getAttribute('data-active')).toBe('true');
+
+    fireEvent.change(input, { target: { value: 'matching' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filter command palette to 1 result in Alpha' }));
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-0');
+    expect(screen.getByRole('option', { name: /Matching Alpha/ }).getAttribute('data-active')).toBe('true');
   });
 
   it('offers every matching category and filters against the full ranked corpus', () => {

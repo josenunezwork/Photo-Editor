@@ -62,6 +62,30 @@ describe('CommandPalette Ask draft offer', () => {
     expect(options[options.length - 1]).toBe(row);
   });
 
+  it('reaches the synthetic draft offer with Arrow navigation without making End skip the corpus', async () => {
+    const { commands, openAsk } = paletteCommands();
+    commands.unshift({
+      id: 'filter.brighten-highlights',
+      title: 'Brighten Highlights',
+      group: 'Filter',
+      keywords: OUTCOME_QUERY,
+      enabled: true,
+      run: vi.fn(),
+    });
+    renderPalette(commands);
+    typeQuery(OUTCOME_QUERY);
+    const input = screen.getByRole('combobox');
+
+    fireEvent.keyDown(input, { key: 'End', metaKey: true });
+    expect(screen.getByRole('option', { name: /Brighten Highlights/ }).getAttribute('data-active')).toBe('true');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(offerRow()?.getAttribute('data-active')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe('command-option-1');
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(openAsk).toHaveBeenCalledOnce());
+  });
+
   it('keeps exact and prefix command matches ahead of drafting', () => {
     renderPalette(paletteCommands().commands);
     typeQuery('gaussian bl');
