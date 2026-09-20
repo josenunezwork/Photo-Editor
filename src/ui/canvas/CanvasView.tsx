@@ -42,7 +42,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { inlineTextEditorKeyHint, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -77,6 +77,7 @@ import {
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   clearRecoverySession,
+  cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
   loadRecoverySessions,
   loadTiledRecoveryPixels,
@@ -1321,6 +1322,8 @@ export function CanvasView() {
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
+  const inlineTextLockNoticeRef = useRef<string | null>(null);
+  const inlineTextToastRef = useRef<(message: string, tone: ToastTone) => void>(() => undefined);
   const inlineTextComposingRef = useRef(false);
   const inlineTextCommitQueuedRef = useRef(false);
   const inlineTextDraftSessionRef = useRef<TextDraftSession | null>(null);
@@ -1974,13 +1977,28 @@ export function CanvasView() {
 
     const layer = findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
-    if (
-      inlineTextVisibilityTargetRef.current?.documentId !== document?.id
-      || !layer?.text
-      || layer.locked
-    ) {
+    if (inlineTextVisibilityTargetRef.current?.documentId !== document?.id) {
+      inlineTextToastRef.current(textCommitRefusalMessage('document-stale'), 'error');
       setInlineTextEdit(null);
+      return;
     }
+
+    if (!layer?.text) {
+      inlineTextToastRef.current(textCommitRefusalMessage('target-unavailable'), 'error');
+      setInlineTextEdit(null);
+      return;
+    }
+
+    if (layer.locked) {
+      const noticeKey = `${document?.id ?? 'none'}:${layer.id}:${document?.revision ?? 0}`;
+      if (inlineTextLockNoticeRef.current !== noticeKey) {
+        inlineTextLockNoticeRef.current = noticeKey;
+        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info');
+      }
+      return;
+    }
+
+    inlineTextLockNoticeRef.current = null;
   }, [document, inlineTextEdit, setInlineTextEdit]);
 
   useLayoutEffect(() => {
@@ -4576,6 +4594,7 @@ export function CanvasView() {
       }, delay);
     }
   }, []);
+  inlineTextToastRef.current = showToast;
 
   const beginAnnotationPlacement = useCallback(() => {
     if (!useEditorStore.getState().document) {
@@ -5243,7 +5262,7 @@ export function CanvasView() {
         restored += 1;
         void clearRecoveryCheckpointAfterCompletedAction(
           session.tabId ?? 'current',
-          clearRecoverySession,
+          cleanupRecoveryCheckpoint,
           (retry) => showToast(recoveryCleanupFailureMessage(), 'error', { label: recoveryCleanupRetryLabel, run: retry }),
         );
       } else {
@@ -5255,7 +5274,8 @@ export function CanvasView() {
     // failed still has its checkpoint on disk. Put those rows back on the offer
     // list — the render guard re-shows the prompt whenever no document is open,
     // so the work is reachable in this session rather than after a relaunch.
-    // A restored tab is deliberately not re-offered: its bytes are already gone.
+    // A restored tab is deliberately not re-offered: its cleanup retry retains
+    // the exact checkpoint witness and refuses a newer autosave.
     setRecoverySessions(failedSessions);
     const outcome = recoveryRestoreOutcome(restored, sessions.length);
     showToast(outcome.message, outcome.tone);

@@ -32,7 +32,9 @@ import {
   useCanvasInteraction,
   useCanvasInteractionState,
   type CanvasInteractionPorts,
+  type InlineTextEditSettlement,
 } from './useCanvasInteraction';
+import type { InlineTextEditState } from './interactionTypes';
 
 function resourceBridge(): LayerResourceBridge {
   return {
@@ -78,6 +80,9 @@ interface HarnessProps {
   readonly showToast: CanvasInteractionPorts['showToast'];
   /** Clone reads the compositor before it reaches its source-point refusal. */
   readonly compositor?: Compositor;
+  readonly beginInlineTextEdit?: CanvasInteractionPorts['beginInlineTextEdit'];
+  readonly commitInlineTextEdit?: CanvasInteractionPorts['commitInlineTextEdit'];
+  readonly inlineTextEdit?: InlineTextEditState | null;
 }
 
 function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction> {
@@ -105,9 +110,9 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
     openImageInDocumentTab: async () => undefined,
     showToast: props.showToast,
     setCursor: editor.setCursor,
-    beginInlineTextEdit: vi.fn(() => false),
-    commitInlineTextEdit: vi.fn(),
-    inlineTextEdit: null,
+    beginInlineTextEdit: props.beginInlineTextEdit ?? vi.fn(() => false),
+    commitInlineTextEdit: props.commitInlineTextEdit ?? vi.fn(),
+    inlineTextEdit: props.inlineTextEdit ?? null,
     showZoomReadout: vi.fn(),
     setViewport: editor.setViewport,
     zoomAtPoint: editor.zoomAtPoint,
@@ -296,6 +301,61 @@ describe('a canvas press on a locked text layer names the lock', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenLastCalledWith(lockedTextLayerEditRefusalMessage('Poster title'), 'info');
 
+    unmount();
+  });
+});
+
+describe('inline text settlement gates', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ resourceBridge: resourceBridge(), viewport: { zoom: 1, panX: 0, panY: 0 } });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  it.each<InlineTextEditSettlement>([
+    { kind: 'retained', status: 'document-stale' },
+    { kind: 'queued-for-composition' },
+    { kind: 'settled', status: 'committed' },
+  ])('consumes a $kind settlement before the pointer can start another text edit', (settlement) => {
+    const beginInlineTextEdit = vi.fn(() => true);
+    const commitInlineTextEdit = vi.fn(() => settlement);
+    act(() => useEditorStore.getState().setDocument(textLayerDocument('settlement', ['Headline'])));
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: {
+        activeTool: 'text' as const,
+        beginInlineTextEdit,
+        commitInlineTextEdit,
+        inlineTextEdit: {} as InlineTextEditState,
+        showToast: vi.fn(),
+      },
+    });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+
+    expect(commitInlineTextEdit).toHaveBeenCalledOnce();
+    expect(beginInlineTextEdit).not.toHaveBeenCalled();
+    expect(press.preventDefault).toHaveBeenCalled();
+    unmount();
+  });
+
+  it('allows an unchanged settlement to continue into the intended text target', () => {
+    const beginInlineTextEdit = vi.fn(() => true);
+    const commitInlineTextEdit = vi.fn<CanvasInteractionPorts['commitInlineTextEdit']>(() => ({ kind: 'settled', status: 'unchanged' }));
+    act(() => useEditorStore.getState().setDocument(textLayerDocument('unchanged', ['Headline'])));
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: {
+        activeTool: 'text' as const,
+        beginInlineTextEdit,
+        commitInlineTextEdit,
+        inlineTextEdit: {} as InlineTextEditState,
+        showToast: vi.fn(),
+      },
+    });
+
+    act(() => result.current.onPointerDown(pointerDown(12, 12)));
+
+    expect(beginInlineTextEdit).toHaveBeenCalledOnce();
     unmount();
   });
 });

@@ -58,7 +58,7 @@ describe('InlineTextEditor bundle boundary', () => {
       '  const commitInlineTextEdit = useCallback',
     );
     const commit = sourceRegion(
-      '  const commitInlineTextEdit = useCallback(() => {',
+      '  const commitInlineTextEdit = useCallback',
       '  const confirmDiscardIfNeeded = useCallback',
     );
 
@@ -69,6 +69,8 @@ describe('InlineTextEditor bundle boundary', () => {
     expect(setter).toContain('inlineTextVisibilityTargetRef.current = null;');
     expect(setter).toContain('dirtyRef.current = true;');
     expect(invalidation).toContain('inlineTextVisibilityTargetRef.current?.documentId !== document?.id');
+    expect(invalidation).toContain('if (layer.locked) {');
+    expect(invalidation).toContain('lockedTextDraftRetainedMessage(layer.name)');
     expect(invalidation).toContain('setInlineTextEdit(null);');
     expect(begin).toContain('inlineTextVisibilityTargetRef.current = {');
     expect(begin).toContain('documentId: editDocument.id');

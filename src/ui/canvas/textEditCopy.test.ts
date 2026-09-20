@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CREATIVE_SESSION_COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 
-import { inlineTextEditorKeyHint, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 
 describe('inline text editor key hint', () => {
   it('names a chord every keyboard can emit, not only a Mac one', () => {
@@ -32,6 +32,10 @@ describe('inline text editor key hint', () => {
 });
 
 describe('text edit copy', () => {
+
+  it('names the retained draft and its two lock-resolution paths', () => {
+    expect(lockedTextDraftRetainedMessage('Headline')).toBe('“Headline” is locked. Unlock it to commit the retained draft, or press Esc to cancel.');
+  });
   it('keeps distinct input, capacity, and stale refusal copy in one module', () => {
     expect(textInputRefusalMessage('unsupported-input-type')).toBe('This text input is not supported here. The draft was restored.');
     expect(textCommitRefusalMessage('run-cap-exceeded')).toBe('This edit would exceed the text layer style limit. The draft is still open.');

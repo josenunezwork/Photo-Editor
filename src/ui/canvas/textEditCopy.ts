@@ -35,3 +35,7 @@ export const inlineTextEditorKeyHint = 'Esc cancels · ⌘/Ctrl+Enter commits';
 export function lockedTextLayerEditRefusalMessage(layerName: string): string {
   return '“' + layerName + '” is locked. Unlock the text layer first.';
 }
+
+export function lockedTextDraftRetainedMessage(layerName: string): string {
+  return '“' + layerName + '” is locked. Unlock it to commit the retained draft, or press Esc to cancel.';
+}
