@@ -88,8 +88,9 @@ interface RuntimeBookmarkCache {
   storageState: HistoryBookmarkStorageState;
 }
 
-// A panel can unmount when its dock collapses. Keep only this runtime's metadata by exact
-// document id so a blocked localStorage write cannot resurrect an older list on remount.
+// A panel can unmount when its dock collapses. Keep at most the storage envelope's document
+// limit of failed-write metadata by exact document id, so a blocked write cannot resurrect an
+// older list on remount or turn ordinary successful reads into a process-lifetime cache.
 const runtimeBookmarksWithoutStorage = new Map<string, RuntimeBookmarkCache>();
 const runtimeBookmarksByStorage = new WeakMap<Storage, Map<string, RuntimeBookmarkCache>>();
 
@@ -300,15 +301,23 @@ function runtimeBookmarksFor(storage: Storage | null): Map<string, RuntimeBookma
   return created;
 }
 
-function cacheRuntimeBookmarks(
+function cacheRuntimeOnlyBookmarks(
   documentId: string,
   bookmarks: readonly HistoryBookmark[],
   storage: Storage | null,
-  storageState: HistoryBookmarkStorageState,
 ): HistoryBookmarkLoadResult {
   const retained = normalizeBookmarkList(bookmarks);
-  runtimeBookmarksFor(storage).set(documentId, { bookmarks: retained, storageState });
-  return { bookmarks: retained, storageState };
+  const runtimeBookmarks = runtimeBookmarksFor(storage);
+  // Map insertion order is the runtime fallback's LRU order. Refreshing a remounted document
+  // keeps its failed-write state while the least-recently-used document is the eviction target.
+  runtimeBookmarks.delete(documentId);
+  runtimeBookmarks.set(documentId, { bookmarks: retained, storageState: 'runtime-only' });
+  while (runtimeBookmarks.size > MAX_STORED_DOCUMENTS) {
+    const oldestDocumentId = runtimeBookmarks.keys().next().value;
+    if (oldestDocumentId === undefined) break;
+    runtimeBookmarks.delete(oldestDocumentId);
+  }
+  return { bookmarks: retained, storageState: 'runtime-only' };
 }
 
 export function loadHistoryBookmarksWithStatus(
@@ -321,19 +330,21 @@ export function loadHistoryBookmarksWithStatus(
 
   const runtimeBookmarks = runtimeBookmarksFor(storage);
   const cached = runtimeBookmarks.get(documentId);
-  if (cached) return { bookmarks: [...cached.bookmarks], storageState: cached.storageState };
-  if (!storage) return cacheRuntimeBookmarks(documentId, [], storage, 'runtime-only');
+  if (cached) {
+    runtimeBookmarks.delete(documentId);
+    runtimeBookmarks.set(documentId, cached);
+    return { bookmarks: [...cached.bookmarks], storageState: cached.storageState };
+  }
+  if (!storage) return cacheRuntimeOnlyBookmarks(documentId, [], storage);
 
   try {
     const envelope = parseEnvelope(storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY));
-    return cacheRuntimeBookmarks(
-      documentId,
-      envelope.documents.find((entry) => entry.documentId === documentId)?.bookmarks ?? [],
-      storage,
-      'persistent',
-    );
+    return {
+      bookmarks: envelope.documents.find((entry) => entry.documentId === documentId)?.bookmarks ?? [],
+      storageState: 'persistent',
+    };
   } catch {
-    return cacheRuntimeBookmarks(documentId, [], storage, 'runtime-only');
+    return cacheRuntimeOnlyBookmarks(documentId, [], storage);
   }
 }
 
@@ -358,7 +369,7 @@ export function persistHistoryBookmarks(
 ): PersistHistoryBookmarksResult {
   if (!validIdentifier(documentId) || !storage) {
     return validIdentifier(documentId)
-      ? { storageState: cacheRuntimeBookmarks(documentId, bookmarks, storage, 'runtime-only').storageState }
+      ? { storageState: cacheRuntimeOnlyBookmarks(documentId, bookmarks, storage).storageState }
       : { storageState: 'runtime-only' };
   }
 
@@ -382,9 +393,10 @@ export function persistHistoryBookmarks(
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, MAX_STORED_DOCUMENTS),
       } satisfies HistoryBookmarkEnvelope));
-    return { storageState: cacheRuntimeBookmarks(documentId, normalizedBookmarks, storage, 'persistent').storageState };
+    runtimeBookmarksFor(storage).delete(documentId);
+    return { storageState: 'persistent' };
   } catch {
-    return { storageState: cacheRuntimeBookmarks(documentId, normalizedBookmarks, storage, 'runtime-only').storageState };
+    return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };
   }
 }
 

@@ -236,4 +236,35 @@ describe('history bookmark persistence', () => {
       storageState: 'runtime-only',
     });
   });
+
+  it('bounds failed-storage fallback records and lets an evicted document read persistent metadata', () => {
+    const storage = memoryStorage();
+    const getItem = storage.getItem.bind(storage);
+    const setItem = storage.setItem.bind(storage);
+    storage.getItem = vi.fn(() => {
+      throw new Error('blocked');
+    });
+    storage.setItem = vi.fn(() => {
+      throw new Error('blocked');
+    });
+
+    for (let index = 0; index <= 24; index += 1) {
+      const id = 'runtime-' + index.toString();
+      const bookmark = { ...createdBookmark(historyWith(command('Add layer'))), id, name: 'Fallback ' + index.toString() };
+      persistHistoryBookmarks(id, [bookmark], storage);
+    }
+
+    const replacement = { ...createdBookmark(historyWith(command('Curves'))), id: 'persistent-0', name: 'Persistent replacement' };
+    storage.getItem = getItem;
+    storage.setItem = setItem;
+    storage.setItem('gimpshop.historyBookmarks.v1', JSON.stringify({
+      version: 1,
+      documents: [{ documentId: 'runtime-0', updatedAt: 1, bookmarks: [replacement] }],
+    }));
+
+    expect(loadHistoryBookmarksWithStatus('runtime-0', storage)).toEqual({
+      bookmarks: [replacement],
+      storageState: 'persistent',
+    });
+  });
 });
