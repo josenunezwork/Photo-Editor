@@ -6,6 +6,7 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
+  cleanupRecoveryCheckpoint,
 } from '@/lib/platform/sessionRecovery';
 import { errorMessage } from '@/lib/platform/errors';
 import {
@@ -1924,7 +1925,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       try {
         if (closingTab.session) useEditorStore.getState().disposeDocumentSession(closingTab.session);
-        void clearRecoveryCheckpointAfterCompletedAction(tabId, clearRecoverySession, reportRecoveryCleanupFailure);
+        void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
       } catch (error) {
         showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
       }
@@ -1967,7 +1968,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       try {
         useEditorStore.getState().disposeDocumentSession(live);
-        void clearRecoveryCheckpointAfterCompletedAction(tabId, clearRecoverySession, reportRecoveryCleanupFailure);
+        void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
       } catch (error) {
         showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
       }
@@ -2000,7 +2001,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       documentFileHandleDocumentsRef.current.delete(tabId);
       try {
         useEditorStore.getState().disposeDocumentSession(live);
-        void clearRecoveryCheckpointAfterCompletedAction(tabId, clearRecoverySession, reportRecoveryCleanupFailure);
+        void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
       } catch (error) {
         // The target has already become the live/editor/tab authority. Do not
         // revive the source after partial cleanup.
@@ -2368,7 +2369,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         if (savedTab) {
-          void clearRecoveryCheckpointAfterCompletedAction(savingTabId, clearRecoverySession, reportRecoveryCleanupFailure);
+          void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"

@@ -141,6 +141,8 @@ export interface RecoveryLayerTileReferences {
 }
 
 export interface StoredTiledSession extends SessionRecoveryMeta {
+  /** Opaque per-write identity used to fence delayed cleanup retries. */
+  checkpointId?: string;
   kind: 'tiled-v2';
   document: RecoveryDocumentMetadata;
   layerResources: RecoveryLayerTileReferences[];
@@ -151,6 +153,19 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
 }
 
 export type StoredSession = LegacyStoredSession | StoredTiledSession;
+
+export interface RecoveryCheckpointWitness {
+  readonly checkpointId: string;
+  readonly tabId: string;
+  readonly tileDocumentId: string;
+}
+
+export type RecoveryCheckpointCleanupResult = 'cleared' | 'failed' | 'superseded';
+
+export interface RecoveryCheckpointCleanupAttempt {
+  readonly outcome: RecoveryCheckpointCleanupResult;
+  readonly witness: RecoveryCheckpointWitness | null;
+}
 
 export interface RecoveryReadbackPixels {
   data: Uint8Array;
@@ -238,6 +253,13 @@ function enqueueRecoveryMutation<T>(work: () => Promise<T>): Promise<T> {
 
 function recoveryTileDocumentId(tabId: string): string {
   return TILED_DOCUMENT_PREFIX + encodeURIComponent(tabId);
+}
+
+let recoveryCheckpointSequence = 0;
+
+function createRecoveryCheckpointId(): string {
+  recoveryCheckpointSequence += 1;
+  return `${Date.now().toString(36)}-${recoveryCheckpointSequence.toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 /**
@@ -440,6 +462,7 @@ async function runTiledRecoverySave({
         : null;
       const savedAt = Date.now();
       const storedSession: StoredTiledSession = {
+        checkpointId: createRecoveryCheckpointId(),
         kind: TILED_PAYLOAD_KIND,
         document: documentMetadata,
         layerResources,
@@ -637,6 +660,101 @@ async function deleteWithOneRetry(work: () => Promise<unknown>): Promise<boolean
     } catch {
       return false;
     }
+  }
+}
+
+/** Captures the exact tiled checkpoint a completed action is allowed to remove. */
+export async function captureRecoveryCheckpointWitness(tabId = KEY): Promise<RecoveryCheckpointWitness | null> {
+  if (!idbAvailable()) return null;
+
+  try {
+    await recoveryMutationQueue;
+    const tileDocumentId = recoveryTileDocumentId(tabId);
+    const record = await tileStore.loadDocument<unknown>(tileDocumentId);
+    const session = record ? tiledSessionFromRecord(record) : null;
+    if (!session?.checkpointId || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId) return null;
+    return { checkpointId: session.checkpointId, tabId, tileDocumentId };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deletes only the checkpoint named by a previously captured witness. A newer
+ * autosave makes the operation inert instead of allowing a stale retry to
+ * erase the user's newer recovery data.
+ */
+export async function clearRecoverySessionIfCurrent(
+  witness: RecoveryCheckpointWitness,
+): Promise<RecoveryCheckpointCleanupResult> {
+  if (!idbAvailable()) return 'cleared';
+
+  try {
+    return await enqueueRecoveryMutation(async () => {
+      let cleared = false;
+      try {
+        cleared = await tileStore.deleteDocumentIf(witness.tileDocumentId, (record) => {
+          const session = tiledSessionFromRecord(record);
+          return session?.checkpointId === witness.checkpointId
+            && session.tabId === witness.tabId
+            && session.tileDocumentId === witness.tileDocumentId;
+        });
+      } catch {
+        return 'failed';
+      }
+      if (!cleared) return 'superseded';
+      lastSavedDocumentByTab.delete(witness.tabId);
+      forgetAutosaveTab(witness.tabId);
+      releaseRecoverySessionOwnerLock(witness.tabId);
+      return 'cleared';
+    });
+  } catch {
+    return 'failed';
+  }
+}
+
+/**
+ * Captures and clears a checkpoint under one recovery-mutation turn. Callers
+ * retain the returned witness only for a retry; a retry never recaptures a
+ * newer checkpoint.
+ */
+export async function cleanupRecoveryCheckpoint(
+  tabId = KEY,
+  previousWitness: RecoveryCheckpointWitness | null = null,
+): Promise<RecoveryCheckpointCleanupAttempt> {
+  if (!idbAvailable()) return { outcome: 'cleared', witness: null };
+
+  try {
+    return await enqueueRecoveryMutation(async () => {
+      let witness = previousWitness;
+      if (!witness) {
+        const tileDocumentId = recoveryTileDocumentId(tabId);
+        const record = await tileStore.loadDocument<unknown>(tileDocumentId);
+        const session = record ? tiledSessionFromRecord(record) : null;
+        if (!session?.checkpointId || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId) {
+          return { outcome: 'superseded', witness: null };
+        }
+        witness = { checkpointId: session.checkpointId, tabId, tileDocumentId };
+      }
+      let cleared = false;
+      try {
+        cleared = await tileStore.deleteDocumentIf(witness.tileDocumentId, (record) => {
+          const session = tiledSessionFromRecord(record);
+          return session?.checkpointId === witness.checkpointId
+            && session.tabId === witness.tabId
+            && session.tileDocumentId === witness.tileDocumentId;
+        });
+      } catch {
+        return { outcome: 'failed', witness };
+      }
+      if (!cleared) return { outcome: 'superseded', witness: null };
+      lastSavedDocumentByTab.delete(witness.tabId);
+      forgetAutosaveTab(witness.tabId);
+      releaseRecoverySessionOwnerLock(witness.tabId);
+      return { outcome: 'cleared', witness: null };
+    });
+  } catch {
+    return { outcome: 'failed', witness: previousWitness };
   }
 }
 

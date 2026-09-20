@@ -616,6 +616,52 @@ export class IndexedDbTileStore {
     });
   }
 
+  /**
+   * Deletes one document only when its currently committed record still passes
+   * `matches`. The comparison and removal share one transaction, so a newer
+   * checkpoint cannot be removed by a delayed cleanup retry.
+   */
+  async deleteDocumentIf(documentId: string, matches: (record: TileDocumentRecord<unknown>) => boolean): Promise<boolean> {
+    const db = await this.open();
+    const prefix = `${documentId}:`;
+    const range = IDBKeyRange.bound(prefix, `${documentId};`, false, true);
+
+    return new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readwrite');
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const manifests = transaction.objectStore(MANIFEST_STORE);
+      const tiles = transaction.objectStore(TILE_STORE);
+      const documentRequest = documents.get(documentId);
+      const manifestKeys = manifests.getAllKeys(range);
+      const tileKeys = tiles.getAllKeys(range);
+      let matched = false;
+      let reads = 0;
+
+      const decide = () => {
+        if (++reads !== 3) return;
+        const record = documentRequest.result as TileDocumentRecord<unknown> | undefined;
+        if (!record || !matches(record)) return;
+        matched = true;
+        documents.delete(documentId);
+        for (const key of manifestKeys.result) manifests.delete(key);
+        for (const key of tileKeys.result) tiles.delete(key);
+      };
+
+      documentRequest.onsuccess = decide;
+      manifestKeys.onsuccess = decide;
+      tileKeys.onsuccess = decide;
+      transaction.oncomplete = () => {
+        db.close();
+        resolve(matched);
+      };
+      transaction.onerror = () => {
+        db.close();
+        reject(transaction.error ?? new Error('Unable to clear tile checkpoints.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
   private async loadManifest(documentId: string, layerId: string): Promise<LayerTileCheckpoint | null> {
     const db = await this.open();
     const value = await idbRequest<LayerTileCheckpoint | undefined>(

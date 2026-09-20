@@ -1,4 +1,4 @@
-import { IDBFactory, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
@@ -9,6 +9,8 @@ import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import { IndexedDbTileStore } from './tileStore';
 
 import {
+  captureRecoveryCheckpointWitness,
+  clearRecoverySessionIfCurrent,
   clearRecoverySession,
   isTiledRecoverySession,
   loadRecoverySession,
@@ -85,6 +87,7 @@ describe('IndexedDB guards (no IDB in node test env)', () => {
 describe('IndexedDB recovery persistence', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   });
 
   afterEach(() => {
@@ -367,6 +370,29 @@ describe('IndexedDB recovery persistence', () => {
     if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
     const sourceReference = stored.layerResources[0]?.source;
     expect(sourceReference ? (await loadTiledRecoveryPixels(stored, sourceReference))?.data : null).toEqual(pixels);
+  });
+
+  it('keeps a newer checkpoint when a failed cleanup retry still holds the older witness', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
+    const first = createDocument({ name: 'Before save', width: 1, height: 1, layers: [layer] });
+    const tabId = 'tab-stale-cleanup';
+    const options = {
+      readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }),
+      readMaskPixels: () => null,
+      tabId,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    };
+
+    await expect(saveTiledRecoverySession({ ...options, document: first })).resolves.toMatchObject({ status: 'saved' });
+    const staleWitness = await captureRecoveryCheckpointWitness(tabId);
+    expect(staleWitness).not.toBeNull();
+
+    const newer = { ...first, name: 'After edit', revision: first.revision + 1 };
+    await expect(saveTiledRecoverySession({ ...options, document: newer })).resolves.toMatchObject({ status: 'saved' });
+    await expect(clearRecoverySessionIfCurrent(staleWitness!)).resolves.toBe('superseded');
+
+    const retained = await loadRecoverySession(tabId);
+    expect(retained && isTiledRecoverySession(retained) ? retained.document.name : null).toBe('After edit');
   });
 
   it('abandons a superseded document object before reading live GPU pixels', async () => {
