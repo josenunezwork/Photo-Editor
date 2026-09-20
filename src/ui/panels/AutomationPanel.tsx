@@ -980,12 +980,11 @@ export function AutomationPanel() {
       });
       actions?.showToast('Mock AI edit ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
     } catch (error) {
-      if (error instanceof AutomationImageOpenRefusal) return;
       const errors = openAiAutomationErrorLines(error, 'Mock AI edit failed.');
 
       setAiHarnessErrors(errors);
       setAiMockVerification('failed');
-      actions?.showToast(errors[0] ?? 'Mock AI edit failed.', 'error');
+      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(errors[0] ?? 'Mock AI edit failed.', 'error');
     } finally {
       setRunningAiMockEdit(false);
       setRunning(false);
@@ -1109,7 +1108,7 @@ export function AutomationPanel() {
 
       setAiHarnessErrors(errors);
       setAiMockVerification('failed');
-      actions?.showToast(errors[0] ?? 'Mock image AI smoke failed.', 'error');
+      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(errors[0] ?? 'Mock image AI smoke failed.', 'error');
     } finally {
       setRunningAiSmoke(false);
       setRunning(false);
@@ -1461,13 +1460,12 @@ export function AutomationPanel() {
           });
           actions?.showToast('Ran mock OpenAI AI edit from Agent Command', 'success');
         } catch (error) {
-          if (error instanceof AutomationImageOpenRefusal) return;
           const nextErrors = openAiAutomationErrorLines(error, 'Mock AI Edit failed.');
 
           setAiHarnessErrors(nextErrors);
           setAgentCommandErrors(nextErrors);
           setAiMockVerification('failed');
-          actions?.showToast(nextErrors[0] ?? 'Mock AI Edit failed.', 'error');
+          if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(nextErrors[0] ?? 'Mock AI Edit failed.', 'error');
         } finally {
           setRunningAiMockEdit(false);
         }
@@ -1678,7 +1676,7 @@ export function AutomationPanel() {
       const message = errorMessage(error, 'Agent command failed.');
 
       setAgentCommandErrors([message]);
-      actions?.showToast(message, 'error');
+      if (!(error instanceof AutomationImageOpenRefusal)) actions?.showToast(message, 'error');
     } finally {
       setRunning(false);
     }

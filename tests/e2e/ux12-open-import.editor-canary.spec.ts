@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from '@/ui/canvas/hooks/openImportCopy';
+
+import { collectBrowserErrors, libraryApi, openFreshEditor } from './helpers';
 
 async function editorState(page: Page) {
   return page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     const state = useEditorStore.getState();
-    return { history: state.history.undoStack.length, layerCount: state.document?.layers.length ?? 0, name: state.document?.name ?? null };
+    return { id: state.document?.id, revision: state.document?.revision, history: state.history.undoStack.length, layerCount: state.document?.layers.length ?? 0, name: state.document?.name ?? null };
   });
 }
 
@@ -32,18 +34,23 @@ test('UX12 drop/import outcomes preserve the active document and report each ref
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
 
-  await page.evaluate(async () => window.gimpshopAutomation?.createBlankDocument({ height: 16, name: 'Active source', width: 16 }));
+  await libraryApi(page).createBlankDocument(16, 16, 'Active source');
   await page.getByRole('button', { name: 'Continue editing Active source (unsaved changes)' }).click();
   const before = await editorState(page);
   const png = await pngBytes(page);
   await dropFiles(page, [{ bytes: png, name: 'new tab.png', type: 'image/png' }, { bytes: [1, 2, 3], name: 'notes.txt', type: 'text/plain' }]);
   await expect(page.getByRole('tablist', { name: 'Open document tabs' }).getByRole('tab')).toHaveCount(2);
-  await expect(page.getByText('1 unsupported file was not opened.')).toHaveCount(1);
+  await expect(page.getByText(unsupportedDropMessage(1), { exact: true })).toHaveCount(1);
   expect(await editorState(page)).toMatchObject({ history: before.history, layerCount: 1, name: 'new tab' });
   await dropFiles(page, [{ bytes: [1, 2, 3], name: 'unsupported.txt', type: 'text/plain' }]);
-  await expect(page.getByText('This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.')).toHaveCount(1);
-  await page.locator('input[type="file"][accept*=".png"]').setInputFiles({ name: 'corrupt.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3]) });
-  await expect(page.getByText(/Could not open corrupt\.png\.|The document tab could not be opened\./)).toHaveCount(1);
+  await expect(page.getByText(UNSUPPORTED_OPEN_FILE_MESSAGE, { exact: true })).toHaveCount(1);
+  const beforeRefusal = await editorState(page);
+  await page.locator('#canvas-workspace input[type="file"][accept*=".gimpshoproj"]').setInputFiles({ name: 'corrupt.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3]) });
+  await expect(page.getByRole('alert').filter({ hasText: 'corrupt.png' })).toHaveCount(1);
+  expect(await editorState(page)).toEqual(beforeRefusal);
+  await expect(page.getByRole('tablist', { name: 'Open document tabs' }).getByRole('tab')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Active source, unsaved changes', exact: true }).click();
+  expect(await editorState(page)).toEqual(before);
 
   browserErrors.assertClean();
 });

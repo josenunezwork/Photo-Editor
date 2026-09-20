@@ -229,7 +229,7 @@ import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanv
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
-import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
+import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -9695,7 +9695,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <input
-        accept=".gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,image/*"
+        accept={OPEN_FILE_INPUT_ACCEPT}
         className="hidden"
         multiple
         onChange={(event) => {
