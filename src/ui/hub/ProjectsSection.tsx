@@ -42,14 +42,14 @@ export function reconcileProjectColorFilter(
 
 /**
  * The hub sort Select options (`data-project-sort`). Order and labels mirror the
- * design brief: Updated (default) / Name / Created / Size. `Size` sorts on the
- * synchronous `projectMetadataBytes` rollup (see {@link sortProjects}).
+ * design brief: Updated (default) / Name / Created / Stored Size. Size uses the
+ * complete local Library footprint and sends legacy unknowns to the end.
  */
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'updated', label: 'Updated' },
   { value: 'name', label: 'Name' },
   { value: 'created', label: 'Created' },
-  { value: 'size', label: 'Size' },
+  { value: 'size', label: 'Stored Size' },
 ];
 
 /**

@@ -4,13 +4,13 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { pickCoverThumbnail } from './browserModel';
-import { PROJECT_COLOR_HEX } from './projectColor';
+import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCardProgressCopy } from './projectCardCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -72,6 +72,7 @@ export function ProjectCard({
   onCardDrop,
 }: ProjectCardProps) {
   const duplicateProject = useLibraryStore((state) => state.duplicateProject);
+  const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const actions = useCanvasActions();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -85,6 +86,16 @@ export function ProjectCard({
       }
     }).catch((error: unknown) => {
       actions?.showToast(error instanceof Error ? error.message : 'Could not duplicate the project.', 'error');
+    });
+  };
+
+  const handleColor = (colorTag: ProjectColorTag | null) => {
+    void setProjectColor(project.id, colorTag).then(() => {
+      const label = colorTag ? `${colorTag} color tag` : 'no color tag';
+      actions?.showToast(`Updated “${project.name}” to ${label}.`, 'success');
+    }).catch((error: unknown) => {
+      const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+      actions?.showToast(`Could not update the color for “${project.name}”${detail}`, 'error');
     });
   };
 
@@ -179,6 +190,34 @@ export function ProjectCard({
             >
               Duplicate project
             </DropdownMenu.Item>
+            <DropdownMenu.Sub>
+              <DropdownMenu.SubTrigger className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary">
+                Color Label
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent className="z-50 min-w-[152px] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30">
+                  {PROJECT_COLOR_TAGS.map((tag) => (
+                    <DropdownMenu.Item
+                      className="focus-ring flex min-h-7 cursor-default items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+                      data-project-set-color={`${project.id}:${tag}`}
+                      key={tag}
+                      onSelect={() => handleColor(tag)}
+                    >
+                      <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }} />
+                      Set {tag[0]?.toUpperCase()}{tag.slice(1)}
+                    </DropdownMenu.Item>
+                  ))}
+                  <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                  <DropdownMenu.Item
+                    className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+                    data-project-clear-color={project.id}
+                    onSelect={() => handleColor(null)}
+                  >
+                    Clear Color Label
+                  </DropdownMenu.Item>
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

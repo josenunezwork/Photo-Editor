@@ -50,6 +50,9 @@ export interface HubSearchRecentResult extends HubSearchResultBase {
 
 export type HubSearchResult = HubSearchProjectResult | HubSearchDocumentResult | HubSearchRecentResult;
 
+/** A searchable result family exposed by the Hub's result-kind filter. */
+export type HubSearchKind = HubSearchResult['kind'];
+
 /** Stable row identity, including distinct same-named file contexts in Recents. */
 export function hubSearchResultId(result: HubSearchResult): string {
   if (result.kind === 'recent') {
@@ -116,6 +119,8 @@ export interface HubSearchPage {
   results: HubSearchResult[];
   /** Every match the scan found, before the cap. `results.length` when nothing was cut. */
   total: number;
+  /** Match totals before a kind filter or page cap, keyed by result family. */
+  kindTotals: Readonly<Record<HubSearchKind, number>>;
 }
 
 /**
@@ -132,12 +137,19 @@ export function searchLibraryPage(
   projects: readonly LibraryProject[],
   query: string,
   recentEntries: readonly RecentFileEntry[] = [],
+  kind: HubSearchKind | 'all' = 'all',
 ): HubSearchPage {
   const scored = scoreLibrary(projects, query, recentEntries);
+  const kindTotals: Record<HubSearchKind, number> = { project: 0, document: 0, recent: 0 };
+  for (const { result } of scored) {
+    kindTotals[result.kind] += 1;
+  }
+  const eligible = kind === 'all' ? scored : scored.filter(({ result }) => result.kind === kind);
 
   return {
-    results: scored.slice(0, MAX_HUB_SEARCH_RESULTS).map(({ result }) => result),
-    total: scored.length,
+    results: eligible.slice(0, MAX_HUB_SEARCH_RESULTS).map(({ result }) => result),
+    total: eligible.length,
+    kindTotals,
   };
 }
 
@@ -150,8 +162,9 @@ export function searchLibrary(
   projects: readonly LibraryProject[],
   query: string,
   recentEntries: readonly RecentFileEntry[] = [],
+  kind: HubSearchKind | 'all' = 'all',
 ): HubSearchResult[] {
-  return searchLibraryPage(projects, query, recentEntries).results;
+  return searchLibraryPage(projects, query, recentEntries, kind).results;
 }
 
 /**

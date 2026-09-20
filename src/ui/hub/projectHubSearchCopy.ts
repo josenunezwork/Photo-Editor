@@ -2,6 +2,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   ariaLabel: 'Search projects, documents, and recents',
+  kindLabel: 'Show search results',
+  kindAll: 'All',
+  kindProject: 'Projects',
+  kindDocument: 'Documents',
+  kindRecent: 'Recents',
   clearLabel: 'Clear search',
   placeholder: 'Search projects and recents…',
   recentsGroup: 'Recents',

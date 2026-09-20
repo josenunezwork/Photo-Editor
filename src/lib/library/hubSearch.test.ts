@@ -180,7 +180,21 @@ describe('searchLibraryPage', () => {
 
   it('returns a zero total for an empty query', () => {
     const projects = [project({ id: 'p1', name: 'Sunset' })];
-    expect(searchLibraryPage(projects, '')).toEqual({ results: [], total: 0 });
-    expect(searchLibraryPage(projects, '   ')).toEqual({ results: [], total: 0 });
+    expect(searchLibraryPage(projects, '')).toEqual({ results: [], total: 0, kindTotals: { project: 0, document: 0, recent: 0 } });
+    expect(searchLibraryPage(projects, '   ')).toEqual({ results: [], total: 0, kindTotals: { project: 0, document: 0, recent: 0 } });
+  });
+
+  it('filters the complete ranked corpus before applying the page cap', () => {
+    const projects = Array.from({ length: 25 }, (_, index) => project({
+      id: `p${index}`,
+      name: `Sunset project ${index}`,
+      documents: [doc({ id: `d${index}`, title: `Sunset document ${index}` })],
+    }));
+
+    const page = searchLibraryPage(projects, 'sunset', [], 'document');
+    expect(page.results).toHaveLength(20);
+    expect(page.results.every((result) => result.kind === 'document')).toBe(true);
+    expect(page.total).toBe(25);
+    expect(page.kindTotals).toEqual({ project: 25, document: 25, recent: 0 });
   });
 });

@@ -11,6 +11,7 @@ import {
   filterDocumentsByCull,
   filterProjects,
   filterProjectsByColor,
+  projectLocalStorageBytes,
   orderCullDocuments,
   pickCoverThumbnail,
   sortDocuments,
@@ -71,17 +72,17 @@ describe('sortProjects', () => {
     expect(sortProjects(projects, 'name').map((project) => project.id)).toEqual(['b', 'a', 'c']);
   });
 
-  it('orders largest-metadata first for the size order', () => {
-    // Longer notes → more serialized JSON bytes → larger metadataBytes.
-    const small = makeProject({ id: 'small', name: 'x', notes: 'a' });
-    const big = makeProject({ id: 'big', name: 'x', notes: 'a'.repeat(5_000) });
-    const medium = makeProject({ id: 'medium', name: 'x', notes: 'a'.repeat(100) });
+  it('orders known local footprints before legacy records with unknown snapshot sizes', () => {
+    const small = makeProject({ id: 'small', name: 'x', documents: [makeDoc({ storageBytes: 10 })] });
+    const big = makeProject({ id: 'big', name: 'x', documents: [makeDoc({ storageBytes: 5_000 })] });
+    const legacy = makeProject({ id: 'legacy', name: 'x', documents: [makeDoc()] });
 
-    expect(sortProjects([small, big, medium], 'size').map((project) => project.id)).toEqual([
+    expect(sortProjects([small, legacy, big], 'size').map((project) => project.id)).toEqual([
       'big',
-      'medium',
       'small',
+      'legacy',
     ]);
+    expect(projectLocalStorageBytes(legacy)).toBeNull();
   });
 
   it('does not mutate its input', () => {

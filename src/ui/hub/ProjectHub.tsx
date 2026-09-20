@@ -20,7 +20,7 @@ import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
-import { hubSearchResultId, searchLibraryPage, type HubSearchResult } from '@/lib/library/hubSearch';
+import { hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -104,6 +104,8 @@ export interface ProjectHubProps
   continueTabs: readonly DocumentTabSummary[];
   /** Activate a tab (the shell also leaves the hub afterwards). */
   onActivateTab: (tabId: string) => void;
+  /** Exact active tab identity for the Continue-strip Current cue. */
+  activeTabId?: string | null;
   /** Whether a live document is open — gates the Esc "return to editor" branch. */
   hasLiveDocument: boolean;
 }
@@ -152,6 +154,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // selection over the *display-ordered* flat result list (projects then
   // documents), surfaced via aria-activedescendant.
   const [query, setQuery] = useState('');
+  const [searchKind, setSearchKind] = useState<HubSearchKind | 'all'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -175,15 +178,16 @@ export function ProjectHub(props: ProjectHubProps) {
   // `matchTotal` is the uncapped count from the same scan: the rendered rows stop
   // at twenty, and reporting `orderedResults.length` would announce the cap as if
   // it were the number of matches.
-  const [projectResults, documentResults, recentResults, matchTotal] = useMemo(() => {
-    const { results, total } = searchLibraryPage(projects, query, props.recentPreview);
+  const [projectResults, documentResults, recentResults, matchTotal, kindTotals] = useMemo(() => {
+    const { results, total, kindTotals: totals } = searchLibraryPage(projects, query, props.recentPreview, searchKind);
     return [
       results.filter((result) => result.kind === 'project'),
       results.filter((result) => result.kind === 'document'),
       results.filter((result) => result.kind === 'recent'),
       total,
+      totals,
     ] as const;
-  }, [projects, props.recentPreview, query]);
+  }, [projects, props.recentPreview, query, searchKind]);
   const orderedResults = [...projectResults, ...documentResults, ...recentResults];
   const searchActive = !!trimmedQuery;
 
@@ -191,6 +195,10 @@ export function ProjectHub(props: ProjectHubProps) {
   // highlight never points past the list (or lingers on a stale row).
   useEffect(() => {
     setActiveIndex(0);
+  }, [trimmedQuery]);
+
+  useEffect(() => {
+    setSearchKind('all');
   }, [trimmedQuery]);
 
   // The list is `max-h-[60vh] overflow-y-auto` and holds up to twenty rows, so
@@ -590,6 +598,28 @@ export function ProjectHub(props: ProjectHubProps) {
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
               <div className="absolute right-0 top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-panel-raised text-primary shadow-xl shadow-black/40">
+                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex gap-1 border-b border-border px-2 py-1.5" role="group">
+                  {([
+                    ['all', PROJECT_HUB_SEARCH_COPY.kindAll, matchTotal],
+                    ['project', PROJECT_HUB_SEARCH_COPY.kindProject, kindTotals.project],
+                    ['document', PROJECT_HUB_SEARCH_COPY.kindDocument, kindTotals.document],
+                    ['recent', PROJECT_HUB_SEARCH_COPY.kindRecent, kindTotals.recent],
+                  ] as const).map(([kind, label, total]) => (
+                    <button
+                      aria-pressed={searchKind === kind}
+                      className={clsx(
+                        'focus-ring min-h-7 rounded px-2 text-[11px]',
+                        searchKind === kind ? 'bg-accent-muted text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+                      )}
+                      data-hub-search-kind={kind}
+                      key={kind}
+                      onClick={() => setSearchKind(kind)}
+                      type="button"
+                    >
+                      {label} <span className="numeric text-muted">{total}</span>
+                    </button>
+                  ))}
+                </div>
                 <div
                   aria-label="Search results"
                   className="max-h-[60vh] overflow-y-auto py-1"
@@ -714,7 +744,7 @@ export function ProjectHub(props: ProjectHubProps) {
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ContinueStrip onContinue={handleContinue} tabs={continueTabs} />
+          <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={continueTabs} />
           <ProjectCleanupNotice />
 
           {hubSection === 'projects' || hubSection === 'review' ? (

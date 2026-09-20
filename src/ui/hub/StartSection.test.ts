@@ -148,4 +148,14 @@ describe('StartSection', () => {
     expect(screen.getByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 × 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
   });
+
+  it('names the direct print-sized preset as pixels at 72 DPI', async () => {
+    const input = props({ experienceMode: 'pro' });
+    renderStart(input);
+
+    const preset = screen.getByRole('button', { name: 'Create Print Pixels canvas, 2550 × 3300 px · 72 DPI · Transparent background' });
+    expect(preset.textContent).toContain('Print Pixels');
+    await userEvent.setup().click(preset);
+    expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 72, fill: 'transparent' });
+  });
 });

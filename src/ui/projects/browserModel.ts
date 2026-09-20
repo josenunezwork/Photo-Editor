@@ -98,8 +98,9 @@ export function documentOrientation(ref: LibraryDocumentRef): number | null {
  * persisted sort. `order` selects the IMP9 hub sort:
  * - `updated` / `created` — newest timestamp first (the recency idiom);
  * - `name` — case-insensitive locale ascending (A→Z);
- * - `size` — largest first on the SYNCHRONOUS `projectMetadataBytes`
- *   (`ProjectRollup.metadataBytes`), never the async on-device snapshot bytes.
+ * - `size` — largest first on the known local Library footprint. A legacy
+ *   document without `storageBytes` is intentionally unknown rather than
+ *   guessed from metadata; complete measurements sort before unknown projects.
  *
  * The default is preserved so existing call sites (`sortProjects(projects)`)
  * compile unchanged. Pure — returns a copy, never mutating the input array.
@@ -117,8 +118,34 @@ export function sortProjects(
     case 'name':
       return copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     case 'size':
-      return copy.sort((a, b) => projectMetadataBytes(b) - projectMetadataBytes(a));
+      return copy.sort((a, b) => {
+        const aBytes = projectLocalStorageBytes(a);
+        const bBytes = projectLocalStorageBytes(b);
+        if (aBytes === null || bBytes === null) {
+          if (aBytes === bBytes) return b.updatedAt - a.updatedAt;
+          return aBytes === null ? 1 : -1;
+        }
+        return bBytes - aBytes || b.updatedAt - a.updatedAt;
+      });
   }
+}
+
+/**
+ * The project footprint stored on this device, or `null` for a legacy record
+ * whose snapshot estimate was never recorded. Metadata is included only when
+ * every document has a finite snapshot size, so a precise-looking partial value
+ * never outranks a complete project.
+ */
+export function projectLocalStorageBytes(project: LibraryProject): number | null {
+  let snapshotBytes = 0;
+  for (const document of project.documents) {
+    const bytes = document.storageBytes;
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
+      return null;
+    }
+    snapshotBytes += bytes;
+  }
+  return snapshotBytes + projectMetadataBytes(project);
 }
 
 /**

@@ -250,7 +250,13 @@ export function StartSection({
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
-                const presetMeta = emptyCanvasPresetMeta(preset);
+                // This direct action creates pixels at the shared 72-DPI quick
+                // preset density. It must not call itself “Print”: 2550 × 3300
+                // pixels only becomes US Letter at 300 DPI. The setup dialog
+                // remains the explicit path for a chosen physical density.
+                const presetMeta = emptyCanvasPresetMeta(
+                  preset.label === 'Print' ? { ...preset, label: 'Print Pixels' } : preset,
+                );
 
                 return (
                   <Tooltip content={presetMeta.tooltip} key={preset.label} side="top">

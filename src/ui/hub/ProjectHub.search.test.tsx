@@ -138,6 +138,22 @@ describe('hub search result total', () => {
     renderHub(sunsets(3));
     expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('');
   });
+
+  it('filters before the cap so exact document matches remain reachable', async () => {
+    const projects = Array.from({ length: 25 }, (_, index) => ({
+      ...sunsets(1)[0]!,
+      id: `p${index}`,
+      documents: [{ id: `d${index}`, title: `Sunset document ${index}`, width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: `tile-${index}` }, addedAt: 0 }],
+    }));
+    renderHub(projects);
+    typeQuery('sunset');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /Documents 25/ }));
+
+    expect(screen.getAllByRole('option')).toHaveLength(20);
+    expect(screen.getAllByRole('option').every((row) => row.textContent?.includes('Sunset document'))).toBe(true);
+    expect(document.querySelector('[data-hub-search-overflow]')?.textContent).toContain('top 20 of 25');
+  });
 });
 
 describe('hub search roving highlight', () => {
