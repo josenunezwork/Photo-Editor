@@ -707,11 +707,12 @@ export async function clearRecoverySessionIfCurrent(
       } catch {
         return 'failed';
       }
-      if (!cleared || await tileStore.loadDocument<unknown>(recoveryTileDocumentId(witness.tabId))) return 'superseded';
+      const tiledRemains = await tileStore.loadDocument<unknown>(recoveryTileDocumentId(witness.tabId)) !== null;
+      if (tiledRemains) return 'superseded';
       lastSavedDocumentByTab.delete(witness.tabId);
       forgetAutosaveTab(witness.tabId);
       releaseRecoverySessionOwnerLock(witness.tabId);
-      return 'cleared';
+      return cleared ? 'cleared' : 'superseded';
     });
   } catch {
     return 'failed';
@@ -759,11 +760,14 @@ export async function cleanupRecoveryCheckpoint(
         return { outcome: 'failed', witness: null };
       }
       if (tiledRemains) return { outcome: witness && !cleared ? 'superseded' : 'failed', witness: witness && !cleared ? witness : null };
-      if (legacyRetained || (!cleared && initialSession)) return { outcome: 'failed', witness: null };
-      if (!cleared && !initialSession) return { outcome: 'superseded', witness: null };
+      // The tiled checkpoint is gone, so its live protection state must not
+      // linger merely because a separately retained compatibility archive needs
+      // an explicit recovery-dialog decision.
       lastSavedDocumentByTab.delete(tabId);
       forgetAutosaveTab(tabId);
       releaseRecoverySessionOwnerLock(tabId);
+      if (legacyRetained || (!cleared && initialSession)) return { outcome: 'failed', witness: null };
+      if (!cleared && !initialSession) return { outcome: 'superseded', witness: null };
       return { outcome: 'cleared', witness: null };
     });
   } catch {

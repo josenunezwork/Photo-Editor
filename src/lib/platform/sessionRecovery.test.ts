@@ -7,6 +7,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import { IndexedDbTileStore } from './tileStore';
+import { autosaveProtectionSnapshot, reportAutosaveOutcome, resetAutosaveProtection } from './autosaveStatus';
 
 import {
   captureRecoveryCheckpointWitness,
@@ -529,10 +530,12 @@ describe('recovery session ownership', () => {
     });
   }
 
-  const tabIds = ['tab-owned', 'tab-open', 'tab-throws', 'tab-rejects', 'tab-self', 'tab-crashed', 'tab-cleared'];
+  const tabIds = ['tab-owned', 'tab-open', 'tab-throws', 'tab-rejects', 'tab-self', 'tab-crashed', 'tab-cleared', 'tab-mixed-retained'];
 
   beforeEach(() => {
+    resetAutosaveProtection();
     vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     // Default to a context with no ambient lock manager, so a checkpoint
     // written here models the record another window left behind rather than
     // one this module holds. The two self-ownership cases stub over this.
@@ -543,6 +546,7 @@ describe('recovery session ownership', () => {
     // `ownerLockReleases` is module state; a test that acquired must let go or
     // the next test's self-held check reads the wrong answer.
     for (const tabId of tabIds) await clearRecoverySession(tabId);
+    resetAutosaveProtection();
     vi.unstubAllGlobals();
   });
 
@@ -620,10 +624,31 @@ describe('recovery session ownership', () => {
     expect(ambient.released).toEqual([]);
 
     await clearRecoverySession('tab-cleared');
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
     expect(ambient.released).toEqual([ownerLock('tab-cleared')]);
+  });
+
+  it('releases tiled protection when a retained legacy archive leaves no tiled checkpoint', async () => {
+    const tabId = 'tab-mixed-retained';
+    const ambient = lockDouble();
+    vi.stubGlobal('navigator', { locks: ambient });
+    await writeCheckpoint(tabId);
+    await saveRecoverySession(
+      new Uint8Array([9, 8, 7]),
+      { name: 'Legacy residue', width: 2, height: 2, layerCount: 1, savedAt: 2 },
+      tabId,
+    );
+
+    reportAutosaveOutcome(tabId, 'failed');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'failed', tabCount: 1 });
+    await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'failed', witness: null });
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+
+    expect(ambient.released).toEqual([ownerLock(tabId)]);
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'protected', tabCount: 0 });
+    const retained = await loadRecoverySession(tabId);
+    expect(retained && !isTiledRecoverySession(retained) ? retained.name : null).toBe('Legacy residue');
   });
 });
 
