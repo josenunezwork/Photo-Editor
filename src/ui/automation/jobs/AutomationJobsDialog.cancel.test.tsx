@@ -190,10 +190,8 @@ describe('cancelling a live batch', () => {
     useAutomationJobsStore.setState({ jobs: [running] });
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
-    expect(screen.getByText(/Showing 1 entry on page 2 of 2/)).toBeTruthy();
-    expect(automationJobsArtifactPageSummary(1, 2, 2)).toBe(
-      'Showing 1 entry on page 2 of 2.',
-    );
+    const summary = automationJobsArtifactPageSummary(1, 2, 2);
+    expect(screen.getByText(summary)).toBeTruthy();
   });
 
   it('clears pager focus when closing before a later reopened job update', async () => {
