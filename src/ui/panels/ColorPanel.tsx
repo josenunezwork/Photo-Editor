@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
@@ -125,16 +125,19 @@ function ColorPanelBody() {
   const hasDocument = useEditorStore((state) => state.document !== null);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
+  const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
+  const publishRecentColor = useEditorStore((state) => state.publishRecentColor);
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
   const addSavedColors = useEditorStore((state) => state.addSavedColors);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const clearSavedColors = useEditorStore((state) => state.clearSavedColors);
   const deleteSavedColor = useEditorStore((state) => state.deleteSavedColor);
   const sortSavedColorsByHue = useEditorStore((state) => state.sortSavedColorsByHue);
+  const undoSavedPaletteChange = useEditorStore((state) => state.undoSavedPaletteChange);
   const pinLastPickedColor = useEditorStore((state) => state.pinLastPickedColor);
   const renamePinnedColorSampler = useEditorStore((state) => state.renamePinnedColorSampler);
   const deletePinnedColorSampler = useEditorStore((state) => state.deletePinnedColorSampler);
@@ -144,6 +147,8 @@ function ColorPanelBody() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
+  const setActiveColorPreview = (color: string) => setActiveColor(color, false);
+  const commitActiveColor = (color = activeColor) => publishRecentColor(color);
   const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
   const activeRgba = hexToRgba(activeColor);
   const normalizedHexDraft = normalizeHexColor(hexDraft);
@@ -300,11 +305,11 @@ function ColorPanelBody() {
 
   const updateRgbChannel = (channel: RgbChannel, value: string) => {
     const next = { ...activeRgba, [channel]: clampedInteger(value, 0, 255) / 255 };
-    setActiveColor(rgbaToHex(next));
+    setActiveColorPreview(rgbaToHex(next));
   };
 
   const updateHsvColor = (next: HsvColor) => {
-    setActiveColor(rgbaToHex(hsvToRgb(next.h, next.s, next.v)));
+    setActiveColorPreview(rgbaToHex(hsvToRgb(next.h, next.s, next.v)));
   };
 
   const updateHsvChannel = (channel: HsvChannel, value: string) => {
@@ -441,7 +446,12 @@ function ColorPanelBody() {
             </label>
           </Tooltip>
         </div>
-        <ColorSpectrumControl hsv={hsv} onChange={updateHsvColor} />
+        <ColorSpectrumControl
+          hsv={hsv}
+          onCancel={(color) => setActiveColorPreview(color)}
+          onChange={updateHsvColor}
+          onCommit={commitActiveColor}
+        />
       </div>
 
       <div className="flex items-center justify-between rounded border border-border bg-input px-2 py-1">
@@ -566,6 +576,7 @@ function ColorPanelBody() {
           {...colorChannelInputMeta(activeColorTarget, 'r')}
           max={255}
           min={0}
+          onCommit={commitActiveColor}
           onChange={(value) => updateRgbChannel('r', value)}
           value={rgbBytes.r}
         />
@@ -573,6 +584,7 @@ function ColorPanelBody() {
           {...colorChannelInputMeta(activeColorTarget, 'g')}
           max={255}
           min={0}
+          onCommit={commitActiveColor}
           onChange={(value) => updateRgbChannel('g', value)}
           value={rgbBytes.g}
         />
@@ -580,6 +592,7 @@ function ColorPanelBody() {
           {...colorChannelInputMeta(activeColorTarget, 'b')}
           max={255}
           min={0}
+          onCommit={commitActiveColor}
           onChange={(value) => updateRgbChannel('b', value)}
           value={rgbBytes.b}
         />
@@ -589,6 +602,7 @@ function ColorPanelBody() {
           {...colorChannelInputMeta(activeColorTarget, 'h')}
           max={360}
           min={0}
+          onCommit={commitActiveColor}
           onChange={(value) => updateHsvChannel('h', value)}
           value={hsvValues.h}
         />
@@ -596,6 +610,7 @@ function ColorPanelBody() {
           {...colorChannelInputMeta(activeColorTarget, 's')}
           max={100}
           min={0}
+          onCommit={commitActiveColor}
           onChange={(value) => updateHsvChannel('s', value)}
           value={hsvValues.s}
         />
@@ -603,6 +618,7 @@ function ColorPanelBody() {
           {...colorChannelInputMeta(activeColorTarget, 'v')}
           max={100}
           min={0}
+          onCommit={commitActiveColor}
           onChange={(value) => updateHsvChannel('v', value)}
           value={hsvValues.v}
         />
@@ -651,7 +667,9 @@ function ColorPanelBody() {
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
         onSort={sortSavedColorsByHue}
+        onUndo={undoSavedPaletteChange}
         target={activeColorTarget}
+        undoAvailable={savedPaletteUndo !== null}
       />
 
       <ColorHarmonyGrid
@@ -951,6 +969,7 @@ function ColorChannelInput({
   label,
   max,
   min,
+  onCommit,
   onChange,
   tooltip,
   value,
@@ -959,6 +978,7 @@ function ColorChannelInput({
   label: string;
   max: number;
   min: number;
+  onCommit: () => void;
   onChange: (value: string) => void;
   tooltip: string;
   value: number;
@@ -970,6 +990,7 @@ function ColorChannelInput({
         label={label}
         max={max}
         min={min}
+        onBlur={onCommit}
         onChange={(event) => onChange(event.currentTarget.value)}
         value={value}
       />
@@ -977,7 +998,18 @@ function ColorChannelInput({
   );
 }
 
-function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (next: HsvColor) => void }) {
+function ColorSpectrumControl({
+  hsv,
+  onCancel,
+  onChange,
+  onCommit,
+}: {
+  hsv: HsvColor;
+  onCancel: (color: string) => void;
+  onChange: (next: HsvColor) => void;
+  onCommit: (color: string) => void;
+}) {
+  const dragStartColor = useRef<string | null>(null);
   const hueColor = rgbaToHex(hsvToRgb(hsv.h, 1, 1));
   const activeColor = rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v));
   const saturationValuePoint = saturationValueToUnit(hsv.s, hsv.v);
@@ -1005,12 +1037,14 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
 
   const beginSaturationValueDrag = (event: PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    dragStartColor.current = activeColor;
     event.currentTarget.setPointerCapture(event.pointerId);
     updateSaturationValueFromPointer(event);
   };
 
   const beginHueDrag = (event: PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    dragStartColor.current = activeColor;
     event.currentTarget.setPointerCapture(event.pointerId);
     updateHueFromPointer(event);
   };
@@ -1019,6 +1053,17 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    dragStartColor.current = null;
+    onCommit(activeColor);
+  };
+
+  const cancelDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const color = dragStartColor.current;
+    dragStartColor.current = null;
+    if (color) onCancel(color);
   };
 
   const updateCapturedSaturationValueDrag = (event: PointerEvent<HTMLButtonElement>) => {
@@ -1060,7 +1105,9 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
     }
 
     event.preventDefault();
-    onChange({ ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) });
+    const next = { ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) };
+    onChange(next);
+    onCommit(rgbaToHex(hsvToRgb(next.h, next.s, next.v)));
   };
 
   const adjustHueWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -1085,11 +1132,13 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
     }
 
     event.preventDefault();
-    onChange({ ...hsv, h: hueFromUnit(hueToUnit(nextHue)) });
+    const next = { ...hsv, h: hueFromUnit(hueToUnit(nextHue)) };
+    onChange(next);
+    onCommit(rgbaToHex(hsvToRgb(next.h, next.s, next.v)));
   };
 
   return (
-    <div className="rounded border border-border bg-input p-2">
+    <div aria-label="Color spectrum with saturation, value, and hue controls" className="rounded border border-border bg-input p-2" role="group">
       <Tooltip content={saturationValueMeta.tooltip} side="bottom">
         <button
           aria-label={saturationValueMeta.ariaLabel}
@@ -1097,6 +1146,7 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           onKeyDown={adjustSaturationValueWithKeyboard}
           onPointerDown={beginSaturationValueDrag}
           onPointerMove={updateCapturedSaturationValueDrag}
+          onPointerCancel={cancelDrag}
           onPointerUp={endDrag}
           style={{
             background:
@@ -1135,6 +1185,7 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           onKeyDown={adjustHueWithKeyboard}
           onPointerDown={beginHueDrag}
           onPointerMove={updateCapturedHueDrag}
+          onPointerCancel={cancelDrag}
           onPointerUp={endDrag}
           role="slider"
           type="button"
@@ -1431,7 +1482,9 @@ function SavedColorGrid({
   onPaste,
   onSelect,
   onSort,
+  onUndo,
   target,
+  undoAvailable,
 }: {
   activeColor: string;
   canExtract: boolean;
@@ -1445,7 +1498,9 @@ function SavedColorGrid({
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
+  onUndo: () => boolean;
   target: ColorTarget;
+  undoAvailable: boolean;
 }) {
   const activeSaved = colors.includes(activeColor);
   const canClear = colors.length > 0;
@@ -1508,6 +1563,16 @@ function SavedColorGrid({
           </TooltipIconButton>
           <TooltipIconButton disabled={!canSort} label={sortMeta.label} onClick={onSort} side="bottom" size="sm" tooltip={sortMeta.tooltip}>
             <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton
+            disabled={!undoAvailable}
+            label="Undo last saved palette change"
+            onClick={() => { onUndo(); }}
+            side="bottom"
+            size="sm"
+            tooltip={undoAvailable ? 'Restore the saved palette before its latest change' : 'No saved palette change to undo'}
+          >
+            <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />

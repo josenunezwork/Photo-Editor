@@ -797,6 +797,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   backgroundColor: string;
   recentColors: string[];
   savedColors: string[];
+  savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
@@ -850,14 +851,16 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setAppearanceAccent: (accent: string) => void;
   setExperienceMode: (mode: ExperienceMode) => void;
   toggleExperienceMode: () => void;
-  setForegroundColor: (color: string) => void;
-  setBackgroundColor: (color: string) => void;
+  setForegroundColor: (color: string, publishRecent?: boolean) => void;
+  setBackgroundColor: (color: string, publishRecent?: boolean) => void;
+  publishRecentColor: (color: string) => void;
   clearRecentColors: () => void;
   addSavedColor: (color: string) => void;
   addSavedColors: (colors: readonly string[]) => void;
   clearSavedColors: () => void;
   deleteSavedColor: (color: string) => void;
   sortSavedColorsByHue: () => void;
+  undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
   resetColors: () => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;

@@ -23,6 +23,8 @@ export interface WorkspaceSliceState {
   backgroundColor: string;
   recentColors: string[];
   savedColors: string[];
+  /** The immediately preceding persisted palette, retained for a user-visible reversal. */
+  savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
@@ -53,14 +55,16 @@ export interface WorkspaceSliceActions {
   setAppearanceAccent(accent: string): void;
   setExperienceMode(mode: ExperienceMode): void;
   toggleExperienceMode(): void;
-  setForegroundColor(color: string): void;
-  setBackgroundColor(color: string): void;
+  setForegroundColor(color: string, publishRecent?: boolean): void;
+  setBackgroundColor(color: string, publishRecent?: boolean): void;
+  publishRecentColor(color: string): void;
   clearRecentColors(): void;
   addSavedColor(color: string): void;
   addSavedColors(colors: readonly string[]): void;
   clearSavedColors(): void;
   deleteSavedColor(color: string): void;
   sortSavedColorsByHue(): void;
+  undoSavedPaletteChange(): boolean;
   swapColors(): void;
   resetColors(): void;
   updateToolOptions(options: Partial<ToolOptionsState>): void;
@@ -106,6 +110,39 @@ export interface WorkspaceSlicePorts<State extends WorkspaceSliceState> {
 const DEFAULT_FOREGROUND_COLOR = '#f2f2f4';
 const DEFAULT_BACKGROUND_COLOR = '#17171a';
 const DEFAULT_COLLAPSED_PANELS: Record<PanelDockPanelId, boolean> = { ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels };
+const CANVAS_VIEW_PREFERENCES_KEY = 'gimpshop:canvasViewPreferences:v1';
+
+interface CanvasViewPreferences {
+  showPixelGrid: boolean;
+  showRulers: boolean;
+}
+
+function loadCanvasViewPreferences(): CanvasViewPreferences {
+  if (typeof window === 'undefined') return { showRulers: true, showPixelGrid: false };
+
+  try {
+    const raw = window.localStorage.getItem(CANVAS_VIEW_PREFERENCES_KEY);
+    if (!raw) return { showRulers: true, showPixelGrid: false };
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return { showRulers: true, showPixelGrid: false };
+    const preferences = parsed as Partial<CanvasViewPreferences>;
+    return {
+      showRulers: typeof preferences.showRulers === 'boolean' ? preferences.showRulers : true,
+      showPixelGrid: typeof preferences.showPixelGrid === 'boolean' ? preferences.showPixelGrid : false,
+    };
+  } catch {
+    return { showRulers: true, showPixelGrid: false };
+  }
+}
+
+function persistCanvasViewPreferences(preferences: CanvasViewPreferences): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CANVAS_VIEW_PREFERENCES_KEY, JSON.stringify(preferences));
+  } catch {
+    // Canvas preferences remain usable for this session when storage is unavailable.
+  }
+}
 
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   moveAutoSelect: 'layer', selectionMode: 'replace', marqueeShape: 'rectangle', marqueeAspectRatio: 'free', marqueeStyle: 'normal', marqueeFixedWidth: 200, marqueeFixedHeight: 200, lassoMode: 'freehand', magneticContrast: 50, magneticSampleMerged: true, featherRadius: 0, wandThreshold: 15, wandCriterion: 'composite', wandContiguous: true, wandDiagonal: false, wandSampleMerged: false, wandAntialias: true, wandFeather: 0, wandPreview: true, brushSize: 48, brushHardness: 80, brushOpacity: 100, brushFlow: 35, brushSpacing: 10, brushSmoothing: 0, brushTipId: null, brushTipAngle: 0, brushTipFollowDirection: false, eraserTipId: null, eraserTipAngle: 0, eraserTipFollowDirection: false, symmetryMode: 'off', symmetrySegments: 6, symmetryMirror: false, cloneAligned: false, cloneSampleMerged: false, cloneSourceArmed: false, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50, spongeMode: 'saturate', spongeRate: 50, blurSharpenMode: 'blur', blurSharpenRate: 50, smudgeRate: 50, liquifyMode: 'push', liquifySize: 120, liquifyStrength: 50, paintBlendMode: 'normal', bucketThreshold: 15, bucketCriterion: 'composite', bucketContiguous: true, bucketDiagonal: false, bucketSampleMerged: false, bucketAntialias: true, fillOpacity: 100, gradientShape: 'linear', gradientColorMode: 'fg-bg', gradientBlendSpace: 'perceptual', gradientDither: true, gradientReverse: false, gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })), pickerTarget: 'foreground', pickerSampleMerged: true, pickerSampleSize: 1, textAlign: 'left', textBold: true, textContent: 'New text', textFontFamily: DEFAULT_TEXT_FONT_FAMILY, textFontSize: 48, textItalic: false, textLetterSpacing: 0, textLineHeight: 1.25, shapeKind: 'rect', shapeSides: 5, shapeCornerRadius: 0, vectorFillEnabled: true, vectorStrokeEnabled: false, vectorStrokeWidth: 4, cropAspectRatio: 'free',
@@ -120,6 +157,12 @@ function stringListsEqual(left: readonly string[], right: readonly string[]): bo
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
+function savedPaletteChange(current: readonly string[], next: string[]): Partial<WorkspaceSliceState> {
+  if (stringListsEqual(next, current)) return {};
+  persistSavedColors(next);
+  return { savedColors: next, savedPaletteUndo: [...current] };
+}
+
 function persistPanelLayout(activeEssentialPanel: EssentialPanelDockPanelId, collapsedPanels: Record<PanelDockPanelId, boolean>, showPanels: boolean): void {
   persistPanelDockLayoutPrefs({ activeEssentialPanel, collapsedPanels, showPanels });
 }
@@ -127,24 +170,33 @@ function persistPanelLayout(activeEssentialPanel: EssentialPanelDockPanelId, col
 export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: WorkspaceSlicePorts<State>): WorkspaceSlice {
   const { set, assertWorkspaceMutationAllowed } = ports;
   const panelDockLayout = loadPanelDockLayoutPrefs();
+  const canvasViewPreferences = loadCanvasViewPreferences();
   const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
 
   return {
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), toolOptions: DEFAULT_TOOL_OPTIONS, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set({ activeTool }),
     setAppearanceTheme: (theme) => set((state) => { if (state.appearance.theme === theme) return {}; const appearance = { ...state.appearance, theme }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     toggleAppearanceTheme: () => set((state) => { const appearance = { ...state.appearance, theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light' } as AppearanceState; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     setAppearanceAccent: (accent) => set((state) => { const normalized = normalizeHexColor(accent); if (!normalized || normalized === state.appearance.accent) return {}; const appearance = { ...state.appearance, accent: normalized }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     setExperienceMode: (experienceMode) => set((state) => { if (state.experienceMode === experienceMode) return {}; saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
     toggleExperienceMode: () => set((state) => { const experienceMode = nextExperienceMode(state.experienceMode); saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
-    setForegroundColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const foregroundColor = normalizeHexColor(color); return foregroundColor ? { foregroundColor, recentColors: recentColorsWith(state.recentColors, foregroundColor) } : {}; }); },
-    setBackgroundColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const backgroundColor = normalizeHexColor(color); return backgroundColor ? { backgroundColor, recentColors: recentColorsWith(state.recentColors, backgroundColor) } : {}; }); },
+    setForegroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const foregroundColor = normalizeHexColor(color); return foregroundColor ? { foregroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, foregroundColor) } : {}) } : {}; }); },
+    setBackgroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const backgroundColor = normalizeHexColor(color); return backgroundColor ? { backgroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, backgroundColor) } : {}) } : {}; }); },
+    publishRecentColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const normalized = normalizeHexColor(color); return normalized ? { recentColors: recentColorsWith(state.recentColors, normalized) } : {}; }); },
     clearRecentColors: () => { assertWorkspaceMutationAllowed(); set((state) => state.recentColors.length ? { recentColors: [] } : {}); },
-    addSavedColor: (color) => set((state) => { const savedColors = savedColorsWith(state.savedColors, color); if (stringListsEqual(savedColors, state.savedColors)) return {}; persistSavedColors(savedColors); return { savedColors }; }),
-    addSavedColors: (colors) => set((state) => { const savedColors = savedColorsWithMany(state.savedColors, colors); if (stringListsEqual(savedColors, state.savedColors)) return {}; persistSavedColors(savedColors); return { savedColors }; }),
-    clearSavedColors: () => set((state) => { if (!state.savedColors.length) return {}; persistSavedColors([]); return { savedColors: [] }; }),
-    deleteSavedColor: (color) => set((state) => { const savedColors = savedColorsWithout(state.savedColors, color); if (stringListsEqual(savedColors, state.savedColors)) return {}; persistSavedColors(savedColors); return { savedColors }; }),
-    sortSavedColorsByHue: () => set((state) => { const savedColors = sortSavedColorsByHue(state.savedColors); if (stringListsEqual(savedColors, state.savedColors)) return {}; persistSavedColors(savedColors); return { savedColors }; }),
+    addSavedColor: (color) => set((state) => savedPaletteChange(state.savedColors, savedColorsWith(state.savedColors, color))),
+    addSavedColors: (colors) => set((state) => savedPaletteChange(state.savedColors, savedColorsWithMany(state.savedColors, colors))),
+    clearSavedColors: () => set((state) => savedPaletteChange(state.savedColors, [])),
+    deleteSavedColor: (color) => set((state) => savedPaletteChange(state.savedColors, savedColorsWithout(state.savedColors, color))),
+    sortSavedColorsByHue: () => set((state) => savedPaletteChange(state.savedColors, sortSavedColorsByHue(state.savedColors))),
+    undoSavedPaletteChange: () => {
+      const previous = ports.get().savedPaletteUndo;
+      if (!previous) return false;
+      persistSavedColors(previous);
+      set({ savedColors: previous, savedPaletteUndo: null });
+      return true;
+    },
     swapColors: () => { assertWorkspaceMutationAllowed(); set((state) => ({ foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor })); },
     resetColors: () => { assertWorkspaceMutationAllowed(); set({ foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR }); },
     updateToolOptions: (options) => set((state) => ({ toolOptions: { ...state.toolOptions, ...options } })),
@@ -166,7 +218,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     )),
     setPanelWidth: (width) => set((state) => { const panelWidth = clampPanelDockWidth(width); if (panelWidth === state.panelWidth) return {}; persistPanelDockWidth(panelWidth); return { panelWidth }; }),
     togglePanel: (panel) => set((state) => { if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {}; if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const collapsedPanels = { ...state.collapsedPanels, [panel]: !state.collapsedPanels[panel] }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
-    toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })), toggleGuides: () => set((state) => ({ showGuides: !state.showGuides })), toggleAnnotations: () => set((state) => ({ showAnnotations: !state.showAnnotations })), toggleGuideSnapping: () => set((state) => ({ snapToGuides: !state.snapToGuides })), togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),
+    toggleRulers: () => set((state) => { const showRulers = !state.showRulers; persistCanvasViewPreferences({ showRulers, showPixelGrid: state.showPixelGrid }); return { showRulers }; }), toggleGuides: () => set((state) => ({ showGuides: !state.showGuides })), toggleAnnotations: () => set((state) => ({ showAnnotations: !state.showAnnotations })), toggleGuideSnapping: () => set((state) => ({ snapToGuides: !state.snapToGuides })), togglePixelGrid: () => set((state) => { const showPixelGrid = !state.showPixelGrid; persistCanvasViewPreferences({ showRulers: state.showRulers, showPixelGrid }); return { showPixelGrid }; }),
     togglePanels: () => set((state) => { const showPanels = !state.showPanels; persistPanelLayout(state.activeEssentialPanel, state.collapsedPanels, showPanels); return { showPanels }; }), togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })), toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })), setZenMode: (zenMode) => set({ zenMode }),
     setHubOpen: (hubOpen) => { assertWorkspaceMutationAllowed(); set((state) => !hubOpen && state.document === null ? {} : { hubOpen }); },
     leaveHubForAsk: () => { assertWorkspaceMutationAllowed(); set({ hubOpen: false }); },
@@ -175,6 +227,6 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setCompareEffectsSplit: (split) => { assertWorkspaceMutationAllowed(); set((state) => { if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) return {}; const compareEffectsSplit = normalizeEffectComparisonSplit(split); return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit }; }); },
     setCompareEffectsPeek: (compareEffectsPeek) => { assertWorkspaceMutationAllowed(); set((state) => compareEffectsPeek === state.compareEffectsPeek || (compareEffectsPeek && !effectComparisonSummary(state.document).available) ? {} : { compareEffectsPeek }); },
     setEffectSoloTarget: (target) => { assertWorkspaceMutationAllowed(); set((state) => { if (!target) return state.effectSoloTarget === null ? {} : { effectSoloTarget: null }; if (state.effectSoloTarget?.documentId === target.documentId && state.effectSoloTarget.layerId === target.layerId && state.effectSoloTarget.nodeId === target.nodeId) return {}; return state.document && state.selectedEffectId === target.nodeId && effectSoloTargetAvailable(state.document, target) ? { effectSoloTarget: target } : {}; }); },
-    resetWorkspace: () => { assertWorkspaceMutationAllowed(); set((state) => { const collapsedPanels = state.experienceMode === 'pro' ? { ...state.collapsedPanels } : state.collapsedPanels; const activeEssentialPanel = state.experienceMode === 'essentials' ? DEFAULT_ACTIVE_ESSENTIAL_PANEL : state.activeEssentialPanel; if (state.experienceMode === 'pro') for (const panel of visiblePanelDockPanelIds(state.experienceMode)) collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel]; persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH); persistPanelLayout(activeEssentialPanel, collapsedPanels, true); resetPanelDockAuxiliaryPrefs(); return { activeEssentialPanel, collapsedPanels, panelWidth: PANEL_DOCK_DEFAULT_WIDTH, showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: true, showPerfHud: false, zenMode: false, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null }; }); },
+    resetWorkspace: () => { assertWorkspaceMutationAllowed(); set((state) => { const collapsedPanels = state.experienceMode === 'pro' ? { ...state.collapsedPanels } : state.collapsedPanels; const activeEssentialPanel = state.experienceMode === 'essentials' ? DEFAULT_ACTIVE_ESSENTIAL_PANEL : state.activeEssentialPanel; if (state.experienceMode === 'pro') for (const panel of visiblePanelDockPanelIds(state.experienceMode)) collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel]; persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH); persistPanelLayout(activeEssentialPanel, collapsedPanels, true); persistCanvasViewPreferences({ showRulers: true, showPixelGrid: false }); resetPanelDockAuxiliaryPrefs(); return { activeEssentialPanel, collapsedPanels, panelWidth: PANEL_DOCK_DEFAULT_WIDTH, showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: true, showPerfHud: false, zenMode: false, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null }; }); },
   };
 }
