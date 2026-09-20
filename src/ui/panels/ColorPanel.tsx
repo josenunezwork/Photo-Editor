@@ -151,9 +151,10 @@ function ColorPanelBody() {
   const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
   const setColorForTarget = (target: ColorTarget, color: string, publishRecent = false) => (target === 'foreground' ? setForegroundColor : setBackgroundColor)(color, publishRecent);
   const setActiveColorPreview = (color: string) => setActiveColor(color, false);
-  const commitActiveColor = (color = activeColor) => {
+  const commitActiveColor = () => {
     if (suppressNextColorBlur.current) { suppressNextColorBlur.current = false; return; }
-    publishRecentColor(color);
+    publishRecentColor(activeColor);
+    suppressNextColorBlur.current = true;
   };
   const cancelColorEditing = (color: string) => { suppressNextColorBlur.current = true; setActiveColorPreview(color); };
   const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
@@ -186,9 +187,14 @@ function ColorPanelBody() {
   }, [activeColor, activeColorTarget]);
 
   const commitHexDraft = () => {
+    if (suppressNextColorBlur.current) {
+      suppressNextColorBlur.current = false;
+      return;
+    }
     if (normalizedHexDraft) {
       setActiveColor(normalizedHexDraft);
       setHexDraft(normalizedHexDraft);
+      suppressNextColorBlur.current = true;
     } else {
       setHexDraft(activeColor);
     }
@@ -220,6 +226,7 @@ function ColorPanelBody() {
   };
 
   const updateHexDraft = (value: string) => {
+    suppressNextColorBlur.current = false;
     setHexDraft(value);
   };
 
@@ -533,6 +540,7 @@ function ColorPanelBody() {
             id="color-panel-active-hex"
             onBlur={commitHexDraft}
             onChange={(event) => updateHexDraft(event.currentTarget.value)}
+            onFocus={() => { suppressNextColorBlur.current = false; }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 commitHexDraft();
@@ -1020,8 +1028,8 @@ function ColorChannelInput({
         label={label}
         max={max}
         min={min}
-        onBlur={onCommit}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onBlur={() => onCommit()}
+        onChange={(event) => { onBegin(); onChange(event.currentTarget.value); }}
         onFocus={(event) => { onBegin(); event.currentTarget.dataset.startColor = startColor; }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') { onCommit(); event.currentTarget.blur(); }

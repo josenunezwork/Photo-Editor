@@ -1,4 +1,5 @@
 import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
+import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
 const SAVED_COLORS_KEY = 'gimpshop.savedColors.v1';
@@ -42,8 +43,8 @@ export interface SavedPaletteReceiptCopy {
 }
 
 export function savedPaletteReceiptMessage(receipt: SavedPaletteReceiptCopy): string {
-  const added = receipt.added.length.toString() + ' ' + (receipt.added.length === 1 ? 'color' : 'colors');
-  const finalCount = receipt.retained.length.toString() + ' saved ' + (receipt.retained.length === 1 ? 'color' : 'colors') + ' now';
+  const added = countNoun(receipt.added.length, 'color');
+  const finalCount = countNoun(receipt.retained.length, 'saved color') + ' now';
   return receipt.evicted.length
     ? 'Saved ' + added + '; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + finalCount + '.'
     : 'Saved ' + added + '; ' + finalCount + '.';
