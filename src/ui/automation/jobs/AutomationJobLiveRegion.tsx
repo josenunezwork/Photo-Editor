@@ -27,6 +27,8 @@ export function AutomationJobLiveRegion({
   criticSummary,
   jobName,
   message,
+  narrationState = AUTOMATION_JOB_NARRATION_IDLE_V1,
+  onNarrationStateChange,
   status,
   total,
 }: {
@@ -41,12 +43,13 @@ export function AutomationJobLiveRegion({
   readonly jobName: string;
   /** The visible status sentence, verbatim. */
   readonly message: string;
+  /** Dialog-owned state survives a row moving between lifecycle sections. */
+  readonly narrationState?: AutomationJobNarrationStateV1;
+  readonly onNarrationStateChange?: (state: AutomationJobNarrationStateV1) => void;
   readonly status: AutomationJobStatus;
   readonly total: number;
 }) {
-  const stateRef = useRef<AutomationJobNarrationStateV1>(
-    AUTOMATION_JOB_NARRATION_IDLE_V1,
-  );
+  const stateRef = useRef<AutomationJobNarrationStateV1>(narrationState);
   const [announced, setAnnounced] = useState<{
     readonly message: string;
     readonly reason: string;
@@ -63,11 +66,12 @@ export function AutomationJobLiveRegion({
       total,
     });
     stateRef.current = next.state;
+    onNarrationStateChange?.(next.state);
     // A null message means "stay quiet": leaving the text node untouched is
     // what keeps the tick from being announced.
     if (next.message === null || next.reason === null) return;
     setAnnounced({ message: next.message, reason: next.reason });
-  }, [completed, criticSummary, jobName, message, status, total]);
+  }, [completed, criticSummary, jobName, message, onNarrationStateChange, status, total]);
 
   return (
     <p

@@ -50,10 +50,15 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
+import { AUTOMATION_JOBS_ARTIFACT_COPY } from './automationJobsCopy';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
 import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
+import {
+  AUTOMATION_JOB_NARRATION_IDLE_V1,
+  type AutomationJobNarrationStateV1,
+} from './automationJobNarration';
 import AutomationJobCriticDisclosure, {
   automationJobCriticDigestLoadedNotifier,
   useAutomationJobTerminalCriticSummary,
@@ -661,20 +666,29 @@ export function automationJobCancelCopy(
 
 // ── 3. Artifact and Mission Details ───────────────────────────────────────────
 
-function ArtifactList({ job }: { job: AutomationJobRecord }) {
+function ArtifactList({
+  job,
+  page,
+  onPageChange,
+  onPagerFocus,
+}: {
+  job: AutomationJobRecord;
+  page: number;
+  onPageChange: (page: number) => void;
+  onPagerFocus: () => void;
+}) {
   const artifacts = job.artifacts;
-  const [requestedPage, setRequestedPage] = useState(0);
   if (artifacts.length === 0) return null;
-  const { artifacts: displayedArtifacts, page, pageCount } = automationJobArtifactMetadataPage(
+  const { artifacts: displayedArtifacts, page: resolvedPage, pageCount } = automationJobArtifactMetadataPage(
     artifacts,
-    requestedPage,
+    page,
   );
   return (
     <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
       {/* The house idiom for a disclosure summary, matching its three siblings
           below: an 11px `py-1` summary is a ~23px target, under the 44px floor
           and under WCAG 2.5.8's 24px besides. */}
-      <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
+      <summary data-automation-artifact-heading="true" className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
         <ChevronRight
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
@@ -682,9 +696,9 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
         Artifacts ({artifacts.length.toLocaleString()})
       </summary>
       <p className="mt-1 leading-4 text-secondary">
-        Retained artifact metadata only; output file bytes are not retained here.
+        {AUTOMATION_JOBS_ARTIFACT_COPY.retainedMetadata}
         {' '}Showing {displayedArtifacts.length.toLocaleString()} entries on page{' '}
-        {(page + 1).toLocaleString()} of {pageCount.toLocaleString()}.
+        {(resolvedPage + 1).toLocaleString()} of {pageCount.toLocaleString()}.
       </p>
       <ul className="mt-2 divide-y divide-border rounded border border-border bg-panel">
         {displayedArtifacts.map((artifact) => (
@@ -709,25 +723,25 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
         ))}
       </ul>
       {pageCount > 1 ? (
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div data-automation-artifact-pager="true" className="mt-2 flex items-center justify-between gap-2" onFocusCapture={onPagerFocus}>
           <button
             className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={page === 0}
-            onClick={() => setRequestedPage(page - 1)}
+            disabled={resolvedPage === 0}
+            onClick={() => onPageChange(resolvedPage - 1)}
             type="button"
           >
-            Previous Artifacts
+            {AUTOMATION_JOBS_ARTIFACT_COPY.previous}
           </button>
           <span className="text-[11px] text-secondary">
-            Page {(page + 1).toLocaleString()} of {pageCount.toLocaleString()}
+            Page {(resolvedPage + 1).toLocaleString()} of {pageCount.toLocaleString()}
           </span>
           <button
             className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={page === pageCount - 1}
-            onClick={() => setRequestedPage(page + 1)}
+            disabled={resolvedPage === pageCount - 1}
+            onClick={() => onPageChange(resolvedPage + 1)}
             type="button"
           >
-            Next Artifacts
+            {AUTOMATION_JOBS_ARTIFACT_COPY.next}
           </button>
         </div>
       ) : null}
@@ -827,6 +841,11 @@ function JobRow({
   clipboardBusy,
   isClipboardBusy,
   job,
+  artifactPage,
+  narrationState,
+  onArtifactPageChange,
+  onArtifactPagerFocus,
+  onNarrationStateChange,
   onClipboardBusyChange,
   onOpenProject,
   onContinueInteractiveAgentRun,
@@ -843,6 +862,11 @@ function JobRow({
   clipboardBusy: boolean;
   isClipboardBusy: () => boolean;
   job: AutomationJobRecord;
+  artifactPage: number;
+  narrationState: AutomationJobNarrationStateV1;
+  onArtifactPageChange: (page: number) => void;
+  onArtifactPagerFocus: () => void;
+  onNarrationStateChange: (state: AutomationJobNarrationStateV1) => void;
   onClipboardBusyChange: (busy: boolean) => void;
   onOpenProject?: (projectId: string) => void;
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
@@ -1192,6 +1216,8 @@ function JobRow({
         criticSummary={criticSummary}
         jobName={displayName}
         message={liveStatus}
+        narrationState={narrationState}
+        onNarrationStateChange={onNarrationStateChange}
         status={job.status}
         total={displayedProgress.total}
       />
@@ -1330,7 +1356,12 @@ function JobRow({
           {project.available ? ' in the project.' : ': project is unavailable.'}
         </p>
       ) : null}
-      <ArtifactList job={job} />
+      <ArtifactList
+        job={job}
+        onPageChange={onArtifactPageChange}
+        onPagerFocus={onArtifactPagerFocus}
+        page={artifactPage}
+      />
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions" role="group">
         {job.status === 'queued' && job.notBeforeAt !== undefined ? (
           <button
@@ -1820,6 +1851,28 @@ export function AutomationJobsDialog({
   const healthIssueCountRef = useRef(health.issues.length);
   healthIssueCountRef.current = health.issues.length;
   const [clipboardBusy, setClipboardBusy] = useState(false);
+  const artifactPagesByJob = useRef(new Map<string, number>());
+  const artifactPagerFocusJobId = useRef<string | null>(null);
+  const jobNarrationById = useRef(new Map<string, AutomationJobNarrationStateV1>());
+  const [, setArtifactPageVersion] = useState(0);
+  const artifactPageForJob = useCallback(
+    (jobId: string) => artifactPagesByJob.current.get(jobId) ?? 0,
+    [],
+  );
+  const setArtifactPageForJob = useCallback((jobId: string, page: number) => {
+    artifactPagesByJob.current.set(jobId, page);
+    setArtifactPageVersion((version) => version + 1);
+  }, []);
+  const narrationStateForJob = useCallback(
+    (jobId: string) => jobNarrationById.current.get(jobId) ?? AUTOMATION_JOB_NARRATION_IDLE_V1,
+    [],
+  );
+  const setNarrationStateForJob = useCallback(
+    (jobId: string, state: AutomationJobNarrationStateV1) => {
+      jobNarrationById.current.set(jobId, state);
+    },
+    [],
+  );
   const [scopeProjects, setScopeProjects] = useState<
     readonly LibraryProject[] | null
   >(null);
@@ -2201,6 +2254,20 @@ export function AutomationJobsDialog({
     window.requestAnimationFrame(focusResumedJob);
   }, [loading, resumeHandoff, sections]);
 
+  useEffect(() => {
+    const jobId = artifactPagerFocusJobId.current;
+    if (jobId === null) return;
+    const row = Array.from(
+      contentRef.current?.querySelectorAll<HTMLElement>('[data-automation-job]') ?? [],
+    ).find((candidate) => candidate.dataset.automationJob === jobId);
+    const pager = row?.querySelector<HTMLElement>(
+      '[data-automation-artifact-pager="true"]',
+    );
+    const destination = pager?.querySelector<HTMLElement>('button:not([disabled])')
+      ?? row?.querySelector<HTMLElement>('[data-automation-artifact-heading="true"]');
+    destination?.focus({ preventScroll: true });
+  }, [sections]);
+
   const refreshHealth = async (trigger: HTMLElement) => {
     if (healthRefreshPending) return;
     setHealthRefreshFeedback(null);
@@ -2475,14 +2542,19 @@ export function AutomationJobsDialog({
                                     : null
                                 }
                                 clipboardBusy={clipboardBusy}
+                                artifactPage={artifactPageForJob(job.id)}
                                 isClipboardBusy={() => clipboardBusyRef.current}
                                 job={job}
                                 key={job.id}
                                 onClipboardBusyChange={setClipboardLock}
+                                onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
+                                onArtifactPagerFocus={() => { artifactPagerFocusJobId.current = job.id; }}
                                 onContinueInteractiveAgentRun={
                                   continueInteractiveAgentRun
                                 }
                                 onOpenProject={onOpenProject}
+                                narrationState={narrationStateForJob(job.id)}
+                                onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
                                 onResumed={(resumedJob) => {
                                   setHealthRefreshFeedback(null);
@@ -2708,14 +2780,19 @@ export function AutomationJobsDialog({
                                     : null
                                 }
                                 clipboardBusy={clipboardBusy}
+                                artifactPage={artifactPageForJob(job.id)}
                                 isClipboardBusy={() => clipboardBusyRef.current}
                                 job={job}
                                 key={job.id}
                                 onClipboardBusyChange={setClipboardLock}
+                                onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
+                                onArtifactPagerFocus={() => { artifactPagerFocusJobId.current = job.id; }}
                                 onContinueInteractiveAgentRun={
                                   continueInteractiveAgentRun
                                 }
                                 onOpenProject={onOpenProject}
+                                narrationState={narrationStateForJob(job.id)}
+                                onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
                                 onResumed={(resumedJob) => {
                                   setHealthRefreshFeedback(null);

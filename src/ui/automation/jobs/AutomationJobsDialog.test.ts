@@ -784,7 +784,7 @@ describe('CR8 — the Jobs card mounts the pixel-check disclosure without changi
   it('renders the disclosure immediately after the outcome summary and before artifacts', () => {
     const outcome = source.indexOf('{outcomeSummary.text}');
     const disclosure = source.indexOf('<AutomationJobCriticDisclosure');
-    const artifacts = source.indexOf('<ArtifactList job={job} />');
+    const artifacts = source.indexOf('<ArtifactList');
     expect(outcome).toBeGreaterThan(-1);
     expect(disclosure).toBeGreaterThan(outcome);
     expect(artifacts).toBeGreaterThan(disclosure);

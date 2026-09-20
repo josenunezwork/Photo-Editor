@@ -365,7 +365,7 @@ export function automationJobBatchProgress(
 export function automationJobBatchProgressLabel(
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'processed' | 'skipped' | 'total'>,
 ): string {
-  return `${progress.completed} of ${progress.total} targets settled: ${progress.processed} processed · ${progress.skipped} skipped`;
+  return `${progress.completed} of ${countNoun(progress.total, 'target')} settled: ${countNoun(progress.processed, 'processed target')} · ${countNoun(progress.skipped, 'skipped target')}`;
 }
 
 /**
@@ -541,7 +541,7 @@ export function automationJobOutcomeSummary(
   ) {
     const { processed, exported, skipped } = report.metrics;
     return {
-      text: `${automationJobStatusLabel(job.status)}: ${processed + skipped} targets settled: ${processed} processed · ${skipped} skipped · ${countNoun(exported, 'browser download request')} initiated.`,
+      text: `${automationJobStatusLabel(job.status)}: ${countNoun(processed + skipped, 'target')} settled: ${countNoun(processed, 'target')} processed · ${countNoun(skipped, 'target')} skipped · ${countNoun(exported, 'browser download request')} initiated.`,
       hasMetrics: true,
     };
   }

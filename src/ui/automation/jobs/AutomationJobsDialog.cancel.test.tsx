@@ -43,7 +43,7 @@ vi.mock('./AutomationJobCriticDisclosure', () => ({
 const initialJobs = useAutomationJobsStore.getState();
 const initialLibrary = useLibraryStore.getState();
 
-function batch(status: 'running' | 'succeeded'): AutomationJobRecord {
+function batch(status: 'running' | 'succeeded' | 'failed' | 'cancelled'): AutomationJobRecord {
   const base = {
     schemaVersion: 1 as const,
     id: 'batch-job',
@@ -89,9 +89,13 @@ function batch(status: 'running' | 'succeeded'): AutomationJobRecord {
       nextOrdinal: 1, activeOrdinal: 1, activeTimeMs: 10, resumeSafety: 'safe' as const,
     },
   };
-  return status === 'running'
-    ? { ...base, status, lease: { ownerId: 'owner', fencingEpoch: 1, expiresAt: 9_999 }, outcome: null }
-    : { ...base, status, lease: null, outcome: { kind: 'succeeded', completedAt: 3 } };
+  if (status === 'running')
+    return { ...base, status, lease: { ownerId: 'owner', fencingEpoch: 1, expiresAt: 9_999 }, outcome: null };
+  if (status === 'failed')
+    return { ...base, status, lease: null, outcome: { kind: 'failed', completedAt: 3, error: 'Failure' } };
+  if (status === 'cancelled')
+    return { ...base, status, lease: null, outcome: { kind: 'cancelled', completedAt: 3, reason: null } };
+  return { ...base, status, lease: null, outcome: { kind: 'succeeded', completedAt: 3 } };
 }
 
 beforeEach(() => {
@@ -126,6 +130,54 @@ async function confirmCancel(): Promise<void> {
 }
 
 describe('cancelling a live batch', () => {
+  it.each(['succeeded', 'failed', 'cancelled'] as const)(
+    'announces a mounted running batch once when it moves to %s',
+    async (status) => {
+      useAutomationJobsStore.setState({ jobs: [batch('running')] });
+      render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+      await act(async () => {
+        useAutomationJobsStore.setState({ jobs: [batch(status)] });
+      });
+      await waitFor(() => {
+        const narration = document.querySelector<HTMLElement>(
+          '[data-automation-job="batch-job"] [data-automation-job-narration="status"]',
+        );
+        expect(narration?.textContent).toContain(status === 'succeeded' ? 'Succeeded.' : `${status[0]!.toUpperCase()}${status.slice(1)}.`);
+        expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
+      });
+    },
+  );
+
+  it('keeps a 123-artifact page and restores its pager after a running batch moves to History', async () => {
+    const running = batch('running');
+    running.artifacts = Array.from({ length: 123 }, (_, index) => ({
+      kind: 'report' as const,
+      id: `artifact-${index}`,
+      name: `Artifact ${index}`,
+      summary: 'Metadata only.',
+      createdAt: index,
+    }));
+    useAutomationJobsStore.setState({ jobs: [running] });
+    render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+
+    const next = screen.getByRole('button', { name: 'Next Artifacts' });
+    fireEvent.click(next);
+    fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
+    expect(screen.getByText('Artifact 122')).toBeTruthy();
+    const focusedPager = screen.getByRole('button', { name: 'Previous Artifacts' });
+    focusedPager.focus();
+
+    await act(async () => {
+      useAutomationJobsStore.setState({
+        jobs: [{ ...batch('succeeded'), artifacts: running.artifacts }],
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Artifact 122')).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Previous Artifacts' }));
+    });
+  });
+
   it('acknowledges the request while its durable record is still outstanding', async () => {
     // The runner owns the jobs stores; this write cannot land until it yields.
     requestJobControl.mockReturnValue(new Promise<AutomationJobMutationResult>(() => undefined));
