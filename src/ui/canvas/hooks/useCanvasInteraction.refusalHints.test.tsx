@@ -25,6 +25,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
+import { GRADIENT_TARGET_REQUIRED_TOAST } from '@/lib/shell/toolHints';
 import {
   cloneSourceRefusalCopy,
   liveContentPaintRefusalCopy,
@@ -107,7 +108,6 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
     beginInlineTextEdit: vi.fn(() => false),
     commitInlineTextEdit: vi.fn(),
     inlineTextEdit: null,
-    setInlineTextEdit: vi.fn(),
     showZoomReadout: vi.fn(),
     setViewport: editor.setViewport,
     zoomAtPoint: editor.zoomAtPoint,
@@ -296,6 +296,38 @@ describe('a canvas press on a locked text layer names the lock', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenLastCalledWith(lockedTextLayerEditRefusalMessage('Poster title'), 'info');
 
+    unmount();
+  });
+});
+
+describe('Gradient target eligibility', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  it('refuses before staging a drag when the active raster layer is locked', () => {
+    const showToast = vi.fn();
+    const blank = createBlankDocument(64, 64, 'gradient-locked');
+    act(() => useEditorStore.getState().setDocument(updateLayer(
+      blank,
+      blank.activeLayerId ?? '',
+      (layer) => ({ ...layer, locked: true }),
+    )));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'gradient' as const, showToast },
+    });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+
+    expect(showToast).toHaveBeenLastCalledWith(GRADIENT_TARGET_REQUIRED_TOAST, 'info');
+    expect(press.preventDefault).toHaveBeenCalled();
     unmount();
   });
 });

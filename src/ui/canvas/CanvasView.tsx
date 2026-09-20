@@ -2,7 +2,10 @@ import { installTransientResources, releaseTransientResources, type InstalledTra
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { discardRecoverySessionCheckpoints } from './recoverySessionDiscard';
+import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
 import {
+  recoveryCleanupFailureMessage,
+  recoveryCleanupRetryLabel,
   recoveryDiscardFailureMessage,
   recoveryDiscardPendingLabel,
   recoveryDiscardRetryLabel,
@@ -16,7 +19,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Check, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -225,7 +228,7 @@ import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pix
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
-import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
+import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
@@ -1317,6 +1320,7 @@ export function CanvasView() {
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
   const inlineTextComposingRef = useRef(false);
   const inlineTextCommitQueuedRef = useRef(false);
   const inlineTextDraftSessionRef = useRef<TextDraftSession | null>(null);
@@ -1823,6 +1827,7 @@ export function CanvasView() {
   } | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
+  const [inlineTextActionsSize, setInlineTextActionsSize] = useState({ height: 36, width: 230 });
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   useEffect(() => {
     if (!showPerfHud || perfHud || perfHudUnavailable) return;
@@ -1977,6 +1982,16 @@ export function CanvasView() {
       setInlineTextEdit(null);
     }
   }, [document, inlineTextEdit, setInlineTextEdit]);
+
+  useLayoutEffect(() => {
+    const actions = inlineTextActionsRef.current;
+    if (!actions) return;
+    const rect = actions.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
+      ? current
+      : { height: rect.height, width: rect.width });
+  }, [inlineTextEdit, viewport.zoom]);
 
   useEffect(() => {
     if (compareEffectsPeek) {
@@ -4788,22 +4803,22 @@ export function CanvasView() {
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
 
-  const commitInlineTextEdit = useCallback(() => {
+  const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => {
     if (inlineTextComposingRef.current) {
       inlineTextCommitQueuedRef.current = true;
-      return;
+      return { kind: 'queued-for-composition' };
     }
     const edit = inlineTextEditRef.current;
 
     if (!edit) {
-      return;
+      return { kind: 'settled', status: 'inactive' };
     }
 
     const storeDocument = useEditorStore.getState().document;
     const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
     if (!layer?.text || layer.locked) {
       showToast(textCommitRefusalMessage('target-unavailable'), 'error');
-      return;
+      return { kind: 'retained', status: 'target-unavailable' };
     }
 
     const status = useEditorStore.getState().commitTextSplices(edit.layerId, {
@@ -4816,10 +4831,11 @@ export function CanvasView() {
     });
     if (status !== 'committed' && status !== 'unchanged') {
       showToast(textCommitRefusalMessage(status), 'error');
-      return;
+      return { kind: 'retained', status };
     }
     setInlineTextEdit(null);
     showToast(textEditUpdatedMessage(layer.name), 'success');
+    return { kind: 'settled', status };
   }, [setInlineTextEdit, showToast]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
@@ -5225,7 +5241,11 @@ export function CanvasView() {
 
       if (opened) {
         restored += 1;
-        void clearRecoverySession(session.tabId ?? 'current');
+        void clearRecoveryCheckpointAfterCompletedAction(
+          session.tabId ?? 'current',
+          clearRecoverySession,
+          (retry) => showToast(recoveryCleanupFailureMessage(), 'error', { label: recoveryCleanupRetryLabel, run: retry }),
+        );
       } else {
         failedSessions.push(session);
       }
@@ -8902,7 +8922,6 @@ export function CanvasView() {
     setBackgroundColor,
     setCursor,
     setForegroundColor,
-    setInlineTextEdit,
     setViewport,
     showGuides,
     showRulers,
@@ -9162,6 +9181,27 @@ export function CanvasView() {
         y: viewport.panY + inlineTextOrigin.y * viewport.zoom,
       }
     : null;
+  const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextEdit
+    ? (() => {
+        const x = inlineTextLayer.text.boxWidth ? inlineTextLayer.text.x : inlineTextEdit.bounds.x;
+        const y = inlineTextLayer.text.boxWidth ? inlineTextLayer.text.y : inlineTextEdit.bounds.y;
+        const w = inlineTextLayer.text.boxWidth ?? inlineTextEdit.bounds.w;
+        const h = inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h;
+        const points = [
+          { x, y }, { x: x + w, y }, { x, y: y + h }, { x: x + w, y: y + h },
+        ].map((point) => sourceToDocumentPoint(inlineTextLayer, point));
+        const screenPoints = points.map((point) => ({
+          x: viewport.panX + point.x * viewport.zoom,
+          y: viewport.panY + point.y * viewport.zoom,
+        }));
+        return {
+          bottom: Math.max(...screenPoints.map((point) => point.y)),
+          left: Math.min(...screenPoints.map((point) => point.x)),
+          right: Math.max(...screenPoints.map((point) => point.x)),
+          top: Math.min(...screenPoints.map((point) => point.y)),
+        };
+      })()
+    : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
   const cropPreview = interaction?.type === 'crop' && document
     ? (() => {
@@ -9180,6 +9220,19 @@ export function CanvasView() {
         return {
           x: clampNumber(right - boxWidth, 6, Math.max(6, canvasSize.width - boxWidth - 6)),
           y: clampNumber(bottom + 10, 6, Math.max(6, canvasSize.height - boxHeight - 6)),
+        };
+      })()
+    : null;
+  const inlineTextActionsPosition = inlineTextScreenBounds
+    ? (() => {
+        const actionWidth = inlineTextActionsSize.width;
+        const actionHeight = inlineTextActionsSize.height;
+        const editorTop = inlineTextScreenBounds.top;
+        const editorBottom = inlineTextScreenBounds.bottom;
+        const fitsBelow = editorBottom + 8 + actionHeight <= canvasSize.height - 6;
+        return {
+          x: clampNumber(inlineTextScreenBounds.left, 6, Math.max(6, canvasSize.width - actionWidth - 6)),
+          y: clampNumber(fitsBelow ? editorBottom + 8 : editorTop - actionHeight - 8, 6, Math.max(6, canvasSize.height - actionHeight - 6)),
         };
       })()
     : null;
@@ -9382,18 +9435,18 @@ export function CanvasView() {
               viewport={viewport}
             />
           </Suspense>
-          <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" style={{ left: inlineTextScreenOrigin.x, position: 'absolute', top: inlineTextScreenOrigin.y + ((inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h) * viewport.zoom) }}>
+          <div className="flex items-center justify-between gap-2 rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button
-                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary"
+                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
                 onClick={cancelInlineTextEdit}
                 type="button"
               >
                 Cancel
               </button>
               <button
-                className="focus-ring h-6 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[10px] font-medium text-white hover:bg-action-hover"
+                className="focus-ring h-6 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[10px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -9657,13 +9710,13 @@ export function CanvasView() {
             <CropGeometryInput
               label="W"
               max={document?.width ?? 0}
-              onValue={(w) => updateCropPreviewRect({ ...cropPreview.rect, w })}
+              onValue={(w) => updateCropPreviewRect({ ...cropPreview.rect, w }, 'width')}
               value={Math.round(cropPreview.rect.w)}
             />
             <CropGeometryInput
               label="H"
               max={document?.height ?? 0}
-              onValue={(h) => updateCropPreviewRect({ ...cropPreview.rect, h })}
+              onValue={(h) => updateCropPreviewRect({ ...cropPreview.rect, h }, 'height')}
               value={Math.round(cropPreview.rect.h)}
             />
           </div>
@@ -9850,8 +9903,14 @@ export function CanvasView() {
           <div className="space-y-4">
             <div className="rounded border border-border bg-input px-3 py-2.5 text-[12px] leading-5 text-secondary">
               {recoverySessions.length.toString()} dirty {recoverySessions.length === 1 ? 'tab was' : 'tabs were'} recovered from the last session. Recovery checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float precision.
-              <div className="numeric mt-1.5 text-primary">{recoverySummary(recoverySessions[0])}</div>
-              <div className="mt-0.5 text-[11px] text-muted">Newest autosave {recoveryAgeLabel(recoverySessions[0].savedAt, Date.now())}</div>
+              <ul className="mt-1.5 space-y-1" aria-label="Recovered checkpoint identities">
+                {recoverySessions.map((session) => (
+                  <li className="rounded border border-border bg-panel px-2 py-1.5" key={session.tabId ?? `${session.name}-${session.savedAt.toString()}`}>
+                    <div className="numeric text-primary">{recoverySummary(session)}</div>
+                    <div className="mt-0.5 text-[11px] text-muted">Autosave {recoveryAgeLabel(session.savedAt, Date.now())}</div>
+                  </li>
+                ))}
+              </ul>
             </div>
             {/*
               Closing is the one action in this prompt with no label, and it is

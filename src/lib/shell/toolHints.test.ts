@@ -8,6 +8,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
+  GRADIENT_TARGET_REQUIRED_HINT,
   HEAL_TOOL_HINT,
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
@@ -39,6 +40,10 @@ describe('toolHintText', () => {
     expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toBe('Drag to paint mask; [/] changes brush size.');
   });
 
+  it('states that transform release commits and Undo remains available', () => {
+    expect(toolHintText('transform', rasterContext)).toContain('release applies, Undo reverts');
+  });
+
   // Escape is the only exit from a half-drawn boundary and every surface that
   // described the gesture stopped at Backspace and Enter.
   it('tells a magnetic lasso user the way out of a half-drawn trace', () => {
@@ -58,6 +63,11 @@ describe('toolHintText', () => {
 
   it('explains clone source setup before painting', () => {
     expect(toolHintText('clone', rasterContext)).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
+  });
+
+  it('keeps Gradient honest when its active layer cannot receive pixels', () => {
+    expect(toolHintText('gradient', { ...rasterContext, activeLayer: null })).toBe(GRADIENT_TARGET_REQUIRED_HINT);
+    expect(toolHintText('gradient', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } })).toBe(GRADIENT_TARGET_REQUIRED_HINT);
   });
 
   it('refuses Healing Brush while editing a mask', () => {
@@ -85,7 +95,7 @@ describe('toolHintText', () => {
 
   it('summarizes move and transform gestures for editable raster layers', () => {
     expect(toolHintText('move', rasterContext)).toBe('Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
-    expect(toolHintText('transform', rasterContext)).toBe('Drag handles to scale, drag outside to rotate, Enter applies, Esc cancels.');
+    expect(toolHintText('transform', rasterContext)).toBe('Drag handles to scale, drag outside to rotate; release applies, Undo reverts, Enter applies, Esc cancels.');
   });
 
   it('adds a clear-selection hint when a selection exists', () => {

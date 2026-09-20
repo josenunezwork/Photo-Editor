@@ -225,6 +225,9 @@ interface GradientInteraction {
   type: 'gradient';
   start: LocalPoint;
   current: LocalPoint;
+  expectedDocument: EditorDocument;
+  layerId: string;
+  targetKind: 'layer' | 'mask';
 }
 
 /**

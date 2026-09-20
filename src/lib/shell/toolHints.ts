@@ -87,6 +87,10 @@ export const QUICK_MASK_REFUSAL_HINT =
  */
 export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer first';
 
+/** The Gradient target requirement, shared by the persistent hint and refusal toast. */
+export const GRADIENT_TARGET_REQUIRED_HINT = 'Select an unlocked raster layer or its mask before using Gradient';
+export const GRADIENT_TARGET_REQUIRED_TOAST = GRADIENT_TARGET_REQUIRED_HINT + '.';
+
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
   'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
@@ -173,7 +177,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to transform.';
     }
 
-    return 'Drag handles to scale, drag outside to rotate, Enter applies, Esc cancels.';
+    return 'Drag handles to scale, drag outside to rotate; release applies, Undo reverts, Enter applies, Esc cancels.';
   }
 
   if (activeTool === 'magneticLasso') {
@@ -196,6 +200,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'gradient') {
+    if (!canEditRasterLayer(context)) {
+      return GRADIENT_TARGET_REQUIRED_HINT;
+    }
+
     return 'Drag from where the gradient should start to where it should end.';
   }
 

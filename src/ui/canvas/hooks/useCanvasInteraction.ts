@@ -7,7 +7,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent,
-  type SetStateAction,
   type WheelEvent,
 } from 'react';
 
@@ -41,7 +40,7 @@ import {
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { toolsInFamily } from '@/model/toolRegistry';
-import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
+import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -1028,9 +1027,8 @@ export interface CanvasInteractionPorts {
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly setCursor: EditorState['setCursor'];
   readonly beginInlineTextEdit: (layer: Layer) => boolean;
-  readonly commitInlineTextEdit: () => void;
+  readonly commitInlineTextEdit: () => InlineTextEditSettlement;
   readonly inlineTextEdit: InlineTextEditState | null;
-  readonly setInlineTextEdit: (next: SetStateAction<InlineTextEditState | null>) => void;
   readonly showZoomReadout: (zoom: number) => void;
   readonly setViewport: EditorState['setViewport'];
   readonly zoomAtPoint: EditorState['zoomAtPoint'];
@@ -1052,6 +1050,19 @@ export interface CanvasInteractionPorts {
    * a selection, and the hook never calls `applySelection` for a ring.
    */
   readonly circleItRing?: CircleItRingPortV1;
+}
+
+/**
+ * A canvas departure consumes the inline draft only after this result says the
+ * editor settled. Refused and composing drafts retain their exact session.
+ */
+export type InlineTextEditSettlement =
+  | Readonly<{ kind: 'settled'; status: 'committed' | 'unchanged' | 'inactive' }>
+  | Readonly<{ kind: 'retained'; status: string }>
+  | Readonly<{ kind: 'queued-for-composition' }>;
+
+function inlineTextSettlementRequiresRetry(settlement: InlineTextEditSettlement): boolean {
+  return settlement.kind !== 'settled' || settlement.status === 'committed';
 }
 
 /**
@@ -1111,7 +1122,7 @@ export interface CanvasInteractionResult {
    */
   readonly commitActiveTransform: (draft: TransformInteraction) => void;
   readonly cancelActiveTransform: (draft: TransformInteraction) => void;
-  readonly updateCropPreviewRect: (rect: RectShape) => void;
+  readonly updateCropPreviewRect: (rect: RectShape, changedDimension?: 'width' | 'height') => void;
 }
 
 type CanvasWandPreviewRequest = WandPreviewRequest;
@@ -1198,7 +1209,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setBackgroundColor,
     setCursor,
     setForegroundColor,
-    setInlineTextEdit,
     setViewport,
     showGuides,
     showRulers,
@@ -3268,11 +3278,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const commitGradient = useCallback(
-    (line: GradientLine) => {
+    (line: GradientLine, expected: Pick<Extract<CanvasInteraction, { type: 'gradient' }>, 'expectedDocument' | 'layerId' | 'targetKind'>) => {
       const currentDocument = useEditorStore.getState().document;
       const target = getDrawableTarget();
 
-      if (!currentDocument || !target) {
+      if (
+        !currentDocument
+        || currentDocument !== expected.expectedDocument
+        || !target
+        || target.layer.id !== expected.layerId
+        || target.kind !== expected.targetKind
+      ) {
         return;
       }
 
@@ -3690,12 +3706,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     event.preventDefault();
-    setInlineTextEdit(null);
+    if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
+      return;
+    }
     setLayerPicker({ x: point.x, y: point.y, layerIds });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
     if (!document || (activeTool !== 'move' && activeTool !== 'text')) {
+      return;
+    }
+
+    if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
+      event.preventDefault();
       return;
     }
 
@@ -3733,15 +3756,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (inlineTextEdit) {
+      const settlement = commitInlineTextEdit();
+      if (inlineTextSettlementRequiresRetry(settlement)) {
+        event.preventDefault();
+        return;
+      }
+    }
+
     if (event.button === 2) {
       return;
     }
 
     setLayerPicker(null);
-
-    if (inlineTextEdit) {
-      commitInlineTextEdit();
-    }
 
     const shouldPan = event.button === 1 || activeTool === 'hand' || spacePressedRef.current;
     const point = getLocalPoint(event.clientX, event.clientY);
@@ -4322,7 +4349,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'gradient') {
-      setInteraction({ type: 'gradient', start: docPoint, current: docPoint });
+      const target = getDrawableTarget();
+      if (!target) {
+        showToast(GRADIENT_TARGET_REQUIRED_TOAST, 'info');
+        event.preventDefault();
+        return;
+      }
+      setInteraction({
+        type: 'gradient',
+        start: docPoint,
+        current: docPoint,
+        expectedDocument: document,
+        layerId: target.layer.id,
+        targetKind: target.kind,
+      });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
@@ -5030,7 +5070,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         setInteraction(null);
       }
     } else if (interaction?.type === 'gradient') {
-      commitGradient({ start: interaction.start, end: interaction.current });
+      commitGradient({ start: interaction.start, end: interaction.current }, interaction);
       setInteraction(null);
     } else if (interaction?.type === 'crop') {
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
@@ -5388,21 +5428,33 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     hideWandPreview();
   }, [brushCursorRef, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor]);
 
-  const updateCropPreviewRect = useCallback((rect: RectShape) => {
+  const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
+    const aspectRatio = aspectRatioPresetValue(toolOptions.cropAspectRatio);
+    const ratioLockedRect = aspectRatio && changedDimension === 'width'
+      ? { ...rect, h: rect.w / aspectRatio }
+      : aspectRatio && changedDimension === 'height'
+        ? { ...rect, w: rect.h * aspectRatio }
+        : rect;
+    const ratioScale = aspectRatio && changedDimension
+      ? Math.min(1, document.width / ratioLockedRect.w, document.height / ratioLockedRect.h)
+      : 1;
+    const fittedRatioRect = ratioScale < 1
+      ? { ...ratioLockedRect, w: ratioLockedRect.w * ratioScale, h: ratioLockedRect.h * ratioScale }
+      : ratioLockedRect;
     const nextRect = clampSizedRectWithinBounds(
       {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        w: Math.round(rect.w),
-        h: Math.round(rect.h),
+        x: Math.round(fittedRatioRect.x),
+        y: Math.round(fittedRatioRect.y),
+        w: Math.round(fittedRatioRect.w),
+        h: Math.round(fittedRatioRect.h),
       },
       { width: document.width, height: document.height },
     );
     setInteraction((current) => current?.type === 'crop'
       ? { ...current, current: rectCenter(nextRect), rect: nextRect, drag: undefined }
       : current);
-  }, [document, setInteraction]);
+  }, [document, setInteraction, toolOptions.cropAspectRatio]);
 
   return {
     cancelActiveTransform,

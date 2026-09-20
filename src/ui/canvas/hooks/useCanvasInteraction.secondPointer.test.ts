@@ -86,7 +86,6 @@ function useHarness(): ReturnType<typeof useCanvasInteraction> {
     beginInlineTextEdit: vi.fn(() => false),
     commitInlineTextEdit: vi.fn(),
     inlineTextEdit: null,
-    setInlineTextEdit: vi.fn(),
     showZoomReadout: vi.fn(),
     setViewport: editor.setViewport,
     zoomAtPoint: editor.zoomAtPoint,
