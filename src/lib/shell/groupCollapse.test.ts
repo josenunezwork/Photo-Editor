@@ -63,7 +63,7 @@ describe('groupCollapseActionMeta', () => {
 
     expect(groupCollapseActionMeta(doc, 'collapse')).toEqual({
       disabled: true,
-      disabledReason: 'Add a group first',
+      disabledReason: 'Add layers to a group first',
       label: 'Collapse All Groups',
     });
   });
