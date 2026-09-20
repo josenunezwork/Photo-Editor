@@ -39,8 +39,27 @@ describe('saved project example presentation', () => {
     const rendered = render(<SeriesMemoryPanel projectId="project" examples={[example, next]} projection={null}
       previewUrls={{ example: 'blob:preview', next: 'blob:next' }} onUse={vi.fn()} onDelete={onDelete} />);
     fireEvent.click(screen.getByRole('button', { name: /Delete Example: Example 1/ }));
+    rendered.rerender(<SeriesMemoryPanel projectId="project" examples={[]} projection={null} busy
+      previewUrls={{}} onUse={vi.fn()} onDelete={onDelete} />);
     rendered.rerender(<SeriesMemoryPanel projectId="project" examples={[next]} projection={null}
       previewUrls={{ next: 'blob:next' }} onUse={vi.fn()} onDelete={onDelete} />);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Use Saved Temperature: Example 1/ })));
+  });
+
+  it('falls back to the examples heading after the last delete and names every recorded treatment', async () => {
+    const candidates: readonly CreativeProjectExampleV1[] = [
+      { ...example, id: 'exposure', treatment: { templateId: 'exposure-v1', exposureMilliEv: -250 } },
+      { ...example, id: 'combined', treatment: { templateId: 'exposure-temperature-v1', exposureMilliEv: 250, temperaturePermille: -80 } },
+      { ...example, id: 'balance', treatment: { templateId: 'light-balance-v1', balanceMillistops: 550, liftMillistops: 150 } },
+      { ...example, id: 'warm', treatment: { templateId: 'warm-color' } },
+      { ...example, id: 'contrast', treatment: { templateId: 'tonal-contrast' } },
+      { ...example, id: 'detail', treatment: { templateId: 'soft-detail' } },
+    ];
+    const rendered = render(<SeriesMemoryPanel projectId="project" examples={[example, ...candidates]} projection={null}
+      previewUrls={Object.fromEntries([example, ...candidates].map(value => [value.id, 'blob:preview']))} onUse={vi.fn()} onDelete={vi.fn()} />);
+    for (const label of [copy.recordedExposure(-0.25), copy.recordedTemperature(-0.08), copy.recordedLightBalance(0.55, 0.15), copy.recordedWarmColor, copy.recordedTonalContrast, copy.recordedSoftDetail]) expect(screen.queryAllByText(new RegExp(label)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Delete Example: Example 1/ }));
+    rendered.rerender(<SeriesMemoryPanel projectId="project" examples={[]} projection={null} previewUrls={{}} onUse={vi.fn()} onDelete={vi.fn()} />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: copy.memoryHeading })));
   });
 });

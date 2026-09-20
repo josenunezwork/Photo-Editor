@@ -2,7 +2,7 @@
 import { Blob as NodeBlob } from 'node:buffer';
 import { StrictMode, type ComponentProps } from 'react';
 import { IDBFactory } from 'fake-indexeddb';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { sha256Blob } from '@/lib/automation/core/digest';
@@ -58,6 +58,49 @@ describe('mounted context adapter with real persistence', () => {
     expect((await screen.findByRole('textbox', { name: COPY.note }) as HTMLInputElement).value).toBe('Keep the window light natural');
     expect(install).not.toHaveBeenCalled();
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
+  it('restores the inspected record and its unsaved project-instruction draft after returning to a project', async () => {
+    const other = { id: 'other', name: 'Daylight Portraits', createdAt: 2, updatedAt: 2, documents: [],
+      brief: { objective: 'Soft light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
+    await saveProject(other); useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, other] });
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={vi.fn()} invalidateContext={vi.fn()}
+      canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
+    const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
+    fireEvent.change(selector, { target: { value: 'project' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveNote }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveNote }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.note }), { target: { value: 'Avoid orange window light' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    const record = await screen.findByRole('article');
+    fireEvent.click(within(record).getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useAsInstruction }));
+    await screen.findByTestId('project-instruction-diff');
+    fireEvent.change(selector, { target: { value: 'other' } });
+    fireEvent.change(selector, { target: { value: 'project' } });
+    expect(await screen.findByTestId('project-instruction-diff')).toBeTruthy();
+    expect(screen.getByText('Avoid orange window light')).toBeTruthy();
+  });
+
+  it('restores an inspected direction rename draft after returning to its project', async () => {
+    const other = { id: 'other', name: 'Daylight Portraits', createdAt: 2, updatedAt: 2, documents: [],
+      brief: { objective: 'Soft light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
+    await saveProject(other); useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, other] });
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={vi.fn()} invalidateContext={vi.fn()}
+      captureDirection={async () => ({ example, preview: pngFixture(), isCurrent: () => true })} canCaptureDirection consumedManifest={null} onReturnToConversation={vi.fn()} />);
+    const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
+    fireEvent.change(selector, { target: { value: 'project' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveDirectionOpen }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
+    fireEvent.change(await screen.findByRole('textbox', { name: COPY.directionName }), { target: { value: 'Soft amber' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    const record = await screen.findByRole('article', { name: COPY.record('Soft amber') });
+    fireEvent.click(within(record).getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.renameDirection }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Late amber' } });
+    fireEvent.change(selector, { target: { value: 'other' } });
+    fireEvent.change(selector, { target: { value: 'project' } });
+    expect((await screen.findByRole('textbox', { name: COPY.directionName }) as HTMLInputElement).value).toBe('Late amber');
   });
 
   it('requires explicit project selection before mounting stored context or capturing a direction', async () => {

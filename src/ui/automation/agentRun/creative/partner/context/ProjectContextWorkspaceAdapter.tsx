@@ -40,6 +40,8 @@ export interface ProjectContextLocalDraft {
   readonly choiceScope: 'assignment' | 'project';
   readonly renaming: Readonly<{ dependency: ContextDependencyV1; name: string }> | null;
   readonly instruction: Readonly<{ text: string; list: ProjectInstructionListV1 }> | null;
+  /** The record that owns a restored rename or instruction draft. */
+  readonly inspectedRecordId: string | null;
 }
 
 export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
@@ -125,12 +127,16 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       include: record.disposition === 'usable' || record.disposition === 'unresolved' ? available : { enabled: false, reason: 'stale-context' },
       remove: available, delete: available }];
   }) : [];
-  const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === state.inspectedRecordId) : null;
+  const inspectedRecordId = state.inspectedRecordId ?? localDraft?.inspectedRecordId ?? null;
+  const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
   const localDraftChangeRef = useRef(onLocalDraftChange);
   localDraftChangeRef.current = onLocalDraftChange;
-  useEffect(() => { localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction }); }, [choice, choiceScope, instruction, note, renaming]);
+  useEffect(() => {
+    if (inspected && state.inspectedRecordId !== inspectedRecordId) controller.inspect(inspectedRecordId);
+  }, [controller, inspected, inspectedRecordId, state.inspectedRecordId]);
+  useEffect(() => { localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId }); }, [choice, choiceScope, instruction, inspectedRecordId, note, renaming]);
   return <div className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!canCaptureDirection || state.busy || !available.enabled || formOpen}

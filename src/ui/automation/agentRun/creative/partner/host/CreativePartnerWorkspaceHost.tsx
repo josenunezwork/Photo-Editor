@@ -356,11 +356,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setSavedSeriesStatus('loading');
     void (async () => {
       const collected: SavedSeriesReviewView[] = [];
-      let unavailable = false;
+      let unavailable = false; let incomplete = false;
       for (const projectId of projectIds) {
         const result = await automationJobsDatabase.listSeriesDraftRecordsV1(projectId);
         if (cancelled) return;
         if (result.status !== 'ready') { unavailable = true; continue; }
+        if (result.unknownRecords > 0) incomplete = true;
         if (!result.records.length) continue;
         const project = libraryProjects.find(item => item.id === projectId);
         const presentation: SeriesTargetPresentation[] = (project?.documents ?? []).map(reference => ({
@@ -373,7 +374,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       }
       if (cancelled) return;
       setSavedSeries(collected);
-      setSavedSeriesStatus(unavailable ? collected.length === 0 ? 'unavailable' : 'partial' : 'ready');
+      setSavedSeriesStatus(incomplete ? 'partial' : unavailable ? collected.length === 0 ? 'unavailable' : 'partial' : 'ready');
     })();
     return () => { cancelled = true; };
   }, [body, consumedProjectId, libraryProjects, retry]);

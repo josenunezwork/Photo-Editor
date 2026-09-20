@@ -255,6 +255,18 @@ describe('Ask series mount and saved Activity', () => {
     expect(screen.queryByRole('button', { name: SERIES_COPY.prepare })).toBeNull();
     expect(document.querySelector('[data-series-launch="true"]')).toBeNull();
   });
+
+  it('treats omitted saved rows as partial metadata and refreshes without starting work', async () => {
+    sessionFixture({ manifest: contextManifest, dependencies: [] });
+    savedRecords.list.mockResolvedValue({ status: 'ready', records: [], unknownRecords: 1 });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    expect(await screen.findByText(HOST_COPY.savedSeriesPartial)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: HOST_COPY.refreshSavedReviews }));
+    await waitFor(() => expect(savedRecords.list.mock.calls.length).toBeGreaterThan(1));
+    expect(seriesHost.get).not.toHaveBeenCalled();
+  });
 });
 
 describe('Ask written intention dispatch', () => {
