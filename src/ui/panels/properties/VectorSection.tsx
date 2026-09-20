@@ -23,7 +23,6 @@ import {
   anchorAt,
   convertVectorAnchor,
   deleteVectorAnchor,
-  moveVectorAnchor,
   vectorSelectionSummary,
 } from '@/lib/vector/vectorPathEdit';
 import type { Layer } from '@/model/Layer';
