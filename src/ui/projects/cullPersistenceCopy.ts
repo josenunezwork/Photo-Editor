@@ -9,3 +9,7 @@ export function cullPersistenceFailure(action: CullPersistenceAction, title: str
 export function cullPersistenceRetryLabel(action: CullPersistenceAction, title: string): string {
   return `Retry ${action} for “${title}”`;
 }
+
+export function cullPersistenceSaving(action: CullPersistenceAction, title: string): string {
+  return `Saving the ${action} for “${title}”…`;
+}

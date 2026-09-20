@@ -10,12 +10,14 @@ import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { CullPreviewCache } from './cullPreviewCache';
 import {
   cullPersistenceFailure,
   cullPersistenceRetryLabel,
+  cullPersistenceSaving,
 } from './cullPersistenceCopy';
 import { documentSourceBadge } from './detailModel';
 
@@ -140,6 +142,7 @@ export function CullMode() {
   const closeCull = useLibraryStore((state) => state.closeCull);
   const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
   const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
+  const actions = useOptionalCanvasActions();
 
   const projectId = cullRequest?.projectId ?? null;
   const project = useLibraryStore((state) =>
@@ -199,6 +202,7 @@ export function CullMode() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [handleError, setHandleError] = useState<string | null>(null);
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
+  const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
 
   const rating = current ? documentRating(current) : null;
   const flag = current ? documentFlag(current) : null;
@@ -229,7 +233,10 @@ export function CullMode() {
   }, [documents]);
 
   const navigate = useCallback(
-    (delta: number) => {
+    (delta: number, allowPending = false) => {
+      if (persistencePendingRef.current && !allowPending) {
+        return;
+      }
       setPersistenceFailure(null);
       setIndex((prev) => {
         if (count === 0) {
@@ -243,6 +250,9 @@ export function CullMode() {
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
+    if (persistencePendingRef.current) {
+      return;
+    }
     setPersistenceFailure(null);
     setIndex(nextIndex);
   }, []);
@@ -371,6 +381,7 @@ export function CullMode() {
     const selectionEpoch = selectionEpochRef.current;
     persistencePendingRef.current = true;
     setPersistenceFailure(null);
+    setPersistencePending(mutation);
     try {
       if (mutation.action === 'rating') {
         await setDocumentRating(projectId, mutation.documentId, mutation.value);
@@ -384,21 +395,24 @@ export function CullMode() {
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
-        navigate(1);
+        navigate(1, true);
       }
     } catch {
       if (
         mountedRef.current
         && cullRequestRef.current === request
-        && currentIdRef.current === mutation.documentId
-        && selectionEpochRef.current === selectionEpoch
       ) {
         setPersistenceFailure(mutation);
+      } else {
+        actions?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
       }
     } finally {
       persistencePendingRef.current = false;
+      if (mountedRef.current && cullRequestRef.current === request) {
+        setPersistencePending(null);
+      }
     }
-  }, [navigate, projectId, setDocumentFlag, setDocumentRating]);
+  }, [actions, navigate, projectId, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     if (!current) {
@@ -580,6 +594,7 @@ export function CullMode() {
     <div
       aria-label="Cull mode"
       aria-modal="true"
+      aria-busy={persistencePending ? true : undefined}
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
       className="absolute inset-0 z-40 flex flex-col bg-app"
@@ -622,6 +637,7 @@ export function CullMode() {
                 aria-pressed={filled}
                 className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-rating-star={star.toString()}
+                disabled={persistencePending !== null}
                 key={star}
                 // Clicking the current rating clears it (matches the tile control);
                 // clicking a different star sets it. Clicks never auto-advance —
@@ -646,6 +662,7 @@ export function CullMode() {
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-pick="true"
+            disabled={persistencePending !== null}
             onClick={() => applyFlag(flag === 'pick' ? null : 'pick', false)}
             type="button"
           >
@@ -662,6 +679,7 @@ export function CullMode() {
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-reject="true"
+            disabled={persistencePending !== null}
             onClick={() => applyFlag(flag === 'reject' ? null : 'reject', false)}
             type="button"
           >
@@ -669,6 +687,12 @@ export function CullMode() {
             Reject
           </button>
         </div>
+
+        {persistencePending ? (
+          <span className="text-[11px] text-secondary" data-cull-persistence-saving="true" role="status">
+            {cullPersistenceSaving(persistencePending.action, persistencePending.documentTitle)}
+          </span>
+        ) : null}
 
         {persistenceFailure ? (
           <div className="flex items-center gap-1.5 rounded border border-danger bg-danger-surface px-2 py-1" data-cull-persistence-error="true" role="alert">
@@ -685,10 +709,10 @@ export function CullMode() {
         ) : null}
 
         <div className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
-          <button aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary" onClick={() => navigate(-1)} type="button">
+          <button aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-60" disabled={persistencePending !== null} onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary" onClick={() => navigate(1)} type="button">
+          <button aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-60" disabled={persistencePending !== null} onClick={() => navigate(1)} type="button">
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -789,6 +813,7 @@ export function CullMode() {
                 }
                 data-cull-film-current={isCurrent ? 'true' : undefined}
                 data-cull-film-item={ref.id}
+                disabled={persistencePending !== null}
                 key={ref.id}
                 onClick={() => selectIndex(itemIndex)}
                 role="option"

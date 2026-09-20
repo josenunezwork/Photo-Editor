@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
+const canvasActions = vi.hoisted(() => ({ current: null as { showToast: ReturnType<typeof vi.fn> } | null }));
+
 vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => canvasActions.current }));
 
 import { CullMode } from './CullMode';
 
@@ -42,6 +45,7 @@ const initialLibrary = useLibraryStore.getState();
 
 afterEach(() => {
   cleanup();
+  canvasActions.current = null;
   useLibraryStore.setState(initialLibrary);
 });
 
@@ -108,28 +112,50 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('first');
   });
 
-  it('does not let a late write alter a newer selection', async () => {
+  it('keeps mutation and navigation controls visibly unavailable while a write is pending', async () => {
     const pending = deferred<void>();
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
     fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(currentId()).toBe('second');
+    fireEvent.keyDown(window, { key: '4' });
+    expect(screen.getByRole('status').textContent).toContain('Saving the rating for “First photo”…');
+    expect(screen.getByRole('button', { name: 'Rate 4 stars' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Next document' }).hasAttribute('disabled')).toBe(true);
+    expect(setDocumentRating).toHaveBeenCalledTimes(1);
+    expect(currentId()).toBe('first');
+
     await act(async () => pending.resolve());
     expect(currentId()).toBe('second');
   });
 
-  it('does not publish a late failure after Escape closes and unmounts Cull', async () => {
-    const later = deferred<void>();
-    const setLaterRating = vi.fn(() => later.promise);
-    const view = open(setLaterRating);
-    fireEvent.keyDown(window, { key: '4' });
-    await waitFor(() => expect(setLaterRating).toHaveBeenCalledTimes(1));
+  it('reports a rejected write through the global notification after Close', async () => {
+    const pending = deferred<void>();
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(vi.fn(() => pending.promise));
+
+    fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(useLibraryStore.getState().cullRequest).toBeNull();
     view.unmount();
-    await act(async () => later.reject(new Error('offline')));
-    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => pending.reject(new Error('offline')));
+
+    expect(showToast).toHaveBeenCalledWith('Could not save the rating for “First photo”.', 'error');
+  });
+
+  it('does not let a settled write alter a newer selection', async () => {
+    const pending = deferred<void>();
+    const setDocumentRating = vi.fn(() => pending.promise);
+    open(setDocumentRating);
+
+    fireEvent.keyDown(window, { key: '5' });
+    act(() => {
+      useLibraryStore.setState({ cullRequest: { source: 'library', projectId: 'project', initialIndex: 1, documentIds: ['first', 'second'] } });
+    });
+    expect(currentId()).toBe('first');
+    await act(async () => pending.resolve());
+    expect(currentId()).toBe('first');
   });
 });
