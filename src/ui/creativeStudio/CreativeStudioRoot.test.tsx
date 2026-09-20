@@ -412,10 +412,14 @@ describe('CreativeStudioRoot', () => {
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
-    await user.click(screen.getAllByRole('button', { name: 'Delivery' })[0]);
-    expect(screen.getByRole('button', { name: 'Draft This Direction as an Agent Run Goal' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByText(/It starts nothing, uploads nothing, and does not use up this approval/)).toBeTruthy();
+    for (const button of screen.getAllByRole('button', { name: 'Delivery' })) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+        'Generate local previews before reviewing a direction.',
+      );
+    }
+    expect(screen.queryByRole('button', { name: 'Draft This Direction as an Agent Run Goal' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create Editable Document' })).toBeNull();
   });
 
   /**
@@ -540,8 +544,12 @@ describe('CreativeStudioRoot', () => {
     deliverable.focus();
     await user.paste(' revised');
     expect(deliverable.value).toBe('Launch poster revised');
-    await user.click(screen.getAllByRole('button', { name: 'Review & Approve' })[0]);
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Generate fresh local previews'));
+    for (const button of screen.getAllByRole('button', { name: 'Review & Approve' })) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+        'Generate local previews before reviewing a direction.',
+      );
+    }
     await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalled());
     for (const navigation of screen.getAllByRole('navigation', { name: 'Creative Studio stages' })) {
       expect(navigation.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
@@ -723,56 +731,40 @@ describe('CreativeStudioRoot', () => {
     await act(async () => { resolveRead?.(bytes.slice().buffer as ArrayBuffer); await Promise.resolve(); });
   });
 
-  /*
-   * R6-H item 10 (cf-f3). `close()` runs `cancelCurrentReview()`
-   * unconditionally: it retires the review handle, drops the generated
-   * previews and clears the approved digest and the selected intent. All four
-   * exits read as navigation and said none of it. The clause is APPENDED to
-   * each existing name — for the desktop button named by its visible text,
-   * that keeps WCAG 2.5.3 (label in name) satisfied.
-   */
-  it('names what each exit spends once there is work to spend, and not before', async () => {
+  it('keeps preview work until an explicit discard decision, then releases its handle exactly once', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
-    const view = render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-
-    // Cold: today's exact strings, and the visible-text exit carries no label.
-    expect(screen.getAllByRole('button', { name: 'Close Creative Studio' })).toHaveLength(2);
-    // Two of them: the mobile header arrow and the desktop rail button.
-    expect(screen.getAllByRole('button', { name: 'Back to canvas' })).toHaveLength(2);
-    const visibleTextExit = [...document.querySelectorAll('button')].find(
-      (node) => node.textContent?.trim() === 'Back to canvas',
-    );
-    expect(visibleTextExit?.hasAttribute('aria-label')).toBe(false);
-
-    // Previews generated, nothing approved yet.
+    const onClose = vi.fn();
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={onClose} /></Harness>);
     await fillBrief(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
     await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
-    for (const exit of screen.getAllByRole('button', { name: /^Close Creative Studio/ })) {
-      expect(exit.getAttribute('aria-label')).toBe('Close Creative Studio. Discards the local previews.');
-    }
-    expect(visibleTextExit?.getAttribute('aria-label')).toBe('Back to canvas. Discards the local previews.');
+    await user.click(screen.getAllByRole('button', { name: 'Close Creative Studio' })[0]);
+    expect(await screen.findByRole('dialog', { name: 'Leave Creative Studio?' })).toBeTruthy();
+    expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Keep Reviewing' }));
+    expect(screen.queryByRole('dialog', { name: 'Leave Creative Studio?' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'Local candidate preview: Editorial Clarity' })).toBeTruthy();
+    await user.click(screen.getAllByRole('button', { name: 'Close Creative Studio' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Discard Previews' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalledOnce());
+  });
 
-    // Approved: the sharper noun, and the label still opens with the visible text.
-    const preview = screen.getByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
-    fireEvent.load(preview);
-    await user.click(screen.getByRole('radio', { name: /Editorial Clarity/ }));
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
-    await user.click(screen.getByRole('button', { name: 'Approve Exact Direction' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Exact Direction Approved' })).toBeTruthy());
-    const approvedNote = ' Discards the approved direction and the local previews.';
-    for (const exit of screen.getAllByRole('button', { name: /^Close Creative Studio/ })) {
-      expect(exit.getAttribute('aria-label')).toBe('Close Creative Studio.' + approvedNote);
-    }
-    expect(visibleTextExit?.getAttribute('aria-label')).toBe('Back to canvas.' + approvedNote);
-    expect(visibleTextExit?.getAttribute('aria-label')?.startsWith('Back to canvas')).toBe(true);
-    // The mobile header's arrow, which is named by aria-label alone.
-    const mobileBack = view.container.querySelector('header button');
-    expect(mobileBack?.getAttribute('aria-label')).toBe('Back to canvas.' + approvedNote);
+  it('closes a brief-only Studio immediately and retains the local brief on reopen', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const onClose = vi.fn();
+    const view = render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={onClose} /></Harness>);
+    const brief = screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables');
+    await user.type(brief, 'quiet confidence');
+    await user.click(screen.getAllByRole('button', { name: 'Close Creative Studio' })[0]);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog', { name: 'Leave Creative Studio?' })).toBeNull();
+    view.rerender(<Harness><CreativeStudioRoot active={false} focusRequest={1} onClose={onClose} /></Harness>);
+    view.rerender(<Harness><CreativeStudioRoot active focusRequest={2} onClose={onClose} /></Harness>);
+    expect(screen.getByDisplayValue('quiet confidence')).toBeTruthy();
   });
 
   it('revokes removed URLs immediately and surviving URLs only when the workspace unmounts', async () => {
