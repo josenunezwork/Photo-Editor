@@ -314,6 +314,7 @@ export function ProjectAutomationWorkspace({
     });
   const [discardLocalCleanupOpen, setDiscardLocalCleanupOpen] = useState(false);
   const discardAction = useRef<(() => void) | null>(null);
+  const discardCancel = useRef<(() => void) | null>(null);
   const [intentLocalWork, setIntentLocalWork] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Retained after an enqueue error so retrying is idempotent. */
@@ -516,6 +517,7 @@ export function ProjectAutomationWorkspace({
   const requestDiscardBefore = useCallback((action: () => void): boolean => {
     if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
       discardAction.current = action;
+      discardCancel.current = null;
       setDiscardLocalCleanupOpen(true);
       return false;
     }
@@ -636,13 +638,14 @@ export function ProjectAutomationWorkspace({
   const run = () => {
     if ((localCleanup.active && localCleanup.dirty) || intentLocalWork) {
       discardAction.current = () => void startRun();
+      discardCancel.current = null;
       setDiscardLocalCleanupOpen(true);
       return;
     }
     void startRun();
   };
 
-  const approveAiTreatment = async (
+  const startApproveAiTreatment = async (
     artifact: AiTreatmentPlanArtifact,
     canary: AiTreatmentCanaryResult,
     context: AiTreatmentApprovalContext,
@@ -702,6 +705,24 @@ export function ProjectAutomationWorkspace({
       setRunning(false);
       releaseApproval();
     }
+  };
+  const approveAiTreatment = (
+    artifact: AiTreatmentPlanArtifact,
+    canary: AiTreatmentCanaryResult,
+    context: AiTreatmentApprovalContext,
+    projectMissionScope?: ProjectMissionScopeV1,
+  ): Promise<void> => {
+    if (!intentLocalWork && !(localCleanup.active && localCleanup.dirty))
+      return startApproveAiTreatment(artifact, canary, context, projectMissionScope);
+    return new Promise<void>((resolve, reject) => {
+      discardAction.current = () => {
+        void startApproveAiTreatment(artifact, canary, context, projectMissionScope)
+          .then(resolve, reject);
+      };
+      discardCancel.current = () =>
+        reject(new Error('Approval was kept local.'));
+      setDiscardLocalCleanupOpen(true);
+    });
   };
 
   const approveAdaptiveBatch = async (submission: ProjectAutomationSubmission): Promise<void> => {
@@ -1295,10 +1316,15 @@ export function ProjectAutomationWorkspace({
             body={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).body}
             cancelLabel="Keep Editing"
             confirmLabel={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).confirmLabel}
-            onConfirm={() => { const action = discardAction.current ?? onClose; discardAction.current = null; action(); }}
+            onConfirm={() => { const action = discardAction.current ?? onClose; discardAction.current = null; discardCancel.current = null; action(); }}
             onOpenChange={(open) => {
               setDiscardLocalCleanupOpen(open);
-              if (!open) discardAction.current = null;
+              if (!open) {
+                const cancel = discardCancel.current;
+                discardAction.current = null;
+                discardCancel.current = null;
+                cancel?.();
+              }
             }}
             open={discardLocalCleanupOpen}
             title={projectAutomationDiscardLocalWorkCopy({ intent: intentLocalWork, localCleanup: localCleanup.active && localCleanup.dirty }).title}
