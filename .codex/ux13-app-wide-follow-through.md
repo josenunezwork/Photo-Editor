@@ -158,6 +158,19 @@ Combined qualification is active; no final gate or publication is claimed yet.
 - Final palette `verify:quick` passed: 511 files, 7,580 tests. Rendered inspection measured the
   repaired saved swatch at 27.125 px, matching its grid-cell width; the Undo action measured
   245 × 28 px with `aria-disabled` and no native disabled attribute when unavailable.
+- The second gate on `d6d2273a` passed verify (59 seconds) and all 1,533 unit files
+  (19,394 passed, 32 existing skips; 3 minutes 27 seconds). Default browser stopped with
+  190 passing and five failing scenarios. Four assertions still expected the superseded Jobs
+  progress/outcome copy; the fifth did not answer the new protected planning-work discard.
+  The same five original journeys passed on `24e84017` in 22.0 seconds. The revised journeys
+  passed on the candidate in 22.2 seconds with the same configuration/port band and two active
+  file workers. Exact counts, terminal status, download evidence and provider-post limits remain
+  asserted, using the shared copy formatter for the changed sentences.
+- Artifact paging exposed the irregular plural `entrys`; the formatter now explicitly supplies
+  `entries`. Its browser scenario retains literal singular/plural assertions and reaches artifact
+  51 on page two. Its stale heading-based parent locator now uses the exact seeded job ID plus
+  an explicit visibility assertion before checking absent controls. The two built-artifact Jobs
+  progress assertions were aligned with the same settled/processed/skipped label grammar.
 
 > **DEVIATION (implementation, 2026-09-19):** The Commands writer initially applied its five-file
 > patch in main despite its assigned worktree. Root saved the exact binary diff, applied it to

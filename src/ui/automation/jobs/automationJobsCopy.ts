@@ -12,5 +12,13 @@ export function automationJobsArtifactPageSummary(
   page: number,
   pageCount: number,
 ): string {
-  return `Showing ${countNoun(displayedArtifactCount, 'entry')} on page ${page.toLocaleString()} of ${pageCount.toLocaleString()}.`;
+  return `Showing ${countNoun(displayedArtifactCount, 'entry', 'entries')} on page ${page.toLocaleString()} of ${pageCount.toLocaleString()}.`;
+}
+
+export function automationJobsBatchOutcomeSummary(
+  statusLabel: string,
+  metrics: { processed: number; skipped: number; exported: number },
+): string {
+  const { processed, skipped, exported } = metrics;
+  return `${statusLabel}: ${countNoun(processed + skipped, 'target')} settled: ${countNoun(processed, 'target')} processed · ${countNoun(skipped, 'target')} skipped · ${countNoun(exported, 'browser download request')} initiated.`;
 }

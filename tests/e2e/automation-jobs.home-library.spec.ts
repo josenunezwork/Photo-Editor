@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { automationJobBatchProgressLabel } from '@/ui/automation/jobs/automationJobsViewModel';
 
 import {
   assertNoViewportOverflow,
@@ -1085,7 +1086,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   ).toContainText('0 retained planning receipts');
   const progress = job.getByRole('progressbar');
   await expect(progress).toHaveAccessibleName(
-    /\d+ of \d+ (targets|steps) completed/,
+    /^\d+ of \d+ targets? settled: \d+ processed targets? · \d+ skipped targets?$/u,
   );
   await expect(progress).toHaveAttribute('aria-valuemin', '0');
   await expect(progress).toHaveAttribute('aria-valuenow', /\d+/);
@@ -1333,11 +1334,12 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     .getByRole('region', { name: 'Running' })
     .getByRole('article');
   await expect(running).toContainText('Target progress');
+  const expectedRunningProgress = automationJobBatchProgressLabel({ completed: 2, total: 5, processed: 2, skipped: 0 });
   await expect(running.getByRole('progressbar')).toHaveAccessibleName(
-    '2 of 5 targets completed',
+    expectedRunningProgress,
   );
   await expect(running).toContainText(
-    '2 processed · 2 browser download requests initiated · 0 skipped · Working on target 3',
+    `${expectedRunningProgress} · 2 browser download requests initiated · Working on target 3`,
   );
   await expect(running).toContainText(
     /active elapsed|Observed serial throughput/,
@@ -1471,7 +1473,8 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     'Hidden reasoning and raw provider output are not recorded or shown.',
   );
 
-  const large = jobs.getByRole('article').filter({ hasText: 'Artifacts (51)' });
+  const large = jobs.locator('[data-automation-job="large-artifacts"]');
+  await expect(large).toBeVisible();
   await expect(
     large.getByRole('button', { name: 'Copy Planning Receipt' }),
   ).toHaveCount(0);
@@ -1493,7 +1496,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
       (element) => element.getBoundingClientRect().height,
     ),
   ).toBeGreaterThanOrEqual(44);
-  await large.getByText('Artifacts (51)').click();
+  await large.getByText('Artifacts (51 artifacts)', { exact: true }).click();
   await expect(large).toContainText('Showing 50 entries on page 1 of 2.');
   await expect(large.locator('li')).toHaveCount(50);
   const nextArtifacts = large.getByRole('button', {

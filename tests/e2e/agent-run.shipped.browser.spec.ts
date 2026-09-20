@@ -1412,7 +1412,7 @@ test('ships pause, resume and stop for a real Batch Treatment, and returns to th
   await expect(row).toBeVisible({ timeout: 60_000 });
   await expect(row).toContainText('Project: Shipped Batch Controls');
   await expect(row.getByRole('progressbar')).toHaveAccessibleName(
-    new RegExp(`^\\d+ of ${photos.length.toString()} targets completed$`, 'u'),
+    new RegExp(`^\\d+ of ${photos.length.toString()} targets settled: \\d+ processed targets? · \\d+ skipped targets?$`, 'u'),
   );
 
   const observed: string[] = [];

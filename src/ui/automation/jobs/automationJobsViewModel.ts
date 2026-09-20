@@ -10,6 +10,7 @@ import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBat
 import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { automationJobsBatchOutcomeSummary } from './automationJobsCopy';
 
 export interface AutomationJobProgress {
   completed: number;
@@ -539,9 +540,8 @@ export function automationJobOutcomeSummary(
       job.status === 'cancelled') &&
     report?.metrics
   ) {
-    const { processed, exported, skipped } = report.metrics;
     return {
-      text: `${automationJobStatusLabel(job.status)}: ${countNoun(processed + skipped, 'target')} settled: ${countNoun(processed, 'target')} processed · ${countNoun(skipped, 'target')} skipped · ${countNoun(exported, 'browser download request')} initiated.`,
+      text: automationJobsBatchOutcomeSummary(automationJobStatusLabel(job.status), report.metrics),
       hasMetrics: true,
     };
   }

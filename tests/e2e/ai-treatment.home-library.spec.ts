@@ -9,6 +9,9 @@ import {
 import { GEMINI_PLANNING_PROFILE_ROUTES } from '@/lib/automation/provider/providerDefaults';
 import type { ProjectIntentCompanionPlanRequest } from '@/lib/automation/provider/projectIntentCompanion';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { automationJobsBatchOutcomeSummary } from '@/ui/automation/jobs/automationJobsCopy';
+import { automationJobStatusLabel } from '@/ui/automation/jobs/automationJobsViewModel';
+import { projectAutomationDiscardLocalWorkCopy } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,
@@ -3725,6 +3728,12 @@ test('Full Project Request sends one consented planning preview, reviews every l
   await close.focus();
   await expect(close).toBeFocused();
   await page.keyboard.press('Enter');
+  const discardCopy = projectAutomationDiscardLocalWorkCopy({ intent: true, localCleanup: false });
+  const discardIntent = page.getByRole('alertdialog', { name: discardCopy.title });
+  await expect(discardIntent).toBeVisible();
+  await expect(planner).toBeVisible();
+  expect(planningPosts).toBe(1);
+  await discardIntent.getByRole('button', { name: discardCopy.confirmLabel, exact: true }).click();
   await expect(planner).toBeHidden();
   expect(planningPosts).toBe(1);
   browserErrors.assertClean();
@@ -5362,8 +5371,8 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
   // job step count. A timeout here is a real execution boundary, not a fake pass.
   await expect
     .poll(async () => (await job.textContent()) ?? '', { timeout: 60_000 })
-    .toMatch(
-      /Succeeded: 1 processed · 1 browser download request initiated · 0 skipped\./,
+    .toContain(
+      automationJobsBatchOutcomeSummary(automationJobStatusLabel('succeeded'), { processed: 1, skipped: 0, exported: 1 }),
     );
   browserErrors.assertClean();
 });
@@ -5584,8 +5593,8 @@ test('imports a compound frozen-look plan, reviews ordered steps, and queues its
   await expect(job).toBeVisible({ timeout: 30_000 });
   await expect
     .poll(async () => (await job.textContent()) ?? '', { timeout: 60_000 })
-    .toMatch(
-      /Succeeded: 1 processed · 1 browser download request initiated · 0 skipped\./,
+    .toContain(
+      automationJobsBatchOutcomeSummary(automationJobStatusLabel('succeeded'), { processed: 1, skipped: 0, exported: 1 }),
     );
   browserErrors.assertClean();
 });
