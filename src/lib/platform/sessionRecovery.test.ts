@@ -117,9 +117,8 @@ describe('IndexedDB recovery persistence', () => {
     await new IndexedDbTileStore().saveDocument({ documentId, estimatedBytes: 1, payload, resourceIds: [], savedAt: 1, sessionKey: tabId, version: 1 }, []);
     const loaded = await loadRecoverySession(tabId);
     expect(loaded && isTiledRecoverySession(loaded) ? migrateRecoveryDocumentMetadata(loaded.document).layoutFrames : null).toEqual([]);
-    const witness = await captureRecoveryCheckpointWitness(tabId);
-    await expect(cleanupRecoveryCheckpoint(tabId, witness)).resolves.toMatchObject({ outcome: 'cleared' });
-    await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+    await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'failed', witness: null });
+    await expect(loadRecoverySession(tabId)).resolves.toBeTruthy();
   });
 
   it('serializes rapid saves so the most recent invocation wins', async () => {
@@ -399,7 +398,7 @@ describe('IndexedDB recovery persistence', () => {
     expect(retained && isTiledRecoverySession(retained) ? retained.document.name : null).toBe('After edit');
   });
 
-  it('conditionally clears both a tiled checkpoint and a retained legacy archive from the same tab', async () => {
+  it('preserves a retained legacy archive while cleaning its modern tiled companion', async () => {
     const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
     const document = createDocument({ name: 'Mixed', width: 1, height: 1, layers: [layer] });
     const tabId = 'tab-mixed-cleanup';
@@ -411,9 +410,9 @@ describe('IndexedDB recovery persistence', () => {
       viewport: { zoom: 1, panX: 0, panY: 0 },
     });
     await saveRecoverySession(new Uint8Array([9, 8, 7]), { name: 'Legacy residue', width: 1, height: 1, layerCount: 1, savedAt: 2 }, tabId);
-    const witness = await captureRecoveryCheckpointWitness(tabId);
-    await expect(cleanupRecoveryCheckpoint(tabId, witness)).resolves.toMatchObject({ outcome: 'cleared' });
-    await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+    await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'failed', witness: null });
+    const retained = await loadRecoverySession(tabId);
+    expect(retained && !isTiledRecoverySession(retained) ? retained.name : null).toBe('Legacy residue');
   });
 
   it('abandons a superseded document object before reading live GPU pixels', async () => {

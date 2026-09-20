@@ -155,9 +155,9 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
 export type StoredSession = LegacyStoredSession | StoredTiledSession;
 
 export interface RecoveryCheckpointWitness {
-  readonly legacy: Readonly<{ archiveFingerprint: string; savedAt: number }> | null;
   readonly tabId: string;
-  readonly tiled: Readonly<{ checkpointId: string | null; name: string; revision: number; savedAt: number; tileDocumentId: string }> | null;
+  readonly checkpointId: string;
+  readonly tileDocumentId: string;
 }
 
 export type RecoveryCheckpointCleanupResult = 'cleared' | 'failed' | 'superseded';
@@ -663,63 +663,9 @@ async function deleteWithOneRetry(work: () => Promise<unknown>): Promise<boolean
   }
 }
 
-function legacyArchiveFingerprint(archive: Uint8Array): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < archive.length; index += 1) {
-    hash = Math.imul(hash ^ (archive[index] as number), 0x01000193);
-  }
-  return `${archive.length.toString(16)}-${(hash >>> 0).toString(16)}`;
-}
-
-function recoveryCheckpointWitness(
-  tabId: string,
-  tiled: StoredTiledSession | null,
-  legacy: LegacyStoredSession | null,
-): RecoveryCheckpointWitness {
-  return {
-    legacy: legacy ? { archiveFingerprint: legacyArchiveFingerprint(legacy.archive), savedAt: legacy.savedAt } : null,
-    tabId,
-    tiled: tiled ? {
-      checkpointId: tiled.checkpointId ?? null,
-      name: tiled.name,
-      revision: tiled.document.revision ?? 0,
-      savedAt: tiled.savedAt,
-      tileDocumentId: tiled.tileDocumentId,
-    } : null,
-  };
-}
-
-async function deleteLegacyIfCurrent(
-  tabId: string,
-  expected: NonNullable<RecoveryCheckpointWitness['legacy']>,
-): Promise<boolean> {
-  return recoveryDb.transact(STORE, 'readwrite', async (tx) => {
-    const store = tx.objectStore(STORE);
-    const current = await idbRequestResult(store.get(tabId), 'Recovery store operation failed.');
-    if (!isLegacyStoredSession(current)
-      || current.savedAt !== expected.savedAt
-      || legacyArchiveFingerprint(current.archive) !== expected.archiveFingerprint) return false;
-    await idbRequestResult(store.delete(tabId), 'Recovery store operation failed.');
-    return true;
-  });
-}
-
-async function deleteWitnessedRecoveryRecords(witness: RecoveryCheckpointWitness): Promise<boolean> {
-  const [tiled, legacy] = await Promise.all([
-    witness.tiled
-      ? tileStore.deleteDocumentIf(witness.tiled.tileDocumentId, (record) => {
-        const session = tiledSessionFromRecord(record);
-        if (!session || session.tabId !== witness.tabId || session.tileDocumentId !== witness.tiled!.tileDocumentId) return false;
-        if (witness.tiled!.checkpointId) return session.checkpointId === witness.tiled!.checkpointId;
-        return session.checkpointId === undefined
-          && session.savedAt === witness.tiled!.savedAt
-          && session.name === witness.tiled!.name
-          && (session.document.revision ?? 0) === witness.tiled!.revision;
-      })
-      : Promise.resolve(false),
-    witness.legacy ? deleteLegacyIfCurrent(witness.tabId, witness.legacy) : Promise.resolve(false),
-  ]);
-  return tiled || legacy;
+async function hasRetainedLegacyRecovery(tabId: string): Promise<boolean> {
+  const value = await runStore<unknown>('readonly', (store) => store.get(tabId));
+  return isLegacyStoredSession(value);
 }
 
 /** Captures the exact tiled checkpoint a completed action is allowed to remove. */
@@ -731,10 +677,8 @@ export async function captureRecoveryCheckpointWitness(tabId = KEY): Promise<Rec
     const tileDocumentId = recoveryTileDocumentId(tabId);
     const record = await tileStore.loadDocument<unknown>(tileDocumentId);
     const session = record ? tiledSessionFromRecord(record) : null;
-    const legacyValue = await runStore<unknown>('readonly', (store) => store.get(tabId));
-    const legacy = isLegacyStoredSession(legacyValue) ? legacyValue : null;
-    if (!session && !legacy) return null;
-    return recoveryCheckpointWitness(tabId, session, legacy);
+    if (!session?.checkpointId || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId) return null;
+    return { checkpointId: session.checkpointId, tabId, tileDocumentId };
   } catch {
     return null;
   }
@@ -754,11 +698,16 @@ export async function clearRecoverySessionIfCurrent(
     return await enqueueRecoveryMutation(async () => {
       let cleared = false;
       try {
-        cleared = await deleteWitnessedRecoveryRecords(witness);
+        cleared = await tileStore.deleteDocumentIf(witness.tileDocumentId, (record) => {
+          const session = tiledSessionFromRecord(record);
+          return session?.checkpointId === witness.checkpointId
+            && session.tabId === witness.tabId
+            && session.tileDocumentId === witness.tileDocumentId;
+        });
       } catch {
         return 'failed';
       }
-      if (!cleared) return 'superseded';
+      if (!cleared || await tileStore.loadDocument<unknown>(recoveryTileDocumentId(witness.tabId))) return 'superseded';
       lastSavedDocumentByTab.delete(witness.tabId);
       forgetAutosaveTab(witness.tabId);
       releaseRecoverySessionOwnerLock(witness.tabId);
@@ -783,27 +732,38 @@ export async function cleanupRecoveryCheckpoint(
   try {
     return await enqueueRecoveryMutation(async () => {
       let witness = previousWitness;
-      if (!witness) {
       const tileDocumentId = recoveryTileDocumentId(tabId);
-      const record = await tileStore.loadDocument<unknown>(tileDocumentId);
-      const session = record ? tiledSessionFromRecord(record) : null;
-      const legacyValue = await runStore<unknown>('readonly', (store) => store.get(tabId));
-      const legacy = isLegacyStoredSession(legacyValue) ? legacyValue : null;
-      if (!session && !legacy) {
-          return { outcome: 'superseded', witness: null };
-        }
-        witness = recoveryCheckpointWitness(tabId, session, legacy);
+      const initialRecord = witness ? null : await tileStore.loadDocument<unknown>(tileDocumentId);
+      const initialSession = initialRecord ? tiledSessionFromRecord(initialRecord) : null;
+      const legacyRetained = await hasRetainedLegacyRecovery(tabId);
+      if (!witness && initialSession?.checkpointId) {
+        witness = { checkpointId: initialSession.checkpointId, tabId, tileDocumentId };
       }
       let cleared = false;
       try {
-        cleared = await deleteWitnessedRecoveryRecords(witness);
+        if (witness) {
+          cleared = await tileStore.deleteDocumentIf(witness.tileDocumentId, (record) => {
+            const session = tiledSessionFromRecord(record);
+            return session?.checkpointId === witness!.checkpointId
+              && session.tabId === witness!.tabId
+              && session.tileDocumentId === witness!.tileDocumentId;
+          });
+        }
       } catch {
         return { outcome: 'failed', witness };
       }
-      if (!cleared) return { outcome: 'superseded', witness: null };
-      lastSavedDocumentByTab.delete(witness.tabId);
-      forgetAutosaveTab(witness.tabId);
-      releaseRecoverySessionOwnerLock(witness.tabId);
+      let tiledRemains: boolean;
+      try {
+        tiledRemains = (await tileStore.loadDocument<unknown>(tileDocumentId)) !== null;
+      } catch {
+        return { outcome: 'failed', witness: null };
+      }
+      if (tiledRemains) return { outcome: witness && !cleared ? 'superseded' : 'failed', witness: witness && !cleared ? witness : null };
+      if (legacyRetained || (!cleared && initialSession)) return { outcome: 'failed', witness: null };
+      if (!cleared && !initialSession) return { outcome: 'superseded', witness: null };
+      lastSavedDocumentByTab.delete(tabId);
+      forgetAutosaveTab(tabId);
+      releaseRecoverySessionOwnerLock(tabId);
       return { outcome: 'cleared', witness: null };
     });
   } catch {
