@@ -91,7 +91,7 @@ import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
-import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
+import { savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -1504,9 +1504,7 @@ export function MenuBar() {
       return;
     }
 
-    const alreadySaved = state.savedColors.includes(meta.color.toLowerCase());
-    state.addSavedColor(meta.color);
-    actions?.showToast(alreadySaved ? 'Moved ' + meta.color + ' to top of palette' : 'Saved ' + meta.color + ' to palette', 'success');
+    actions?.showToast(savedPaletteReceiptMessage(state.addSavedColor(meta.color)), 'success');
   }, [actions]);
   const sendLastPickedColorToOppositeSwatch = useCallback(() => {
     const state = useEditorStore.getState();
@@ -1578,8 +1576,7 @@ export function MenuBar() {
   const saveContrastPair = useCallback(() => {
     const state = useEditorStore.getState();
 
-    state.addSavedColors([state.foregroundColor, state.backgroundColor]);
-    actions?.showToast('Saved contrast pair to palette', 'success');
+    actions?.showToast(savedPaletteReceiptMessage(state.addSavedColors([state.foregroundColor, state.backgroundColor])), 'success');
   }, [actions]);
   const copySavedPaletteCssTokens = useCallback(() => {
     const state = useEditorStore.getState();
@@ -1612,8 +1609,7 @@ export function MenuBar() {
   const pasteSavedPalette = useCallback(() => {
     void readPaletteFromClipboard()
       .then((colors) => {
-        useEditorStore.getState().addSavedColors(colors);
-        actions?.showToast('Pasted ' + colors.length.toString() + ' palette ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
+        actions?.showToast(savedPaletteReceiptMessage(useEditorStore.getState().addSavedColors(colors)), 'success');
       })
       .catch((error: unknown) => {
         actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX/CSS palette.'), 'error');
@@ -1655,8 +1651,7 @@ export function MenuBar() {
       return;
     }
 
-    state.addSavedColors(state.recentColors);
-    actions?.showToast('Saved ' + state.recentColors.length.toString() + ' recent ' + (state.recentColors.length === 1 ? 'color' : 'colors') + ' to palette', 'success');
+    actions?.showToast(savedPaletteReceiptMessage(state.addSavedColors(state.recentColors)), 'success');
   }, [actions]);
   const clearRecentColorsFromMenu = useCallback(() => {
     const state = useEditorStore.getState();
@@ -1677,8 +1672,8 @@ export function MenuBar() {
       return;
     }
 
-    state.sortSavedColorsByHue();
-    actions?.showToast('Sorted saved palette by hue', 'success');
+    const receipt = state.sortSavedColorsByHue();
+    actions?.showToast(receipt.retained.length.toString() + ' retained ' + (receipt.retained.length === 1 ? 'color' : 'colors') + ' sorted by hue', 'success');
   }, [actions]);
   const undoSavedPaletteChange = useCallback(() => {
     if (useEditorStore.getState().undoSavedPaletteChange()) {

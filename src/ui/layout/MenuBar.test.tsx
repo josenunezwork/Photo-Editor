@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -976,6 +976,39 @@ describe('menu information architecture', () => {
       'Save Last Picked Color',
       'Send Last Pick to Opposite Swatch',
     ]);
+  });
+
+  it('reports two evictions from a full saved palette and lets the menu undo the exact replacement', () => {
+    const showToast = vi.fn();
+    const original = Array.from({ length: 24 }, (_value, index) => '#' + (index + 1).toString(16).padStart(6, '0'));
+    canvasActionsMock.current = { showToast };
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Palette receipt'),
+      experienceMode: 'pro',
+      hubOpen: false,
+      recentColors: ['#aa0001', '#aa0002'],
+      savedColors: original,
+      savedPaletteUndo: null,
+    });
+    render(<MenuBar />);
+
+    const colorPalette = capturedMenu('Edit').find((item) => item.label === 'Color Palette')?.children ?? [];
+    act(() => {
+      colorPalette.find((item) => item.label === 'Save Recent Colors to Palette')?.onSelect?.();
+    });
+
+    expect(showToast).toHaveBeenLastCalledWith('Saved 2 colors; replaced #000017, #000018; 24 retained colors', 'success');
+    expect(useEditorStore.getState().savedColors).toEqual(['#aa0001', '#aa0002', ...original.slice(0, 22)]);
+
+    const undo = (capturedMenu('Edit').find((item) => item.label === 'Color Palette')?.children ?? [])
+      .find((item) => item.label === 'Undo Saved Palette Change');
+    expect(undo?.disabled).toBe(false);
+    act(() => {
+      undo?.onSelect?.();
+    });
+
+    expect(useEditorStore.getState().savedColors).toEqual(original);
+    expect(showToast).toHaveBeenLastCalledWith('Restored the previous saved palette', 'success');
   });
 
   it('keeps the handoff pack’s shortcut chord on its row inside the submenu', () => {

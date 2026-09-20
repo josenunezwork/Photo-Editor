@@ -35,6 +35,21 @@ export interface SavedPaletteCapacityMeta {
   tooltip: string;
 }
 
+export interface SavedPaletteMutationCopyReceipt {
+  added: readonly string[];
+  evicted: readonly string[];
+  retained: readonly string[];
+}
+
+/** Reports the stored palette result, including every displacement at capacity. */
+export function savedPaletteReceiptMessage(receipt: SavedPaletteMutationCopyReceipt): string {
+  const retained = receipt.retained.length.toString() + ' retained ' + (receipt.retained.length === 1 ? 'color' : 'colors');
+
+  return receipt.evicted.length
+    ? 'Saved ' + receipt.added.length.toString() + ' colors; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + retained
+    : 'Saved ' + receipt.added.length.toString() + ' colors; ' + retained;
+}
+
 function readStorage(): Storage | null {
   return typeof window === 'undefined' ? null : window.localStorage;
 }
