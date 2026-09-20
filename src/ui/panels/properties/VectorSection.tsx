@@ -18,6 +18,7 @@ import {
   vectorStrokeDashLength,
   vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
+import { tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   anchorAt,
   convertVectorAnchor,
@@ -113,10 +114,22 @@ export function VectorSection({ layer }: { layer: Layer }) {
       return;
     }
 
-    const next = moveVectorAnchor(content, selection, {
-      x: selectedAnchor.x + dx,
-      y: selectedAnchor.y + dy,
+    const documentPoint = trySourceToDocumentPoint(layer, selectedAnchor);
+
+    if (!documentPoint) {
+      return;
+    }
+
+    const target = tryDocumentToSourcePoint(layer, {
+      x: documentPoint.x + dx,
+      y: documentPoint.y + dy,
     });
+
+    if (!target) {
+      return;
+    }
+
+    const next = moveVectorAnchor(content, selection, target);
 
     if (next !== content) {
       updateVectorContent(layer.id, next, 'Nudge anchor');
@@ -396,7 +409,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
       <div aria-label="Anchor navigator" className="space-y-1" role="group">
         <p className="text-[11px] text-muted">Choose an anchor, then use the arrow controls to nudge it.</p>
-        <div className="grid grid-cols-2 gap-1">
+        <div className="grid grid-cols-2 gap-1 [@media(pointer:coarse)]:[&>button]:h-11 [@media(pointer:coarse)]:[&>[role=button]]:h-11">
           <TextActionButton
             disabled={anchorRefs.length === 0 || selectedAnchorPosition === 0}
             icon={<ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />}
@@ -412,7 +425,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
             tooltip="Select the next anchor"
           />
         </div>
-        <div className="grid grid-cols-2 gap-1" role="list">
+        <div className="grid grid-cols-2 gap-1 [@media(pointer:coarse)]:[&_button]:h-11" role="list">
           {anchorRefs.map((ref, index) => {
             const anchor = anchorAt(content, ref);
             const selected = selection !== null
@@ -442,7 +455,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
             );
           })}
         </div>
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-4 gap-1 [@media(pointer:coarse)]:[&>button]:h-11 [@media(pointer:coarse)]:[&>[role=button]]:h-11">
           {([
             ['Nudge selected anchor left', ArrowLeft, -1, 0],
             ['Nudge selected anchor up', ArrowUp, 0, -1],

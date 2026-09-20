@@ -192,6 +192,23 @@ describe('selection bookkeeping', () => {
     expect(vectorSelectionSummary(convertVectorAnchor(SQUARE, REF), REF)).toBe('Anchor 2 of 4 · smooth');
   });
 
+  it('uses one global ordinal across subpaths', () => {
+    const content: VectorContent = {
+      shapes: [{
+        ...SQUARE.shapes[0]!,
+        path: {
+          subpaths: [
+            SQUARE.shapes[0]!.path.subpaths[0]!,
+            SQUARE.shapes[0]!.path.subpaths[0]!,
+          ],
+        },
+      }],
+    };
+
+    expect(vectorSelectionSummary(content, { shapeIndex: 0, subpathIndex: 1, anchorIndex: 0 }))
+      .toBe('Anchor 5 of 8 · corner');
+  });
+
   it('drops a ref the content no longer contains', () => {
     // Indices are positional, so a structural edit can leave the selection pointing at a different
     // anchor than the highlighted one. Returning null is what stops the next gesture editing it.

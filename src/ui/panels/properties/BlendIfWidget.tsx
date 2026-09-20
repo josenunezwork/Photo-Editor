@@ -99,14 +99,30 @@ function BlendIfBandTrack({
             }}
           />
         </SliderPrimitive.Track>
-        {stops.map((stop, index) => (
-          <SliderPrimitive.Thumb
-            aria-label={blendIfStopAriaLabel(band, index)}
-            aria-valuetext={stop.toString()}
-            className="focus-ring block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6"
-            key={`${band}-${index.toString()}`}
-          />
-        ))}
+        {stops.map((stop, index) => {
+          const hitSide = index % 2 === 0 ? 'before:right-0' : 'before:left-0';
+
+          return (
+            <SliderPrimitive.Thumb
+              aria-label={blendIfStopAriaLabel(band, index)}
+              aria-valuetext={stop.toString()}
+              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm before:absolute before:top-1/2 before:h-10 before:w-6 before:-translate-y-1/2 before:content-[''] ${hitSide}`}
+              data-blend-if-stop={index.toString()}
+              key={`${band}-${index.toString()}`}
+              onKeyDown={(event) => {
+                if (event.key !== 'Home' && event.key !== 'End') {
+                  return;
+                }
+
+                event.preventDefault();
+                const next = [...stops];
+                next[index] = event.key === 'Home' ? 0 : 255;
+                onChange(band, next);
+                onCommit();
+              }}
+            />
+          );
+        })}
       </SliderPrimitive.Root>
       {/*
         Two rows of a stop PAIR rather than four peers, because that is the mental model: each row

@@ -3562,12 +3562,15 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
       ) : (
         styles.map((style, index) => {
           const styleLabel = LAYER_STYLE_LABELS[style.type];
-          const toggleStyleLabel = (style.enabled ? 'Disable ' : 'Enable ') + styleLabel;
-          const duplicateStyleLabel = 'Duplicate ' + styleLabel;
-          const deleteStyleLabel = 'Delete ' + styleLabel;
-          const moveStyleUpLabel = 'Move ' + styleLabel + ' up';
-          const moveStyleDownLabel = 'Move ' + styleLabel + ' down';
-          const resetStyleLabel = 'Reset ' + styleLabel + ' to defaults';
+          const sameTypeStyles = styles.filter((candidate) => candidate.type === style.type);
+          const sameTypePosition = sameTypeStyles.findIndex((candidate) => candidate.id === style.id) + 1;
+          const styleIdentity = sameTypeStyles.length > 1 ? styleLabel + ' ' + sameTypePosition.toString() : styleLabel;
+          const toggleStyleLabel = (style.enabled ? 'Disable ' : 'Enable ') + styleIdentity;
+          const duplicateStyleLabel = 'Duplicate ' + styleIdentity;
+          const deleteStyleLabel = 'Delete ' + styleIdentity;
+          const moveStyleUpLabel = 'Move ' + styleIdentity + ' up';
+          const moveStyleDownLabel = 'Move ' + styleIdentity + ' down';
+          const resetStyleLabel = 'Reset ' + styleIdentity + ' to defaults';
           const styleDefaults = layerStyleDefaultParams(style.type);
           const styleAtDefault =
             Object.keys(style.params).length === Object.keys(styleDefaults).length &&
@@ -3578,7 +3581,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
 
           return (
             <section
-              aria-label={styleLabel + ' layer style'}
+              aria-label={styleIdentity + ' layer style'}
               className={clsx(
                 'relative rounded border border-border bg-canvas p-2 transition-opacity duration-150 ease-pro',
                 draggingStyleId === style.id && 'opacity-50',
@@ -3630,7 +3633,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-medium text-primary">{styleLabel}</div>
+                    <div className="truncate text-[12px] font-medium text-primary">{styleIdentity}</div>
                     <div className="truncate text-[10px] text-muted">{layerStyleMetaText(style)}</div>
                   </div>
                 </div>
@@ -3718,7 +3721,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
                         <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-                          <input aria-label={styleLabel + ' ' + spec.label} className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
+                          <input aria-label={styleIdentity + ' ' + spec.label} className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
                           <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
                         </label>
                       </div>
@@ -3729,7 +3732,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     return (
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
-                        <Select label={styleLabel + ' ' + spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
+                        <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
                       </div>
                     );
                   }
@@ -3738,7 +3741,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   const numericDefault = typeof styleDefaults[spec.name] === 'number' ? (styleDefaults[spec.name] as number) : undefined;
                   return (
                     <LayerStyleSliderControl
-                      accessibleLabel={styleLabel + ' ' + spec.label}
+                      accessibleLabel={styleIdentity + ' ' + spec.label}
                       defaultValue={numericDefault}
                       key={spec.name}
                       onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}

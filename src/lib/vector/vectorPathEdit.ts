@@ -235,20 +235,27 @@ export function vectorSelectionSummary(
   content: VectorContent,
   ref: VectorAnchorRef | null,
 ): string {
-  const anchorTotal = content.shapes.reduce(
-    (total, shape) => total + shape.path.subpaths.reduce((sum, subpath) => sum + subpath.anchors.length, 0),
-    0,
-  );
+  const anchors = content.shapes.flatMap((shape, shapeIndex) => (
+    shape.path.subpaths.flatMap((subpath, subpathIndex) => (
+      subpath.anchors.map((anchor, anchorIndex) => ({ anchor, anchorIndex, shapeIndex, subpathIndex }))
+    ))
+  ));
+  const anchorTotal = anchors.length;
 
   if (!ref) {
     return anchorTotal === 1 ? '1 anchor · none selected' : `${anchorTotal.toString()} anchors · none selected`;
   }
 
-  const anchor = anchorAt(content, ref);
+  const position = anchors.findIndex((candidate) => (
+    candidate.shapeIndex === ref.shapeIndex
+    && candidate.subpathIndex === ref.subpathIndex
+    && candidate.anchorIndex === ref.anchorIndex
+  ));
+  const anchor = position === -1 ? null : anchors[position]?.anchor;
   if (!anchor) return `${anchorTotal.toString()} anchors · none selected`;
 
   const kind = anchor.hIn || anchor.hOut ? 'smooth' : 'corner';
-  return `Anchor ${(ref.anchorIndex + 1).toString()} of ${anchorTotal.toString()} · ${kind}`;
+  return `Anchor ${(position + 1).toString()} of ${anchorTotal.toString()} · ${kind}`;
 }
 
 /**

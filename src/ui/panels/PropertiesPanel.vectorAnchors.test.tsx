@@ -15,6 +15,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { createVectorFill, createVectorStroke, validateVectorContent } from '@/model/VectorContent';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 
 vi.stubGlobal('Path2D', class {
   moveTo() {}
@@ -82,6 +83,27 @@ function historyLabels(): string[] {
   return useEditorStore.getState().history.undoStack.map((command) => command.label);
 }
 
+function patchActiveVectorLayer(patch: (layer: NonNullable<ReturnType<typeof activeVectorLayer>>) => NonNullable<ReturnType<typeof activeVectorLayer>>): void {
+  const document = useEditorStore.getState().document;
+  const activeLayerId = document?.activeLayerId;
+
+  if (!document || !activeLayerId) {
+    throw new Error('Expected an active vector layer');
+  }
+
+  useEditorStore.setState({
+    document: {
+      ...document,
+      layers: document.layers.map((layer) => layer.id === activeLayerId ? patch(layer) : layer),
+    },
+  });
+}
+
+function activeVectorLayer() {
+  const state = useEditorStore.getState();
+  return state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId);
+}
+
 beforeEach(() => {
   restoreCanvas = stubCanvas2D();
   useEditorStore.getState().setDocument(null);
@@ -131,6 +153,35 @@ describe('Inspector vector anchor commands', () => {
       .find((layer) => layer.id === useEditorStore.getState().document?.activeLayerId)
       ?.vector?.shapes[0]?.path.subpaths[0]?.anchors[1];
     expect(anchor).toMatchObject({ x: 31, y: 10 });
+    expect(historyLabels()).toEqual(['Add shape layer', 'Nudge anchor']);
+  });
+
+  it.each([
+    ['a scaled layer', (layer: NonNullable<ReturnType<typeof activeVectorLayer>>) => ({ ...layer, size: { w: 40, h: 40 } })],
+    ['a rotated layer', (layer: NonNullable<ReturnType<typeof activeVectorLayer>>) => ({ ...layer, rotation: Math.PI / 2 })],
+    ['a perspective layer', (layer: NonNullable<ReturnType<typeof activeVectorLayer>>) => ({
+      ...layer,
+      quad: { corners: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }] as const },
+    })],
+  ])('moves an anchor one document pixel right on %s', (_name, patch) => {
+    renderInspectorWithShapeLayer();
+    act(() => patchActiveVectorLayer(patch));
+    act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
+
+    const beforeLayer = activeVectorLayer();
+    const beforeAnchor = beforeLayer?.vector?.shapes[0]?.path.subpaths[0]?.anchors[1];
+    if (!beforeLayer || !beforeAnchor) throw new Error('Expected anchor before nudge');
+    const before = sourceToDocumentPoint(beforeLayer, beforeAnchor);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nudge selected anchor right' }));
+
+    const afterLayer = activeVectorLayer();
+    const afterAnchor = afterLayer?.vector?.shapes[0]?.path.subpaths[0]?.anchors[1];
+    if (!afterLayer || !afterAnchor) throw new Error('Expected anchor after nudge');
+    const after = sourceToDocumentPoint(afterLayer, afterAnchor);
+
+    expect(after.x).toBeCloseTo(before.x + 1, 6);
+    expect(after.y).toBeCloseTo(before.y, 6);
     expect(historyLabels()).toEqual(['Add shape layer', 'Nudge anchor']);
   });
 
