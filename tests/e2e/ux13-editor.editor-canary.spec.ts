@@ -60,11 +60,15 @@ async function setBlendIfStops(page: Page, stops: readonly [number, number, numb
 }
 
 async function dragBlendIfStop(page: Page, stop: number, deltaX: number, acquisitionOffset = 0): Promise<void> {
+  await page.locator('[data-blend-if-track="thisLayer"]').scrollIntoViewIfNeeded();
   const thumb = page.locator(`[data-blend-if-stop="${stop.toString()}"]`).first();
   const box = await thumb.boundingBox();
   if (!box) throw new Error('Blend If stop geometry is not mounted.');
   const y = box.y + box.height / 2 + (stop % 2 === 0 ? -10 : 10);
   const x = box.x + box.width / 2 + acquisitionOffset;
+  const acquiredStop = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)
+    ?.closest('[data-blend-if-stop]')?.getAttribute('data-blend-if-stop'), { x, y });
+  expect(acquiredStop, 'The coarse press must acquire the named stop inside the visible Inspector').toBe(stop.toString());
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + deltaX, y);
