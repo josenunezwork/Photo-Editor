@@ -59,7 +59,7 @@ function jobsInbox(page: Page): Locator {
   return page.getByRole('dialog', { name: 'Automation Jobs' });
 }
 
-/** A minimal persisted snapshot: Queued precedes the advisory History target. */
+/** Two completed, runtime-admitted History records keep this route read-only. */
 async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const now = Date.now();
@@ -83,28 +83,36 @@ async function seedReviewToJobsSnapshot(page: Page): Promise<void> {
       const recipe = {
         id: 'review-to-jobs', name: 'Review To Jobs', description: 'Local test recipe.',
         loop: 'product-cleanup', tags: ['e2e'],
-        steps: [{ type: 'apply-photo-action', action: 'denoise' }],
+        steps: [{ type: 'apply-photo-action', action: 'denoise' }, { type: 'export', export: { fileSuffix: 'e2e', format: 'png' } }],
       };
       const plan = (id: string) => ({
         schemaVersion: 1, kind: 'project-batch-v1', recipeId: recipe.id,
         recipeVersion: '1', recipeSnapshot: recipe,
         target: { kind: 'project', projectId: 'review-project', projectName: 'Review To Jobs' },
         parameters: {}, attachments: [{ kind: 'project-document', id: `${id}-attachment`, projectId: 'review-project', documentRefId: `${id}-document`, name: `${id}.png` }],
-        steps: [{ id: 'apply', label: 'Apply', sideEffect: 'none' }],
+        steps: [
+          { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+          { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
+          { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' },
+        ],
       });
-      const job = (id: string, status: 'queued' | 'succeeded') => ({
-        schemaVersion: 1, id, dedupeKey: id, createdAt: now - 2_000, updatedAt: now - 1_000,
-        pinned: false, plan: plan(id), attempts: [],
-        steps: [{ id: 'apply', label: 'Apply', sideEffect: 'none', status: status === 'succeeded' ? 'succeeded' : 'pending', startedAt: null, endedAt: null, error: null }],
-        artifacts: [], control: { kind: 'none' }, nextEventSequence: 0, fencingEpoch: 0,
-        batchSummary: { total: 1, completed: status === 'succeeded' ? 1 : 0, processed: status === 'succeeded' ? 1 : 0, skipped: 0, exported: 0, nextOrdinal: status === 'succeeded' ? 1 : 0, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
-        status, lease: null, outcome: status === 'succeeded' ? { kind: 'succeeded', completedAt: now - 1_000 } : null,
+      const job = (id: string, updatedAt: number) => ({
+        schemaVersion: 1, id, dedupeKey: id, createdAt: updatedAt - 1_000, updatedAt,
+        pinned: false, plan: plan(id), attempts: [{ status: 'succeeded', number: 1, ownerId: 'e2e', fencingEpoch: 1, startedAt: updatedAt - 2_000, endedAt: updatedAt - 1_000, error: null }],
+        steps: [
+          { id: 'preflight', label: 'Verify Project', sideEffect: 'none', status: 'succeeded', startedAt: updatedAt - 2_000, endedAt: updatedAt - 1_900, error: null },
+          { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external', status: 'succeeded', startedAt: updatedAt - 1_800, endedAt: updatedAt - 1_200, error: null },
+          { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none', status: 'succeeded', startedAt: updatedAt - 1_100, endedAt: updatedAt - 1_000, error: null },
+        ],
+        artifacts: [{ kind: 'file-export', id: `${id}-artifact`, name: `${id}.png`, mimeType: 'image/png', byteLength: 1024, attachmentId: `${id}-attachment`, createdAt: updatedAt - 1_000 }], control: { kind: 'none' }, nextEventSequence: 0, fencingEpoch: 1,
+        batchSummary: { total: 1, completed: 1, processed: 1, skipped: 0, exported: 1, nextOrdinal: 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
+        status: 'succeeded', lease: null, outcome: { kind: 'succeeded', completedAt: updatedAt },
       });
-      transaction.objectStore('jobs').put(job('queued-before-review', 'queued'));
-      transaction.objectStore('jobs').put(job('critic-history-target', 'succeeded'));
+      transaction.objectStore('jobs').put(job('history-before-review', now - 1_000));
+      transaction.objectStore('jobs').put(job('critic-history-target', now - 2_000));
       transaction.objectStore('jobItems').put({
         jobId: 'critic-history-target', ordinal: 0, attachmentId: 'critic-history-target-attachment', documentRefId: 'critic-history-target-document',
-        status: 'succeeded', startedAt: now - 2_000, endedAt: now - 1_000, exportCount: 0, skipReason: null,
+        status: 'succeeded', startedAt: now - 2_000, endedAt: now - 1_000, exportCount: 1, skipReason: null,
         criticReceipt: { kind: 'automation-job-critic-v1', executionAuthority: 'none', deltas: [{ criticId: 'highlight-clipping-introduced', deltaBp: 240 }], notMeasured: [] },
       });
       transaction.oncomplete = () => {
@@ -196,7 +204,7 @@ test('CP15 Jobs inbox: the header Close control still dismisses the inbox opened
   errors.assertClean();
 });
 
-test('UX12 Review: View in Jobs focuses the exact History card below Queued and preserves the job', async ({ page }) => {
+test('UX12 Review: View in Jobs focuses the exact non-first History card and preserves the job', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -206,12 +214,12 @@ test('UX12 Review: View in Jobs focuses the exact History card below Queued and 
   await expect(launcher).toBeVisible();
   await launcher.click();
   let jobs = jobsInbox(page);
-  const queued = jobs.locator('[data-automation-job="queued-before-review"]');
+  const preceding = jobs.locator('[data-automation-job="history-before-review"]');
   const target = jobs.locator('[data-automation-job="critic-history-target"]');
-  await expect(queued).toBeVisible();
+  await expect(preceding).toBeVisible();
   await expect(target).toBeVisible();
-  await expect(queued.boundingBox()).resolves.toMatchObject({ y: expect.any(Number) });
-  expect((await target.boundingBox())?.y).toBeGreaterThan((await queued.boundingBox())?.y ?? Number.MAX_SAFE_INTEGER);
+  await expect(preceding.boundingBox()).resolves.toMatchObject({ y: expect.any(Number) });
+  expect((await target.boundingBox())?.y).toBeGreaterThan((await preceding.boundingBox())?.y ?? Number.MAX_SAFE_INTEGER);
 
   await target.locator('summary').filter({ hasText: 'Pixel checks' }).click();
   await expect(target).toContainText('Pixel-check summary:');
