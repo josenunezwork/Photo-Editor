@@ -627,7 +627,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           actions.showToast('This document’s pixels are no longer available.', 'error');
           return;
         }
-        await actions.openFileByMode(file, 'open');
+        const opened = await actions.openFileByMode(file, 'open');
+        if (!opened.opened) {
+          return;
+        }
       }
       void touchProjectOpened(project.id, ref.id);
       // Opening a document is an "enter the editor" path: leave the hub now that a

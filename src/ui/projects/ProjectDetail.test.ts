@@ -214,6 +214,16 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }]);
   });
 
+  it('only records linked-file opens after the canvas reports a published tab', () => {
+    const linkedOpen = PROJECT_DETAIL_SOURCE.slice(
+      PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
+      PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
+    );
+    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\');');
+    expect(linkedOpen).toContain('if (!opened.opened) {');
+    expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
+  });
+
   it('offers Stop at the coarse-pointer floor while an ingest is in flight, and nowhere else', () => {
     // Sliced from the progress branch: a Stop that renders when no batch is
     // running would be a control with nothing to end. The window is far shorter

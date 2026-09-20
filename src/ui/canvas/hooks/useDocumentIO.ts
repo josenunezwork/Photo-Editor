@@ -57,6 +57,7 @@ import {
   projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
+import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
@@ -208,7 +209,7 @@ export interface DocumentIOPorts {
 }
 
 export interface DocumentIOActions {
-  readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<void>;
+  readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   readonly openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
   readonly openFolderPicker: () => Promise<void>;
   readonly openFilePicker: () => Promise<void>;
@@ -231,6 +232,21 @@ export interface DocumentIOActions {
     options?: { isolateDocument?: boolean },
   ) => Promise<T>;
   readonly openDocumentInTab: (document: EditorDocument, title: string) => Promise<void>;
+}
+
+/** Native picker filters mirror CanvasView's synchronous open-file classifier. */
+export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
+  { description: 'Images', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] } },
+  { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
+  { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
+  { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },
+  { description: 'GIMPshop projects', accept: { 'application/x-gimpshop-project': ['.gimpshoproj'] } },
+];
+
+export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.';
+
+function unsupportedDropMessage(count: number): string {
+  return `${count.toString()} unsupported file${count === 1 ? ' was' : 's were'} not opened.`;
 }
 
 
@@ -1296,7 +1312,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return;
     }
 
-    const opened = await runAsNewDocumentTab(
+    await runAsNewDocumentTab(
       file.name.replace(/\.[^.]+$/, '') || 'Image',
       async (transitionToken) => {
         await openImage(
@@ -1313,9 +1329,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       },
     );
 
-    if (!opened) {
-      throw new Error('The image could not be opened into a document tab.');
-    }
   }, [openImage, runAsNewDocumentTab]);
 
   /**
@@ -1558,13 +1571,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
     options: { isolateDocument?: boolean } = {},
   ): Promise<T> => withTransientDocumentLease<T>(
-    (transitionToken) => openImageInDocumentTab(
-      file,
-      'open',
-      { recordRecent: false, executionGateAlreadyOwned: true },
-      true,
-      transitionToken,
-    ),
+    async (transitionToken) => {
+      await openImageInDocumentTab(
+        file,
+        'open',
+        { recordRecent: false, executionGateAlreadyOwned: true },
+        true,
+        transitionToken,
+      );
+    },
     callback,
     options,
   ), [openImageInDocumentTab, withTransientDocumentLease]);
@@ -2491,7 +2506,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     withTransientDocumentLease,
   } = ports;
   const openFileByMode = useCallback(
-    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle) => {
+    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
       // Every successful same-name open participates in ordering, including a
       // hidden-input/drop open with no File System Access handle. Otherwise a
       // later no-handle B could leave A's old re-grantable capability behind.
@@ -2518,47 +2533,55 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         // project archive is never placeable or openable-as-tab.
         if (isProjectArchiveFileCandidate(file)) {
           await importProjectArchiveFile(file);
-          return;
+          return createOpenFileResult(false);
         }
 
         if (isGimpshopProjectFile(file)) {
           if (mode === 'place') {
             showToast('Project files cannot be placed as layers.', 'error');
-            return;
+            return createOpenFileResult(false);
           }
 
           // Only the exact picker/drop/recent capability passed with this file
           // may become its writable backing file. Filename lookup is unsafe:
           // two folders can both contain `poster.gimpshop`.
+          const before = useEditorStore.getState().document;
           await openProjectInDocumentTab(file, { ...options, recentCaptureToken }, handle);
-          return;
+          return createOpenFileResult(useEditorStore.getState().document !== before);
         }
 
         if (isOpenRasterFile(file)) {
           if (mode === 'place') {
             showToast('OpenRaster documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return;
+            return createOpenFileResult(false);
           }
 
+          const before = useEditorStore.getState().document;
           await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
-          return;
+          return createOpenFileResult(useEditorStore.getState().document !== before);
         }
 
         if (isPhotoshopFileCandidate(file)) {
           if (mode === 'place') {
             showToast('Photoshop documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return;
+            return createOpenFileResult(false);
           }
 
+          const before = useEditorStore.getState().document;
           await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });
-          return;
+          return createOpenFileResult(useEditorStore.getState().document !== before);
         }
 
         if (isSupportedImageFile(file)) {
+          const before = useEditorStore.getState().document;
           await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
+          return createOpenFileResult(mode === 'place' && before !== null || useEditorStore.getState().document !== before);
         }
+        showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+        return createOpenFileResult(false);
       } catch (error) {
         showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
+        return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
         // handle, is the only authority allowed to consume an admission. A
@@ -2662,7 +2685,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const openFilePicker = useCallback(async () => {
     if (supportsFileSystemAccess()) {
       try {
-        const picked = await pickOpenFile();
+        const picked = await pickOpenFile(OPEN_FILE_ACCEPT_TYPES);
 
         if (picked) {
           await openFileByMode(picked.file, 'open', {}, picked.handle);
@@ -2714,11 +2737,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return handle?.kind === 'file' ? handle : undefined;
     };
     const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handleForFile(index) ?? null }] : []);
+    const unsupported = files.length - openable.length;
 
     if (openable.length === 0) {
       if (files.length > 0) {
         showToast(
-          'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+          UNSUPPORTED_OPEN_FILE_MESSAGE,
           'error',
         );
       }
@@ -2726,7 +2750,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    if (openable.length === 1) {
+    // Intent comes from the original gesture, not the filtered result. A
+    // PNG+TXT drop is a multi-file import, so the PNG must open in a new tab.
+    if (files.length === 1) {
       const { file, handle } = openable[0];
       await openFileByMode(
         file,
@@ -2743,6 +2769,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
+    if (unsupported > 0) {
+      showToast(unsupportedDropMessage(unsupported), 'info');
+    }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle));
   }, [isOpenableFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 

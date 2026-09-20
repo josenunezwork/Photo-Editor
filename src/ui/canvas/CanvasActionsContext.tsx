@@ -162,6 +162,22 @@ export type OpenLibrarySnapshotResult =
   | { opened: true; fidelity: SnapshotFidelity }
   | { opened: false; reason: string };
 
+/** A file route either publishes a document tab or leaves the current tab unchanged. */
+export type OpenFileResult =
+  | { opened: true }
+  | { opened: false };
+
+/**
+ * File-open callers must only run post-open bookkeeping after a tab was
+ * published. Keep that result null-prototype and frozen, like canvas mutation
+ * outcomes, so an async boundary cannot reinterpret a hostile `then` field.
+ */
+export function createOpenFileResult(opened: boolean): OpenFileResult {
+  const result = Object.create(null) as OpenFileResult;
+  Object.assign(result, { opened });
+  return Object.freeze(result);
+}
+
 export interface OpenImageFileOptions {
   confirmDiscard?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
@@ -248,7 +264,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
-  openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
+  openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
   openFileList: (files: File[], options?: OpenFileListOptions) => Promise<void>;
   /** Import a folder of supported images (File System Access), falling back to the multi-file picker. */

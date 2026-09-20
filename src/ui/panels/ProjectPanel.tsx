@@ -327,7 +327,10 @@ export function ProjectPanel() {
           return;
         }
 
-        await actions.openFileByMode(file, 'open');
+        const opened = await actions.openFileByMode(file, 'open');
+        if (!opened.opened) {
+          return;
+        }
       }
       // Record the in-memory linkage so "Save version" can archive THIS ref's
       // head instead of minting a sibling. Only snapshot refs can hold versions,

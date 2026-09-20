@@ -96,6 +96,42 @@ function resetTabAndEditorStores(): void {
 }
 
 describe('useDocumentIO', () => {
+  it('keeps a mixed drop as an open gesture and reports its omitted file once', async () => {
+    const openImage = vi.fn().mockResolvedValue(undefined);
+    const showToast = vi.fn();
+    const image = new File(['png'], 'photo.png', { type: 'image/png' });
+    const text = new File(['text'], 'notes.txt', { type: 'text/plain' });
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    await result.current.handleCanvasDrop([image, text], []);
+
+    expect(openImage).toHaveBeenCalledWith(image, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(showToast).toHaveBeenCalledWith('1 unsupported file was not opened.', 'info');
+  });
+
+  it('returns a frozen refusal for an unsupported direct file and reports it once', async () => {
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: () => false, isOpenableName: () => false, isPhotoshop: () => false, isProjectArchive: () => false, librarySnapshotIdentityMatches: () => true,
+      openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() }, latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn(), setLoadedDocument: vi.fn(), showToast, snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+    const outcome = await result.current.openFileByMode(new File(['x'], 'notes.txt', { type: 'text/plain' }), 'open');
+    expect(outcome).toEqual({ opened: false });
+    expect(Object.isFrozen(outcome)).toBe(true);
+    expect(showToast).toHaveBeenCalledWith('This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.', 'error');
+  });
+
   it('opens the first supported file in the requested mode and fans remaining files into tabs', async () => {
     const openImage = vi.fn().mockResolvedValue(undefined);
     const accepted = new File(['x'], 'accepted.png', { type: 'image/png' });
