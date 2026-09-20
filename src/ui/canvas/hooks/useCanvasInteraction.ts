@@ -39,6 +39,7 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
@@ -5310,18 +5311,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const anchor = anchorAt(layer.vector, ref);
-
-        if (!anchor) {
-          return;
-        }
-
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const next = moveVectorAnchor(layer.vector, ref, { x: anchor.x + dx, y: anchor.y + dy });
+        const next = nudgeVectorAnchorInDocument(layer.vector, layer, ref, { x: dx, y: dy });
 
-        if (next === layer.vector) {
+        if (!next || next === layer.vector) {
           return;
         }
 
