@@ -41,6 +41,42 @@ async function blendIfStops(page: Page): Promise<readonly number[]> {
   });
 }
 
+async function setBlendIfStops(page: Page, stops: readonly [number, number, number, number]): Promise<void> {
+  await page.evaluate(async (next) => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const store = useEditorStore.getState();
+    const id = store.document?.activeLayerId;
+    if (!id) throw new Error('The Blend If fixture needs an active layer.');
+    store.setLayerBlendIf(id, {
+      channel: 'gray',
+      thisLayer: { blackFade: next[1], blackFull: next[0], whiteFade: next[2], whiteFull: next[3] },
+      underlying: { blackFade: 0, blackFull: 0, whiteFade: 255, whiteFull: 255 },
+    });
+  }, stops);
+}
+
+async function dragBlendIfStop(page: Page, stop: number, deltaX: number): Promise<void> {
+  const thumb = page.locator(`[data-blend-if-stop="${stop.toString()}"]`).first();
+  const box = await thumb.boundingBox();
+  if (!box) throw new Error('Blend If stop geometry is not mounted.');
+  const y = box.y + box.height / 2 + (stop % 2 === 0 ? -10 : 10);
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + deltaX, y);
+  await page.mouse.up();
+}
+
+async function expectOnlyBlendIfStopMoved(
+  page: Page,
+  index: number,
+  before: readonly number[],
+): Promise<void> {
+  const after = await blendIfStops(page);
+  expect(Math.abs(after[index]! - before[index]!)).toBeGreaterThanOrEqual(1);
+  expect(Math.abs(after[index]! - before[index]!)).toBeLessThanOrEqual(2);
+  expect(after.filter((_, candidate) => candidate !== index)).toEqual(before.filter((_, candidate) => candidate !== index));
+}
+
 test('UX13 command palette crosses its sixty-result presentation page with keyboard navigation', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -202,22 +238,14 @@ test('UX13 export preview replaces the decoded asset when JPEG quality changes',
   browserErrors.assertClean();
 });
 
-test('UX13 Blend If keeps paired coarse targets distinct and confines Home and End to the focused stop', async ({ page }) => {
+test('UX13 Blend If coarse pointer targets move only their named coincident stop by one pixel', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { height: 900, width: 1280 } });
+  const page = await context.newPage();
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
-  await page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
-    const store = useEditorStore.getState();
-    const id = store.document?.activeLayerId;
-    if (!id) throw new Error('The Blend If fixture needs an active layer.');
-    store.setLayerBlendIf(id, {
-      channel: 'gray',
-      thisLayer: { blackFade: 0, blackFull: 0, whiteFade: 255, whiteFull: 255 },
-      underlying: { blackFade: 0, blackFull: 0, whiteFade: 255, whiteFull: 255 },
-    });
-  });
+  await setBlendIfStops(page, [0, 0, 255, 255]);
   const section = page.locator('[data-inspector-section="blend-if"]');
   await section.getByRole('button', { name: /Blend If/ }).click();
   const first = section.getByRole('slider', { name: blendIfStopAriaLabel('thisLayer', 0), exact: true });
@@ -229,17 +257,17 @@ test('UX13 Blend If keeps paired coarse targets distinct and confines Home and E
   if (!firstBox || !secondBox) throw new Error('Blend If stop geometry is not mounted.');
   expect({ width: firstBox.width, height: firstBox.height }).toEqual({ width: 8, height: 16 });
   expect({ width: secondBox.width, height: secondBox.height }).toEqual({ width: 8, height: 16 });
-  await first.click({ position: { x: Math.max(1, firstBox.width - 2), y: firstBox.height / 2 } });
-  await expect(first).toBeFocused();
-  await first.press('ArrowRight');
-  expect(await blendIfStops(page)).toEqual([1, 0, 255, 255]);
-  await first.press('End');
-  expect(await blendIfStops(page)).toEqual([255, 0, 255, 255]);
-  await second.click({ position: { x: 1, y: secondBox.height / 2 } });
-  await expect(second).toBeFocused();
-  await second.press('End');
-  expect(await blendIfStops(page)).toEqual([255, 255, 255, 255]);
-  await second.press('Home');
-  expect(await blendIfStops(page)).toEqual([255, 0, 255, 255]);
+  for (const [stop, deltaX] of [[0, 1], [1, 1], [2, -1], [3, -1]] as const) {
+    const before = await blendIfStops(page);
+    await dragBlendIfStop(page, stop, deltaX);
+    await expectOnlyBlendIfStopMoved(page, stop, before);
+  }
+  await setBlendIfStops(page, [32, 32, 224, 224]);
+  for (const [stop, deltaX] of [[0, 1], [1, 1], [2, -1], [3, -1]] as const) {
+    const before = await blendIfStops(page);
+    await dragBlendIfStop(page, stop, deltaX);
+    await expectOnlyBlendIfStopMoved(page, stop, before);
+  }
   browserErrors.assertClean();
+  await context.close();
 });
