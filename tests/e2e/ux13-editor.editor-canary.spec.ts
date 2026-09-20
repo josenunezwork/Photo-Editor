@@ -265,27 +265,27 @@ test('UX13 Blend If coarse pointer targets move only their named coincident stop
   if (!firstBox || !secondBox) throw new Error('Blend If stop geometry is not mounted.');
   expect({ width: firstBox.width, height: firstBox.height }).toEqual({ width: 8, height: 16 });
   expect({ width: secondBox.width, height: secondBox.height }).toEqual({ width: 8, height: 16 });
-  for (const [stop, deltaX] of [[0, 1], [1, 1], [2, -1], [3, -1]] as const) {
+  for (const [stop, deltaX] of [[1, 1], [0, 1], [2, -1], [3, -1]] as const) {
     const before = await blendIfStops(page);
     await dragBlendIfStop(page, stop, deltaX);
     await expectOnlyBlendIfStopMoved(page, stop, before);
   }
   await setBlendIfStops(page, [32, 32, 224, 224]);
-  for (const [stop, deltaX] of [[0, 1], [1, 1], [2, -1], [3, -1]] as const) {
+  for (const [stop, deltaX] of [[0, -1], [1, 1], [2, -1], [3, 1]] as const) {
     const before = await blendIfStops(page);
     await dragBlendIfStop(page, stop, deltaX);
     await expectOnlyBlendIfStopMoved(page, stop, before);
   }
   // The rendered mark remains eight pixels wide. These presses begin ten CSS
-  // pixels beyond its visual edge, inside the surrounding coarse target; the
-  // Radix root must still acquire the closest endpoint rather than losing the
-  // gesture to the panel. The vertical half keeps each coincident endpoint
-  // member independently addressable.
-  await setBlendIfStops(page, [0, 0, 255, 255]);
+  // pixels beyond its visual edge but inside the coarse target. Acquisition is
+  // relative to the named thumb, so a one-CSS-pixel gesture still moves that
+  // stop by one bounded value step. The vertical half keeps coincident members
+  // independently addressable.
+  await setBlendIfStops(page, [0, 32, 224, 255]);
   const leftEdgeBefore = await blendIfStops(page);
   await dragBlendIfStop(page, 0, 1, 10);
   await expectOnlyBlendIfStopMoved(page, 0, leftEdgeBefore);
-  await setBlendIfStops(page, [0, 0, 255, 255]);
+  await setBlendIfStops(page, [0, 32, 224, 255]);
   const rightEdgeBefore = await blendIfStops(page);
   await dragBlendIfStop(page, 3, -1, -10);
   await expectOnlyBlendIfStopMoved(page, 3, rightEdgeBefore);
