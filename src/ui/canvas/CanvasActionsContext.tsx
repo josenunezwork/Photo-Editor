@@ -249,7 +249,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   editSmartObjectContents: () => void;
   /** Flatten a contents tab back into the Smart Object it came from, then close it. */
   commitSmartObjectContents: () => void;
-  openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
+  openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   /**
    * Opens one image into an automation-owned transient tab and guarantees that
    * exact tab is discarded after the callback settles. Production callers must
@@ -296,9 +296,9 @@ export interface CanvasActions extends AutomationCanvasActions {
     options?: { isolateDocument?: boolean },
   ) => Promise<T>;
   // ── end CR9 § 3A ──────────────────────────────────────────────────────────
-  openProjectFile: (file: File) => Promise<void>;
-  openOpenRasterFile: (file: File) => Promise<void>;
-  openPhotoshopFile: (file: File) => Promise<void>;
+  openProjectFile: (file: File) => Promise<boolean | void>;
+  openOpenRasterFile: (file: File) => Promise<boolean | void>;
+  openPhotoshopFile: (file: File) => Promise<boolean | void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
   /**

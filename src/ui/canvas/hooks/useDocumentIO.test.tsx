@@ -6,7 +6,7 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
-import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
@@ -129,6 +129,7 @@ describe('useDocumentIO', () => {
     const outcome = await result.current.openFileByMode(new File(['x'], 'notes.txt', { type: 'text/plain' }), 'open');
     expect(outcome).toEqual({ opened: false });
     expect(Object.isFrozen(outcome)).toBe(true);
+    expect(Object.getPrototypeOf(outcome)).toBeNull();
     expect(showToast).toHaveBeenCalledWith('This file type is not supported. Open an image, .gimpshop, .ora, .psd/.psb, or .gimpshoproj file.', 'error');
   });
 
@@ -355,6 +356,39 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
     expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
     expect(ports.showToast).toHaveBeenCalledWith('decoder failed after publication', 'error');
+  });
+
+  it('does not publish Recents or success feedback when the post-loader tab-memory capture rolls back', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().setDocument(opened, { dirty: false });
+    const openedSession = useEditorStore.getState().captureDocumentSession();
+    useEditorStore.getState().restoreDocumentSession(sourceSession);
+    const fillerBytes = MAX_DOCUMENT_TABS_SESSION_BYTES
+      - estimateDocumentSessionBytes(sourceSession)
+      - estimateDocumentSessionBytes(openedSession)
+      + 1;
+    useDocumentTabsStore.getState().publish([
+      sessionTab('source', sourceSession),
+      { ...sessionTab('filler', sourceSession), id: 'filler', title: 'Filler', memoryBytes: fillerBytes },
+    ], 'source');
+    const showToast = vi.fn();
+    const recent = vi.fn();
+    const success = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source, showToast)));
+
+    await expect(result.current.runAsNewDocumentTab('Opened', async (token) => {
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    }, { afterPublished: () => { recent(); success(); } })).resolves.toBe(false);
+
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler']);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
+    expect(recent).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
   });
 
   it('retires an old writable backing handle before replacing its tab document', () => {

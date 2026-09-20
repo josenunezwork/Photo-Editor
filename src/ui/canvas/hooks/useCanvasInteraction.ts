@@ -1024,7 +1024,7 @@ export interface CanvasInteractionPorts {
   readonly showRulers: boolean;
   readonly showGuides: boolean;
   readonly snapToGuides: boolean;
-  readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
+  readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly setCursor: EditorState['setCursor'];
   readonly beginInlineTextEdit: (layer: Layer) => boolean;
@@ -1294,7 +1294,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     getViewState: useEditorStore.getState,
     spacePressedRef,
     setSpacePanning,
-    openImage: openImageInDocumentTab,
+    openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
   }), [openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);

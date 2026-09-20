@@ -1,6 +1,6 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
-  { description: 'Images', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] } },
+  { description: 'Images', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] } },
   { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
   { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
   { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },

@@ -121,11 +121,35 @@ interface OpenProjectRuntimeOptions {
   dirty?: boolean;
   savedProjectName?: string | null;
   startContext?: 'blank-canvas' | null;
+  recordRecent?: boolean;
+  /** Compatibility spelling used by the direct CanvasView project route. */
   rememberRecent?: boolean;
   announce?: boolean;
   transitionToken?: DocumentTransitionToken;
   /** One-use local Recents association carried from the exact open request. */
   recentCaptureToken?: object;
+  deferPublication?: (effect: OpenPublicationEffect) => void;
+}
+
+type OpenPublicationEffect = () => void;
+
+interface LifecycleOpenOptions extends OpenImageFileOptions {
+  /** Holds feedback and Recents metadata until the tab transaction publishes. */
+  deferPublication?: (effect: OpenPublicationEffect) => void;
+}
+
+function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
+  (options.deferPublication ?? ((immediate) => immediate()))(effect);
+}
+
+function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]): void {
+  for (const effect of effects) {
+    try {
+      effect();
+    } catch {
+      // Publication succeeded; best-effort Recents or toast observers cannot undo it.
+    }
+  }
 }
 
 interface LoadedProjectMask {
@@ -160,10 +184,10 @@ export interface DocumentIOPorts {
   readonly isOpenableName: (name: string) => boolean;
   readonly isProjectArchive: (file: Pick<File, 'name' | 'type'>) => boolean;
   readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
-  readonly openImage: (file: File, mode?: FilePickerMode, options?: OpenImageFileOptions) => Promise<void>;
-  readonly openProject: (file: File, options?: OpenImageFileOptions, writableHandle?: FileSystemFileHandle) => Promise<void>;
-  readonly openOpenRaster: (file: File, options?: OpenImageFileOptions) => Promise<void>;
-  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<void>;
+  readonly openImage: (file: File, mode?: FilePickerMode, options?: OpenImageFileOptions) => Promise<boolean | void>;
+  readonly openProject: (file: File, options?: OpenImageFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
+  readonly openOpenRaster: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
+  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
@@ -193,6 +217,8 @@ export interface DocumentIOPorts {
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
       /** A checked publisher retains an uncertain publication for quarantine instead of ordinary rollback. */
       preserveFailedPublication?: () => boolean;
+      /** Runs outside the tab transaction after a successful tab publication. */
+      afterPublished?: () => void;
     },
   ) => Promise<boolean>;
   /**
@@ -398,7 +424,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     async (
       file: File,
       mode: FilePickerMode = 'open',
-      options: OpenImageFileOptions = {},
+      options: LifecycleOpenOptions = {},
       transitionToken?: DocumentTransitionToken,
     ) => {
       const compositor = compositorRef.current;
@@ -437,14 +463,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
           throw error;
         }
-        if (options.recordRecent !== false) {
-          rememberRecentFile(file.name, 'image');
-          captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
-        }
-
-        if (warning) {
-          showToast(warning, 'info');
-        }
+        deferOpenPublication(options, () => {
+          if (options.recordRecent !== false) {
+            rememberRecentFile(file.name, 'image');
+            captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
+          }
+          if (warning) showToast(warning, 'info');
+        });
 
         return;
       }
@@ -533,14 +558,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         compositor.disposeLayerResource(layer.id);
         throw error;
       }
-      if (options.recordRecent !== false) {
-        rememberRecentFile(file.name, 'image');
-        captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
-      }
-
-      if (warning) {
-        showToast(warning, 'info');
-      }
+      deferOpenPublication(options, () => {
+        if (options.recordRecent !== false) {
+          rememberRecentFile(file.name, 'image');
+          captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
+        }
+        if (warning) showToast(warning, 'info');
+      });
     },
     [captureRecentAssetRef, commitDocumentChange, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, rememberRecentFile, setLoadedDocument, showToast, sourceDocumentEditIsActive, tabTransitionRef],
   );
@@ -695,14 +719,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // archive's ids so two copies of one project can be open at once.
         useEditorStore.getState().hydrateSavedSelections(runtimeProject.document.id, project.savedSelections);
 
-        if (runtimeOptions.rememberRecent !== false) {
-          rememberRecentFile(file.name, 'project');
-          captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
-        }
-
-        if (runtimeOptions.announce !== false) {
-          showToast('Opened ' + file.name, 'success');
-        }
+        deferOpenPublication(runtimeOptions, () => {
+          if (runtimeOptions.recordRecent !== false && runtimeOptions.rememberRecent !== false) {
+            rememberRecentFile(file.name, 'project');
+            captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
+          }
+          if (runtimeOptions.announce !== false) showToast('Opened ' + file.name, 'success');
+        });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
@@ -716,7 +739,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openOpenRaster = useCallback(
-    async (file: File, options: OpenImageFileOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
@@ -789,13 +812,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken });
-        rememberRecentFile(file.name, 'project');
-        captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
         const warningSummary = openRasterWarningSummary(project.warnings);
-        showToast(
-          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-          warningSummary ? 'info' : 'success',
-        );
+        deferOpenPublication(options, () => {
+          if (options.recordRecent !== false) {
+            rememberRecentFile(file.name, 'project');
+            captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
+          }
+          showToast(
+            warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
+            warningSummary ? 'info' : 'success',
+          );
+        });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
@@ -809,7 +836,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openPhotoshop = useCallback(
-    async (file: File, options: OpenImageFileOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
       const compositor = compositorRef.current;
 
       if (!compositor || !isPhotoshopFileCandidate(file)) {
@@ -908,13 +935,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         throw error;
       }
-      rememberRecentFile(file.name, 'project');
-      captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
       const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
-      showToast(
-        warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-        warningSummary ? 'info' : 'success',
-      );
+      deferOpenPublication(options, () => {
+        if (options.recordRecent !== false) {
+          rememberRecentFile(file.name, 'project');
+          captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
+        }
+        showToast(
+          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
+          warningSummary ? 'info' : 'success',
+        );
+      });
     },
     [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, showToast, tabTransitionRef],
   );
@@ -1116,6 +1147,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
       preserveFailedPublication?: () => boolean;
+      afterPublished?: () => void;
     } = {},
   ): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
@@ -1254,23 +1286,28 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     };
 
+    let opened: boolean;
     if (options.executionGateAlreadyOwned) {
-      return transition();
+      opened = await transition();
+    } else {
+      const capability = automationExecutionGate.getCapability();
+      if (!capability.available && capability.reason !== 'web-locks-rejected') {
+        opened = await transition();
+      } else {
+        try {
+          opened = await automationExecutionGate.runExclusive(transition);
+        } catch (error) {
+          // A lock advertised at capability-check time but rejected at acquisition
+          // is a fail-closed condition: never retry the transition unlocked.
+          showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+          opened = false;
+        }
+      }
     }
-
-    const capability = automationExecutionGate.getCapability();
-    if (!capability.available && capability.reason !== 'web-locks-rejected') {
-      return transition();
+    if (opened) {
+      try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
-
-    try {
-      return await automationExecutionGate.runExclusive(transition);
-    } catch (error) {
-      // A lock advertised at capability-check time but rejected at acquisition
-      // is a fail-closed condition: never retry the transition unlocked.
-      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
-      return false;
-    }
+    return opened;
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
@@ -1279,34 +1316,35 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     options: OpenImageFileOptions = {},
     retainBusyOnSuccess = false,
     transitionToken?: DocumentTransitionToken,
-  ) => {
+  ): Promise<boolean> => {
     if (mode === 'place' && useEditorStore.getState().document) {
       const placeImage = async () => {
         if (!useEditorStore.getState().document) {
           throw new Error('Open or create a document before placing an image.');
         }
+        const before = useEditorStore.getState().document;
         await openImage(file, 'place', options);
+        const after = useEditorStore.getState().document;
+        return Boolean(after && before && after !== before && after.id === before.id && after.revision > before.revision);
       };
       if (options.executionGateAlreadyOwned) {
-        await placeImage();
-        return;
+        return placeImage();
       }
       const capability = automationExecutionGate.getCapability();
       if (!capability.available && capability.reason !== 'web-locks-rejected') {
-        await placeImage();
-        return;
+        return placeImage();
       }
-      await automationExecutionGate.runExclusive(placeImage);
-      return;
+      return automationExecutionGate.runExclusive(placeImage);
     }
 
-    await runAsNewDocumentTab(
+    const publicationEffects: OpenPublicationEffect[] = [];
+    const opened = await runAsNewDocumentTab(
       file.name.replace(/\.[^.]+$/, '') || 'Image',
       async (transitionToken) => {
         await openImage(
           file,
           'open',
-          { ...options, confirmDiscard: false },
+          { ...options, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
       },
@@ -1314,8 +1352,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         retainBusyOnSuccess,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
         transitionToken,
+        afterPublished: () => flushOpenPublicationEffects(publicationEffects),
       },
     );
+    return opened;
 
   }, [openImage, runAsNewDocumentTab]);
 
@@ -1649,11 +1689,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     file: File,
     options: OpenImageFileOptions = {},
     writableHandle?: FileSystemFileHandle,
-  ) => {
+  ): Promise<boolean> => {
+    const publicationEffects: OpenPublicationEffect[] = [];
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
-      await openProject(file, { ...options, transitionToken });
-    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
-    if (!opened || !writableHandle) return;
+      await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
+    }, {
+      executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+    });
+    if (!opened) return false;
 
     // Bind the exact capability only after this successful transition has
     // published the new tab/session. Never infer it from a name or from an
@@ -1661,21 +1704,34 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const tabId = activeDocumentTabIdRef.current;
     const liveDocument = useEditorStore.getState().document;
     const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
-    if (!liveDocument || tab?.session?.document !== liveDocument) return;
-    documentFileHandlesRef.current.set(tabId, writableHandle);
-    documentFileHandleDocumentsRef.current.set(tabId, liveDocument);
+    if (writableHandle && liveDocument && tab?.session?.document === liveDocument) {
+      documentFileHandlesRef.current.set(tabId, writableHandle);
+      documentFileHandleDocumentsRef.current.set(tabId, liveDocument);
+    }
+    flushOpenPublicationEffects(publicationEffects);
+    return true;
   }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
 
-  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
-    await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
-      await openOpenRaster(file, options, transitionToken);
-    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
+  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+    const publicationEffects: OpenPublicationEffect[] = [];
+    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
+      await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+    }, {
+      executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+      afterPublished: () => flushOpenPublicationEffects(publicationEffects),
+    });
+    return opened;
   }, [openOpenRaster, runAsNewDocumentTab]);
 
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
-    await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
-      await openPhotoshop(file, options, transitionToken);
-    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+    const publicationEffects: OpenPublicationEffect[] = [];
+    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
+      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+    }, {
+      executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+      afterPublished: () => flushOpenPublicationEffects(publicationEffects),
+    });
+    return opened;
   }, [openPhotoshop, runAsNewDocumentTab]);
 
   const createNewDocumentInTab = useCallback(async (request: NewDocumentRequest) => {
@@ -2538,9 +2594,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           // Only the exact picker/drop/recent capability passed with this file
           // may become its writable backing file. Filename lookup is unsafe:
           // two folders can both contain `poster.gimpshop`.
-          const before = useEditorStore.getState().document;
-          await openProjectInDocumentTab(file, { ...options, recentCaptureToken }, handle);
-          return createOpenFileResult(useEditorStore.getState().document !== before);
+          const opened = await openProjectInDocumentTab(file, { ...options, recentCaptureToken }, handle);
+          return createOpenFileResult(opened === true);
         }
 
         if (isOpenRasterFile(file)) {
@@ -2549,9 +2604,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             return createOpenFileResult(false);
           }
 
-          const before = useEditorStore.getState().document;
-          await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
-          return createOpenFileResult(useEditorStore.getState().document !== before);
+          const opened = await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
+          return createOpenFileResult(opened === true);
         }
 
         if (isPhotoshopFileCandidate(file)) {
@@ -2560,15 +2614,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             return createOpenFileResult(false);
           }
 
-          const before = useEditorStore.getState().document;
-          await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });
-          return createOpenFileResult(useEditorStore.getState().document !== before);
+          const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });
+          return createOpenFileResult(opened === true);
         }
 
         if (isSupportedImageFile(file)) {
-          const before = useEditorStore.getState().document;
-          await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
-          return createOpenFileResult(mode === 'place' && before !== null || useEditorStore.getState().document !== before);
+          const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
+          return createOpenFileResult(opened === true);
         }
         showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
         return createOpenFileResult(false);
@@ -2595,7 +2647,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           }
         }
       }
-    },
+  },
     [activeRecentCaptureTokensRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
   );
 
@@ -2617,6 +2669,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let skipped = 0;
 
     for (const { file, handle } of openable) {
+      if (isProjectArchiveFileCandidate(file)) {
+        await openFileByMode(file, 'open', options, handle ?? undefined);
+        continue;
+      }
       const tabs = documentTabsRef.current;
       const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
       const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
@@ -2632,7 +2688,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (skipped > 0) {
       showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
     }
-  }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, openFileByMode, showToast]);
+  }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
 
   // Import every supported image in a chosen folder. Uses the File System Access
   // directory picker where available; otherwise falls back to the multi-file
@@ -3185,8 +3241,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [compositorRef, isPhotoshopFileCandidate, showToast]);
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
-    const [first, ...rest] = files.filter(isOpenableFile);
+    const openable = files.filter(isOpenableFile);
+    const [first, ...rest] = openable;
     if (!first) return;
+
+    const unsupported = files.length - openable.length;
+    if (unsupported > 0) showToast(unsupportedDropMessage(unsupported), 'info');
 
     if (mode === 'replace-contents') {
       // Replace Contents targets one layer, so extra files are ignored rather than opened as tabs.
@@ -3196,7 +3256,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     await openFileByMode(first, mode);
     if (rest.length > 0) await openFileList(rest);
-  }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents]);
+  }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
 
   return {
     captureLibrarySnapshot,
