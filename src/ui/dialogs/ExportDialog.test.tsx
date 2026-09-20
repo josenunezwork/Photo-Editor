@@ -319,6 +319,17 @@ describe('ExportDialog', () => {
     expect(screen.getByTestId('export-preview-source').textContent).toBe('Source preview — encoded preview is unavailable at this size');
   });
 
+  it.each(['jpeg', 'webp'] as const)('labels an eligible %s encoder rejection as an encoding fallback', async (format) => {
+    encodeMocks.encodePixelsToBlob.mockRejectedValueOnce(new Error('Encoder rejected this preview.'));
+
+    renderExportDialog({ initialFormat: format });
+
+    await screen.findByRole('img', { name: 'Campaign source preview — encoded preview could not be prepared' });
+    expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('error');
+    expect(screen.getByTestId('export-preview-source').textContent).toBe('Source preview — encoded preview could not be prepared');
+    expect(screen.getByText('Preview ready, but encoded size could not be measured: Encoder rejected this preview.')).toBeTruthy();
+  });
+
   it('rebuilds the encoded preview with the latest quality setting', async () => {
     const user = userEvent.setup();
     renderExportDialog({ initialFormat: 'jpeg' });
@@ -758,6 +769,42 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
     expect((onSubmit.mock.calls[1]?.[0] as ExportDownloadTargetList)).toHaveLength(5);
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('closes after Stop arrives while the final queued file settles', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    let releaseFinalFile: (() => void) | undefined;
+    const finalFileSettled = new Promise<void>((resolve) => {
+      releaseFinalFile = resolve;
+    });
+    const onSubmit = vi.fn(async (
+      targets: ExportDownloadTargetList,
+      _scope: unknown,
+      _metadata: unknown,
+      _bitDepth: unknown,
+      controls: ExportBatchControls,
+    ) => {
+      controls.onProgress(0, targets.length);
+      controls.onProgress(1, targets.length);
+      await finalFileSettled;
+      controls.onProgress(2, targets.length);
+    });
+
+    renderExportDialog({ onOpenChange, onSubmit });
+    await fillExportQueue(user, 2);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 2 files' }));
+    await screen.findByRole('button', { name: exportBatchEncodingLabel(1, 2) });
+
+    await user.click(screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
+    await act(async () => {
+      releaseFinalFile?.();
+      await finalFileSettled;
+    });
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(screen.queryByRole('button', { name: 'Export Remaining' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart All' })).toBeNull();
   });
 
   it('leads a part-way failed queue with the count it actually wrote', async () => {

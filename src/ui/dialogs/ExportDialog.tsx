@@ -151,6 +151,8 @@ interface ExportPreviewState {
   byteSize: number | null;
   dataUrl: string | null;
   error: string | null;
+  /** Why source pixels are shown when the requested encoded asset is absent. */
+  fallbackReason: 'too-large' | 'unsupported' | 'error' | null;
   height: number | null;
   measurementNote: string;
   scope: ExportScope | null;
@@ -180,6 +182,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   byteSize: null,
   dataUrl: null,
   error: null,
+  fallbackReason: null,
   height: null,
   measurementNote: 'Waiting for the compositor preview.',
   scope: null,
@@ -343,9 +346,11 @@ export function ExportDialog({
         : 'Live export preview is idle.';
   const previewAssetLabel = preview.source === 'encoded'
     ? 'Encoded export preview'
-    : isBrowserDisplayableExportFormat(exportFormat)
+    : preview.fallbackReason === 'too-large'
       ? 'Source preview — encoded preview is unavailable at this size'
-      : 'Source preview — this format cannot be displayed by the browser';
+      : preview.fallbackReason === 'unsupported'
+        ? 'Source preview — this format cannot be displayed by the browser'
+        : 'Source preview — encoded preview could not be prepared';
   const exportConfigurationFingerprint = JSON.stringify({
     background: backgroundForFormat,
     bitDepth: deepColor ? 16 : 8,
@@ -458,6 +463,7 @@ export function ExportDialog({
       byteSize: null,
       dataUrl: null,
       error: null,
+      fallbackReason: null,
       measurementNote: deepMeasurementNote ?? estimateEligibility.reason,
       scope: exportScope,
       status: 'loading',
@@ -540,10 +546,18 @@ export function ExportDialog({
             const encodedPreview = encodedPreviewBlob !== null
               && isBrowserDisplayableExportFormat(exportFormat)
               && typeof URL.createObjectURL === 'function';
+            const fallbackReason = encodedPreview
+              ? null
+              : !estimateEligibility.eligible || deepMeasurementNote !== null
+                ? 'too-large'
+                : !isBrowserDisplayableExportFormat(exportFormat)
+                  ? 'unsupported'
+                  : 'error';
             setPreview({
               byteSize,
               dataUrl: encodedPreview ? replacePreviewObjectUrl(encodedPreviewBlob) : snapshot.dataUrl,
               error: null,
+              fallbackReason,
               height: snapshot.height,
               measurementNote,
               scope: exportScope,
@@ -756,9 +770,9 @@ export function ExportDialog({
         signal: controller.signal,
       });
 
-      // A stopped batch has already written files; it must report how many and
-      // leave the queue on screen rather than vanishing with a half-done job.
-      if (controller.signal.aborted) {
+      // Stop takes effect at a file boundary. If it arrives as the final file
+      // settles, there is no remaining checkpoint to present.
+      if (controller.signal.aborted && exportCompletedRef.current < total) {
         setExportError(exportBatchOutcomeMessage(exportCompletedRef.current, total));
         setPartialBatch({
           completed: exportCompletedRef.current,
@@ -780,7 +794,7 @@ export function ExportDialog({
       setExportError(total > 1 && exportCompletedRef.current > 0
         ? exportBatchOutcomeMessage(exportCompletedRef.current, total, reason)
         : reason);
-      if (total > 1 && exportCompletedRef.current > 0) {
+      if (total > 1 && exportCompletedRef.current > 0 && exportCompletedRef.current < total) {
         setPartialBatch({
           completed: exportCompletedRef.current,
           fingerprint,
@@ -957,7 +971,7 @@ export function ExportDialog({
                 </div>
 
                 <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
-                  <div className="text-[10px] text-secondary" data-export-preview-source={preview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  <div className="text-[10px] text-secondary" data-export-preview-fallback={preview.fallbackReason ?? undefined} data-export-preview-source={preview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
                     <ToggleGroup
