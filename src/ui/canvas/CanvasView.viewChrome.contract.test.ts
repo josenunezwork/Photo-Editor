@@ -147,7 +147,7 @@ describe('canvas bottom-right view bar', () => {
 function cropActionStrip(): string {
   const start = CANVAS_VIEW.indexOf('{cropPreview && cropActionPosition ? (');
   expect(start).toBeGreaterThan(-1);
-  const end = CANVAS_VIEW.indexOf('accept=".gimpshoproj', start);
+  const end = CANVAS_VIEW.indexOf('\n      ) : null}', start);
   expect(end).toBeGreaterThan(start);
 
   return CANVAS_VIEW.slice(start, end);

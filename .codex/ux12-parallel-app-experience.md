@@ -179,4 +179,12 @@ fail, including the refused promise resolving with the old document's status.
 Final IO integration `verify:quick` passes on Node 24 (6 changed files, 79 tests),
 including all eight mounted consumer cases; the lifecycle suite passes 40 tests.
 
-The frozen combined full gate remains pending.
+The first combined Node 24 gate on `b78642f9` stops at the unit stage:
+static/build checks pass in 58 seconds; 1,526 unit files and 19,240 tests pass,
+32 tests skip, and two crop contract cases fail before their assertions. Their
+source-slice end locator used the adjacent file input's removed literal accept
+string. The correction ends the slice at the crop conditional itself and keeps
+all target-size, density and scroll assertions intact. No product edit is needed.
+The receipt is `/private/tmp/ux12-gate.log` (4 minutes 23 seconds); browser,
+census and bundle steps do not run after that failure. A fresh full gate follows
+on the corrected frozen source.
