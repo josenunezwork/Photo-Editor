@@ -25,6 +25,14 @@ export const toolOptionsBarCopy = {
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
   healSourceArmTooltip: 'Set the healing source with the next canvas press',
 
+  quadRotationUnavailableLabel: (layerName: string) => `Rotation angle unavailable for ${layerName} while perspective is active`,
+  quadRotationUnavailableTooltip: (layerName: string) => `Clear the perspective transform for ${layerName} before editing rotation angle.`,
+
+  gradientStopColor: (ordinal: number) => `Gradient stop ${ordinal} color`,
+  gradientStopPosition: (ordinal: number) => `Gradient stop ${ordinal} position`,
+  gradientStopOpacity: (ordinal: number) => `Gradient stop ${ordinal} opacity`,
+  deleteGradientStop: (ordinal: number) => `Delete gradient stop ${ordinal}`,
+
   /** Why a Clone drag painted nothing: no source point is set yet. */
   cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
   /** Above the automatic diameter, healing needs a source the user checked. */

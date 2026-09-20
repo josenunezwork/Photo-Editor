@@ -162,7 +162,12 @@ export function ToolOptionsBar() {
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const positionXMeta = geometryControlMeta('x', activeLayer);
   const positionYMeta = geometryControlMeta('y', activeLayer);
-  const rotationMeta = geometryControlMeta('angle', activeLayer);
+  const rotationMeta = activeLayer?.quad
+    ? {
+        ariaLabel: toolOptionsBarCopy.quadRotationUnavailableLabel(activeLayer.name),
+        tooltip: toolOptionsBarCopy.quadRotationUnavailableTooltip(activeLayer.name),
+      }
+    : geometryControlMeta('angle', activeLayer);
   const paintGuideText = paintToolGuideText(activeTool, options);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const selectionGuideText = selectionToolGuideText(activeTool, options);
@@ -614,6 +619,13 @@ export function ToolOptionsBar() {
 
       {isPaintTool ? (
         <>
+          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
+            <CloneSourceArmToggle
+              armed={options.cloneSourceArmed}
+              onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
+              tool={activeTool}
+            />
+          ) : null}
           {activeTool === 'clone' && !quickMaskPausesTool ? (
             <ToggleGroup
               items={cloneAlignmentToggleItems()}
@@ -797,13 +809,6 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           /> : null}
-          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
-            <CloneSourceArmToggle
-              armed={options.cloneSourceArmed}
-              onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
-              tool={activeTool}
-            />
-          ) : null}
           {activeTool === 'clone' && !quickMaskPausesTool ? (
             <ToolGuidePill
               content={toolOptionsBarCopy.cloneRecipeTooltip}
@@ -1013,7 +1018,7 @@ export function ToolOptionsBar() {
 
       {activeTool === 'transform' ? (
         <LayerRotationControl
-          disabled={!canPositionLayer}
+          disabled={!canPositionLayer || Boolean(activeLayer?.quad)}
           meta={rotationMeta}
           onChange={updateActiveLayerRotation}
           rotation={activeLayer?.rotation ?? 0}
@@ -1243,6 +1248,17 @@ function GradientRampEditor({
   stops: readonly GradientStop[];
 }) {
   const normalized = normalizeGradientStops(stops);
+  const stopButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const [focusStopId, setFocusStopId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusStopId) {
+      return;
+    }
+
+    stopButtonRefs.current.get(focusStopId)?.focus();
+    setFocusStopId(null);
+  }, [focusStopId, normalized]);
   const cssGradient = normalized
     .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${Math.round(stop.offset * 100).toString()}%`)
     .join(', ');
@@ -1322,18 +1338,18 @@ function GradientRampEditor({
             ))}
           </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-            {normalized.map((stop) => (
+            {normalized.map((stop, index) => (
               <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-1.5" key={stop.id}>
                 <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
                 <input
-                  aria-label="Gradient stop color"
+                  aria-label={toolOptionsBarCopy.gradientStopColor(index + 1)}
                   className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
                   onChange={(event) => updateStop(stop.id, { color: event.currentTarget.value })}
                   type="color"
                   value={stop.color}
                 />
                 <input
-                  aria-label="Gradient stop position"
+                  aria-label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
                   className="accent-accent"
                   max={100}
                   min={0}
@@ -1342,7 +1358,7 @@ function GradientRampEditor({
                   value={Math.round(stop.offset * 100)}
                 />
                 <input
-                  aria-label="Gradient stop opacity"
+                  aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
                   className="focus-ring numeric h-6 rounded border border-border bg-input px-1 text-right text-[10px] text-primary"
                   max={100}
                   min={0}
@@ -1351,10 +1367,21 @@ function GradientRampEditor({
                   value={Math.round(stop.opacity * 100)}
                 />
                 <button
-                  aria-label="Delete gradient stop"
+                  aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
                   className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-danger disabled:cursor-not-allowed disabled:opacity-30"
                   disabled={normalized.length <= 2}
-                  onClick={() => onChange(normalized.filter((candidate) => candidate.id !== stop.id))}
+                  onClick={() => {
+                    const nextStop = normalized[index + 1] ?? normalized[index - 1];
+                    setFocusStopId(nextStop?.id ?? null);
+                    onChange(normalized.filter((candidate) => candidate.id !== stop.id));
+                  }}
+                  ref={(node) => {
+                    if (node) {
+                      stopButtonRefs.current.set(stop.id, node);
+                    } else {
+                      stopButtonRefs.current.delete(stop.id);
+                    }
+                  }}
                   type="button"
                 >
                   <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />

@@ -1070,12 +1070,18 @@ describe('preset and specialist controls', () => {
     const trigger = screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' });
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     await user.click(trigger);
-    expect(screen.getAllByRole('button', { name: 'Delete gradient stop' })).toHaveLength(3);
+    expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(1))).not.toBeNull();
+    expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopPosition(2))).not.toBeNull();
+    expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(3))).not.toBeNull();
+    expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(3);
 
     await clickEnabled(user, 'Add stop');
     expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(4);
     expect(useEditorStore.getState().toolOptions.gradientStops.map((stop) => stop.offset)).toEqual([0, 0.26, 0.52, 1]);
-    expect(screen.getAllByRole('button', { name: 'Delete gradient stop' })).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(4);
+
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(2) }));
+    expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(2) }));
 
     await clickEnabled(user, 'Reset custom gradient');
     expect(useEditorStore.getState().toolOptions.gradientStops).toEqual(baselineToolOptions.gradientStops);
@@ -1108,6 +1114,41 @@ describe('preset and specialist controls', () => {
     expect(disabledX.getAttribute('aria-disabled')).toBe('true');
     expect(disabledX.getAttribute('tabindex')).toBe('0');
     expect(screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit rotation angle`) }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keeps the Angle control focusable and inert while perspective supersedes affine rotation', () => {
+    renderReadyBar('transform');
+    const layer = activeLayerOf(useEditorStore.getState().document);
+    if (!layer) throw new Error('Expected a raster layer fixture.');
+
+    act(() => useEditorStore.setState((state) => ({
+      document: state.document && {
+        ...state.document,
+        layers: state.document.layers.map((candidate) => candidate.id === layer.id ? {
+          ...candidate,
+          quad: { corners: [{ x: 0, y: 0 }, { x: 128, y: 0 }, { x: 128, y: 96 }, { x: 0, y: 96 }] },
+        } : candidate),
+      },
+    })));
+
+    const angle = screen.getByRole('spinbutton', { name: new RegExp(toolOptionsBarCopy.quadRotationUnavailableLabel(layer.name)) });
+    expect(angle.getAttribute('aria-disabled')).toBe('true');
+    expect(angle.getAttribute('tabindex')).toBe('0');
+    angle.focus();
+    expect(angle.querySelector('input')).toBeNull();
+    expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBe(layer.rotation);
+  });
+
+  it('puts Clone and Heal source setup before every adjustable paint option', () => {
+    renderReadyBar('clone');
+    const cloneSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    const cloneAlignment = screen.getByLabelText('Clone source alignment');
+    expect(cloneSource.compareDocumentPosition(cloneAlignment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    setTool('heal');
+    const healSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    const healSampleSource = screen.getByLabelText('Heal sample source');
+    expect(healSource.compareDocumentPosition(healSampleSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('round-trips text content, styling, alignment, and fractional numeric limits', async () => {
