@@ -1,12 +1,27 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { BlendIfWidget } from './BlendIfWidget';
+
+class PointerEventPolyfill extends MouseEvent {
+  readonly isPrimary: boolean;
+  readonly pointerId: number;
+  readonly pointerType: string;
+
+  constructor(type: string, init: MouseEventInit & { isPrimary?: boolean; pointerId?: number; pointerType?: string } = {}) {
+    super(type, init);
+    this.isPrimary = init.isPrimary ?? true;
+    this.pointerId = init.pointerId ?? 1;
+    this.pointerType = init.pointerType ?? 'mouse';
+  }
+}
+
+vi.stubGlobal('PointerEvent', PointerEventPolyfill);
 
 function ActiveLayerBlendIf(): JSX.Element | null {
   const layer = useEditorStore((state) => state.document?.layers.find(
@@ -72,8 +87,8 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
       const classes = (stop as HTMLElement).classList;
       expect(classes.contains('h-4')).toBe(true);
       expect(classes.contains('w-2')).toBe(true);
-      expect(classes.contains('[@media(pointer:coarse)]:before:h-10')).toBe(true);
-      expect(classes.contains('[@media(pointer:coarse)]:before:w-2')).toBe(true);
+      expect(classes.contains('[@media(pointer:coarse)]:before:h-11')).toBe(true);
+      expect(classes.contains('[@media(pointer:coarse)]:before:w-11')).toBe(true);
     }
 
     expect((stops[0] as HTMLElement).classList.contains('[@media(pointer:coarse)]:before:bottom-1/2')).toBe(true);
@@ -104,5 +119,35 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
 
     fireEvent.keyDown(screen.getByRole('slider', { name: 'This Layer black end' }), { key: 'End' });
     expect(activeBlendStops()).toEqual([10, 200, 200, 240]);
+  });
+
+  it('anchors coarse drags at the pressed value and maps a ten-pixel delta exactly', () => {
+    renderWidget();
+
+    const track = globalThis.document.querySelector('[data-blend-if-track="thisLayer"]') as HTMLDivElement;
+    Object.defineProperties(track, {
+      getBoundingClientRect: {
+        configurable: true,
+        value: () => ({ width: 255 }),
+      },
+      hasPointerCapture: { configurable: true, value: () => true },
+      releasePointerCapture: { configurable: true, value: () => {} },
+      setPointerCapture: { configurable: true, value: () => {} },
+    });
+
+    const blackStart = globalThis.document.querySelector('[data-blend-if-stop="0"]') as HTMLElement;
+    Object.defineProperties(blackStart, {
+      hasPointerCapture: { configurable: true, value: () => true },
+      releasePointerCapture: { configurable: true, value: () => {} },
+      setPointerCapture: { configurable: true, value: () => {} },
+    });
+    fireEvent.pointerDown(blackStart, { button: 0, clientX: 20, isPrimary: true, pointerId: 7, pointerType: 'touch' });
+    fireEvent.pointerMove(track, { clientX: 20, isPrimary: true, pointerId: 7, pointerType: 'touch' });
+    expect(activeBlendStops()).toEqual([10, 20, 200, 240]);
+
+    fireEvent.pointerMove(track, { clientX: 30, isPrimary: true, pointerId: 7, pointerType: 'touch' });
+    fireEvent.pointerUp(track, { clientX: 30, isPrimary: true, pointerId: 7, pointerType: 'touch' });
+
+    expect(activeBlendStops()).toEqual([20, 20, 200, 240]);
   });
 });

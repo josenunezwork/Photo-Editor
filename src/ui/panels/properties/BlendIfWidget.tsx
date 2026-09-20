@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
@@ -32,6 +32,16 @@ const CHANNEL_OPTIONS = BLEND_IF_CHANNELS.map((channel) => ({
   label: BLEND_IF_CHANNEL_LABEL[channel],
 }));
 
+type BlendIfPointerGesture = {
+  readonly index: number;
+  readonly lastValue: number;
+  readonly pointerId: number;
+  readonly rootWidth: number;
+  readonly startClientX: number;
+  readonly startValue: number;
+  readonly stops: readonly number[];
+};
+
 /**
  * One four-stop band. Radix's Slider is natively multi-thumb and keeps its value array sorted, so
  * the ascending stop order the shader treats as a precondition is maintained by the control itself
@@ -57,6 +67,23 @@ function BlendIfBandTrack({
 }) {
   const range = layer.blendIf?.[band] ?? OPEN_BLEND_IF_RANGE;
   const stops = blendIfRangeToStops(range);
+  const pointerGesture = useRef<BlendIfPointerGesture | null>(null);
+
+  const endPointerGesture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = pointerGesture.current;
+
+    if (!gesture || gesture.pointerId !== event.pointerId) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    pointerGesture.current = null;
+    if (event.currentTarget.hasPointerCapture(gesture.pointerId)) {
+      event.currentTarget.releasePointerCapture(gesture.pointerId);
+    }
+    onCommit();
+  }, [onCommit]);
 
   return (
     <div className="space-y-2">
@@ -64,7 +91,8 @@ function BlendIfBandTrack({
         <span className="text-[11px] text-secondary">{BLEND_IF_BAND_LABEL[band]}</span>
       </div>
       <SliderPrimitive.Root
-        className="relative flex h-5 w-full touch-none select-none items-center [@media(pointer:coarse)]:h-10"
+        className="relative flex h-5 w-full touch-none select-none items-center [@media(pointer:coarse)]:h-[88px]"
+        data-blend-if-track={band}
         max={255}
         min={0}
         minStepsBetweenThumbs={0}
@@ -78,6 +106,34 @@ function BlendIfBandTrack({
         }}
         onValueChange={(next) => onChange(band, next)}
         onValueCommit={onCommit}
+        onLostPointerCaptureCapture={endPointerGesture}
+        onPointerCancelCapture={endPointerGesture}
+        onPointerMoveCapture={(event) => {
+          const gesture = pointerGesture.current;
+          if (!gesture || gesture.pointerId !== event.pointerId) {
+            return;
+          }
+
+          event.preventDefault();
+          event.stopPropagation();
+          const lower = gesture.index === 0 ? 0 : gesture.stops[gesture.index - 1] as number;
+          const upper = gesture.index === gesture.stops.length - 1
+            ? 255
+            : gesture.stops[gesture.index + 1] as number;
+          const candidate = Math.min(upper, Math.max(lower, Math.round(
+            gesture.startValue + ((event.clientX - gesture.startClientX) * 255) / gesture.rootWidth,
+          )));
+
+          if (candidate === gesture.lastValue) {
+            return;
+          }
+
+          pointerGesture.current = { ...gesture, lastValue: candidate };
+          const next = [...gesture.stops];
+          next[gesture.index] = candidate;
+          onChange(band, next);
+        }}
+        onPointerUpCapture={endPointerGesture}
         step={1}
         value={[...stops]}
       >
@@ -100,9 +156,7 @@ function BlendIfBandTrack({
           />
         </SliderPrimitive.Track>
         {stops.map((stop, index) => {
-          // A pseudo target widens Radix's raw pointer coordinate before its first move, which
-          // makes an endpoint jump. Pair members therefore get opposite vertical coarse halves
-          // while their hit area stays centered on the exact 8px visual x-coordinate.
+          // Pair members occupy adjacent coarse lanes while their visual marks retain one exact x.
           const hitHalf = index % 2 === 0
             ? '[@media(pointer:coarse)]:before:bottom-1/2'
             : '[@media(pointer:coarse)]:before:top-1/2';
@@ -111,9 +165,37 @@ function BlendIfBandTrack({
             <SliderPrimitive.Thumb
               aria-label={blendIfStopAriaLabel(band, index)}
               aria-valuetext={stop.toString()}
-              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-0 [@media(pointer:coarse)]:before:h-10 [@media(pointer:coarse)]:before:w-2 [@media(pointer:coarse)]:before:content-[''] ${hitHalf}`}
+              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:content-[''] ${hitHalf}`}
               data-blend-if-stop={index.toString()}
               key={`${band}-${index.toString()}`}
+              onPointerDown={(event) => {
+                const root = event.currentTarget.closest<HTMLElement>('[data-blend-if-track]');
+
+                if (!root || pointerGesture.current !== null || event.button > 0) {
+                  return;
+                }
+
+                const width = root.getBoundingClientRect().width;
+                if (width <= 0) {
+                  return;
+                }
+
+                // Radix maps the raw pointer position on every move. A widened coarse target would
+                // therefore jump from its edge; retain the press value and move by relative distance.
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.focus({ preventScroll: true });
+                root.setPointerCapture(event.pointerId);
+                pointerGesture.current = {
+                  index,
+                  lastValue: stops[index] as number,
+                  pointerId: event.pointerId,
+                  rootWidth: width,
+                  startClientX: event.clientX,
+                  startValue: stops[index] as number,
+                  stops: [...stops],
+                };
+              }}
               onKeyDown={(event) => {
                 if (event.key !== 'Home' && event.key !== 'End') {
                   return;
@@ -141,7 +223,7 @@ function BlendIfBandTrack({
         short words and the full description goes to `aria-label`.
       */}
       {([['Black', 0], ['White', 2]] as const).map(([pairLabel, first]) => (
-        <div className="grid grid-cols-[38px_1fr_1fr] items-center gap-1" key={`${band}-${pairLabel}`}>
+        <div className="grid grid-cols-[38px_1fr_1fr] items-center gap-1 [@media(pointer:coarse)]:[&_input]:h-11" key={`${band}-${pairLabel}`}>
           <span className="text-[11px] text-muted">{pairLabel}</span>
           {[first, first + 1].map((index) => (
             <NumberInput
