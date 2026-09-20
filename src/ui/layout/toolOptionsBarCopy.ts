@@ -6,6 +6,8 @@ export const toolOptionsBarCopy = {
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   next: 'Show next tool options',
   previous: 'Show previous tool options',
+  quickMaskPaintState: 'Quick Mask · Selection mask',
+  quickMaskPausedState: 'Quick Mask · Paused · Shift+Q',
 
   /**
    * The brush-tip picker's accessible name.

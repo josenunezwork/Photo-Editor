@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { collectBrowserErrors, libraryApi, openFreshEditor, settleRender } from './helpers';
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -20,7 +21,7 @@ test('Quick Mask names rerouted and paused tools before their options at a narro
   await page.keyboard.press('Shift+Q');
 
   const brushOptions = page.getByRole('region', { name: 'Brush tool options' });
-  await expect(brushOptions.getByText('Quick Mask · Selection mask', { exact: true })).toBeVisible();
+  await expect(brushOptions.getByText(toolOptionsBarCopy.quickMaskPaintState, { exact: true })).toBeVisible();
   await expect(brushOptions.getByRole('slider', { name: 'Brush size' })).toBeVisible();
   await expect(brushOptions.getByLabel('Tool blend mode')).toHaveCount(0);
 
@@ -29,7 +30,7 @@ test('Quick Mask names rerouted and paused tools before their options at a narro
     editor.useEditorStore.getState().setActiveTool('clone');
   });
   const cloneOptions = page.getByRole('region', { name: 'Clone tool options' });
-  await expect(cloneOptions.getByText('Quick Mask · Paused · Shift+Q', { exact: true })).toBeVisible();
+  await expect(cloneOptions.getByText(toolOptionsBarCopy.quickMaskPausedState, { exact: true })).toBeVisible();
   await expect(cloneOptions.getByRole('button', { name: 'Set source' })).toHaveCount(0);
   await expect(cloneOptions.getByLabel('Clone source alignment')).toHaveCount(0);
 

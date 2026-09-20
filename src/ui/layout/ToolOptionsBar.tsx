@@ -2163,7 +2163,7 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
   return (
     <ToolGuidePill
       content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
-      text={paused ? 'Quick Mask · Paused · Shift+Q' : 'Quick Mask · Selection mask'}
+      text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
     />
   );
 }

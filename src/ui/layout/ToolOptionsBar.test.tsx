@@ -625,7 +625,7 @@ describe('ToolOptionsBar Quick Mask truth', () => {
     renderReadyBar('brush');
     act(() => useEditorStore.setState({ quickMaskActive: true }));
 
-    expect(screen.getByText('Quick Mask · Selection mask')).not.toBeNull();
+    expect(screen.getByText(toolOptionsBarCopy.quickMaskPaintState)).not.toBeNull();
     expect(screen.getByRole('slider', { name: 'Brush size' })).not.toBeNull();
     expect(screen.queryByLabelText('Tool blend mode')).toBeNull();
     expect(screen.queryByLabelText('Symmetry painting mode')).toBeNull();
@@ -636,7 +636,7 @@ describe('ToolOptionsBar Quick Mask truth', () => {
     renderReadyBar('clone');
     act(() => useEditorStore.setState({ quickMaskActive: true }));
 
-    expect(screen.getByText('Quick Mask · Paused · Shift+Q')).not.toBeNull();
+    expect(screen.getByText(toolOptionsBarCopy.quickMaskPausedState)).not.toBeNull();
     expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
     expect(screen.queryByLabelText('Clone source alignment')).toBeNull();
     expect(screen.queryByLabelText('Clone sample source')).toBeNull();
@@ -644,7 +644,7 @@ describe('ToolOptionsBar Quick Mask truth', () => {
 
     for (const tool of QUICK_MASK_REFUSED_TOOL_IDS) {
       setTool(tool);
-      expect(screen.getByText('Quick Mask · Paused · Shift+Q'), tool).not.toBeNull();
+      expect(screen.getByText(toolOptionsBarCopy.quickMaskPausedState), tool).not.toBeNull();
     }
   });
 
