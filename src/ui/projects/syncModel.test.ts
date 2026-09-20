@@ -5,10 +5,38 @@ import type { LibraryDocumentRef, LibraryProject, LibraryProjectSyncMeta } from 
 import {
   handleSourceDocCount,
   isBackupEnabled,
+  retainedCloudCopyState,
   syncBadgeLabel,
   syncBadgeTitle,
   syncStateForProject,
 } from './syncModel';
+
+describe('retainedCloudCopyState', () => {
+  it('uses typed state before legacy deletion failure text', () => {
+    const project = makeProject({
+      sync: makeSync({
+        enabled: false,
+        remoteCopyState: 'absent',
+        lastError: 'Cloud copy deletion failed: offline',
+      }),
+    });
+
+    expect(retainedCloudCopyState(project, true)).toBe('absent');
+  });
+
+  it('recognises legacy deletion failure only for exact current-account disabled authority', () => {
+    const legacy = makeProject({
+      sync: makeSync({ enabled: false, lastError: 'Cloud copy deletion failed: offline' }),
+    });
+    const nearMatch = makeProject({
+      sync: makeSync({ enabled: false, lastError: 'Cloud deletion failed: offline' }),
+    });
+
+    expect(retainedCloudCopyState(legacy, true)).toBe('delete-pending');
+    expect(retainedCloudCopyState(legacy, false)).toBeUndefined();
+    expect(retainedCloudCopyState(nearMatch, true)).toBeUndefined();
+  });
+});
 
 function makeSync(overrides: Partial<LibraryProjectSyncMeta> = {}): LibraryProjectSyncMeta {
   return {

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSyncBackend } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -43,10 +44,12 @@ import {
   CLOUD_BACKUP_CHECK_RETRY,
   CLOUD_COPY_RETAINED,
   CLOUD_DELETE_COPY,
+  CLOUD_DELETE_PENDING,
   CLOUD_DOCUMENT_DOWNLOAD_FAILED,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECTS_REFRESH_FAILED,
+  CLOUD_RETRY_DELETE_COPY,
 } from './syncCopy';
 
 vi.stubGlobal('ResizeObserver', class {
@@ -128,6 +131,30 @@ describe('Cloud backup authority controls', () => {
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('renders the exact oversized archive cause as visible assistive status text', () => {
+    const detail = syncArchiveTooLargeErrorText(
+      'Named document.psd',
+      60 * 1024 * 1024,
+      50 * 1024 * 1024,
+    );
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: true };
+    const oversized = {
+      ...project,
+      sync: { ...project.sync!, lastError: detail },
+    };
+
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={oversized} />);
+
+    const error = screen.getByText(detail);
+    expect(error.getAttribute('role')).toBe('status');
+    expect(error.textContent).toBe(detail);
+    expect(error.className).not.toContain('sr-only');
+    expect(
+      screen.getByText('Backup error').closest('[data-sync-state="error"]')?.getAttribute('title'),
+    ).toBe(detail);
+  });
+
   it('manages a retained copy only for the exact current-account disabled authority', () => {
     controls.state.syncAuthorityReady = true;
     controls.state.syncAuthorityByProjectId = { [project.id]: false };
@@ -151,6 +178,41 @@ describe('Cloud backup authority controls', () => {
     renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={retained} />);
     expect(screen.queryByText(CLOUD_COPY_RETAINED)).toBeNull();
     expect(screen.queryByRole('button', { name: CLOUD_DELETE_COPY })).toBeNull();
+  });
+
+  it('offers retry for an account-bound legacy deletion failure and lets typed absent win', () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: false };
+    const disableBackup = vi.fn(async () => undefined);
+    controls.backend = backend({ disableBackup });
+    const legacy = {
+      ...project,
+      sync: {
+        ...project.sync!,
+        enabled: false,
+        lastError: 'Cloud copy deletion failed: offline',
+      },
+    };
+
+    const rendered = renderControls(
+      <CloudBackupSection onDialogOpenChange={() => undefined} project={legacy} />,
+    );
+
+    expect(screen.getByText(CLOUD_DELETE_PENDING)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: CLOUD_RETRY_DELETE_COPY }));
+    expect(disableBackup).toHaveBeenCalledWith(project.id, { deleteRemote: true });
+
+    rendered.unmount();
+    renderControls(
+      <CloudBackupSection
+        onDialogOpenChange={() => undefined}
+        project={{
+          ...legacy,
+          sync: { ...legacy.sync, remoteCopyState: 'absent' },
+        }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: CLOUD_RETRY_DELETE_COPY })).toBeNull();
   });
 
   it('keeps refresh and placeholder download failures visible for retry', async () => {

@@ -64,6 +64,7 @@ import {
 import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { CLOUD_BACKUP_CHECKING } from './syncCopy';
+import { retainedCloudCopyState } from './syncModel';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
@@ -496,8 +497,8 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     state.syncAuthorityReady && state.syncAuthorityAccountId === hosted.userId
     && state.syncAuthorityByProjectId[project.id] === false
   ));
-  const pendingCloudDelete = accountBoundDisabled
-    && project.sync?.lastError?.startsWith('Cloud copy deletion failed:') === true;
+  const pendingCloudDelete = retainedCloudCopyState(project, accountBoundDisabled)
+    === 'delete-pending';
   const cloudAuthorityUnknown = Boolean(
     hosted.enabled && hosted.grant && accountBoundAuthority === 'unknown',
   );

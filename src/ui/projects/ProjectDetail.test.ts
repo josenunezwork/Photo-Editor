@@ -277,4 +277,13 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(index).toBeGreaterThan(-1);
     expect(PROJECT_DETAIL_SOURCE.slice(index, index + 500)).toContain('setTitleDraft(project.name);');
   });
+
+  it('shares the typed-first account-bound cloud deletion retry projection', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'retainedCloudCopyState(project, accountBoundDisabled)',
+    );
+    expect(PROJECT_DETAIL_SOURCE).not.toContain(
+      "project.sync?.lastError?.startsWith('Cloud copy deletion failed:')",
+    );
+  });
 });

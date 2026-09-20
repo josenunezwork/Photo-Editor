@@ -9,13 +9,39 @@
  */
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
 
 /**
  * The five mutually-exclusive states a backup-enabled project's badge can show.
  * Precedence (highest first): busy → error → conflict → synced → local.
  */
 export type SyncState = 'local' | 'syncing' | 'synced' | 'error' | 'conflict';
+
+export type RetainedCloudCopyState = LibraryProjectSyncMeta['remoteCopyState'];
+
+const LEGACY_DELETE_FAILURE_PREFIX = 'Cloud copy deletion failed:';
+
+/**
+ * Projects written before `remoteCopyState` can still carry the exact deletion
+ * failure prefix. Interpret that row only after authority has joined it to the
+ * current account's disabled consent. A typed state always wins, including
+ * `absent`, so stale error text cannot revive a completed deletion.
+ */
+export function retainedCloudCopyState(
+  project: Pick<LibraryProject, 'sync'>,
+  accountBoundDisabled: boolean,
+): RetainedCloudCopyState {
+  if (!accountBoundDisabled) {
+    return undefined;
+  }
+  const typedState = project.sync?.remoteCopyState;
+  if (typedState !== undefined) {
+    return typedState;
+  }
+  return project.sync?.lastError?.startsWith(LEGACY_DELETE_FAILURE_PREFIX)
+    ? 'delete-pending'
+    : undefined;
+}
 
 /**
  * True once a project has been opted into Cloud backup (or has ever been pushed).
@@ -89,11 +115,9 @@ export function syncBadgeLabel(
 }
 
 /**
- * The badge's `title`/tooltip text. Keeps the terse visible LABEL ('Backup error')
- * but, in the `error` state, surfaces the transport's persisted `lastError`
- * VERBATIM on hover when one is recorded — so the honest failure detail is one
- * mouseover away without lengthening the badge. Any other state falls back to the
- * label itself. Pure.
+ * The badge's `title`/tooltip text. In the `error` state this mirrors the visible
+ * persisted detail rendered by `CloudBackupSection`; other states fall back to
+ * the label itself. Pure.
  */
 export function syncBadgeTitle(
   state: SyncState,

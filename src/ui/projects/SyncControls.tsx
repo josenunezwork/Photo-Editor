@@ -25,6 +25,7 @@ import { Dialog, Tooltip } from '@/ui/primitives';
 import {
   handleSourceDocCount,
   isBackupEnabled,
+  retainedCloudCopyState,
   syncBadgeLabel,
   syncBadgeTitle,
   syncStateForProject,
@@ -445,9 +446,10 @@ export function CloudBackupSection({
   const controlsDisabledReason = authorityUnknown
     ? authorityError ? CLOUD_BACKUP_CHECK_FAILED : CLOUD_BACKUP_CHECKING
     : busy ? busyLabel ?? 'Cloud backup is in progress…' : CLOUD_BACKUP_UNAVAILABLE;
-  const retainedCopyState = accountBoundDisabled ? project.sync?.remoteCopyState : undefined;
+  const retainedCopyState = retainedCloudCopyState(project, accountBoundDisabled);
   const deleteNeedsRetry = retainedCopyState === 'delete-pending';
   const hasRetainedCopy = retainedCopyState === 'retained' || deleteNeedsRetry;
+  const visibleSyncError = state === 'error' ? project.sync?.lastError : null;
 
   const setDialog = (open: boolean) => {
     setDisableOpen(open);
@@ -565,9 +567,10 @@ export function CloudBackupSection({
         ) : (
           <p className="mt-2 text-[11px] leading-4 text-secondary">{CLOUD_BACKUP_CHECKING}</p>
         ) : enabled ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
-            <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
-            {writeControlsDisabled ? (
+          <div className="mt-3" data-cloud-backup-status="true">
+            <div className="flex flex-wrap items-center gap-2">
+              <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
+              {writeControlsDisabled ? (
               <Tooltip content={controlsDisabledReason}>
                 <DisabledCloudAction
                   ariaLabel={state === 'error' ? 'Retry cloud backup' : 'Back up now'}
@@ -578,7 +581,7 @@ export function CloudBackupSection({
                   {state === 'error' ? 'Retry' : 'Back up now'}
                 </DisabledCloudAction>
               </Tooltip>
-            ) : <button
+              ) : <button
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               data-cloud-backup-now="true"
               onClick={backupNow}
@@ -586,8 +589,8 @@ export function CloudBackupSection({
             >
               <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
               {state === 'error' ? 'Retry' : 'Back up now'}
-            </button>}
-            {state === 'conflict' ? (
+              </button>}
+              {state === 'conflict' ? (
               <button
                 className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 data-cloud-conflict-dismiss="true"
@@ -596,7 +599,17 @@ export function CloudBackupSection({
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
                 Dismiss
-              </button>
+                </button>
+              ) : null}
+            </div>
+            {visibleSyncError ? (
+              <p
+                className="mt-2 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary"
+                data-cloud-backup-error="true"
+                role="status"
+              >
+                {visibleSyncError}
+              </p>
             ) : null}
           </div>
         ) : (
