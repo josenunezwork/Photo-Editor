@@ -392,20 +392,30 @@ describe('LayersPanel document and row presentation', () => {
     expect(announced()).toBe('3 selected layers hidden.');
   });
 
-  it('says nothing for an Option-click solo, which changes rows the user never pressed', () => {
+  it('announces one named result for Solo and Show All', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    await openContextMenu('Background Plate');
+    await user.click(screen.getByRole('menuitem', { name: 'Show only this layer' }));
+    expect(announced()).toBe('Background Plate shown alone.');
+    expect(useEditorStore.getState().document?.layers.filter((layer) => layer.visible)).toHaveLength(1);
+
+    await openContextMenu('Background Plate');
+    await user.click(screen.getByRole('menuitem', { name: 'Show all layers' }));
+    expect(announced()).toBe('All layers shown.');
+    expect(useEditorStore.getState().document?.layers.every((layer) => layer.visible)).toBe(true);
+  });
+
+  it('announces one named result for an Option-click solo', () => {
     installStandardDocument();
     renderPanel();
 
-    // Solo flips every other layer in the stack. The announcement is set from
-    // the press, so this one deliberately says nothing; an effect over each
-    // row's `visible` would instead announce once per row the solo changed,
-    // and claim the user hid layers they never touched. This case is what
-    // separates the two implementations — the batch sentence above does not,
-    // because every row in a selection computes the same string.
     fireEvent.click(within(row('Background Plate')).getByRole('button', { name: /^Hide layer Background Plate/ }), { altKey: true });
 
     expect(useEditorStore.getState().document?.layers.filter((layer) => layer.visible)).toHaveLength(1);
-    expect(announced()).toBe('');
+    expect(announced()).toBe('Background Plate shown alone.');
   });
 
   it('re-announces two presses that produce the same sentence', async () => {
@@ -811,6 +821,40 @@ describe('LayersPanel selection and direct row actions', () => {
 });
 
 describe('LayersPanel groups, filters, and rename', () => {
+  it('makes a filtered-out active target clear and recoverable without disabling its safe controls', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
+
+    const status = screen.getByRole('status', { name: 'Hidden by filters: Hero Glow' });
+    expect(status.textContent).toContain('Hidden by filters: Hero Glow');
+    expect(screen.getByRole('button', { name: 'Reveal Active Layer' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-disabled')).not.toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Reveal Active Layer' }));
+    expect(screen.queryByRole('status', { name: 'Hidden by filters: Hero Glow' })).toBeNull();
+    expect(row('Hero Glow')).toBeTruthy();
+  });
+
+  it('treats an empty group as a tree leaf with no collapse control or history action', () => {
+    const empty = createGroupLayer({ collapsed: false, id: 'empty-group', name: 'Empty Group', width: 100, height: 80 });
+    const base = createRasterLayer({ id: 'empty-base', name: 'Base', width: 100, height: 80 });
+    installDocument(createDocument({ activeLayerId: empty.id, id: 'empty-group-document', layers: [base, empty], name: 'Empty group', width: 100, height: 80 }));
+    renderPanel();
+
+    const emptyRow = row('Empty Group');
+    expect(emptyRow.getAttribute('aria-expanded')).toBeNull();
+    expect(within(emptyRow).queryByRole('button', { name: /group$/ })).toBeNull();
+
+    emptyRow.focus();
+    fireEvent.keyDown(emptyRow, { key: 'ArrowLeft' });
+    fireEvent.keyDown(emptyRow, { key: 'ArrowRight' });
+    expect(layerById(empty.id).collapsed).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
   it('collapses and expands a group while preserving its descendant in the document', async () => {
     const { child, group } = installStandardDocument();
     const user = userEvent.setup();

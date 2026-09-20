@@ -25,13 +25,15 @@ describe('groupCollapseActionMeta', () => {
   it('disables commands that would not change any group', () => {
     const collapsed = makeGroupLayer({ collapsed: true, id: 'collapsed', name: 'Collapsed' });
     const expanded = makeGroupLayer({ collapsed: false, id: 'expanded', name: 'Expanded' });
+    const collapsedChild = makeRasterLayer({ id: 'collapsed-child', name: 'Collapsed child', parentId: collapsed.id });
+    const expandedChild = makeRasterLayer({ id: 'expanded-child', name: 'Expanded child', parentId: expanded.id });
 
-    expect(groupCollapseActionMeta(createDocument({ name: 'Collapsed', width: 10, height: 10, layers: [collapsed] }), 'collapse')).toEqual({
+    expect(groupCollapseActionMeta(createDocument({ name: 'Collapsed', width: 10, height: 10, layers: [collapsed, collapsedChild] }), 'collapse')).toEqual({
       disabled: true,
       disabledReason: 'All groups are already collapsed',
       label: 'Collapse All Groups',
     });
-    expect(groupCollapseActionMeta(createDocument({ name: 'Expanded', width: 10, height: 10, layers: [expanded] }), 'expand')).toEqual({
+    expect(groupCollapseActionMeta(createDocument({ name: 'Expanded', width: 10, height: 10, layers: [expanded, expandedChild] }), 'expand')).toEqual({
       disabled: true,
       disabledReason: 'All groups are already expanded',
       label: 'Expand All Groups',
@@ -41,7 +43,9 @@ describe('groupCollapseActionMeta', () => {
   it('enables commands when at least one group changes', () => {
     const collapsed = makeGroupLayer({ collapsed: true, id: 'collapsed', name: 'Collapsed' });
     const expanded = makeGroupLayer({ collapsed: false, id: 'expanded', name: 'Expanded' });
-    const doc = createDocument({ name: 'Mixed', width: 10, height: 10, layers: [collapsed, expanded] });
+    const child = makeRasterLayer({ id: 'child', name: 'Child', parentId: collapsed.id });
+    const expandedChild = makeRasterLayer({ id: 'expanded-child', name: 'Expanded child', parentId: expanded.id });
+    const doc = createDocument({ name: 'Mixed', width: 10, height: 10, layers: [collapsed, child, expanded, expandedChild] });
 
     expect(groupCollapseActionMeta(doc, 'collapse')).toEqual({
       disabled: false,
@@ -50,6 +54,17 @@ describe('groupCollapseActionMeta', () => {
     expect(groupCollapseActionMeta(doc, 'expand')).toEqual({
       disabled: false,
       label: 'Expand All Groups',
+    });
+  });
+
+  it('treats empty groups as leaves', () => {
+    const empty = makeGroupLayer({ collapsed: false, id: 'empty', name: 'Empty' });
+    const doc = createDocument({ name: 'Empty', width: 10, height: 10, layers: [empty] });
+
+    expect(groupCollapseActionMeta(doc, 'collapse')).toEqual({
+      disabled: true,
+      disabledReason: 'Add a group first',
+      label: 'Collapse All Groups',
     });
   });
 });

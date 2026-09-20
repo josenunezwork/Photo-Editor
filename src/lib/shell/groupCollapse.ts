@@ -8,8 +8,10 @@ export interface GroupCollapseActionMeta {
   label: string;
 }
 
-function groupLayers(document: Document) {
-  return document.layers.filter((layer) => layer.type === 'group');
+function collapsibleGroupLayers(document: Document) {
+  const parentIds = new Set(document.layers.map((layer) => layer.parentId).filter((parentId): parentId is string => parentId !== null));
+
+  return document.layers.filter((layer) => layer.type === 'group' && parentIds.has(layer.id));
 }
 
 export function groupCollapseActionMeta(document: Document | null, mode: GroupCollapseMode): GroupCollapseActionMeta {
@@ -23,7 +25,7 @@ export function groupCollapseActionMeta(document: Document | null, mode: GroupCo
     };
   }
 
-  const groups = groupLayers(document);
+  const groups = collapsibleGroupLayers(document);
 
   if (groups.length === 0) {
     return {

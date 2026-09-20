@@ -4961,7 +4961,9 @@ describe('editorStore.setAllGroupsCollapsed', () => {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
     const groupA = createGroupLayer({ collapsed: false, id: 'group-a', name: 'Group A', width: 10, height: 10 });
     const groupB = createGroupLayer({ collapsed: true, id: 'group-b', name: 'Group B', width: 10, height: 10 });
-    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [base, groupA, groupB] }));
+    const childA = createRasterLayer({ id: 'child-a', name: 'Child A', parentId: groupA.id, width: 10, height: 10 });
+    const childB = createRasterLayer({ id: 'child-b', name: 'Child B', parentId: groupB.id, width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [base, groupA, childA, groupB, childB] }));
 
     useEditorStore.getState().setAllGroupsCollapsed(true);
 
@@ -4983,11 +4985,28 @@ describe('editorStore.setAllGroupsCollapsed', () => {
 
   it('does not push history when every group already matches the requested state', () => {
     const group = createGroupLayer({ collapsed: true, id: 'group', name: 'Group', width: 10, height: 10 });
-    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [group] }));
+    const child = createRasterLayer({ id: 'child', name: 'Child', parentId: group.id, width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [group, child] }));
 
     useEditorStore.getState().setAllGroupsCollapsed(true);
 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('leaves empty groups unchanged without history, even in a mixed stack', () => {
+    const empty = createGroupLayer({ collapsed: false, id: 'empty', name: 'Empty', width: 10, height: 10 });
+    const populated = createGroupLayer({ collapsed: false, id: 'populated', name: 'Populated', width: 10, height: 10 });
+    const child = createRasterLayer({ id: 'child', name: 'Child', parentId: populated.id, width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [empty, populated, child] }));
+
+    useEditorStore.getState().toggleGroupCollapsed(empty.id);
+    expect(layerByName('Empty').collapsed).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    useEditorStore.getState().setAllGroupsCollapsed(true);
+    expect(layerByName('Empty').collapsed).toBe(false);
+    expect(layerByName('Populated').collapsed).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 });
 

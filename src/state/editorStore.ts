@@ -5577,15 +5577,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     toggleGroupCollapsed: (layerId) => {
-      runDocumentCommand('Toggle group', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, collapsed: !layer.collapsed })),
-      );
+      runDocumentCommand('Toggle group', (document) => {
+        const layer = findLayerById(document.layers, layerId);
+
+        if (layer?.type !== 'group' || !document.layers.some((candidate) => candidate.parentId === layerId)) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({ ...current, collapsed: !current.collapsed }));
+      });
     },
     setAllGroupsCollapsed: (collapsed) => {
       runDocumentCommand(collapsed ? 'Collapse all groups' : 'Expand all groups', (document) => {
+        const parentIds = new Set(
+          document.layers
+            .map((layer) => layer.parentId)
+            .filter((parentId): parentId is string => parentId !== null),
+        );
         let changed = false;
         const layers = document.layers.map((layer) => {
-          if (layer.type !== 'group' || layer.collapsed === collapsed) {
+          if (layer.type !== 'group' || !parentIds.has(layer.id) || layer.collapsed === collapsed) {
             return layer;
           }
 

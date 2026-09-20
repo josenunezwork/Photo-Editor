@@ -1002,6 +1002,11 @@ export function LayersPanel() {
       ?? visibleLayerIds[0]
       ?? null;
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
+  const activeLayerHiddenByFilters = Boolean(
+    activeLayer
+    && layerFilterActive
+    && !visibleLayerIds.includes(activeLayer.id),
+  );
   const activeLabelFilterCount = layerSearchResult.colorLabel === 'all' ? 0 : 1;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive
@@ -1258,7 +1263,7 @@ export function LayersPanel() {
       nextLayerId = visibleLayerIds[visibleLayerIds.length - 1];
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      if (currentLayer?.type !== 'group') return;
+      if (currentLayer?.type !== 'group' || layerRowChildCount(layerTreeIndex, layerId) === 0) return;
       if (currentLayer.collapsed && !layerFilterActive) {
         toggleGroupCollapsed(layerId);
         return;
@@ -1266,7 +1271,12 @@ export function LayersPanel() {
       nextLayerId = layers.find((candidate) => candidate.parentId === layerId)?.id;
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
-      if (currentLayer?.type === 'group' && !currentLayer.collapsed && !layerFilterActive) {
+      if (
+        currentLayer?.type === 'group'
+        && layerRowChildCount(layerTreeIndex, layerId) > 0
+        && !currentLayer.collapsed
+        && !layerFilterActive
+      ) {
         toggleGroupCollapsed(layerId);
         return;
       }
@@ -1550,6 +1560,10 @@ export function LayersPanel() {
     setVisibilityAnnouncement((previous) => ({ seq: previous.seq + 1, text }));
   };
 
+  const announceVisibilityResult = (text: string) => {
+    setVisibilityAnnouncement((previous) => ({ seq: previous.seq + 1, text }));
+  };
+
   const runContextAction = (layer: Layer, action: string) => {
     activateLayerForAction(layer.id);
 
@@ -1563,8 +1577,14 @@ export function LayersPanel() {
       setLayerVisibility(layer.id, !layer.visible);
       announceVisibility(layer);
     }
-    if (action === 'solo') isolateLayerVisibility(layer.id);
-    if (action === 'show-all') showAllLayers();
+    if (action === 'solo') {
+      isolateLayerVisibility(layer.id);
+      announceVisibilityResult(layer.name + ' shown alone.');
+    }
+    if (action === 'show-all') {
+      showAllLayers();
+      announceVisibilityResult('All layers shown.');
+    }
     if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
     if (action === 'adjustment-scope-backdrop') setAdjustmentScope(layer.id, 'backdrop');
     if (action === 'adjustment-scope-group') setAdjustmentScope(layer.id, 'group');
@@ -1874,6 +1894,23 @@ export function LayersPanel() {
         </TooltipIconButton>
       </div>
 
+      {activeLayerHiddenByFilters && activeLayer ? (
+        <div
+          aria-label={'Hidden by filters: ' + activeLayer.name}
+          className="flex items-center justify-between gap-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] text-secondary"
+          role="status"
+        >
+          <span className="min-w-0 truncate">Hidden by filters: {activeLayer.name}</span>
+          <button
+            className="focus-ring h-6 shrink-0 rounded border border-border bg-panel px-1.5 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            onClick={clearLayerFilters}
+            type="button"
+          >
+            Reveal Active Layer
+          </button>
+        </div>
+      ) : null}
+
       {/*
         Gated on the document the disclosure at the top of this block is already
         gated on. The chips used to render disabled with their reason in a
@@ -2107,6 +2144,7 @@ export function LayersPanel() {
                 onToggleVisibility={(solo) => {
                   if (solo) {
                     isolateLayerVisibility(layer.id);
+                    announceVisibilityResult(layer.name + ' shown alone.');
                     return;
                   }
 
@@ -2398,11 +2436,12 @@ function LayerRow({
 }: LayerRowProps) {
   const depth = layerRowDepth(treeIndex, layer.id);
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
-  const groupVisuallyExpanded = forceExpanded || !layer.collapsed;
+  const groupChildCount = layer.type === 'group' ? layerRowChildCount(treeIndex, layer.id) : undefined;
+  const groupHasChildren = (groupChildCount ?? 0) > 0;
+  const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
-  const groupChildCount = layer.type === 'group' ? layerRowChildCount(treeIndex, layer.id) : undefined;
   // The compositor skips a hidden or zero-opacity group entry whole, so an open
   // eye on one of its descendants promises pixels that are never drawn. The
   // closed-eye case already reads correctly, so only an open eye is annotated.
@@ -2426,7 +2465,7 @@ function LayerRow({
       <ContextMenu.Trigger asChild>
         <div
           aria-label={layer.name}
-          aria-expanded={layer.type === 'group' ? groupVisuallyExpanded : undefined}
+          aria-expanded={layer.type === 'group' && groupHasChildren ? groupVisuallyExpanded : undefined}
           aria-level={depth + 1}
           aria-selected={selected}
           className={clsx(
@@ -2587,7 +2626,7 @@ function LayerRow({
                   coarse pointer. The whole 48px row is already the touch target that selects the
                   layer, and the chevron only toggles the group's disclosure.
                 */}
-                {layer.type === 'group' && !forceExpanded ? (
+                {layer.type === 'group' && groupHasChildren && !forceExpanded ? (
                   <Tooltip content={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'} side="left">
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}
