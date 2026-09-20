@@ -49,10 +49,14 @@ afterEach(() => {
   useLibraryStore.setState(initialLibrary);
 });
 
-function open(setDocumentRating: ReturnType<typeof vi.fn>, setDocumentFlag = vi.fn(async () => undefined)) {
+function open(
+  setDocumentRating: ReturnType<typeof vi.fn>,
+  setDocumentFlag = vi.fn(async () => undefined),
+  documents = [documentRef('first'), documentRef('second')],
+) {
   useLibraryStore.setState({
-    projects: [project([documentRef('first'), documentRef('second')])],
-    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0, documentIds: ['first', 'second'] },
+    projects: [project(documents)],
+    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0, documentIds: documents.map((document) => document.id) },
     setDocumentFlag,
     setDocumentRating,
   });
@@ -122,7 +126,7 @@ describe('CullMode persistence', () => {
     fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     fireEvent.keyDown(window, { key: '4' });
-    expect(screen.getByRole('status').textContent).toContain('Saving the rating for “First photo”…');
+    expect(document.querySelector('[data-cull-persistence-saving]')?.textContent).toContain('Saving the rating for “First photo”…');
     expect(ratingButton.getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Next document' }).getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(ratingButton);
@@ -137,7 +141,7 @@ describe('CullMode persistence', () => {
     const pending = deferred<void>();
     open(vi.fn(() => pending.promise));
 
-    const filmstripButton = screen.getByRole('option', { name: 'Cull First photo' });
+    const filmstripButton = screen.getByRole('option', { name: /Cull “First photo”\. Unrated\. No flag\./ });
     filmstripButton.focus();
     fireEvent.keyDown(window, { key: '3' });
 
@@ -172,5 +176,73 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('first');
     await act(async () => pending.resolve());
     expect(currentId()).toBe('first');
+  });
+
+  it('leaves Space available for a focused native control and keeps root shortcuts fast', () => {
+    const setDocumentRating = vi.fn(async () => undefined);
+    open(setDocumentRating);
+
+    const ratingButton = screen.getByRole('button', { name: 'Rate 3 stars' });
+    ratingButton.focus();
+    expect(fireEvent.keyDown(ratingButton, { key: ' ' })).toBe(true);
+    expect(setDocumentRating).not.toHaveBeenCalled();
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    root.focus();
+    fireEvent.keyDown(root, { key: '3' });
+    expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 3);
+  });
+
+  it('yields every shortcut to a modal above Cull', () => {
+    const setDocumentRating = vi.fn(async () => undefined);
+    open(setDocumentRating);
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('role', 'dialog');
+    document.body.append(modal);
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    root.focus();
+    expect(fireEvent.keyDown(root, { key: '3' })).toBe(true);
+    expect(setDocumentRating).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+
+    modal.remove();
+  });
+
+  it('announces a named settled destination exactly once and gives filmstrip items their rating and flag identity', async () => {
+    const setDocumentRating = vi.fn(async () => undefined);
+    open(setDocumentRating, vi.fn(async () => undefined), [
+      { ...documentRef('first'), rating: 3, flag: 'pick' },
+      { ...documentRef('second'), rating: 5, flag: 'reject' },
+    ]);
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    fireEvent.keyDown(root, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.querySelector('[data-cull-current-status]')?.textContent)
+      .toBe('“Second photo”. Rated 5 stars. Flagged as reject. Photo 2 of 2 photos.'));
+    expect(screen.getByRole('option', { name: /Cull “Second photo”\. Rated 5 stars\. Flagged as reject\./ })).toBeTruthy();
+  });
+
+  it('puts a durable final-photo advance behind explicit re-entry', async () => {
+    const first = deferred<void>();
+    const second = deferred<void>();
+    const setDocumentRating = vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    open(setDocumentRating, vi.fn(async () => undefined), [documentRef('first')]);
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    fireEvent.keyDown(root, { key: '5' });
+    await act(async () => first.resolve());
+    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+
+    fireEvent.keyDown(root, { key: '4' });
+    expect(setDocumentRating).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Review final photo' }));
+    fireEvent.keyDown(root, { key: '4' });
+    expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
+    await act(async () => second.resolve());
   });
 });

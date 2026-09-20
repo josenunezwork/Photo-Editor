@@ -15,6 +15,14 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { CullPreviewCache } from './cullPreviewCache';
 import {
+  CULL_COMPLETE_BODY,
+  CULL_COMPLETE_HEADING,
+  CULL_REENTER_LABEL,
+  cullCompleteStatus,
+  cullCurrentPhotoStatus,
+  cullPhotoIdentity,
+} from './cullModeCopy';
+import {
   cullPersistenceFailure,
   cullPersistenceRetryLabel,
   cullPersistenceSaving,
@@ -39,6 +47,7 @@ type CullRatingMutation = {
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
+  readonly endOfSet: boolean;
   readonly value: number | null;
 };
 
@@ -47,10 +56,25 @@ type CullFlagMutation = {
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
+  readonly endOfSet: boolean;
   readonly value: 'pick' | 'reject' | null;
 };
 
 type CullPersistenceMutation = CullRatingMutation | CullFlagMutation;
+
+const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
+const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
+
+function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement | null): boolean {
+  return target instanceof Element
+    && root !== null
+    && root.contains(target)
+    && target.closest(CULL_INTERACTIVE_SELECTOR) !== null;
+}
+
+function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some((modal) => modal !== root);
+}
 
 function previewCacheKey(document: LibraryDocumentRef): string | null {
   if (document.source.kind === 'snapshot') {
@@ -203,9 +227,14 @@ export function CullMode() {
   const [handleError, setHandleError] = useState<string | null>(null);
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
+  const [completedDocumentId, setCompletedDocumentId] = useState<string | null>(null);
+  const [liveStatus, setLiveStatus] = useState('');
+  const announcedDocumentIdRef = useRef<string | null>(current?.id ?? null);
 
   const rating = current ? documentRating(current) : null;
   const flag = current ? documentFlag(current) : null;
+  const isComplete = completedDocumentId === current?.id;
+  const interactionBlocked = persistencePending !== null || isComplete;
 
   useEffect(() => {
     // React StrictMode intentionally runs setup → cleanup → setup in development.
@@ -234,9 +263,10 @@ export function CullMode() {
 
   const navigate = useCallback(
     (delta: number, allowPending = false) => {
-      if (persistencePendingRef.current && !allowPending) {
+      if ((persistencePendingRef.current && !allowPending) || completedDocumentId !== null) {
         return;
       }
+      setCompletedDocumentId(null);
       setPersistenceFailure(null);
       setIndex((prev) => {
         if (count === 0) {
@@ -246,16 +276,17 @@ export function CullMode() {
         return Math.min(Math.max(0, clampedPrev + delta), count - 1);
       });
     },
-    [count],
+    [completedDocumentId, count],
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
-    if (persistencePendingRef.current) {
+    if (persistencePendingRef.current || completedDocumentId !== null) {
       return;
     }
+    setCompletedDocumentId(null);
     setPersistenceFailure(null);
     setIndex(nextIndex);
-  }, []);
+  }, [completedDocumentId]);
 
   // --- Preview pipeline: load the current document, prefetch the next few ---
   useEffect(() => {
@@ -395,7 +426,12 @@ export function CullMode() {
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
-        navigate(1, true);
+        if (mutation.endOfSet) {
+          setCompletedDocumentId(mutation.documentId);
+          setLiveStatus(cullCompleteStatus(mutation.documentTitle));
+        } else {
+          navigate(1, true);
+        }
       }
     } catch {
       if (
@@ -417,30 +453,32 @@ export function CullMode() {
   }, [actions, navigate, projectId, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
-    if (!current) {
+    if (!current || isComplete) {
       return;
     }
     void persistMutation({
       action: 'rating',
       advance,
+      endOfSet: advance && safeIndex === count - 1,
       documentId: current.id,
       documentTitle: current.title,
       value,
     });
-  }, [current, persistMutation]);
+  }, [count, current, isComplete, persistMutation, safeIndex]);
 
   const applyFlag = useCallback((value: 'pick' | 'reject' | null, advance: boolean) => {
-    if (!current) {
+    if (!current || isComplete) {
       return;
     }
     void persistMutation({
       action: 'flag',
       advance,
+      endOfSet: advance && safeIndex === count - 1,
       documentId: current.id,
       documentTitle: current.title,
       value,
     });
-  }, [current, persistMutation]);
+  }, [count, current, isComplete, persistMutation, safeIndex]);
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
@@ -452,7 +490,7 @@ export function CullMode() {
       // shortcut-boundary selector counts [role="dialog"]/[role="listbox"] as
       // editable — which matches cull's own self-focused root and filmstrip and
       // would swallow every cull key.
-      if (isTextEntryTarget(event.target)) {
+      if (isTextEntryTarget(event.target) || isCullInteractiveTarget(event.target, rootRef.current)) {
         return;
       }
       const action = cullKeyAction(event.key);
@@ -460,16 +498,19 @@ export function CullMode() {
         // Leave Enter (activate a focused button) and Tab (the focus trap) alone.
         return;
       }
-      // Escape yields to any Radix dialog stacked above cull (Shortcuts, a confirm):
-      // let the dialog close itself instead of tearing cull down underneath it. Our
-      // own root carries role="dialog" but no data-state, so it never matches here.
-      if (action.type === 'close' && document.querySelector('[role="dialog"][data-state="open"]')) {
+      // A portalled dialog or focus layer owns every shortcut until it settles.
+      // Without this boundary, a cull key can mutate the photo behind a review.
+      if (hasOpenModalAboveCull(rootRef.current)) {
         return;
       }
       // Own every mapped key: prevent Space from scrolling / activating a focused
       // button and stop the hub's global Esc handler from also firing.
       event.preventDefault();
       event.stopPropagation();
+
+      if (isComplete && action.type !== 'close') {
+        return;
+      }
 
       const advance = cullActionAdvances(action);
       switch (action.type) {
@@ -501,7 +542,7 @@ export function CullMode() {
     // handler (which would otherwise pop back to the grid instead of closing us).
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [navigate, applyRating, applyFlag, onClose]);
+  }, [navigate, applyRating, applyFlag, isComplete, onClose]);
 
   // Capture the trigger (the `data-cull-open` button) that had focus when cull
   // opened, then restore focus to it on unmount so keyboard users land back where
@@ -528,13 +569,34 @@ export function CullMode() {
     const strip = filmRef.current;
     const active = strip?.querySelector<HTMLElement>('[data-cull-film-current="true"]');
     active?.scrollIntoView({ block: 'nearest', inline: 'center' });
-    // Arrow navigation is global so it also works while previewing. When the
-    // keyboard user started in the filmstrip, carry focus to the newly-roving
-    // option rather than leaving it on a now-tabIndex=-1 button.
+    // A filmstrip selection can move the roving option while it owns focus.
+    // Keep focus on the replacement instead of leaving it at tabIndex -1.
     if (strip?.contains(document.activeElement)) {
       active?.focus();
     }
   }, [safeIndex]);
+
+  useEffect(() => {
+    if (!current || announcedDocumentIdRef.current === current.id) {
+      return;
+    }
+    announcedDocumentIdRef.current = current.id;
+    setLiveStatus(cullCurrentPhotoStatus(current.title, safeIndex + 1, count, {
+      flag: documentFlag(current),
+      rating: documentRating(current),
+    }));
+  }, [count, current, safeIndex]);
+
+  useEffect(() => {
+    if (completedDocumentId !== null && completedDocumentId !== current?.id) {
+      setCompletedDocumentId(null);
+    }
+  }, [completedDocumentId, current?.id]);
+
+  const reenterFinalPhoto = useCallback(() => {
+    setCompletedDocumentId(null);
+    rootRef.current?.focus();
+  }, []);
 
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
   const handleTrapKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -622,6 +684,7 @@ export function CullMode() {
             {ratingFlagReadout}
           </span>
         </div>
+        <span aria-atomic="true" className="sr-only" data-cull-current-status="true" role="status">{liveStatus}</span>
 
         {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
             idiom): keyboard-first hint, hidden below sm so it never crowds the
@@ -639,8 +702,8 @@ export function CullMode() {
                 aria-pressed={filled}
                 className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-rating-star={star.toString()}
-                aria-disabled={persistencePending !== null}
-                data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
+                aria-disabled={interactionBlocked}
+                data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
                 key={star}
                 // Clicking the current rating clears it (matches the tile control);
                 // clicking a different star sets it. Clicks never auto-advance —
@@ -665,8 +728,8 @@ export function CullMode() {
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-pick="true"
-            aria-disabled={persistencePending !== null}
-            data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
+            aria-disabled={interactionBlocked}
+            data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
             onClick={() => applyFlag(flag === 'pick' ? null : 'pick', false)}
             type="button"
           >
@@ -683,8 +746,8 @@ export function CullMode() {
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
             }
             data-cull-flag-reject="true"
-            aria-disabled={persistencePending !== null}
-            data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
+            aria-disabled={interactionBlocked}
+            data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
             onClick={() => applyFlag(flag === 'reject' ? null : 'reject', false)}
             type="button"
           >
@@ -694,7 +757,7 @@ export function CullMode() {
         </div>
 
         {persistencePending ? (
-          <span className="text-[11px] text-secondary" data-cull-persistence-saving="true" role="status">
+          <span aria-live="off" className="text-[11px] text-secondary" data-cull-persistence-saving="true">
             {cullPersistenceSaving(persistencePending.action, persistencePending.documentTitle)}
           </span>
         ) : null}
@@ -714,10 +777,10 @@ export function CullMode() {
         ) : null}
 
         <div className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
-          <button aria-disabled={persistencePending !== null} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={persistencePending ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
+          <button aria-disabled={interactionBlocked} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
-          <button aria-disabled={persistencePending !== null} aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={persistencePending ? 'true' : undefined} onClick={() => navigate(1)} type="button">
+          <button aria-disabled={interactionBlocked} aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(1)} type="button">
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
@@ -791,6 +854,18 @@ export function CullMode() {
         )}
       </div>
 
+      {isComplete ? (
+        <section className="flex shrink-0 items-center justify-center gap-3 border-t border-success-border bg-success-surface px-4 py-2" data-cull-complete="true">
+          <div className="min-w-0 text-center">
+            <h2 className="text-[12px] font-semibold text-primary">{CULL_COMPLETE_HEADING}</h2>
+            <p className="text-[11px] text-secondary">{CULL_COMPLETE_BODY}</p>
+          </div>
+          <button className="focus-ring shrink-0 rounded border border-success-border bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-hover" data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
+            {CULL_REENTER_LABEL}
+          </button>
+        </section>
+      ) : null}
+
       {/* Filmstrip */}
       <div
         aria-label="Documents to cull"
@@ -810,7 +885,7 @@ export function CullMode() {
             const itemFlag = documentFlag(ref);
             return (
               <button
-                aria-label={`Cull ${ref.title}`}
+                aria-label={`Cull ${cullPhotoIdentity(ref.title, { flag: itemFlag, rating: itemRating })}`}
                 aria-selected={isCurrent}
                 className={
                   'focus-ring group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
@@ -818,8 +893,8 @@ export function CullMode() {
                 }
                 data-cull-film-current={isCurrent ? 'true' : undefined}
                 data-cull-film-item={ref.id}
-                aria-disabled={persistencePending !== null}
-                data-cull-persistence-disabled={persistencePending ? 'true' : undefined}
+                aria-disabled={interactionBlocked}
+                data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
                 key={ref.id}
                 onClick={() => selectIndex(itemIndex)}
                 role="option"
