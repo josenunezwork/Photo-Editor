@@ -6,7 +6,7 @@ describe('clearRecoveryCheckpointAfterCompletedAction', () => {
   it('reports a retry after a failed deletion without changing the completed document action', async () => {
     const clear = vi.fn().mockResolvedValueOnce({ outcome: 'failed', witness: { id: 'saved-v1' } }).mockResolvedValueOnce({ outcome: 'cleared', witness: null });
     let retry: (() => void) | undefined;
-    const reportFailure = vi.fn((nextRetry: () => void) => { retry = nextRetry; });
+    const reportFailure = vi.fn((nextRetry: (() => void) | null) => { retry = nextRetry ?? undefined; });
 
     await expect(clearRecoveryCheckpointAfterCompletedAction('saved-tab', clear, reportFailure)).resolves.toBe('failed');
     expect(reportFailure).toHaveBeenCalledTimes(1);
@@ -27,7 +27,7 @@ describe('clearRecoveryCheckpointAfterCompletedAction', () => {
   it('makes a stale retry inert when a newer checkpoint has replaced its witness', async () => {
     const clear = vi.fn().mockResolvedValueOnce({ outcome: 'failed', witness: { id: 'before-save' } }).mockResolvedValueOnce({ outcome: 'superseded', witness: null });
     let retry: (() => void) | undefined;
-    const reportFailure = vi.fn((nextRetry: () => void) => { retry = nextRetry; });
+    const reportFailure = vi.fn((nextRetry: (() => void) | null) => { retry = nextRetry ?? undefined; });
 
     await expect(clearRecoveryCheckpointAfterCompletedAction('saved-tab', clear, reportFailure)).resolves.toBe('failed');
     retry?.();

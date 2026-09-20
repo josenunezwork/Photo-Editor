@@ -363,11 +363,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     tabOperationBusyRef,
     tabTransitionRef,
   } = ports;
-  const reportRecoveryCleanupFailure = useCallback((retry: () => void) => {
-    showToast(recoveryCleanupFailureMessage(), 'error', {
+  const reportRecoveryCleanupFailure = useCallback((retry: (() => void) | null) => {
+    showToast(recoveryCleanupFailureMessage(), 'error', retry ? {
       label: recoveryCleanupRetryLabel,
       run: retry,
-    });
+    } : undefined);
   }, [showToast]);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
