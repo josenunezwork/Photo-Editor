@@ -1,15 +1,29 @@
 import { expect, test } from '@playwright/test';
 
-import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
+import {
+  ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
+  LUT_IMPORT_ACTION_LABEL,
+  LUT_IMPORT_INPUT_LABEL,
+  LUT_IMPORT_UNAVAILABLE_TOOLTIP,
+} from '@/ui/panels/properties/addPickerCopy';
+
+import { collectBrowserErrors, getStatus, openFreshEditor, settleRender } from './helpers';
 
 async function seedInspectorDocument(page: import('@playwright/test').Page): Promise<void> {
-  await page.evaluate(async () => {
-    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
-    const store = module.useEditorStore.getState();
-    store.newDocument(320, 180, 'transparent');
-    store.setHubOpen(false);
-  });
+  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await expect.poll(async () => {
+    const document = (await getStatus(page)).document;
+    return document ? document.width.toString() + 'x' + document.height.toString() : null;
+  }).toBe('1600x1000');
   await settleRender(page);
+
+  const drawerTrigger = page.getByRole('button', { name: 'Open Inspector drawer' });
+  if (await drawerTrigger.isVisible()) {
+    await drawerTrigger.click();
+    await expect(page.getByRole('dialog', { name: 'Inspector' })).toBeVisible();
+    return;
+  }
+
   await page.getByRole('tab', { name: /^Inspector panel/u }).click();
 }
 
@@ -38,14 +52,15 @@ test('Inspector Add picker keeps long results contained at a 360×420 CSS viewpo
   // final registry entry and must scroll it into this local results viewport.
   await search.press('ArrowUp');
   await expect(search).toBeFocused();
-  await expect(page.locator('#adjustment-picker-active-option')).toContainText(/\d+ of \d+/u);
+  await expect(page.locator('#' + ADJUSTMENT_PICKER_ACTIVE_OPTION_ID)).toContainText(/\d+ of \d+/u);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(initialPageScroll);
-  const localReachability = await page.evaluate(() => {
+  const localReachability = await page.evaluate(({ actionLabel }) => {
     const results = document.querySelector<HTMLElement>('[data-add-picker-results="adjustments"]');
     const popup = results?.closest<HTMLElement>('[data-gimpshop-focus-layer="true"]');
     const activeOption = popup?.querySelector<HTMLElement>('button[aria-current="true"]');
     const searchControl = popup?.querySelector<HTMLElement>('input[aria-label="Search filters and adjustments"]');
-    const importControl = popup?.querySelector<HTMLElement>('[role="button"][aria-label="Import 3D LUT…"], button[aria-label="Import 3D LUT…"]');
+    const importCandidates = popup ? [...popup.querySelectorAll<HTMLElement>('[aria-label]')] : [];
+    const importControl = importCandidates.find((element) => element.getAttribute('aria-label') === actionLabel);
     if (!results || !popup || !activeOption || !searchControl || !importControl) throw new Error('Expected the complete Add picker.');
     const rect = (element: HTMLElement) => element.getBoundingClientRect();
     return {
@@ -57,7 +72,7 @@ test('Inspector Add picker keeps long results contained at a 360×420 CSS viewpo
       search: rect(searchControl),
       viewport: { height: window.innerHeight, width: window.innerWidth },
     };
-  });
+  }, { actionLabel: LUT_IMPORT_ACTION_LABEL });
   expect(localReachability.popup.top).toBeGreaterThanOrEqual(0);
   expect(localReachability.popup.left).toBeGreaterThanOrEqual(0);
   expect(localReachability.popup.bottom).toBeLessThanOrEqual(localReachability.viewport.height);
@@ -71,7 +86,7 @@ test('Inspector Add picker keeps long results contained at a 360×420 CSS viewpo
   expect(localReachability.importControl.bottom).toBeLessThanOrEqual(localReachability.popup.bottom);
 
   await search.fill('Vibrance');
-  await expect(page.locator('#adjustment-picker-active-option')).toHaveText(/^Vibrance, 2 of 2\./u);
+  await expect(page.locator('#' + ADJUSTMENT_PICKER_ACTIVE_OPTION_ID)).toHaveText(/^Vibrance, 2 of 2\./u);
   await search.press('Enter');
   await expect(page.getByRole('textbox', { name: 'Search filters and adjustments', exact: true })).toBeHidden();
   await expect.poll(() => page.evaluate(async () => {
@@ -89,15 +104,17 @@ test('Inspector LUT import blocks groups before the file picker and accepts an a
     const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     const store = module.useEditorStore.getState();
     store.addAdjustmentLayer('curves');
-    document.querySelector<HTMLInputElement>('input[aria-label="Import 3D LUT"]')?.addEventListener('click', (event) => {
-      event.preventDefault();
-      document.documentElement.dataset.lutPickerOpened = 'true';
-    });
   });
 
   const effects = page.locator('[data-inspector-primary="effects"]');
   await effects.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Import 3D LUT…', exact: true }).click();
+  await page.getByLabel(LUT_IMPORT_INPUT_LABEL, { exact: true }).evaluate((input) => {
+    input.addEventListener('click', (event) => {
+      event.preventDefault();
+      document.documentElement.dataset.lutPickerOpened = 'true';
+    });
+  });
+  await page.getByRole('button', { name: LUT_IMPORT_ACTION_LABEL, exact: true }).click();
   await expect.poll(() => page.locator('html').getAttribute('data-lut-picker-opened')).toBe('true');
   await page.keyboard.press('Escape');
 
@@ -108,13 +125,13 @@ test('Inspector LUT import blocks groups before the file picker and accepts an a
   });
   await effects.getByRole('button', { name: 'Add', exact: true }).click();
   const blockedImport = page.getByRole('button', {
-    name: 'Import 3D LUT…',
+    name: LUT_IMPORT_ACTION_LABEL,
     exact: true,
   });
   await expect(blockedImport).toHaveAttribute('aria-disabled', 'true');
   await blockedImport.focus();
   await expect(blockedImport).toBeFocused();
-  await expect(page.getByRole('tooltip')).toHaveText('Select a raster or adjustment layer to import a 3D LUT');
+  await expect(page.getByRole('tooltip')).toHaveText(LUT_IMPORT_UNAVAILABLE_TOOLTIP);
   await blockedImport.click();
   await expect(page.locator('html')).toHaveAttribute('data-lut-picker-opened', 'false');
   browserErrors.assertClean();

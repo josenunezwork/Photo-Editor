@@ -153,6 +153,7 @@ import {
   LUT_IMPORT_ACTION_LABEL,
   LUT_IMPORT_AVAILABLE_TOOLTIP,
   LUT_IMPORT_UNAVAILABLE_ERROR,
+  LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
   addPickerActiveOptionAnnouncement,
 } from './properties/addPickerCopy';
@@ -933,7 +934,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             >
                   <input
                     accept=".cube,text/plain"
-                    aria-label="Import 3D LUT"
+                    aria-label={LUT_IMPORT_INPUT_LABEL}
                     className="sr-only"
                     onChange={(event) => {
                       void importLut(event.currentTarget.files?.[0] ?? null);
