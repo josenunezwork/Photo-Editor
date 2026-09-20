@@ -7,6 +7,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
 import {
   automationJobBatchProgress,
+  automationJobBatchProgressLabel,
   automationJobDisplayName,
   automationJobLiveStatus,
   automationJobSelectedTargetCount,
@@ -29,6 +30,7 @@ export type AutomationCurrentRunPresentation =
       category: 'queued' | 'running' | 'paused' | 'attention' | 'terminal';
       completed: number | null;
       exported: number | null;
+      processed: number | null;
       /** Whose run this is; the narration channel says so before it reports. */
       jobName: string;
       journeyComplete: boolean;
@@ -73,6 +75,7 @@ export function automationCurrentRunPresentation(
     category: currentRunCategory(job.status),
     completed: progress?.completed ?? null,
     exported: progress?.exported ?? null,
+    processed: progress?.processed ?? null,
     jobName: automationJobDisplayName(job),
     journeyComplete: job.status === 'succeeded',
     liveStatus: automationJobLiveStatus(job),
@@ -240,7 +243,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             {presentation.statusLabel}
           </span>
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px] sm:grid-cols-4">
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-[12px] sm:grid-cols-5">
           <div>
             <dt className="text-muted">Selected</dt>
             <dd className="mt-0.5 font-medium text-primary">
@@ -248,9 +251,15 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             </dd>
           </div>
           <div>
-            <dt className="text-muted">Completed, Including Skips</dt>
+            <dt className="text-muted">Settled</dt>
             <dd className="mt-0.5 font-medium text-primary">
               {count(presentation.completed)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted">Processed</dt>
+            <dd className="mt-0.5 font-medium text-primary">
+              {count(presentation.processed)}
             </dd>
           </div>
           <div>
@@ -266,6 +275,16 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             </dd>
           </div>
         </dl>
+        {presentation.completed !== null ? (
+          <p className="mt-3 text-[11px] leading-4 text-secondary">
+            {automationJobBatchProgressLabel({
+              completed: presentation.completed,
+              processed: presentation.processed ?? 0,
+              skipped: presentation.skipped ?? 0,
+              total: presentation.total,
+            })}
+          </p>
+        ) : null}
         {presentation.completed === null ? (
           <p className="mt-3 text-[11px] leading-4 text-secondary">
             Per-target counts appear after the runner records its first

@@ -67,6 +67,7 @@ import {
   automationJobControlError,
   automationJobActiveElapsedMs,
   automationJobBatchProgress,
+  automationJobBatchProgressLabel,
   automationJobDisplayName,
   automationJobExportSource,
   automationJobModelActivity,
@@ -95,7 +96,10 @@ import {
   useAutomationJobCoordinator,
   type AutomationJobRunnerState,
 } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { serializeAutomationJobTargetResultsCsv } from './automationJobTargetResults';
+import {
+  automationJobArtifactMetadataPage,
+  serializeAutomationJobTargetResultsCsv,
+} from './automationJobTargetResults';
 import {
   automationJobsHealth,
   automationJobsHealthBody,
@@ -659,9 +663,12 @@ export function automationJobCancelCopy(
 
 function ArtifactList({ job }: { job: AutomationJobRecord }) {
   const artifacts = job.artifacts;
+  const [requestedPage, setRequestedPage] = useState(0);
   if (artifacts.length === 0) return null;
-  const displayedArtifacts = artifacts.slice(0, 50);
-  const remaining = artifacts.length - displayedArtifacts.length;
+  const { artifacts: displayedArtifacts, page, pageCount } = automationJobArtifactMetadataPage(
+    artifacts,
+    requestedPage,
+  );
   return (
     <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
       {/* The house idiom for a disclosure summary, matching its three siblings
@@ -675,8 +682,9 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
         Artifacts ({artifacts.length.toLocaleString()})
       </summary>
       <p className="mt-1 leading-4 text-secondary">
-        Exports and reports are metadata only. Showing the first{' '}
-        {displayedArtifacts.length.toLocaleString()} entries.
+        Retained artifact metadata only; output file bytes are not retained here.
+        {' '}Showing {displayedArtifacts.length.toLocaleString()} entries on page{' '}
+        {(page + 1).toLocaleString()} of {pageCount.toLocaleString()}.
       </p>
       <ul className="mt-2 divide-y divide-border rounded border border-border bg-panel">
         {displayedArtifacts.map((artifact) => (
@@ -700,11 +708,28 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
           </li>
         ))}
       </ul>
-      {remaining > 0 ? (
-        <p className="mt-2 leading-4 text-muted">
-          {remaining.toLocaleString()} additional artifacts are retained locally
-          but not rendered here.
-        </p>
+      {pageCount > 1 ? (
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <button
+            className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={page === 0}
+            onClick={() => setRequestedPage(page - 1)}
+            type="button"
+          >
+            Previous Artifacts
+          </button>
+          <span className="text-[11px] text-secondary">
+            Page {(page + 1).toLocaleString()} of {pageCount.toLocaleString()}
+          </span>
+          <button
+            className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={page === pageCount - 1}
+            onClick={() => setRequestedPage(page + 1)}
+            type="button"
+          >
+            Next Artifacts
+          </button>
+        </div>
       ) : null}
     </details>
   );
@@ -930,7 +955,9 @@ function JobRow({
   const requiresReview = automationJobRequiresReview(job);
   const displayedProgress = batchProgress ?? progress;
   const progressUnit = batchProgress ? 'targets' : 'steps';
-  const progressLabel = `${displayedProgress.completed} of ${displayedProgress.total} ${progressUnit} completed`;
+  const progressLabel = batchProgress
+    ? automationJobBatchProgressLabel(batchProgress)
+    : `${displayedProgress.completed} of ${displayedProgress.total} ${progressUnit} settled`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
@@ -1210,7 +1237,7 @@ function JobRow({
                 : 'Step progress'}
           </span>
           <span className="shrink-0 numeric">
-            {displayedProgress.completed}/{displayedProgress.total}
+            {displayedProgress.completed}/{displayedProgress.total} settled
           </span>
         </div>
         <div
@@ -1230,9 +1257,9 @@ function JobRow({
         </div>
         {batchProgress ? (
           <p className="mt-2 text-[11px] leading-4 text-secondary">
-            {batchProgress.processed.toLocaleString()} processed ·{' '}
+            {automationJobBatchProgressLabel(batchProgress)} ·{' '}
             {countNoun(batchProgress.exported, 'browser download request')}{' '}
-            initiated · {batchProgress.skipped.toLocaleString()} skipped
+            initiated
             {job.batchSummary?.activeOrdinal !== null &&
             job.batchSummary?.activeOrdinal !== undefined
               ? ` · Working on target ${job.batchSummary.activeOrdinal + 1}`

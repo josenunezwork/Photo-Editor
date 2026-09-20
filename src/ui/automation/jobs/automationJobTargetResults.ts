@@ -1,10 +1,37 @@
-import type { AutomationJobItem, AutomationJobPlan } from '@/lib/automation/project/jobs/index';
+import type {
+  AutomationJobArtifact,
+  AutomationJobItem,
+  AutomationJobPlan,
+} from '@/lib/automation/project/jobs/index';
 
 const MAX_REASON_LENGTH = 1_000;
+export const AUTOMATION_JOB_ARTIFACT_PAGE_SIZE = 50;
 
 export interface AutomationJobTargetResultsCsv {
   csv: string;
   rowCount: number;
+}
+
+/**
+ * Selects one bounded view of retained artifact metadata. Artifact bytes are
+ * never retained or resolved by the Jobs surface.
+ */
+export function automationJobArtifactMetadataPage(
+  artifacts: readonly AutomationJobArtifact[],
+  requestedPage: number,
+): {
+  readonly artifacts: readonly AutomationJobArtifact[];
+  readonly page: number;
+  readonly pageCount: number;
+} {
+  const pageCount = Math.max(1, Math.ceil(artifacts.length / AUTOMATION_JOB_ARTIFACT_PAGE_SIZE));
+  const page = Math.min(Math.max(0, requestedPage), pageCount - 1);
+  const start = page * AUTOMATION_JOB_ARTIFACT_PAGE_SIZE;
+  return Object.freeze({
+    artifacts: artifacts.slice(start, start + AUTOMATION_JOB_ARTIFACT_PAGE_SIZE),
+    page,
+    pageCount,
+  });
 }
 
 function boundedReason(reason: string | null): string {

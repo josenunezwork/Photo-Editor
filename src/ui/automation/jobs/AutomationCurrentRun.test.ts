@@ -133,12 +133,13 @@ describe('automationCurrentRunPresentation', () => {
       jobName: 'Treatment',
       status: 'running',
       statusLabel: 'Running',
-      liveStatus: 'Running. 2 of 3 targets completed. Active target 3.',
+      liveStatus: 'Running. 2 of 3 targets settled: 1 processed · 1 skipped. Active target 3.',
       selected: 3,
       completed: 2,
       total: 3,
       skipped: 1,
       exported: 1,
+      processed: 1,
       journeyComplete: false,
     });
   });

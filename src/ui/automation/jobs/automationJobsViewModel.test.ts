@@ -618,7 +618,7 @@ describe('automation jobs view model', () => {
     ];
 
     expect(automationJobOutcomeSummary(source)).toEqual({
-      text: 'Succeeded: 3 processed · 2 browser download requests initiated · 1 skipped.',
+      text: 'Succeeded: 4 targets settled: 3 processed · 1 skipped · 2 browser download requests initiated.',
       hasMetrics: true,
     });
   });
@@ -1315,7 +1315,7 @@ describe('automation jobs view model', () => {
       'Project batch running for 0 selected targets.',
     );
     expect(automationJobLiveStatus(running)).toBe(
-      'Running. 2 of 5 targets completed. Active target 3.',
+      'Running. 2 of 5 targets settled: 2 processed · 0 skipped. Active target 3.',
     );
     running.batchSummary = {
       ...running.batchSummary,
@@ -1326,7 +1326,7 @@ describe('automation jobs view model', () => {
       activeOrdinal: 3,
     };
     expect(automationJobLiveStatus(running)).toBe(
-      'Running. 3 of 5 targets completed. Active target 4.',
+      'Running. 3 of 5 targets settled: 3 processed · 0 skipped. Active target 4.',
     );
   });
 });

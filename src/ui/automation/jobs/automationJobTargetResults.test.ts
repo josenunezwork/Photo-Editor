@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { AutomationJobItem, AutomationJobPlan } from '@/lib/automation/project/jobs/index';
 
-import { neutralizeCsvFormula, serializeAutomationJobTargetResultsCsv } from './automationJobTargetResults';
+import {
+  automationJobArtifactMetadataPage,
+  neutralizeCsvFormula,
+  serializeAutomationJobTargetResultsCsv,
+} from './automationJobTargetResults';
 
 function projectBatchPlan(): AutomationJobPlan {
   return {
@@ -33,6 +37,24 @@ function item(overrides: Partial<AutomationJobItem>): AutomationJobItem {
 }
 
 describe('automation job target results CSV', () => {
+  it('reaches every retained artifact metadata row through bounded pages', () => {
+    const artifacts = Array.from({ length: 123 }, (_, index) => ({
+      kind: 'report' as const,
+      id: `report-${index}`,
+      name: `Report ${index}`,
+      summary: 'Metadata only.',
+      createdAt: index,
+    }));
+
+    const first = automationJobArtifactMetadataPage(artifacts, 0);
+    const last = automationJobArtifactMetadataPage(artifacts, 2);
+    expect(first.artifacts).toHaveLength(50);
+    expect(last).toMatchObject({ page: 2, pageCount: 3 });
+    expect(last.artifacts.map((artifact) => artifact.id)).toEqual([
+      ...Array.from({ length: 23 }, (_, index) => `report-${index + 100}`),
+    ]);
+  });
+
   it('orders 1-based target rows and RFC4180-quotes text cells', () => {
     const result = serializeAutomationJobTargetResultsCsv(projectBatchPlan(), [
       item({ ordinal: 1, attachmentId: 'target-2', documentRefId: 'document-2', status: 'skipped', exportCount: 0, skipReason: 'Already exported, then "skipped".' }),

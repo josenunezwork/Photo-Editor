@@ -361,6 +361,13 @@ export function automationJobBatchProgress(
   };
 }
 
+/** Every settled target is either processed or skipped; the label keeps that distinction visible. */
+export function automationJobBatchProgressLabel(
+  progress: Pick<AutomationJobBatchProgress, 'completed' | 'processed' | 'skipped' | 'total'>,
+): string {
+  return `${progress.completed} of ${progress.total} targets settled: ${progress.processed} processed · ${progress.skipped} skipped`;
+}
+
 /**
  * This deliberately uses only durable wall-clock boundaries. It describes
  * observed serial browser throughput, never a provider or parallelism claim.
@@ -534,7 +541,7 @@ export function automationJobOutcomeSummary(
   ) {
     const { processed, exported, skipped } = report.metrics;
     return {
-      text: `${automationJobStatusLabel(job.status)}: ${processed} processed · ${countNoun(exported, 'browser download request')} initiated · ${skipped} skipped.`,
+      text: `${automationJobStatusLabel(job.status)}: ${processed + skipped} targets settled: ${processed} processed · ${skipped} skipped · ${countNoun(exported, 'browser download request')} initiated.`,
       hasMetrics: true,
     };
   }
@@ -578,7 +585,8 @@ export function automationJobOutcomeSummary(
 
 /**
  * Keep changing batch progress in the live region even when the stable row
- * summary is available. The active ordinal is generic target metadata only.
+ * summary is available. Settled explicitly includes skipped targets; the active
+ * ordinal is generic target metadata only.
  */
 export function automationJobLiveStatus(
   job: Pick<
@@ -589,16 +597,13 @@ export function automationJobLiveStatus(
   const batchProgress = automationJobBatchProgress(job);
   const progress = batchProgress ?? automationJobProgress(job);
   const unit = batchProgress ? 'targets' : 'steps';
-  const progressLabel = `${progress.completed} of ${progress.total} ${unit} completed`;
+  const progressLabel = batchProgress
+    ? automationJobBatchProgressLabel(batchProgress)
+    : `${progress.completed} of ${progress.total} ${unit} settled`;
   const currentStep =
     job.steps.find((step) => step.status === 'running') ?? null;
 
-  if (
-    batchProgress &&
-    (job.status === 'queued' ||
-      job.status === 'running' ||
-      job.status === 'paused')
-  ) {
+  if (batchProgress) {
     const activeTarget =
       job.status === 'running' &&
       job.batchSummary?.activeOrdinal !== null &&
