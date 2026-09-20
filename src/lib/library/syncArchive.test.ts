@@ -11,6 +11,7 @@ import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimps
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
 import {
   MAX_SYNC_OBJECT_BYTES,
+  SyncArchiveTooLargeError,
   snapshotToSyncArchive,
   syncArchiveToSnapshot,
 } from './syncArchive';
@@ -171,9 +172,18 @@ describe('snapshot ⇄ sync archive round-trip', () => {
       maskPixels: new Map(),
     };
 
-    await expect(
-      snapshotToSyncArchive(snapshot, { encodePixels: () => Promise.resolve(oversizedComposite) }),
-    ).rejects.toThrow(new RegExp(`too large to back up.*${MAX_SYNC_OBJECT_BYTES.toString()}`, 's'));
+    const failure = await snapshotToSyncArchive(
+      snapshot,
+      { encodePixels: () => Promise.resolve(oversizedComposite) },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SyncArchiveTooLargeError);
+    expect(failure).toMatchObject({
+      code: 'sync-archive-too-large',
+      actualBytes: expect.any(Number),
+      maxBytes: MAX_SYNC_OBJECT_BYTES,
+    });
+    expect((failure as SyncArchiveTooLargeError).actualBytes).toBeGreaterThan(MAX_SYNC_OBJECT_BYTES);
   });
 
   it('rejects a plain saved project that has no composite entry', async () => {

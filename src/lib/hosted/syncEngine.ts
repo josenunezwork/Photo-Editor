@@ -29,6 +29,7 @@
  */
 
 import { MAX_PROJECT_ARCHIVE_BYTES, projectArchiveSha256, remoteRowFromProject } from '@/lib/hosted/projectSync';
+import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
 import type {
   ProjectColorTag,
   ProjectSyncApi,
@@ -198,6 +199,24 @@ const DEFAULT_DEBOUNCE_MS = 3_000;
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) return error.message;
   return 'Cloud backup failed.';
+}
+
+interface SyncArchiveTooLargeCause {
+  readonly code: 'sync-archive-too-large';
+  readonly actualBytes: number;
+  readonly maxBytes: number;
+}
+
+function isSyncArchiveTooLargeCause(error: unknown): error is SyncArchiveTooLargeCause {
+  if (!(error instanceof Error)) return false;
+  const cause = error as Error & Partial<SyncArchiveTooLargeCause>;
+  return cause.code === 'sync-archive-too-large'
+    && typeof cause.actualBytes === 'number'
+    && Number.isSafeInteger(cause.actualBytes)
+    && cause.actualBytes > 0
+    && typeof cause.maxBytes === 'number'
+    && Number.isSafeInteger(cause.maxBytes)
+    && cause.maxBytes > 0;
 }
 
 /** Maps a local document ref's source down to the outbound serializer's shape. */
@@ -608,8 +627,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
    * Pushes `local` to the cloud. Assumes the caller has already handled rev-drift
    * (pull vs overwrite). Uploads any snapshot-source doc not yet archived
    * remotely, upserts the row with refreshed `archived` flags, removes objects
-   * for archived docs no longer present locally, and returns the skip summary
-   * (documents too large to back up) plus the new `rev`. Throws on transport
+   * for archived docs no longer present locally, and returns the new `rev`.
+   * Throws before publication when any required document cannot be archived, or on transport
    * failure — the caller records `lastError` and never rethrows to the UI.
    */
   async function push(
@@ -642,7 +661,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       let archive: Uint8Array;
       try {
         archive = await codec.snapshotToSyncArchive(snapshot);
-      } catch {
+      } catch (error) {
+        if (isSyncArchiveTooLargeCause(error)) {
+          throw new Error(syncArchiveTooLargeErrorText(ref.title, error.actualBytes, error.maxBytes));
+        }
         throw new Error(`“${ref.title}” could not be encoded for backup.`);
       }
       if (archive.length > MAX_PROJECT_ARCHIVE_BYTES) {

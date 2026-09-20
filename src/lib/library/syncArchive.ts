@@ -37,6 +37,22 @@ import { dimensionText } from '@/lib/shell/copyFormat';
  */
 export const MAX_SYNC_OBJECT_BYTES = 50 * 1024 * 1024;
 
+/** Typed refusal for a completed archive that exceeds the Cloud object cap. */
+export class SyncArchiveTooLargeError extends Error {
+  readonly code = 'sync-archive-too-large' as const;
+
+  constructor(
+    readonly actualBytes: number,
+    readonly maxBytes: number,
+  ) {
+    super(
+      `This document is too large to back up (${actualBytes.toString()} bytes; `
+      + `the cloud backup cap is ${maxBytes.toString()} bytes per document).`,
+    );
+    this.name = 'SyncArchiveTooLargeError';
+  }
+}
+
 /**
  * Selection restore needs one decoded RGBA buffer and one Float32 coverage
  * mask. Keep that transient working set well below the broader image limit so
@@ -123,9 +139,7 @@ export async function snapshotToSyncArchive(
   const maxObjectBytes = options.maxObjectBytes ?? MAX_SYNC_OBJECT_BYTES;
 
   if (archive.byteLength > maxObjectBytes) {
-    throw new Error(
-      `This document is too large to back up (${archive.byteLength.toString()} bytes; the cloud backup cap is ${MAX_SYNC_OBJECT_BYTES.toString()} bytes per document).`,
-    );
+    throw new SyncArchiveTooLargeError(archive.byteLength, maxObjectBytes);
   }
 
   return archive;

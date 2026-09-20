@@ -23,6 +23,8 @@ import type {
   SavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import type { SyncArchiveSnapshot } from '@/lib/library/syncArchive';
+import { SyncArchiveTooLargeError } from '@/lib/library/syncArchive';
+import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -526,11 +528,17 @@ function createFakeSnapshots(opts: { missingTileIds?: Set<string>; savedFidelity
   return { snapshots, deleted, saved };
 }
 
-function createFakeCodec(opts: { oversizedTileIds?: Set<string> } = {}) {
+function createFakeCodec(opts: {
+  encodingFailureTileIds?: Set<string>;
+  oversizedTileIds?: Set<string>;
+} = {}) {
   const codec: SyncEngineCodec = {
     snapshotToSyncArchive: async (snapshot) => {
       const id = (snapshot.document as unknown as { id: string }).id;
-      if (opts.oversizedTileIds?.has(id)) throw new Error('This document is too large to back up.');
+      if (opts.oversizedTileIds?.has(id)) {
+        throw new SyncArchiveTooLargeError(60 * 1024 * 1024, 50 * 1024 * 1024);
+      }
+      if (opts.encodingFailureTileIds?.has(id)) throw new Error('corrupt pixels');
       return new TextEncoder().encode(`archive:${id}`);
     },
     syncArchiveToSnapshot: async (): Promise<SyncArchiveSnapshot> => ({
@@ -547,6 +555,7 @@ interface HarnessOverrides {
   projects?: LibraryProject[];
   rows?: RemoteProjectRow[];
   oversizedTileIds?: Set<string>;
+  encodingFailureTileIds?: Set<string>;
   missingTileIds?: Set<string>;
   savedFidelity?: 'editable' | 'flattened';
   debounceMs?: number;
@@ -559,7 +568,10 @@ function createHarness(overrides: HarnessOverrides = {}) {
     missingTileIds: overrides.missingTileIds,
     savedFidelity: overrides.savedFidelity,
   });
-  const codec = createFakeCodec({ oversizedTileIds: overrides.oversizedTileIds });
+  const codec = createFakeCodec({
+    encodingFailureTileIds: overrides.encodingFailureTileIds,
+    oversizedTileIds: overrides.oversizedTileIds,
+  });
   const engine = createSyncEngine({
     accountId: ACCOUNT_ID,
     api,
@@ -1241,7 +1253,7 @@ describe('createSyncEngine — backupNow', () => {
     expect(apiHarness.calls.upsert).toHaveLength(1);
   });
 
-  it('aborts the backup when a required snapshot cannot be encoded', async () => {
+  it('preserves the actionable cause when a required snapshot archive is oversized', async () => {
     const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('big'), snapshotRef('ok')] });
     const { engine, state, calls } = createHarness({
       projects: [local],
@@ -1253,7 +1265,28 @@ describe('createSyncEngine — backupNow', () => {
 
     expect(calls.upload).toEqual([]);
     expect(calls.upsert).toHaveLength(0);
-    expect(last(state.metaUpdates)?.[1]).toMatchObject({ lastError: '“big.png” could not be encoded for backup.' });
+    expect(last(state.metaUpdates)?.[1]).toMatchObject({
+      lastError: syncArchiveTooLargeErrorText('big.png', 60 * 1024 * 1024, 50 * 1024 * 1024),
+    });
+  });
+
+  it('keeps unknown archive encoding failures generic', async () => {
+    const local = makeProject({
+      id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('corrupt')],
+    });
+    const { engine, state, calls } = createHarness({
+      projects: [local],
+      rows: [],
+      encodingFailureTileIds: new Set(['tile-corrupt']),
+    });
+
+    await engine.backupNow('p1');
+
+    expect(calls.begin).toEqual([]);
+    expect(calls.upload).toEqual([]);
+    expect(last(state.metaUpdates)?.[1]).toMatchObject({
+      lastError: '“corrupt.png” could not be encoded for backup.',
+    });
   });
 
   it('does not advance remote metadata when a required snapshot is missing', async () => {
