@@ -219,10 +219,35 @@ describe('CreativeStudioRoot Agent Run goal draft', () => {
     fireEvent.click(button);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Drafting Agent Run Goal…' }).hasAttribute('disabled')).toBe(true));
     expect(offer).toHaveBeenCalledOnce();
+    const create = screen.getByRole('button', { name: 'Create Editable Document' });
+    expect(create.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(create);
+    expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
 
     pending.finish?.({ code: 'resume-required' });
     await waitFor(() => expect(draftButton().hasAttribute('disabled')).toBe(false));
     expect(offer).toHaveBeenCalledOnce();
+  });
+
+  it('blocks Keep Approval exit while a retained approval has a pending draft offer', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: 'tab-capacity-exceeded', intentRetained: true })) as never;
+    const onPause = vi.fn();
+    const pending: { resolve?: (value: { code: 'resume-required' }) => void } = {};
+    offer.mockImplementation(() => new Promise((resolve) => { pending.resolve = resolve as (value: { code: 'resume-required' }) => void; }));
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={onPause} /></Harness>);
+    await reachApprovedDelivery(user);
+    await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
+    await screen.findByRole('button', { name: 'Back to Canvas, Keep Approval' });
+    await user.click(draftButton());
+    const keep = screen.getByRole('button', { name: 'Back to Canvas, Keep Approval' });
+    expect(keep.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(keep);
+    expect(onPause).not.toHaveBeenCalled();
+    if (!pending.resolve) throw new Error('Expected the draft offer to be pending');
+    pending.resolve({ code: 'resume-required' });
+    await waitFor(() => expect(keep.hasAttribute('disabled')).toBe(false));
   });
 
   it('does not hand off a late draft result after Studio closes externally', async () => {
