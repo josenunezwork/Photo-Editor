@@ -314,6 +314,16 @@ export function automationJobsMayUseRetryFocusAllowance(
     && allowance.element === activeElement;
 }
 
+export function automationJobsMayFocusExactTargetDestination(
+  handoff: ReturnType<typeof automationJobsExactTargetHandoff>,
+  approvedExactFocus: boolean,
+  root: HTMLElement | null,
+): boolean {
+  return handoff === 'exact'
+    ? approvedExactFocus
+    : automationJobsMayTakeExactTargetFocus(root);
+}
+
 /** Late Jobs hydration never steals a user's typing or a nested modal's focus. */
 export function automationJobsMayTakeExactTargetFocus(
   root: HTMLElement | null,
@@ -2036,7 +2046,7 @@ export function AutomationJobsDialog({
     if (handoff === 'missing') {
       setDialogAnnouncement('The requested job is not in this local Jobs snapshot. Showing the current Jobs status.');
     }
-    if (destination && automationJobsMayTakeExactTargetFocus(root)) {
+    if (destination && automationJobsMayFocusExactTargetDestination(handoff, mayTakeFocus, root)) {
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     }
@@ -2162,7 +2172,7 @@ export function AutomationJobsDialog({
     window.requestAnimationFrame(focusResumedJob);
   }, [loading, resumeHandoff, sections]);
 
-  const refreshHealth = async () => {
+  const refreshHealth = async (trigger: HTMLElement) => {
     if (healthRefreshPending) return;
     setHealthRefreshFeedback(null);
     setHealthRefreshPending(true);
@@ -2171,9 +2181,8 @@ export function AutomationJobsDialog({
       ? null
       : ++exactTargetVerificationGeneration.current;
     if (verificationGeneration !== null && targetToken !== null) {
-      const activeElement = document.activeElement;
-      retryExactTargetFocusAllowance.current = activeElement instanceof HTMLElement
-        ? { element: activeElement, generation: verificationGeneration, requestToken: targetToken }
+      retryExactTargetFocusAllowance.current = document.activeElement === trigger
+        ? { element: trigger, generation: verificationGeneration, requestToken: targetToken }
         : null;
       setOpeningRefreshState('pending');
     }
@@ -2292,7 +2301,7 @@ export function AutomationJobsDialog({
                     aria-busy={healthRefreshPending}
                     className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover"
                     disabled={healthRefreshPending}
-                    onClick={() => void refreshHealth()}
+                    onClick={(event) => void refreshHealth(event.currentTarget)}
                     type="button"
                   >
                     <RefreshCw aria-hidden="true" className="h-4 w-4" />

@@ -21,6 +21,7 @@ import {
   automationJobsExactTargetResolution,
   automationJobsExactTargetHandoff,
   automationJobsMaySetExactTargetVerification,
+  automationJobsMayFocusExactTargetDestination,
   automationJobsMayUseRetryFocusAllowance,
   automationJobsExactTargetSelector,
   automationJobsFocusCandidates,
@@ -137,16 +138,31 @@ describe('Review to Jobs exact-row handoff', () => {
   });
 
   it('permits only the unchanged explicit Retry control to reveal a recovered exact row', () => {
-    const retry = { id: 'retry' } as unknown as HTMLElement;
-    const otherControl = { id: 'other' } as unknown as HTMLElement;
+    const root = document.createElement('div');
+    const retry = document.createElement('button');
+    const exactRow = document.createElement('article');
+    const otherControl = document.createElement('input');
+    root.append(retry, exactRow, otherControl);
+    document.body.append(root);
     const allowance = { element: retry, generation: 9, requestToken: target.requestToken };
 
     const retryMayReveal = automationJobsMayUseRetryFocusAllowance(allowance, 9, target.requestToken, retry);
     const movedFocusMayReveal = automationJobsMayUseRetryFocusAllowance(allowance, 9, target.requestToken, otherControl);
     expect(retryMayReveal).toBe(true);
-    expect(automationJobsExactTargetHandoff('exact', retryMayReveal, false)).toBe('exact');
+    const recovered = automationJobsExactTargetHandoff('exact', retryMayReveal, false);
+    expect(recovered).toBe('exact');
+    expect(automationJobsMayFocusExactTargetDestination(recovered, retryMayReveal, root)).toBe(true);
+    const scrollIntoView = vi.fn();
+    exactRow.scrollIntoView = scrollIntoView;
+    exactRow.tabIndex = -1;
+    exactRow.scrollIntoView({ block: 'nearest' });
+    exactRow.focus();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(document.activeElement).toBe(exactRow);
     expect(movedFocusMayReveal).toBe(false);
-    expect(automationJobsExactTargetHandoff('exact', movedFocusMayReveal, false)).toBe('pending');
+    const protectedHandoff = automationJobsExactTargetHandoff('exact', movedFocusMayReveal, false);
+    expect(protectedHandoff).toBe('pending');
+    expect(automationJobsMayFocusExactTargetDestination(protectedHandoff, movedFocusMayReveal, root)).toBe(false);
     expect(automationJobsMayUseRetryFocusAllowance(allowance, 10, target.requestToken, retry)).toBe(false);
     expect(automationJobsMayUseRetryFocusAllowance(allowance, 9, 'new-request', retry)).toBe(false);
   });
