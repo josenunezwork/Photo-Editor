@@ -2,6 +2,12 @@ import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
 import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
+export const SAVED_PALETTE_UNDO_COPY = {
+  action: 'Undo Palette Change',
+  label: 'Undo last saved palette change',
+  unavailable: 'No saved palette change to undo',
+  available: 'Restore the saved palette before its latest change',
+} as const;
 const SAVED_COLORS_KEY = 'gimpshop.savedColors.v1';
 
 export interface SavedPaletteEmptyState {

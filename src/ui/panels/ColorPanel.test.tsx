@@ -34,7 +34,7 @@ import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
 import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
 import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
-import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
+import { savedPaletteCssTokensText, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
 import { colorToneSwatches } from '@/lib/color/colorTones';
 import { createBlankDocument } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
@@ -574,10 +574,17 @@ describe('ColorPanel saved palette transactions', () => {
     expect(useEditorStore.getState().savedPaletteUndo).toEqual(initial);
     expect(actions.showToast).toHaveBeenCalledWith('Saved 2 colors; replaced #000017, #000018; 24 saved colors now.', 'success');
 
-    await user.click(screen.getByRole('button', { name: 'Undo last saved palette change' }));
+    await user.click(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }));
     expect(useEditorStore.getState().savedColors).toEqual(initial);
     expect(useEditorStore.getState().savedPaletteUndo).toBeNull();
     expect(JSON.parse(localStorage.getItem('gimpshop.savedColors.v1') ?? 'null')).toEqual(initial);
+
+    const unavailableUndo = screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label });
+    expect(unavailableUndo.getAttribute('aria-disabled')).toBe('true');
+    unavailableUndo.focus();
+    expect(document.activeElement).toBe(unavailableUndo);
+    await user.keyboard('{Enter}');
+    expect(useEditorStore.getState().savedColors).toEqual(initial);
   });
 
   it('restores a palette in memory when Undo persistence rejects its write', async () => {
@@ -592,7 +599,7 @@ describe('ColorPanel saved palette transactions', () => {
       throw new Error('storage full');
     });
     try {
-      expect(() => fireEvent.click(screen.getByRole('button', { name: 'Undo last saved palette change' }))).not.toThrow();
+      expect(() => fireEvent.click(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }))).not.toThrow();
       expect(useEditorStore.getState().savedColors).toEqual(initial);
       expect(useEditorStore.getState().savedPaletteUndo).toBeNull();
     } finally {

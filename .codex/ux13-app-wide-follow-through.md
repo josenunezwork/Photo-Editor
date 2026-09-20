@@ -136,9 +136,28 @@ Combined qualification is active; no final gate or publication is claimed yet.
   HEX accessible-name selection, missing Library navigation, and a Studio assertion targeting
   canvas instead of its explicit Window opener. Corrected scenarios passed without changing
   product behavior or weakening the behavioral assertions.
-- New Agent browser preflight caught two fixture assumptions (V1 has no version attribute and
-  a fresh empty Hub has no editor Ask entry). Their corrections and final combined gate are
-  pending. Earlier lane `verify:quick` reports are not treated as full corpus or browser proof.
+- The corrected Blend If scenario passed with viewport scrolling, hit-target acquisition,
+  legal named-stop movement and an off-center no-jump gesture. All eleven new editor, Library
+  and Studio scenarios now have passing targeted runs.
+- Both new Agent browser scenarios passed (13.3 seconds, clean teardown). The Steps case
+  distinguishes retained legacy review from V3 checked-local admission. The Ask case keeps
+  composer focus through optional pacing disclosure and mocks companion readiness with zero
+  provider turns. A missing readiness mock previously let server teardown race the first SSR
+  planning-module load; this is recorded as a fixture boundary, not a qualified app regression.
+- The first frozen gate passed verify (58 seconds), then stopped on three unit files: the
+  new stored-palette Undo action lacked its external/manual-only catalog classification; its
+  eighth icon overflowed the 246 px row budget; and the menu tree still expected expanded Pro
+  History/Color defaults. The authority mapping and pins are exact, and Undo now has a named
+  full-width action with a focusable unavailable explanation. The five focused suites passed
+  all 89 cases before the final accessibility refinement.
+- Root's rendered palette inspection also found a saved swatch shrinking to its 2 px border
+  inside a grid-cell wrapper. A local `w-full` fills that wrapper without changing other swatch
+  callers. The subsequent frozen gate owns final qualification of these repairs. A quick-check
+  attempt inside the shell sandbox failed only on localhost listener permissions; the rerun
+  uses the same local-server permission required by the full gate.
+- Final palette `verify:quick` passed: 511 files, 7,580 tests. Rendered inspection measured the
+  repaired saved swatch at 27.125 px, matching its grid-cell width; the Undo action measured
+  245 × 28 px with `aria-disabled` and no native disabled attribute when unavailable.
 
 > **DEVIATION (implementation, 2026-09-19):** The Commands writer initially applied its five-file
 > patch in main despite its assigned worktree. Root saved the exact binary diff, applied it to

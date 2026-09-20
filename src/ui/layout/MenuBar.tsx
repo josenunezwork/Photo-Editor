@@ -2499,6 +2499,7 @@ export function MenuBar() {
               },
               {
                 label: 'Undo Saved Palette Change',
+                sideEffect: 'external',
                 disabled: savedPaletteUndo === null,
                 disabledReason: 'Change the saved palette before undoing it',
                 onSelect: undoSavedPaletteChange,

@@ -383,7 +383,8 @@
               {
                 "label": "Undo Saved Palette Change",
                 "disabled": true,
-                "disabledReason": "Change the saved palette before undoing it"
+                "disabledReason": "Change the saved palette before undoing it",
+                "sideEffect": "external"
               },
               {
                 "label": "-"
@@ -2641,7 +2642,8 @@
               {
                 "label": "Undo Saved Palette Change",
                 "disabled": true,
-                "disabledReason": "Change the saved palette before undoing it"
+                "disabledReason": "Change the saved palette before undoing it",
+                "sideEffect": "external"
               },
               {
                 "label": "-"
@@ -4390,11 +4392,11 @@
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Hide History Panel",
+                "label": "Show History Panel",
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Hide Color Panel",
+                "label": "Show Color Panel",
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -4875,7 +4877,8 @@
               {
                 "label": "Undo Saved Palette Change",
                 "disabled": true,
-                "disabledReason": "Change the saved palette before undoing it"
+                "disabledReason": "Change the saved palette before undoing it",
+                "sideEffect": "external"
               },
               {
                 "label": "-"
@@ -6598,11 +6601,11 @@
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Hide History Panel",
+                "label": "Show History Panel",
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Hide Color Panel",
+                "label": "Show Color Panel",
                 "commandId": "editor.window.toggle-color-panel"
               },
               {

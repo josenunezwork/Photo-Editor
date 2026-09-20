@@ -43,6 +43,7 @@ import {
   savedPaletteCssTokensText,
   savedPaletteEmptyState,
   savedPaletteReceiptMessage,
+  SAVED_PALETTE_UNDO_COPY,
 } from '@/lib/shell/savedColors';
 import {
   colorChannelInputMeta,
@@ -1620,21 +1621,23 @@ function SavedColorGrid({
           <TooltipIconButton disabled={!canSort} label={sortMeta.label} onClick={onSort} side="bottom" size="sm" tooltip={sortMeta.tooltip}>
             <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
-          <TooltipIconButton
-            disabled={!undoAvailable}
-            label="Undo last saved palette change"
-            onClick={() => { onUndo(); }}
-            side="bottom"
-            size="sm"
-            tooltip={undoAvailable ? 'Restore the saved palette before its latest change' : 'No saved palette change to undo'}
-          >
-            <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
           <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
         </div>
       </div>
+      <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
+        <button
+          aria-disabled={!undoAvailable || undefined}
+          aria-label={SAVED_PALETTE_UNDO_COPY.label}
+          className={clsx('focus-ring mb-2 flex min-h-7 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11', undoAvailable ? 'hover:bg-hover' : 'cursor-not-allowed opacity-40')}
+          onClick={() => { if (undoAvailable) onUndo(); }}
+          type="button"
+        >
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          {SAVED_PALETTE_UNDO_COPY.action}
+        </button>
+      </Tooltip>
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color) => {
@@ -1645,7 +1648,7 @@ function SavedColorGrid({
                 <Tooltip content={swatchMeta.tooltip} side="bottom">
                   <ColorSwatch
                     active={color === activeColor}
-                    className="[@media(pointer:coarse)]:h-11"
+                    className="w-full [@media(pointer:coarse)]:h-11"
                     color={color}
                     label={swatchMeta.label}
                     onSelect={() => onSelect(color)}
