@@ -32,7 +32,24 @@ async function installHudSelection(page: Parameters<typeof getStatus>[0], empty:
   }, empty);
 }
 
-test('the selection HUD protects a bucket document from its Fit press', async ({ page }, testInfo) => {
+async function compositeDigest(page: Parameters<typeof getStatus>[0]): Promise<{ hash: string; height: number; width: number }> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const document = state.document;
+    const sample = document && state.resourceBridge?.captureCompositeSample(Math.max(document.width, document.height));
+    if (!sample) throw new Error('Canvas HUD fixture could not capture a document-scale composite sample.');
+    const digest = await crypto.subtle.digest('SHA-256', sample.data.slice().buffer);
+
+    return {
+      hash: Array.from(new Uint8Array(digest)).map((value) => value.toString(16).padStart(2, '0')).join(''),
+      height: sample.height,
+      width: sample.width,
+    };
+  });
+}
+
+test('the selection HUD protects a bucket document from its Fit press', async ({ page }) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -40,14 +57,15 @@ test('the selection HUD protects a bucket document from its Fit press', async ({
   await settleRender(page);
 
   const before = await getStatus(page);
-  const beforePixels = await canvasArtifact(page, testInfo, 'selection-hud-fit-before');
+  const beforeComposite = await compositeDigest(page);
   await page.getByRole('button', { name: 'Fit selection in view' }).click();
   await expect.poll(async () => (await getStatus(page)).viewport.zoom).not.toBe(before.viewport.zoom);
   const after = await getStatus(page);
 
   expect(after.activeTool).toBe('bucket');
+  expect(after.document?.revision).toBe(before.document?.revision);
   expect(after.history.undoCount).toBe(before.history.undoCount);
-  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'selection-hud-fit-after'), beforePixels);
+  expect(await compositeDigest(page)).toEqual(beforeComposite);
   errors.assertClean();
 });
 
@@ -95,6 +113,36 @@ test.describe('at 390 x 844 with a coarse pointer', () => {
     await expect.poll(async () => bar.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
     await expectStableAcrossFrames(page, async () => (await getStatus(page)).viewport, {
       message: 'Scrolling canvas chrome must not reach the canvas zoom handler.',
+    });
+    expect((await getStatus(page)).viewport).toEqual(before.viewport);
+    errors.assertClean();
+  });
+
+  test('crop strip scrolling never reaches the canvas zoom handler', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    await openLayeredSample(page);
+    await page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      editor.useEditorStore.getState().setActiveTool('crop');
+    });
+    const canvas = page.locator('#canvas-workspace');
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Canvas workspace bounds are unavailable for crop strip scrolling.');
+    await page.mouse.move(box.x + 40, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 220, box.y + 180);
+    await page.mouse.up();
+    const apply = page.getByRole('button', { name: 'Apply crop' });
+    await expect(apply).toBeVisible();
+    const cropStrip = apply.locator('xpath=..');
+    const before = await getStatus(page);
+    await cropStrip.evaluate((node) => { node.scrollLeft = 0; });
+    await cropStrip.hover();
+    await page.mouse.wheel(300, 0);
+    await expect.poll(async () => cropStrip.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await expectStableAcrossFrames(page, async () => (await getStatus(page)).viewport, {
+      message: 'Scrolling the crop strip must not reach the canvas zoom handler.',
     });
     expect((await getStatus(page)).viewport).toEqual(before.viewport);
     errors.assertClean();
