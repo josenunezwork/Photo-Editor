@@ -343,7 +343,9 @@ export function ExportDialog({
         : 'Live export preview is idle.';
   const previewAssetLabel = preview.source === 'encoded'
     ? 'Encoded export preview'
-    : 'Source preview — this format cannot be displayed by the browser';
+    : isBrowserDisplayableExportFormat(exportFormat)
+      ? 'Source preview — encoded preview is unavailable at this size'
+      : 'Source preview — this format cannot be displayed by the browser';
   const exportConfigurationFingerprint = JSON.stringify({
     background: backgroundForFormat,
     bitDepth: deepColor ? 16 : 8,

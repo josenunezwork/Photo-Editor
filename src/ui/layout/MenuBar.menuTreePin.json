@@ -18,7 +18,7 @@
           {
             "label": "Place as Layer…",
             "disabled": true,
-            "disabledReason": "Open or create a document before replacing contents",
+            "disabledReason": "Open or create a document first",
             "sideEffect": "external",
             "opensDialog": true
           },
@@ -59,7 +59,7 @@
           {
             "label": "Close Document",
             "disabled": true,
-            "disabledReason": "Open or create a document before replacing contents",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"
           },
@@ -4533,7 +4533,7 @@
           {
             "label": "Replace Contents…",
             "disabled": true,
-            "disabledReason": "Open or create a document before replacing contents",
+            "disabledReason": "Select a raster layer before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
           },

@@ -311,6 +311,31 @@ describe('ExportDialog', () => {
     }
   });
 
+  it('keeps an oversized preview bounded and labels its source-pixel fallback honestly', async () => {
+    renderExportDialog({ documentHeight: 12_000, documentWidth: 16_000, initialFormat: 'jpeg' });
+
+    await screen.findByRole('img', { name: 'Campaign source preview — encoded preview is unavailable at this size' });
+    expect(encodeMocks.encodePixelsToBlob).not.toHaveBeenCalled();
+    expect(screen.getByTestId('export-preview-source').textContent).toBe('Source preview — encoded preview is unavailable at this size');
+  });
+
+  it('rebuilds the encoded preview with the latest quality setting', async () => {
+    const user = userEvent.setup();
+    renderExportDialog({ initialFormat: 'jpeg' });
+
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ quality: 0.82 }),
+    ));
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Export quality' }), { key: 'ArrowLeft' });
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ quality: 0.81 }),
+    ));
+    await user.keyboard('{Escape}');
+  });
+
   it('switches formats and exposes only the controls each encoder can honor', async () => {
     const user = userEvent.setup();
     const onQualityChange = vi.fn();
