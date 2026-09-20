@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -997,7 +998,11 @@ describe('menu information architecture', () => {
       colorPalette.find((item) => item.label === 'Save Recent Colors to Palette')?.onSelect?.();
     });
 
-    expect(showToast).toHaveBeenLastCalledWith('Saved 2 colors; replaced #000017, #000018; 24 retained colors', 'success');
+    expect(showToast).toHaveBeenLastCalledWith(savedPaletteReceiptMessage({
+      added: ['#aa0001', '#aa0002'],
+      evicted: original.slice(22),
+      retained: ['#aa0001', '#aa0002', ...original.slice(0, 22)],
+    }), 'success');
     expect(useEditorStore.getState().savedColors).toEqual(['#aa0001', '#aa0002', ...original.slice(0, 22)]);
 
     const undo = (capturedMenu('Edit').find((item) => item.label === 'Color Palette')?.children ?? [])
