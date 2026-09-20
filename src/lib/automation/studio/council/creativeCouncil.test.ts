@@ -130,12 +130,18 @@ describe('Creative Council V1', () => {
     const value = await fixture(); const ledger = await ledgerFor(value); const sameLedger = await ledgerFor(value);
     expect(sameLedger.ledger).toBe(ledger.ledger);
     const controller = new AbortController(); let calls = 0;
-    const port = { async critique(input: Parameters<CreativeCouncilReadOnlyCritiquePortV1['critique']>[0]) { calls += 1; return new Promise<null>((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } };
+    let recordDispatch = () => undefined as void;
+    const dispatched = new Promise<void>((resolve) => { recordDispatch = resolve; });
+    const port = { async critique(input: Parameters<CreativeCouncilReadOnlyCritiquePortV1['critique']>[0]) { calls += 1; recordDispatch(); return new Promise<null>((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } };
     const first = runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, port), signal: controller.signal });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const concurrent = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, sameLedger, port) });
-    expect(concurrent).toEqual({ code: 'budget-exhausted', critiques: [] }); expect(calls).toBe(1);
-    controller.abort(); await expect(first).resolves.toMatchObject({ code: 'cancelled' });
+    try {
+      await dispatched;
+      const concurrent = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, sameLedger, port) });
+      expect(concurrent).toEqual({ code: 'budget-exhausted', critiques: [] }); expect(calls).toBe(1);
+    } finally {
+      controller.abort();
+    }
+    await expect(first).resolves.toMatchObject({ code: 'cancelled' });
     const drifted = parseCreativeStudioSessionV1({ ...value.session!, generation: value.session!.generation + 1 });
     const wrongSession = await runCreativeCouncilCritiqueRoundV1({ round: 2, ...reviewArgs({ ...value, session: drifted }, ledger, port) });
     expect(wrongSession.code).toBe('invalid-input');

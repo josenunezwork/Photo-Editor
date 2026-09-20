@@ -210,3 +210,14 @@ and bundle steps do not run.
   browser runs pass in 16.3 seconds. No engine or recovery product code changes.
 
 A fresh full gate follows on these test-only synchronization corrections.
+
+The third full gate on `001c3ec0` passes static/build checks (59 seconds), then
+stops at the unit stage (3 minutes 25 seconds): 1,526 files and 19,241 tests pass,
+32 tests skip, and the unchanged Council concurrent-reservation test fails.
+The receipt is `/private/tmp/ux12-gate-final.log` (4 minutes 24 seconds).
+Its zero-delay timer did not establish that the first call had finished async
+admission and reserved the round; the second caller could win and later time
+out as cancelled. The test now waits for the first actual port dispatch before
+issuing the concurrent call, retains exact budget/call-count/cancellation/drift
+assertions, and aborts the held call in `finally`. Council product code and
+budgets are unchanged. Final qualification follows on this corrected test.
