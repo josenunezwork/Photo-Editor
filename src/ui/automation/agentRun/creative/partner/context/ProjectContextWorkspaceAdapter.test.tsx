@@ -80,6 +80,10 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.change(selector, { target: { value: 'project' } });
     expect(await screen.findByTestId('project-instruction-diff')).toBeTruthy();
     expect(screen.getByText('Avoid orange window light')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.closeInspection }));
+    fireEvent.change(selector, { target: { value: 'other' } });
+    fireEvent.change(selector, { target: { value: 'project' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: COPY.closeInspection })).toBeNull());
   });
 
   it('restores an inspected direction rename draft after returning to its project', async () => {

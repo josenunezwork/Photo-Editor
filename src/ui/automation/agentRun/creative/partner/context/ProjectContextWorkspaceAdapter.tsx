@@ -104,6 +104,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const [choiceFailure, setChoiceFailure] = useState(false);
   const [confirmingForget, setConfirmingForget] = useState(false);
   const [instruction, setInstruction] = useState<Readonly<{ text: string; list: ProjectInstructionListV1 }> | null>(localDraft?.instruction ?? null);
+  const [dismissedInspectionId, setDismissedInspectionId] = useState<string | null>(null);
   const [instructionStatus, setInstructionStatus] = useState<ProjectInstructionStatusV1 | null>(null);
   const [savedIntentionFailure, setSavedIntentionFailure] = useState(false);
   const available: CreativeAssignmentActionAvailabilityV1 = state.busy ? { enabled: false, reason: 'busy' }
@@ -127,7 +128,8 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       include: record.disposition === 'usable' || record.disposition === 'unresolved' ? available : { enabled: false, reason: 'stale-context' },
       remove: available, delete: available }];
   }) : [];
-  const inspectedRecordId = state.inspectedRecordId ?? localDraft?.inspectedRecordId ?? null;
+  const restoredInspectionId = localDraft?.inspectedRecordId ?? null;
+  const inspectedRecordId = state.inspectedRecordId ?? (restoredInspectionId === dismissedInspectionId ? null : restoredInspectionId);
   const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
@@ -164,7 +166,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       consumedDependencies={consumedDependencies}
       forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}
       currentness={available} operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
-      onInspect={dependency => { setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
+      onInspect={dependency => { setDismissedInspectionId(null); setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
       brief={state.project && <section className="space-y-2">
@@ -210,7 +212,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       {inspected.payload.reference && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
         onClick={() => { if (inspected.payload.reference) void controller.deleteReference(inspected.payload.reference.exampleId); }}>{COPY.deleteReference}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
-        onClick={() => { setRenaming(null); setInstruction(null); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
+        onClick={() => { setDismissedInspectionId(inspectedRecordId); setRenaming(null); setInstruction(null); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
     </section>}
     <ReferenceTray reference={state.localReference} provenance={state.localReference ? { kind: 'local-image', referenceId: state.localReference.id, digest: state.localReference.sha256 } : null}
       previewUrl={state.localReferenceUrl} busy={state.busy} onSelect={file => { void controller.selectLocalReference(file); }} onRemove={controller.removeLocalReference} />
