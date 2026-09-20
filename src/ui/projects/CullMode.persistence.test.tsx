@@ -249,14 +249,19 @@ describe('CullMode persistence', () => {
     fireEvent.keyDown(root, { key: '5' });
     await act(async () => first.resolve());
     expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
-    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    const status = document.querySelector('[data-cull-current-status]');
+    expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    expect(status?.getAttribute('data-cull-status-generation')).toBe('1');
 
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Review final photo' }));
+    expect(status?.textContent).toBe('');
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
     await act(async () => second.resolve());
+    expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    expect(status?.getAttribute('data-cull-status-generation')).toBe('2');
   });
 
   it('derives final-photo completion from the ordered set after a pending write settles', async () => {

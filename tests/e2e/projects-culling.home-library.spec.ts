@@ -281,8 +281,22 @@ test('opens the cull overlay over a live document, closes it by real click, and 
 
   await page.keyboard.press('x'); // reject the 3rd (replaces pick), then return to the boundary
   await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'reject');
+  await expect(page.locator('[data-cull-complete]')).toBeVisible();
 
-  await page.keyboard.press('0'); // clear the 3rd's rating (already unrated), NO advance
+  await page.locator('[data-cull-reenter]').focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('[data-cull-complete]')).toBeHidden();
+
+  await page.keyboard.press('4'); // set a nonzero final rating and prove it persists before clearing
+  await expect(walked(2)).toHaveAttribute('data-project-doc-rating', '4');
+  await expect(page.locator('[data-cull-complete]')).toBeVisible();
+
+  await page.locator('[data-cull-reenter]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-cull-complete]')).toBeHidden();
+  await page.keyboard.press('0'); // clear the nonzero rating without advancing into a completion boundary
+  await expect(walked(2)).toHaveAttribute('data-project-doc-rating', '0');
+  await expect(page.locator('[data-cull-complete]')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
 

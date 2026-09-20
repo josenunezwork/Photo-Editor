@@ -229,6 +229,7 @@ export function CullMode() {
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
   const [completedDocumentId, setCompletedDocumentId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState('');
+  const [liveStatusGeneration, setLiveStatusGeneration] = useState(0);
   const announcedDocumentIdRef = useRef<string | null>(current?.id ?? null);
 
   const rating = current ? documentRating(current) : null;
@@ -429,6 +430,7 @@ export function CullMode() {
         if (documentsRef.current.at(-1)?.id === mutation.documentId) {
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
+          setLiveStatusGeneration((generation) => generation + 1);
         } else {
           navigate(1, true);
         }
@@ -598,6 +600,7 @@ export function CullMode() {
 
   const reenterFinalPhoto = useCallback(() => {
     setCompletedDocumentId(null);
+    setLiveStatus('');
     rootRef.current?.focus();
   }, []);
 
@@ -687,7 +690,7 @@ export function CullMode() {
             {ratingFlagReadout}
           </span>
         </div>
-        <span aria-atomic="true" className="sr-only" data-cull-current-status="true" role="status">{liveStatus}</span>
+        <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
         {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
             idiom): keyboard-first hint, hidden below sm so it never crowds the
