@@ -91,6 +91,10 @@ test('UX13 Ask keeps a first request in its stable composer while optional pacin
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: 'finish',
+    outcomeCode: 'completed',
+  }));
   await openFreshEditor(page);
   await openLayeredSample(page);
   const ask = await openPublicAsk(page);
@@ -112,5 +116,6 @@ test('UX13 Ask keeps a first request in its stable composer while optional pacin
   await expect(composer).toHaveValue(
     'Warm the image while preserving the neutral whites.',
   );
+  expect(requestCount()).toBe(0);
   browserErrors.assertClean();
 });
