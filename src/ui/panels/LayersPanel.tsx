@@ -914,7 +914,9 @@ export function LayersPanel() {
   const [layerFiltersExpanded, setLayerFiltersExpanded] = useState(false);
   const [restoreFilterDisclosureFocus, setRestoreFilterDisclosureFocus] = useState(false);
   const selectionAnchorRef = useRef<string | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  const observedActiveLayerRef = useRef({ documentId: document?.id ?? null, layerId: activeLayerId });
   const filterDisclosureRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const blendTargetLayers = useMemo(() => {
@@ -1007,6 +1009,26 @@ export function LayersPanel() {
     && layerFilterActive
     && !visibleLayerIds.includes(activeLayer.id),
   );
+  useEffect(() => {
+    const documentId = document?.id ?? null;
+    const previous = observedActiveLayerRef.current;
+
+    if (previous.documentId === documentId && previous.layerId === activeLayerId) {
+      return;
+    }
+
+    observedActiveLayerRef.current = { documentId, layerId: activeLayerId };
+
+    // Panel navigation already focuses its target. Keep search, filters, and a
+    // collapsed group's hidden descendants under the person's control.
+    if (!activeLayerId || layerFilterActive || panelRef.current?.contains(globalThis.document.activeElement)) {
+      return;
+    }
+
+    const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
+      .find((candidate) => candidate.dataset.layerId === activeLayerId);
+    row?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeLayerId, document?.id, layerFilterActive]);
   const activeLabelFilterCount = layerSearchResult.colorLabel === 'all' ? 0 : 1;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive
@@ -1644,7 +1666,7 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-2">
+    <div className="flex min-h-0 flex-col gap-1 p-2" ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
           <div className="min-w-0">

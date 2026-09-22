@@ -242,6 +242,52 @@ afterEach(() => {
 });
 
 describe('LayersPanel document and row presentation', () => {
+  it('reveals an externally selected row without moving focus or following unrelated renders', () => {
+    const { base } = installStandardDocument();
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const canvasFocus = document.createElement('button');
+    document.body.append(canvasFocus);
+    renderPanel();
+    canvasFocus.focus();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    act(() => useEditorStore.getState().setActiveLayer(base.id));
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(row('Background Plate'));
+    expect(document.activeElement).toBe(canvasFocus);
+
+    scrollIntoView.mockClear();
+    act(() => useEditorStore.getState().setLayerLocked(base.id, true));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    canvasFocus.remove();
+  });
+
+  it('does not reveal an externally selected row while search owns focus or its group is collapsed', async () => {
+    const { base, child, group, hero } = installStandardDocument({ collapsed: true });
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => useEditorStore.getState().setActiveLayer(child.id));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(layerById(group.id).collapsed).toBe(true);
+
+    const search = screen.getByRole('searchbox', { name: 'Search layers' });
+    await user.type(search, 'background');
+    scrollIntoView.mockClear();
+    act(() => useEditorStore.getState().setActiveLayer(base.id));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(search);
+    expect((search as HTMLInputElement).value).toBe('background');
+
+    await user.clear(search);
+    scrollIntoView.mockClear();
+    act(() => useEditorStore.getState().setActiveLayer(hero.id));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(search);
+  });
+
   it('explains the no-document state and exposes actionable disabled reasons', () => {
     renderPanel();
 
