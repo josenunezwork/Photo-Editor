@@ -71,7 +71,9 @@ Show More counts and focus, manual result-list scrolling, exact-document versus
 unbound draft precedence, checkpoint resume retirement, and silent draft eviction.
 Retained drafts contain text only in an on-demand runtime map; no consent,
 execution state or reload persistence is introduced. The new AgentRunWorkspace
-seam measures 8 residual closure ports under ADR 0068, within its 12-port limit.
+seam measures 9 residual closure ports under ADR 0068, within its 12-port limit.
+The combined measurement includes the document-source effect dependency list
+and the synchronous first-edit identity rebind.
 
 Six new Chromium cases pass on the integrated tree:
 
@@ -92,6 +94,34 @@ the shared copy function; Pro Layers scrolls through its outer Radix viewport,
 and the sample target is initially partially clipped rather than entirely
 outside it; Escape closes the modal sheet, not the wide editor column.
 The final layer assertion requires the whole row and its center to be visible.
+
+The first complete gate on `0544c097` passed verification, 19,415 unit tests
+(32 existing skips), and 199 editor browser cases. Agent browser qualification
+found a retry regression: after an Autopilot output replaced the source, Edit
+Request could transition to idle before the draft identity caught up and restore
+an empty output draft over freshly typed text. `de553767` synchronously rebinds
+an intentional edit before that transition. The unchanged cancelled-region-pause
+browser case passes on baseline and repaired source; independent review is clear.
+
+A second gate on `de553767` stopped at a 60-second native Clone test timeout.
+The fixture imports the compositor directly and does not load Agent Run. Both
+isolated checkouts pass; the complete unchanged baseline suite passes 19,394
+tests, and the next integrated suite passes 19,415. The latter runs the Clone
+case in 857 ms. No timeout, assertion, runner setting or source was changed;
+the precise cause of the one timeout remains unconfirmed.
+
+The next gate passes all unit and editor browser cases, plus 265 Agent cases,
+but catches a fixture error in the new draft canary. Focusing the Close button
+opens its tooltip, which deliberately owns the first Escape. Five repetitions
+reproduce two failures. The canary now follows the existing responsive test's
+pattern: focus the modal frame, await focus and no visible tooltip, then press
+Escape. It retains exact draft restoration, modal closure and composition
+assertions without a delay or product change.
+
+Logs: `/private/tmp/ux14-gate.log`, `/private/tmp/ux14-gate-final.log`,
+`/private/tmp/ux14-gate-qualified.log`, `/private/tmp/ux14-pause-baseline.log`,
+`/private/tmp/ux14-pause-fixed.log`, `/private/tmp/ux14-parallel-baseline.log`,
+and `/private/tmp/ux14-drafts-repeat-before.log`.
 
 The combined landing gate is pending. Native operating-system IME, live-provider,
 hosted-service and deployment proof are outside this UI-only round.

@@ -20,7 +20,12 @@ test('an unfinished Agent Run goal returns after closing and reopening the same 
   await expect(page.getByRole('alertdialog', { name: 'Close the Agent Workspace?' })).toHaveCount(0);
   await page.setViewportSize({ width: 800, height: 720 });
   await expect(page.locator('[data-agent-workspace-column="sheet"]')).toBeVisible();
-  await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).press('Escape');
+  const sheet = page.getByRole('dialog', { name: 'Agent Run', exact: true });
+  await sheet.focus();
+  await expect(sheet).toBeFocused();
+  await page.mouse.move(0, 0);
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Interactive Agent Run', exact: true })).toHaveCount(0);
   await openLegacyAgentRunWorkspace(page);
   await expect(page.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue('Warm the portrait while preserving its shadows.');
