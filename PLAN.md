@@ -1209,3 +1209,11 @@ in 18 minutes 58 seconds: 19,394 unit tests passed with 32 existing skips, all 1
 and every bundle limit passes. Three affected packaged-artifact journeys also passed with
 mocked provider replies. This round is local; no new publication is claimed. Persistent Cloud
 snapshot exclusions remain unapproved and outside the integrated scope.
+
+## UX14 — Active editing targets and unfinished input (2026-09-22)
+
+**In progress.** Four isolated GPT-6 Sol and Luna lanes improve active tool and
+layer visibility, unfinished Agent Run goal retention, IME-safe submission,
+and complete Hub search reachability with touch-friendly controls.
+[The specification](.codex/ux14-active-target-and-drafts.md) records ownership,
+review corrections and qualification. The combined landing gate is pending.

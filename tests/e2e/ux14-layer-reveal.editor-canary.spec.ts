@@ -18,13 +18,13 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   if (!targetId) throw new Error('The layered sample has no Annotation dots row.');
 
   const scrollState = () => layers.evaluate((tree) => {
-    const scroller = tree.parentElement;
+    const scroller = tree.closest<HTMLElement>('[data-pro-dock-scroll="stack"]');
     if (!scroller) throw new Error('The layer list has no scroll viewport.');
     return { max: scroller.scrollHeight - scroller.clientHeight, top: scroller.scrollTop };
   });
   await expect.poll(async () => (await scrollState()).max).toBeGreaterThan(5);
   await layers.evaluate((tree) => {
-    const scroller = tree.parentElement;
+    const scroller = tree.closest<HTMLElement>('[data-pro-dock-scroll="stack"]');
     if (!scroller) throw new Error('The layer list has no scroll viewport.');
     scroller.scrollTop = scroller.scrollHeight;
   });
@@ -32,7 +32,7 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
     const { max, top } = await scrollState();
     return top >= max - 1;
   }).toBe(true);
-  await expect(target).not.toBeInViewport();
+  await expect(target).not.toBeInViewport({ ratio: 1 });
 
   await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
@@ -66,11 +66,15 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   expect(point.y).toBeLessThan(canvasBox.y + canvasBox.height);
   await page.mouse.click(point.x, point.y);
   await expect.poll(async () => (await getStatus(page)).activeLayer?.id).toBe(targetId);
-  await expect(target).toBeInViewport();
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => target.evaluate((row) => {
+    const rect = row.getBoundingClientRect();
+    return row.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
   await expect(retainedFocus).toBeFocused();
 
   await layers.evaluate((tree) => {
-    const scroller = tree.parentElement;
+    const scroller = tree.closest<HTMLElement>('[data-pro-dock-scroll="stack"]');
     if (!scroller) throw new Error('The layer list has no scroll viewport.');
     scroller.scrollTop = scroller.scrollHeight;
   });
@@ -86,7 +90,7 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
     const { max, top } = await scrollState();
     return top >= max - 1;
   }).toBe(true);
-  await expect(target).not.toBeInViewport();
+  await expect(target).not.toBeInViewport({ ratio: 1 });
   await expect(retainedFocus).toBeFocused();
   browserErrors.assertClean();
 });

@@ -17,8 +17,8 @@ test('Hub search loads and activates matches beyond its first page', async ({ pa
   await search.fill('UX14 search page');
   const listbox = page.getByRole('listbox', { name: 'Search results' });
   await expect(listbox.getByRole('option')).toHaveCount(20);
-  await expect(page.getByRole('button', { name: 'Show 20 more results', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Show 20 more results', exact: true }).click();
+  await expect(page.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showMore(20), exact: true })).toBeVisible();
+  await page.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showMore(20), exact: true }).click();
   await expect(listbox.getByRole('option')).toHaveCount(40);
   const pointerTarget = listbox.getByRole('option').nth(20);
   const pointerTitle = (await pointerTarget.locator('span').first().textContent())?.trim();
@@ -29,16 +29,16 @@ test('Hub search loads and activates matches beyond its first page', async ({ pa
 
   await search.fill('UX14 search page');
   await expect(listbox.getByRole('option')).toHaveCount(20);
-  await page.getByRole('button', { name: 'Show 20 more results', exact: true }).focus();
+  await page.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showMore(20), exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(listbox.getByRole('option')).toHaveCount(40);
-  const finalPage = page.getByRole('button', { name: 'Show 5 more results', exact: true });
+  const finalPage = page.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showMore(5), exact: true });
   await finalPage.focus();
   await page.keyboard.press('Enter');
   await expect(listbox.getByRole('option')).toHaveCount(45);
   await expect(search).toBeFocused();
   await expect(page.locator('[data-hub-search-more]')).toHaveCount(0);
-  await expect(page.locator('[data-hub-search-announcement]')).toContainText('45 results');
+  await expect(page.locator('[data-hub-search-announcement]')).toHaveText(PROJECT_HUB_SEARCH_COPY.resultCount(45, 'UX14 search page'));
 
   for (let index = 0; index < 44; index += 1) {
     await search.press('ArrowDown');

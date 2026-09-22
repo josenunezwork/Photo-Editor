@@ -18,6 +18,12 @@ test('an unfinished Agent Run goal returns after closing and reopening the same 
   await openLegacyAgentRunWorkspace(page);
   await expect(page.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue('Warm the portrait while preserving its shadows.');
   await expect(page.getByRole('alertdialog', { name: 'Close the Agent Workspace?' })).toHaveCount(0);
+  await page.setViewportSize({ width: 800, height: 720 });
+  await expect(page.locator('[data-agent-workspace-column="sheet"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).press('Escape');
+  await expect(page.getByRole('region', { name: 'Interactive Agent Run', exact: true })).toHaveCount(0);
+  await openLegacyAgentRunWorkspace(page);
+  await expect(page.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue('Warm the portrait while preserving its shadows.');
   errors.assertClean();
 });
 
@@ -34,5 +40,7 @@ test('modified Enter during composition keeps the Agent Run goal in the field', 
   await expect(workspace.getByTestId('agent-run-interactive-s-consent')).toHaveCount(0);
   await expect(goal).toHaveValue('Set opacity to 50%.');
   await goal.dispatchEvent('compositionend');
+  await goal.press('Control+Enter');
+  await expect(workspace.getByTestId('agent-run-interactive-s-consent')).toBeVisible();
   errors.assertClean();
 });

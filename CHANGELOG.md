@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX14 — keep editing targets and unfinished goals in reach (2026-09-22)
+
+- Selecting a tool with a shortcut reveals its button in the Pro toolbar without moving canvas focus; Tool Options scrolling respects reduced-motion preferences.
+- Selecting a layer from the canvas reveals the full row in Layers, including when the previous row still has keyboard focus. Search and rename drafts retain control of the panel.
+- Hub search can show results beyond the first 20, preserving list position and keyboard focus as more results load. Search filters and New project have 44 px touch targets.
+- Unsubmitted Agent Run goals survive closing and reopening the workspace within the same browser tab. Drafts stay associated with their document, and the submit shortcut waits for IME composition to finish.
+
 ### UX13 — clearer Library, editing, and automation recovery (2026-09-19)
 
 - The Project Hub’s **Letter Print** start tile now creates an 8.5 × 11 in, 300 DPI canvas, while New Document continues to respect its selected DPI.

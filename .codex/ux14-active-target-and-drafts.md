@@ -60,4 +60,38 @@ integration, review decisions, and all combined browser/gate execution.
 
 ## Evidence and deviations
 
-Implementation and verification are pending.
+All four lanes are implemented, independently reviewed, and integrated. Focused
+unit regressions for tool reveal, reduced-motion scrolling and layer reveal
+failed on baseline source before the fixes. Every lane passed Node 24.20.0
+`verify:quick`; the final lane counts are Tools 129, Layers 147, Hub 166,
+and Draft 417 changed-attributed tests.
+
+Independent review corrected retained panel focus during canvas selection,
+Show More counts and focus, manual result-list scrolling, exact-document versus
+unbound draft precedence, checkpoint resume retirement, and silent draft eviction.
+Retained drafts contain text only in an on-demand runtime map; no consent,
+execution state or reload persistence is introduced. The new AgentRunWorkspace
+seam measures 8 residual closure ports under ADR 0068, within its 12-port limit.
+
+Six new Chromium cases pass on the integrated tree:
+
+- Tool shortcut reveal, canvas focus and deliberate scroll preservation:
+  `/private/tmp/ux14-tools-browser.log` (1 passed).
+- Hub pointer/keyboard activation beyond the first page and all four kind
+  targets at 320 px: `/private/tmp/ux14-hub-layers-browser.log` (the two Hub
+  cases passed; the separately corrected Layers fixture is recorded below).
+- Actual Move pointer selection with retained row focus, full row visibility,
+  an unobscured center and deliberate scroll preservation:
+  `/private/tmp/ux14-layer-browser-visible.log` (1 passed).
+- Idle close/reopen, modal Escape/reopen, composition refusal and successful
+  submit after composition ends: `/private/tmp/ux14-drafts-browser-qualified.log`
+  (2 passed).
+
+Browser fixture corrections preserve the product contracts: Hub assertions use
+the shared copy function; Pro Layers scrolls through its outer Radix viewport,
+and the sample target is initially partially clipped rather than entirely
+outside it; Escape closes the modal sheet, not the wide editor column.
+The final layer assertion requires the whole row and its center to be visible.
+
+The combined landing gate is pending. Native operating-system IME, live-provider,
+hosted-service and deployment proof are outside this UI-only round.
