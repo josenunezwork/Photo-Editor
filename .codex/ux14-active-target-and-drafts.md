@@ -5,7 +5,7 @@ Read `AGENTS.md`, `PLAN.md`, `docs/agents/e2e-discipline.md`, and
 
 ## Baseline and ownership
 
-The main checkout is clean at `9d5c817c`. This round uses GPT-6 Sol and
+The round starts from a clean main checkout at `9d5c817c`. This round uses GPT-6 Sol and
 GPT-6 Luna at the owner's request, with one writer per isolated worktree and
 serial integration into `codex/ux14-20260922`.
 
@@ -123,5 +123,29 @@ Logs: `/private/tmp/ux14-gate.log`, `/private/tmp/ux14-gate-final.log`,
 `/private/tmp/ux14-pause-fixed.log`, `/private/tmp/ux14-parallel-baseline.log`,
 and `/private/tmp/ux14-drafts-repeat-before.log`.
 
-The combined landing gate is pending. Native operating-system IME, live-provider,
-hosted-service and deployment proof are outside this UI-only round.
+The corrected draft fixture passes all 10 cases across five repetitions
+(`/private/tmp/ux14-drafts-repeat-fixed.log`), with independent review clear.
+
+## Final qualification
+
+**Complete.** The frozen combined tree `ea73d6084c15070afd79649056b7b9a3bedf372c`
+passes `npm run gate` under Node 24.20.0 in 18 minutes:
+
+- Verification and production build: green.
+- Unit/native tests: 1,534 files, 19,415 passed, 32 existing skips.
+- Editor browser journeys: all 199 passed.
+- Agent Run browser journeys: all 266 passed, including both new draft cases
+  and the unchanged cancelled-region-pause retry regression.
+- UI census: all five viewports pass with no baseline differences.
+- Bundle, shape, WASM and precache checks: all unchanged limits pass. Gzip
+  totals are 211.97 kB entry, 548.25 kB boot, 1125.39 kB install-precached,
+  634.24 kB on-demand Agent Run and 348.70 kB non-Agent on-demand.
+
+`/private/tmp/ux14-gate-complete.log` ends with `GATE_RESULT=GREEN`. A final
+live in-app-browser inspection at 1280 × 720 confirms the layered sample
+renders and the Text shortcut reveals the selected toolbar button while the
+canvas retains focus. The preview is available at `http://127.0.0.1:5173/`.
+
+Only documentation closeout follows the frozen gate. No remote publication is
+requested. Native operating-system IME, live-provider, hosted-service and
+deployment proof are outside this UI-only round.

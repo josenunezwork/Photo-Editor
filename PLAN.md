@@ -1212,8 +1212,14 @@ snapshot exclusions remain unapproved and outside the integrated scope.
 
 ## UX14 — Active editing targets and unfinished input (2026-09-22)
 
-**In progress.** Four isolated GPT-6 Sol and Luna lanes improve active tool and
+**Complete.** Four isolated GPT-6 Sol and Luna lanes improve active tool and
 layer visibility, unfinished Agent Run goal retention, IME-safe submission,
 and complete Hub search reachability with touch-friendly controls.
 [The specification](.codex/ux14-active-target-and-drafts.md) records ownership,
-review corrections and qualification. The combined landing gate is pending.
+review corrections and qualification. The unchanged Node 24.20.0 gate on
+`ea73d608` passes in 18 minutes: 19,415 unit tests with 32 existing skips,
+199 editor and 266 Agent Run browser cases, five census viewports with no
+baseline differences, and every bundle limit. The record retains the repaired
+retry regression, modal Escape fixture correction and unexplained native
+Clone timeout that did not recur. A final live browser check confirms tool
+reveal and canvas focus. This round is local; no push is requested.
