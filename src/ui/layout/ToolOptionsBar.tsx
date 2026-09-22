@@ -115,6 +115,10 @@ const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
 const TOOL_OPTIONS_HORIZONTAL_PADDING_PX = 24;
 
+function toolOptionsScrollBehavior(): ScrollBehavior {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 function nextGradientStopId(stops: readonly GradientStop[]): string {
   const prefix = `gradient-stop-${Date.now().toString(36)}`;
   const ids = new Set(stops.map((stop) => stop.id));
@@ -269,7 +273,7 @@ export function ToolOptionsBar() {
     }
 
     viewport.scrollBy({
-      behavior: 'smooth',
+      behavior: toolOptionsScrollBehavior(),
       left: (direction === 'next' ? 1 : -1) * Math.max(160, Math.floor(viewport.clientWidth * 0.75)),
     });
   };

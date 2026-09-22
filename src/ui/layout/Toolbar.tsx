@@ -187,6 +187,35 @@ export function Toolbar() {
   // effect's dependency instead of a second observed node.
   const [overflow, setOverflow] = useState<ToolbarOverflow>(NO_TOOLBAR_OVERFLOW);
   const toolViewportRef = useRef<HTMLDivElement | null>(null);
+  const stopRefs = useRef(new Map<string, HTMLButtonElement>());
+  const previousRevealTargetRef = useRef<{ mode: typeof experienceMode; stopKey: string } | null>(null);
+
+  useEffect(() => {
+    const previousTarget = previousRevealTargetRef.current;
+    previousRevealTargetRef.current = { mode: experienceMode, stopKey: activeStopKey };
+
+    if (previousTarget === null || (previousTarget.mode === experienceMode && previousTarget.stopKey === activeStopKey)) {
+      return;
+    }
+
+    const viewport = toolViewportRef.current;
+    const selectedTool = stopRefs.current.get(activeStopKey);
+
+    if (!viewport || !selectedTool) {
+      return;
+    }
+
+    const viewportBounds = viewport.getBoundingClientRect();
+    const selectedBounds = selectedTool.getBoundingClientRect();
+    const visibleTop = viewportBounds.top + viewport.clientTop;
+    const visibleBottom = visibleTop + viewport.clientHeight;
+
+    if (selectedBounds.top < visibleTop) {
+      viewport.scrollBy({ behavior: scrollBehavior(), top: selectedBounds.top - visibleTop });
+    } else if (selectedBounds.bottom > visibleBottom) {
+      viewport.scrollBy({ behavior: scrollBehavior(), top: selectedBounds.bottom - visibleBottom });
+    }
+  }, [activeStopKey, experienceMode]);
 
   useEffect(() => {
     const viewport = toolViewportRef.current;
@@ -235,7 +264,6 @@ export function Toolbar() {
   };
 
   const tabbableStopKey = focusedStopKey ?? activeStopKey;
-  const stopRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const registerStop = (key: string) => (node: HTMLButtonElement | null) => {
     if (node) {

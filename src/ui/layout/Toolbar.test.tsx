@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -179,6 +179,49 @@ describe('Toolbar', () => {
       tooltip.textContent?.includes('Brush') && tooltip.textContent.includes('Drag to paint pixels')
     ));
     expect(brushTooltip?.textContent).toContain('B');
+  });
+
+  it('reveals an externally selected tool without moving canvas focus or resetting a visible rail position', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar external target') });
+    render(
+      <>
+        <button id="canvas-workspace" type="button">Canvas</button>
+        <Toolbar />
+      </>,
+    );
+
+    const canvas = screen.getByRole('button', { name: 'Canvas' });
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const textTool = screen.getByRole('button', { name: 'Text tool, shortcut T' });
+    const scrollBy = vi.fn();
+    Object.defineProperty(toolbar, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 0, bottom: 490, left: 0, right: 52, width: 52, height: 490 }),
+    });
+    Object.defineProperty(toolbar, 'scrollBy', { configurable: true, value: scrollBy });
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
+    Object.defineProperty(textTool, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 980, bottom: 1016, left: 8, right: 44, width: 36, height: 36 }),
+    });
+
+    canvas.focus();
+    act(() => useEditorStore.getState().setActiveTool('text'));
+
+    expect(textTool.getAttribute('aria-pressed')).toBe('true');
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(scrollBy.mock.calls[0]?.[0]).toMatchObject({ top: 526 });
+    expect(globalThis.document.activeElement).toBe(canvas);
+
+    scrollBy.mockClear();
+    Object.defineProperty(textTool, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ top: 200, bottom: 236, left: 8, right: 44, width: 36, height: 36 }),
+    });
+    act(() => useEditorStore.getState().setActiveTool('brush'));
+    act(() => useEditorStore.getState().setActiveTool('text'));
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(globalThis.document.activeElement).toBe(canvas);
   });
 
   it('exposes the tool rail as a skip target', () => {

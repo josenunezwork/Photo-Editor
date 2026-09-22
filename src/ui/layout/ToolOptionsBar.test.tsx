@@ -394,6 +394,45 @@ describe('ToolOptionsBar overflow navigation', () => {
     expect(viewport!.scrollLeft).toBe(0);
     expect((screen.getByRole('button', { name: toolOptionsBarCopy.previous }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('scrolls overflow controls immediately when reduced motion is requested', async () => {
+    const originalMatchMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+    Object.defineProperty(globalThis, 'matchMedia', {
+      configurable: true,
+      value: vi.fn(() => ({ matches: true })),
+    });
+
+    try {
+      const user = userEvent.setup();
+      renderReadyBar('brush');
+
+      const viewport = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') })
+        .querySelector('[class*="overflow-x-auto"]');
+      expect(viewport).not.toBeNull();
+      const scrollBy = vi.fn();
+      Object.defineProperties(viewport!, {
+        clientWidth: { configurable: true, value: 240 },
+        scrollBy: { configurable: true, value: scrollBy },
+        scrollLeft: { configurable: true, value: 0, writable: true },
+        scrollWidth: { configurable: true, value: 720 },
+      });
+      Object.defineProperty(screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') }), 'clientWidth', {
+        configurable: true,
+        value: 264,
+      });
+      act(() => ResizeObserverMock.notify());
+
+      await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.next }));
+
+      expect(scrollBy).toHaveBeenCalledWith({ behavior: 'auto', left: 180 });
+    } finally {
+      if (originalMatchMedia) {
+        Object.defineProperty(globalThis, 'matchMedia', originalMatchMedia);
+      } else {
+        Reflect.deleteProperty(globalThis, 'matchMedia');
+      }
+    }
+  });
 });
 
 describe('ToolOptionsBar identity block density', () => {
