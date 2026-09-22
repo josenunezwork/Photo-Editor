@@ -72,6 +72,12 @@ import {
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import { AGENT_RUN_GO_TO_REVIEW_COPY } from '@/ui/automation/agentRun/workspace/focusNoticeCopy';
 import { STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  captureUnsubmittedGoalOnClose,
+  clearUnsubmittedGoal,
+  readUnsubmittedGoal,
+  retainUnsubmittedGoal,
+} from '@/ui/automation/agentRun/workspace/retainedGoalDraft';
 
 const PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
@@ -158,6 +164,7 @@ describe('Agent Run workspace — goal composer seam', () => {
   afterEach(cleanup);
 
   beforeEach(() => {
+    clearUnsubmittedGoal(null);
     companion.getStatus.mockReset();
     companion.requestTurn.mockReset();
     localExecution.execute.mockReset();
@@ -181,6 +188,103 @@ describe('Agent Run workspace — goal composer seam', () => {
         '[data-agent-run-primary-action]:not(:disabled), #agent-run-goal',
       ),
     ).toBeTruthy();
+  });
+
+  it('restores an idle close draft for the same document without starting work', async () => {
+    const user = userEvent.setup();
+    const source = createBlankDocument(4, 4);
+    useEditorStore.getState().setDocument(source);
+    const first = renderWorkspace();
+    await user.type(goalBox(), 'Warm the image while preserving its shadows.');
+    captureUnsubmittedGoalOnClose();
+    first.unmount();
+
+    renderWorkspace();
+    expect(goalBox().value).toBe('Warm the image while preserving its shadows.');
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
+  it('binds a retained no-document request to the first photo opened after close', async () => {
+    const user = userEvent.setup();
+    const first = renderWorkspace();
+    await user.type(goalBox(), 'Warm the photo after I open it.');
+    captureUnsubmittedGoalOnClose();
+    first.unmount();
+
+    const source = createBlankDocument(4, 4);
+    useEditorStore.getState().setDocument(source);
+    renderWorkspace();
+    expect(goalBox().value).toBe('Warm the photo after I open it.');
+    await waitFor(() => expect(readUnsubmittedGoal(null)).toBeNull());
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('keeps idle drafts with their document as the source changes in place', async () => {
+    const user = userEvent.setup();
+    const first = createBlankDocument(4, 4);
+    const second = createBlankDocument(4, 4);
+    useEditorStore.getState().setDocument(first);
+    renderWorkspace();
+    await user.type(goalBox(), 'Warm the first photo.');
+
+    act(() => useEditorStore.getState().setDocument(second));
+    await waitFor(() => expect(goalBox().value).toBe(''));
+    await user.type(goalBox(), 'Cool the second photo.');
+    act(() => useEditorStore.getState().setDocument(first));
+    await waitFor(() => expect(goalBox().value).toBe('Warm the first photo.'));
+    expect(readUnsubmittedGoal(second.id)).toBe('Cool the second photo.');
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('prefers a photo draft over newer unbound words when the photo opens', async () => {
+    const user = userEvent.setup();
+    const source = createBlankDocument(4, 4);
+    retainUnsubmittedGoal(source.id, 'Draft for this photo.');
+    renderWorkspace();
+    await user.type(goalBox(), 'Unbound draft for another photo.');
+
+    act(() => useEditorStore.getState().setDocument(source));
+    await waitFor(() => expect(goalBox().value).toBe('Draft for this photo.'));
+    expect(readUnsubmittedGoal(null)).toBe('Unbound draft for another photo.');
+    act(() => useEditorStore.getState().setDocument(null));
+    await waitFor(() => expect(goalBox().value).toBe('Unbound draft for another photo.'));
+  });
+
+  it('prefers an exact photo draft when reopening with an unbound draft also retained', () => {
+    const source = createBlankDocument(4, 4);
+    retainUnsubmittedGoal(null, 'Unbound draft for another photo.');
+    retainUnsubmittedGoal(source.id, 'Draft for this photo.');
+    useEditorStore.getState().setDocument(source);
+    renderWorkspace();
+    expect(goalBox().value).toBe('Draft for this photo.');
+    expect(readUnsubmittedGoal(null)).toBe('Unbound draft for another photo.');
+  });
+
+  it('lets a new external draft replace retained words and retire their old copy', async () => {
+    const source = createBlankDocument(4, 4);
+    useEditorStore.getState().setDocument(source);
+    retainUnsubmittedGoal(source.id, 'Earlier unfinished wording.');
+    publishAgentWorkspaceGoalDraft('New handoff wording.');
+    renderWorkspace();
+    await waitFor(() => expect(goalBox().value).toBe('New handoff wording.'));
+    expect(readUnsubmittedGoal(source.id)).toBeNull();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('retires the unfinished copy when a run starts', async () => {
+    const user = userEvent.setup();
+    const source = createBlankDocument(4, 4);
+    useEditorStore.getState().setDocument(source);
+    renderWorkspace();
+    await user.type(goalBox(), 'Set opacity to 50%.');
+    captureUnsubmittedGoalOnClose();
+    expect(readUnsubmittedGoal(source.id)).toBe('Set opacity to 50%.');
+    await user.click(screen.getByRole('button', { name: 'Prepare Exact Preview' }));
+    await screen.findByTestId('agent-run-interactive-s-consent');
+    expect(readUnsubmittedGoal(source.id)).toBeNull();
+    captureUnsubmittedGoalOnClose();
+    expect(readUnsubmittedGoal(source.id)).toBeNull();
   });
 
   it('hands a manually prepared preview to review without granting consent', async () => {

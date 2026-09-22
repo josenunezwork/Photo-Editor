@@ -52,6 +52,7 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { captureUnsubmittedGoalOnClose, readUnsubmittedGoal } from '@/ui/automation/agentRun/workspace/retainedGoalDraft';
 
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),
@@ -606,6 +607,31 @@ describe('AX9 park and resume', () => {
         CHECKPOINT_STATUS_COPY['checkpoint-resumed-with-goal'],
       ),
     ).toBeNull();
+  });
+
+  it('retires an idle draft when redacted checkpoint resume clears the goal', async () => {
+    const user = userEvent.setup();
+    const source = installDocument();
+    jobsDatabase.loadInteractiveRunForExplicitResume.mockResolvedValue(
+      loadedCheckpoint(await storedGoalDigest(PARKED_GOAL)),
+    );
+    renderWorkspace();
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+    await user.type(goal, 'An unrelated unfinished goal.');
+    captureUnsubmittedGoalOnClose();
+    expect(readUnsubmittedGoal(source.id)).toBe('An unrelated unfinished goal.');
+
+    await act(async () => {
+      enqueueInteractiveAgentRunRecovery({
+        jobId: 'job-parked',
+        checkpointDigest: 'c'.repeat(64),
+        authorityGranted: false,
+      });
+    });
+    await screen.findByText(CHECKPOINT_STATUS_COPY['checkpoint-resumed-redacted']);
+    await waitFor(() => expect(goal.value).toBe(''));
+    captureUnsubmittedGoalOnClose();
+    expect(readUnsubmittedGoal(source.id)).toBeNull();
   });
 
   it('closes a bound Assignment segment beside the run-history append (AX6 handoff)', async () => {

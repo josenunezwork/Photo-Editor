@@ -692,6 +692,21 @@ describe('Goal composer — submit shortcut', () => {
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps modified Enter inside an active IME composition', () => {
+    const onSubmit = vi.fn();
+    render(<Harness initialValue="Improve tone and color." onSubmit={onSubmit} />);
+    const field = goalInput();
+    fireEvent.compositionStart(field);
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(field);
+    fireEvent.keyDown(field, { key: 'Enter', metaKey: true, isComposing: true });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("does not submit when the workspace's primary action is unavailable", () => {
     const onSubmit = vi.fn();
     render(

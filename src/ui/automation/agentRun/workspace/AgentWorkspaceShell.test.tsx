@@ -113,6 +113,7 @@ import { AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorks
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { registerUnsubmittedGoalCapture } from './retainedGoalDraft';
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -307,6 +308,8 @@ describe('AgentWorkspaceShell close guard', () => {
 
   it('states the loss, preserves the run on cancel, and closes only after confirmation', async () => {
     useAgentWorkspaceStore.setState({ liveRunGuard: true });
+    const capture = vi.fn();
+    const unregister = registerUnsubmittedGoalCapture(capture);
     const onClose = renderShell();
     const user = userEvent.setup();
 
@@ -336,6 +339,8 @@ describe('AgentWorkspaceShell close guard', () => {
       await screen.findByRole('button', { name: 'Close & Discard Run' }),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(capture).not.toHaveBeenCalled();
+    unregister();
   });
 
   it('lets a focused close tooltip dismiss before a second Escape asks to close', async () => {
@@ -466,6 +471,8 @@ describe('AgentWorkspaceShell close guard', () => {
   });
 
   it('keeps an idle workspace a one-click close', async () => {
+    const capture = vi.fn();
+    const unregister = registerUnsubmittedGoalCapture(capture);
     const onClose = renderShell();
     const user = userEvent.setup();
 
@@ -474,7 +481,9 @@ describe('AgentWorkspaceShell close guard', () => {
     );
 
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    unregister();
   });
 
   it('claims focus from its opener, contains focus, and restores the opener on close', async () => {

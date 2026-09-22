@@ -495,6 +495,7 @@ export function GoalComposer({
   textareaRef,
   value,
 }: GoalComposerProps) {
+  const composing = useRef(false);
   // The badge trails the goal by one quiet period. Debouncing is what makes a
   // polite live region honest here: it speaks once typing settles, not once
   // per keystroke.
@@ -746,7 +747,11 @@ export function GoalComposer({
           id="agent-run-goal"
           maxLength={AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
           onChange={(event) => onChange(event.currentTarget.value)}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229)
+              return;
             if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey))
               return;
             // Performs the workspace's *current* primary action (IMP35, ux

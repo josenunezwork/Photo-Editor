@@ -376,6 +376,12 @@ import {
 } from '@/lib/shell/agentWorkspaceGoalDraft';
 import { acquireAgentAutopilotPreparationV1, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
+  clearUnsubmittedGoal,
+  readUnsubmittedGoal,
+  registerUnsubmittedGoalCapture,
+  retainUnsubmittedGoal,
+} from '@/ui/automation/agentRun/workspace/retainedGoalDraft';
+import {
   defaultAgentRunHistoryStore,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/run/agentRunRestorePoint';
@@ -913,7 +919,17 @@ export function AgentRunWorkspace({
    * builds; `null` in bare test mounts, which reads as "gate off").
    */
   const hostedAccess = useContext(HostedAccessContext);
-  const [goal, setGoal] = useState('');
+  const draftSourceIdRef = useRef<string | null>(currentDocument?.id ?? null);
+  const unboundDraftAdoptedRef = useRef(draftSourceIdRef.current !== null &&
+    readUnsubmittedGoal(draftSourceIdRef.current) === null && readUnsubmittedGoal(null) !== null);
+  const [goal, setGoal] = useState(() => readUnsubmittedGoal(draftSourceIdRef.current) ??
+    (unboundDraftAdoptedRef.current ? readUnsubmittedGoal(null) : null) ?? '');
+  const goalRef = useRef(goal);
+  goalRef.current = goal;
+  const unfinishedGoalRef = useRef(goal.trim().length > 0);
+  useEffect(() => {
+    if (unboundDraftAdoptedRef.current) clearUnsubmittedGoal(null);
+  }, []);
   /**
    * ADR 0087 admission is deliberately separate from the runner controller.
    * The controller exists before native-output preparation begins, so Stop can
@@ -2082,6 +2098,15 @@ export function AgentRunWorkspace({
   // control can confirm first — the same cost-stating honesty "Clear Run &
   // Receipts" has. Presentation state only: the flag grants nothing.
   const workspaceHasLiveRun = agentRunStageNeedsCloseGuard(stage) || autopilotRun.kind === 'working' || autopilotPreparationCount > 0;
+  useEffect(() => registerUnsubmittedGoalCapture(() => {
+    if (stageRef.current !== 'idle' || !unfinishedGoalRef.current) return;
+    retainUnsubmittedGoal(draftSourceIdRef.current, goalRef.current);
+  }), []);
+  useEffect(() => {
+    if (!workspaceHasLiveRun) return;
+    unfinishedGoalRef.current = false;
+    clearUnsubmittedGoal(draftSourceIdRef.current);
+  }, [workspaceHasLiveRun]);
   useEffect(() => {
     useAgentWorkspaceStore
       .getState()
@@ -9765,6 +9790,8 @@ export function AgentRunWorkspace({
     runUnservedClauses,
   ]);
   const updateGoal = (nextGoal: string) => {
+    unfinishedGoalRef.current = nextGoal.trim().length > 0;
+    clearUnsubmittedGoal(draftSourceIdRef.current);
     setAgentWorkspaceComposerOccupied(nextGoal.trim().length > 0);
     // CR1 — a goal edit revokes the canvas frame with the rest of the derived
     // run state; it is not a decision, so the pending proposal is untouched.
@@ -9812,6 +9839,27 @@ export function AgentRunWorkspace({
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
   };
+
+  // An idle draft belongs to the document it was written beside. Switching
+  // documents parks those words in this tab and reveals only the new source's
+  // own draft; opening the first document binds an unbound draft to it.
+  useEffect(() => {
+    const sourceId = currentDocument?.id ?? null;
+    const priorId = draftSourceIdRef.current;
+    if (sourceId === priorId || stageRef.current !== 'idle' || goalLocked || autopilotRun.kind !== 'idle') return;
+    if (priorId === null && sourceId !== null && unfinishedGoalRef.current &&
+      readUnsubmittedGoal(sourceId) === null) {
+      draftSourceIdRef.current = sourceId;
+      clearUnsubmittedGoal(null);
+      return;
+    }
+    if (unfinishedGoalRef.current) retainUnsubmittedGoal(priorId, goalRef.current);
+    draftSourceIdRef.current = sourceId;
+    updateGoal(readUnsubmittedGoal(sourceId) ?? '');
+    // The goal edit path is intentionally render-local. Source identity and
+    // lifecycle are the only triggers; adding it would re-run on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local updateGoal changes identity on every render.
+  }, [currentDocument?.id, goalLocked, stage, autopilotRun.kind]);
 
   // IMP39 front door: the command palette publishes a drafted goal into a one-shot mailbox and
   // opens this workspace; this is the consumer. Draft ONLY — the same updateGoal(...) path a
@@ -12226,6 +12274,9 @@ export function AgentRunWorkspace({
           runIdRef.current = null;
           runGoalRef.current = null;
           runDocumentRef.current = null;
+          unfinishedGoalRef.current = false;
+          goalRef.current = '';
+          clearUnsubmittedGoal(draftSourceIdRef.current);
           setGoal('');
           setAgentWorkspaceComposerOccupied(false);
           setResultConversation(null);

@@ -54,6 +54,7 @@ import {
   type AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { captureUnsubmittedGoalOnClose } from './retainedGoalDraft';
 import { useAgentRunLedgerHost } from '@/ui/automation/agentRun/run/AgentRunRegion';
 import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import {
@@ -498,6 +499,7 @@ export function AgentWorkspaceShell({
       return;
     }
 
+    captureUnsubmittedGoalOnClose();
     onClose();
   }, [liveRunGuard, onClose, showEditorPanels, surface]);
 
