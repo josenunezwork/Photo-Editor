@@ -9790,6 +9790,14 @@ export function AgentRunWorkspace({
     runUnservedClauses,
   ]);
   const updateGoal = (nextGoal: string) => {
+    const sourceId = currentDocument?.id ?? null;
+    if (!goalLocked && sourceId !== draftSourceIdRef.current) {
+      // A completed task may have switched to its new editable output while
+      // its old run was still on screen. The first new edit claims that output
+      // before the goal edit returns the stage to idle.
+      if (unfinishedGoalRef.current) retainUnsubmittedGoal(draftSourceIdRef.current, goalRef.current);
+      draftSourceIdRef.current = sourceId;
+    }
     unfinishedGoalRef.current = nextGoal.trim().length > 0;
     clearUnsubmittedGoal(draftSourceIdRef.current);
     setAgentWorkspaceComposerOccupied(nextGoal.trim().length > 0);
