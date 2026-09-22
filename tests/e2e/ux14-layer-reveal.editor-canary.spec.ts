@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
-test('a canvas-selected layer is revealed without taking canvas focus or resetting a deliberate scroll', async ({ page }) => {
+test('Move selection reveals an offscreen layer while the previous row keeps focus', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await openFreshEditor(page);
@@ -12,9 +12,10 @@ test('a canvas-selected layer is revealed without taking canvas focus or resetti
   await settleRender(page);
 
   const layers = page.getByRole('treegrid', { name: 'Layers' });
-  const target = layers.locator('[data-layer-id]').first();
+  const target = layers.getByRole('row', { name: 'Annotation dots', exact: true });
+  const retainedFocus = layers.getByRole('row', { name: 'Base gradient plate', exact: true });
   const targetId = await target.getAttribute('data-layer-id');
-  if (!targetId) throw new Error('The layered sample has no first row.');
+  if (!targetId) throw new Error('The layered sample has no Annotation dots row.');
 
   const scrollState = () => layers.evaluate((tree) => {
     const scroller = tree.parentElement;
@@ -33,17 +34,40 @@ test('a canvas-selected layer is revealed without taking canvas focus or resetti
   }).toBe(true);
   await expect(target).not.toBeInViewport();
 
-  const canvas = page.locator('#canvas-workspace');
-  await canvas.focus();
-  await page.evaluate(async (layerId) => {
+  await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
-    // Canvas auto-selection publishes through this same store action. The
-    // browser assertion below measures the panel's actual scroll and focus.
-    useEditorStore.getState().setActiveLayer(layerId);
-  }, targetId);
+    useEditorStore.getState().setActiveTool('move');
+    useEditorStore.getState().updateToolOptions({ moveAutoSelect: 'layer' });
+  });
+  const hitName = await page.evaluate(async () => {
+    const [{ useEditorStore }, { moveTargetLayer }] = await Promise.all([
+      import('/src/state/editorStore.ts'),
+      import('/src/ui/canvas/hooks/gestureGeometry.ts'),
+    ]);
+    const document = useEditorStore.getState().document;
+    if (!document) throw new Error('The layered sample is not open.');
+    return moveTargetLayer(document, { x: 100, y: 100 }, 'layer')?.name ?? null;
+  });
+  expect(hitName).toBe('Annotation dots');
+
+  await retainedFocus.focus();
+  await expect(retainedFocus).toBeFocused();
+  const canvas = page.locator('#canvas-workspace');
+  const canvasBox = await canvas.boundingBox();
+  const status = await getStatus(page);
+  if (!canvasBox) throw new Error('The canvas workspace has no layout box.');
+  const point = {
+    x: canvasBox.x + status.viewport.panX + 100 * status.viewport.zoom,
+    y: canvasBox.y + status.viewport.panY + 100 * status.viewport.zoom,
+  };
+  expect(point.x).toBeGreaterThan(canvasBox.x);
+  expect(point.y).toBeGreaterThan(canvasBox.y);
+  expect(point.x).toBeLessThan(canvasBox.x + canvasBox.width);
+  expect(point.y).toBeLessThan(canvasBox.y + canvasBox.height);
+  await page.mouse.click(point.x, point.y);
   await expect.poll(async () => (await getStatus(page)).activeLayer?.id).toBe(targetId);
   await expect(target).toBeInViewport();
-  await expect(canvas).toBeFocused();
+  await expect(retainedFocus).toBeFocused();
 
   await layers.evaluate((tree) => {
     const scroller = tree.parentElement;
@@ -63,6 +87,6 @@ test('a canvas-selected layer is revealed without taking canvas focus or resetti
     return top >= max - 1;
   }).toBe(true);
   await expect(target).not.toBeInViewport();
-  await expect(canvas).toBeFocused();
+  await expect(retainedFocus).toBeFocused();
   browserErrors.assertClean();
 });

@@ -243,7 +243,7 @@ afterEach(() => {
 
 describe('LayersPanel document and row presentation', () => {
   it('reveals an externally selected row without moving focus or following unrelated renders', () => {
-    const { base } = installStandardDocument();
+    const { base, hero } = installStandardDocument();
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
     const canvasFocus = document.createElement('button');
     document.body.append(canvasFocus);
@@ -260,6 +260,15 @@ describe('LayersPanel document and row presentation', () => {
     scrollIntoView.mockClear();
     act(() => useEditorStore.getState().setLayerLocked(base.id, true));
     expect(scrollIntoView).not.toHaveBeenCalled();
+
+    // Move prevents the canvas press from taking focus, so the old row can
+    // remain focused even though the active layer changes from the canvas.
+    const previousRow = row('Background Plate');
+    previousRow.focus();
+    scrollIntoView.mockClear();
+    act(() => useEditorStore.getState().setActiveLayer(hero.id));
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(row('Hero Glow'));
+    expect(document.activeElement).toBe(previousRow);
     canvasFocus.remove();
   });
 
@@ -1037,6 +1046,24 @@ describe('LayersPanel groups, filters, and rename', () => {
     await user.type(cancelledRename, 'Should Not Save{Escape}');
     expect(layerById(hero.id).name).toBe('Hero Final');
     expect(within(row('Hero Final')).queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps a focused rename draft steady when the active layer changes elsewhere', async () => {
+    const { base } = installStandardDocument();
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const user = userEvent.setup();
+    renderPanel();
+
+    fireEvent.keyDown(within(row('Hero Glow')).getByRole('button', { name: 'Hero Glow' }), { key: 'F2' });
+    const rename = within(row('Hero Glow')).getByRole('textbox', { name: 'Rename Hero Glow' });
+    await user.clear(rename);
+    await user.type(rename, 'Unfinished name');
+    scrollIntoView.mockClear();
+    act(() => useEditorStore.getState().setActiveLayer(base.id));
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(rename);
+    expect((rename as HTMLInputElement).value).toBe('Unfinished name');
   });
 });
 

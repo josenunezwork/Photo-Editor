@@ -1019,9 +1019,14 @@ export function LayersPanel() {
 
     observedActiveLayerRef.current = { documentId, layerId: activeLayerId };
 
-    // Panel navigation already focuses its target. Keep search, filters, and a
-    // collapsed group's hidden descendants under the person's control.
-    if (!activeLayerId || layerFilterActive || panelRef.current?.contains(globalThis.document.activeElement)) {
+    // The Move tool prevents pointerdown's default focus change, so a canvas
+    // selection can leave an old row focused. Only an editable field owns its
+    // viewport while the person types; filters and collapsed groups stay put.
+    const focused = globalThis.document.activeElement;
+    const editingInPanel = focused instanceof HTMLElement
+      && panelRef.current?.contains(focused)
+      && Boolean(focused.closest('input, textarea, [contenteditable="true"]'));
+    if (!activeLayerId || layerFilterActive || editingInPanel) {
       return;
     }
 
