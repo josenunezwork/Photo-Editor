@@ -20,7 +20,7 @@ import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
-import { hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
+import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -159,6 +159,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // documents), surfaced via aria-activedescendant.
   const [query, setQuery] = useState('');
   const [searchKind, setSearchKind] = useState<HubSearchKind | 'all'>('all');
+  const [searchResultLimit, setSearchResultLimit] = useState(HUB_SEARCH_PAGE_SIZE);
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -179,22 +180,27 @@ export function ProjectHub(props: ProjectHubProps) {
   const trimmedQuery = query.trim();
   // Group for display (Projects above Documents) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
-  // `matchTotal` is the uncapped count from the same scan: the rendered rows stop
-  // at twenty, and reporting `orderedResults.length` would announce the cap as if
-  // it were the number of matches.
-  const [projectResults, documentResults, recentResults, matchTotal, kindTotals] = useMemo(() => {
-    const { results, total, kindTotals: totals } = searchLibraryPage(projects, query, props.recentPreview, searchKind);
-    return [
-      results.filter((result) => result.kind === 'project'),
-      results.filter((result) => result.kind === 'document'),
-      results.filter((result) => result.kind === 'recent'),
-      total,
-      totals,
-    ] as const;
-  }, [projects, props.recentPreview, query, searchKind]);
-  const orderedResults = [...projectResults, ...documentResults, ...recentResults];
-  const orderedResultIdentity = orderedResults.map(hubSearchResultId).join('|');
+  // `matchTotal` is the uncapped count from the same scan; the rendered page can
+  // grow without changing the search scan or its stable result ordering.
+  const searchPage = useMemo(() => searchLibraryPage(
+      projects,
+      query,
+      props.recentPreview,
+      searchKind,
+      searchResultLimit,
+    ), [projects, props.recentPreview, query, searchKind, searchResultLimit]);
+  const { total: matchTotal, kindTotals } = searchPage;
+  const projectResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project'), [searchPage]);
+  const documentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'document'), [searchPage]);
+  const recentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'recent'), [searchPage]);
+  const orderedResults = useMemo(
+    () => [...projectResults, ...documentResults, ...recentResults],
+    [projectResults, documentResults, recentResults],
+  );
+  const orderedResultIds = useMemo(() => orderedResults.map(hubSearchResultId), [orderedResults]);
+  const orderedResultIdentity = orderedResultIds.join('|');
   const orderedResultCount = orderedResults.length;
+  const previousSearchResultIdsRef = useRef<readonly string[]>([]);
   // State updates from a store render after the current event. Keep every
   // lookup/ARIA coordinate valid in that render, then reconcile state below.
   const activeResultIndex = clampSearchResultIndex(activeIndex, orderedResultCount);
@@ -223,10 +229,17 @@ export function ProjectHub(props: ProjectHubProps) {
   // call is required, not stylistic: jsdom implements no `scrollIntoView`, and
   // hub tests this lane does not own fire ArrowDown on this control.
   useEffect(() => {
-    searchListRef.current
-      ?.querySelector<HTMLElement>('[data-active="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeResultIndex, orderedResultIdentity, trimmedQuery]);
+    const previousIds = previousSearchResultIdsRef.current;
+    const appendedPage = previousIds.length > 0
+      && orderedResultIds.length > previousIds.length
+      && previousIds.every((id, index) => orderedResultIds[index] === id);
+    previousSearchResultIdsRef.current = orderedResultIds;
+    if (!appendedPage) {
+      searchListRef.current
+        ?.querySelector<HTMLElement>('[data-active="true"]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [activeResultIndex, orderedResultIds, trimmedQuery]);
 
   // Clear any pending flash timer on unmount so it can't fire into a torn-down store.
   useEffect(
@@ -581,7 +594,10 @@ export function ProjectHub(props: ProjectHubProps) {
               autoComplete="off"
               className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted max-sm:w-[calc(100vw-1rem)] sm:w-[200px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
               data-hub-search
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
+                setQuery(event.target.value);
+              }}
               onKeyDown={handleSearchKeyDown}
               placeholder={PROJECT_HUB_SEARCH_COPY.placeholder}
               ref={searchInputRef}
@@ -615,7 +631,7 @@ export function ProjectHub(props: ProjectHubProps) {
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
               <div className="absolute right-0 top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-panel-raised text-primary shadow-xl shadow-black/40">
-                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex gap-1 border-b border-border px-2 py-1.5" role="group">
+                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex flex-wrap gap-1 border-b border-border px-2 py-1.5" role="group">
                   {([
                     ['all', PROJECT_HUB_SEARCH_COPY.kindAll, allMatchTotal],
                     ['project', PROJECT_HUB_SEARCH_COPY.kindProject, kindTotals.project],
@@ -625,13 +641,14 @@ export function ProjectHub(props: ProjectHubProps) {
                     <button
                       aria-pressed={searchKind === kind}
                       className={clsx(
-                        'focus-ring min-h-7 rounded px-2 text-[11px]',
+                        'focus-ring min-h-7 min-w-11 rounded px-2 text-[11px] [@media(pointer:coarse)]:min-h-11',
                         searchKind === kind ? 'bg-accent-muted text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                       )}
                       data-hub-search-kind={kind}
                       key={kind}
                       onClick={() => {
                         setSearchKind(kind);
+                        setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
                         setActiveIndex(0);
                       }}
                       type="button"
@@ -682,9 +699,25 @@ export function ProjectHub(props: ProjectHubProps) {
                   )}
                 </div>
                 {matchTotal > orderedResults.length ? (
-                  <p className="border-t border-border px-3 py-1.5 text-[11px] text-secondary" data-hub-search-overflow>
-                    {PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}
-                  </p>
+                  <div className="border-t border-border px-3 py-1.5">
+                    <p className="text-[11px] text-secondary" data-hub-search-overflow>
+                      {PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}
+                    </p>
+                    <button
+                      aria-controls={HUB_SEARCH_LIST_ID}
+                      className="focus-ring mt-1 min-h-7 min-w-11 rounded px-2 text-[11px] text-accent-hover hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                      data-hub-search-more
+                      onClick={() => {
+                        setSearchResultLimit((limit) => limit + HUB_SEARCH_PAGE_SIZE);
+                        searchInputRef.current?.focus({ preventScroll: true });
+                      }}
+                      type="button"
+                    >
+                      {PROJECT_HUB_SEARCH_COPY.showMore(
+                        Math.min(HUB_SEARCH_PAGE_SIZE, matchTotal - orderedResults.length),
+                      )}
+                    </button>
+                  </div>
                 ) : null}
               </div>
             ) : null}

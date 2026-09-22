@@ -564,7 +564,7 @@ export function ProjectsSection() {
                   />
                 </div>
                 <button
-                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white [@media(pointer:coarse)]:h-11"
                   data-project-create="true"
                   onClick={openCreate}
                   type="button"

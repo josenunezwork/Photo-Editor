@@ -197,4 +197,16 @@ describe('searchLibraryPage', () => {
     expect(page.total).toBe(25);
     expect(page.kindTotals).toEqual({ project: 25, document: 25, recent: 0 });
   });
+
+  it('returns a larger requested page without changing the full match total', () => {
+    const projects = Array.from({ length: 45 }, (_, index) => project({
+      id: `p${index}`,
+      name: `Sunset ${index}`,
+    }));
+
+    const page = searchLibraryPage(projects, 'sunset', [], 'project', 40);
+
+    expect(page.results).toHaveLength(40);
+    expect(page.total).toBe(45);
+  });
 });

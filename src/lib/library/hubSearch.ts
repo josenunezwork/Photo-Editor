@@ -76,8 +76,8 @@ const TIER_RECENT = 500;
 /** Characters of context to keep on either side of the first notes match. */
 const NOTES_SNIPPET_RADIUS = 40;
 
-/** Hard cap on returned results. */
-const MAX_HUB_SEARCH_RESULTS = 20;
+/** Default number of results returned before the hub asks for more. */
+export const HUB_SEARCH_PAGE_SIZE = 20;
 
 interface ScoredResult {
   result: HubSearchResult;
@@ -115,7 +115,7 @@ function notesSnippet(
 
 /** One capped page of results, plus how many rows actually matched. */
 export interface HubSearchPage {
-  /** The rows the hub renders: at most {@link MAX_HUB_SEARCH_RESULTS}. */
+  /** The rows the hub renders at its current page limit. */
   results: HubSearchResult[];
   /** Every match the scan found, before the cap. `results.length` when nothing was cut. */
   total: number;
@@ -138,6 +138,7 @@ export function searchLibraryPage(
   query: string,
   recentEntries: readonly RecentFileEntry[] = [],
   kind: HubSearchKind | 'all' = 'all',
+  limit = HUB_SEARCH_PAGE_SIZE,
 ): HubSearchPage {
   const scored = scoreLibrary(projects, query, recentEntries);
   const kindTotals: Record<HubSearchKind, number> = { project: 0, document: 0, recent: 0 };
@@ -147,7 +148,7 @@ export function searchLibraryPage(
   const eligible = kind === 'all' ? scored : scored.filter(({ result }) => result.kind === kind);
 
   return {
-    results: eligible.slice(0, MAX_HUB_SEARCH_RESULTS).map(({ result }) => result),
+    results: eligible.slice(0, Math.max(HUB_SEARCH_PAGE_SIZE, limit)).map(({ result }) => result),
     total: eligible.length,
     kindTotals,
   };

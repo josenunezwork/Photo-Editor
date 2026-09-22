@@ -156,7 +156,60 @@ describe('hub search result total', () => {
 
     expect(screen.getAllByRole('option')).toHaveLength(20);
     expect(screen.getAllByRole('option').every((row) => row.textContent?.includes('Sunset document'))).toBe(true);
-    expect(document.querySelector('[data-hub-search-overflow]')?.textContent).toContain('top 20 of 25');
+    expect(document.querySelector('[data-hub-search-overflow]')?.textContent).toBe(
+      PROJECT_HUB_SEARCH_COPY.truncated(20, 25, 'sunset'),
+    );
+  });
+
+  it('loads later results and keeps them in the keyboard listbox order', async () => {
+    renderHub(sunsets(45));
+    const user = userEvent.setup();
+    const search = typeQuery('sunset');
+
+    expect(screen.getAllByRole('option')).toHaveLength(20);
+    await user.click(screen.getByRole('button', { name: 'Show 20 more results' }));
+    expect(screen.getAllByRole('option')).toHaveLength(40);
+    expect(document.activeElement).toBe(search);
+    screen.getByRole('button', { name: 'Show 5 more results' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getAllByRole('option')).toHaveLength(45);
+    expect(document.activeElement).toBe(search);
+    expect(document.querySelector('[data-hub-search-overflow]')).toBeNull();
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(
+      PROJECT_HUB_SEARCH_COPY.resultCount(45, 'sunset'),
+    );
+    expect(document.querySelector('[data-hub-search-more]')).toBeNull();
+
+    for (let index = 0; index < 44; index += 1) {
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+    }
+    expect(screen.getByRole('option', { selected: true }).textContent).toContain('Sunset 44');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(useLibraryStore.getState().hubProjectId).toBe('p44');
+  });
+
+  it('keeps the search list scroll position when another page is appended', async () => {
+    renderHub(sunsets(45));
+    typeQuery('sunset');
+    const listbox = screen.getByRole('listbox', { name: 'Search results' });
+    listbox.scrollTop = 120;
+    scrollIntoView.mockClear();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 20 more results' }));
+
+    expect(listbox.scrollTop).toBe(120);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('resets the visible page when the query changes', async () => {
+    renderHub(sunsets(25));
+    const search = typeQuery('sunset');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 5 more results' }));
+    expect(screen.getAllByRole('option')).toHaveLength(25);
+
+    fireEvent.change(search, { target: { value: 'sunset 2' } });
+
+    expect(screen.getAllByRole('option').length).toBeLessThanOrEqual(20);
   });
 
   it('resets the roving result before Enter after switching to a shorter kind', async () => {
