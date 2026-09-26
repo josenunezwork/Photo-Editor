@@ -2211,11 +2211,11 @@ export function ReviewedProcedureWorkspaceV3({
           Explicit Role Binding
         </legend>
         {mapArray(procedure.roles, (role) => (
-          <label key={role.key} className="block text-xs">
+          <label key={role.key} className="block min-w-0 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
             {role.label}
             <select
               aria-label={`Bind ${role.label}`}
-              className="ml-2 rounded bg-[var(--bg-input)] p-1"
+              className="focus-ring mt-2 min-h-11 w-full rounded border border-[var(--border)] bg-[var(--bg-input)] px-3 text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
               value={selected[role.key] ?? ''}
               onChange={(event) =>
                 setSelected((value) => ({

@@ -19,6 +19,10 @@ import {
   type AutomationMemoryState,
 } from '@/state/automationMemoryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import {
+  PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY,
+  procedureSkillPercentDraftError,
+} from './procedureSkillLibraryCopy';
 
 export interface ProcedureSkillLibraryPanelProps {
   /** An admitted V3 source may be saved, never execution authority. */
@@ -40,17 +44,43 @@ function labelForValue(slot: ProcedureSkillVersionV1['parameters'][number]): str
   return `${slot.label} — ${unit}`;
 }
 
+function percentDraftBasisPoints(draft: string): number | null {
+  const text = draft.trim();
+  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/u.test(text)) return null;
+  const percent = Number(text);
+  return Number.isFinite(percent) && percent >= 0 && percent <= 100
+    ? Math.round(percent * 100)
+    : null;
+}
+
 function scalarInput(
   slot: ProcedureSkillVersionV1['parameters'][number],
   value: ProcedureSkillParameterAssignmentV1['value'],
   onChange: (value: ProcedureSkillParameterAssignmentV1['value']) => void,
+  percentDraft: string | undefined,
+  onPercentDraftChange: (draft: string) => void,
 ) {
   if (slot.valueType === 'boolean') {
     return <input aria-label={labelForValue(slot)} type="checkbox" checked={value === true} onChange={(event) => onChange(event.currentTarget.checked)} />;
   }
   if (slot.valueType === 'basis-points') {
     const percent = typeof value === 'number' ? value / 100 : 0;
-    return <span className="flex items-center gap-1"><input aria-label={labelForValue(slot)} className="min-h-11 w-24 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs" type="number" min={0} max={100} step={0.01} value={percent} onChange={(event) => onChange(Math.max(0, Math.min(10_000, Math.round(Number(event.currentTarget.value) * 100))))} /><span aria-hidden="true">%</span></span>;
+    return (
+      <span className="flex items-center gap-1">
+        <input
+          aria-label={labelForValue(slot)}
+          aria-invalid={percentDraft !== undefined && percentDraftBasisPoints(percentDraft) === null ? true : undefined}
+          className="min-h-11 w-24 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs"
+          max={100}
+          min={0}
+          onChange={(event) => onPercentDraftChange(event.currentTarget.value)}
+          step={0.01}
+          type="number"
+          value={percentDraft ?? percent}
+        />
+        <span aria-hidden="true">%</span>
+      </span>
+    );
   }
   return (
     <select aria-label={labelForValue(slot)} className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs" value={typeof value === 'string' ? value : 'normal'} onChange={(event) => onChange(event.currentTarget.value)}>
@@ -77,7 +107,11 @@ export function ProcedureSkillLibraryPanel({
   const [slug, setSlug] = useState('');
   const [selectedKey, setSelectedKey] = useState('');
   const [values, setValues] = useState<readonly ProcedureSkillParameterAssignmentV1[]>(Object.freeze([]));
-  const [message, setMessage] = useState('Local only. Saved skills never retain review or execution authority.');
+  const [percentDrafts, setPercentDrafts] = useState<Readonly<{
+    versionKey: string;
+    entries: Readonly<Record<string, string>>;
+  }>>({ versionKey: '', entries: {} });
+  const [message, setMessage] = useState(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
   const [deleteCandidate, setDeleteCandidate] = useState<ProcedureSkillVersionV1 | null>(null);
   const versionSelectRef = useRef<HTMLSelectElement>(null);
   const selected = useMemo(() => skills.find((skill) => skillKey(skill) === selectedKey) ?? null, [selectedKey, skills]);
@@ -113,16 +147,43 @@ export function ProcedureSkillLibraryPanel({
     setValues((current) => current.map((entry) => entry.key === key ? Object.freeze({ key, value }) : entry));
   }, []);
 
+  const updatePercentDraft = useCallback((key: string, draft: string) => {
+    setPercentDrafts((current) => ({
+      versionKey: selectedKey,
+      entries: {
+        ...(current.versionKey === selectedKey ? current.entries : {}),
+        [key]: draft,
+      },
+    }));
+    setMessage(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
+  }, [selectedKey]);
+
   const load = useCallback(async () => {
     if (!selected) return;
-    const result = await instantiateProcedureSkillV1(selected, values);
+    const drafts: Readonly<Record<string, string>> =
+      percentDrafts.versionKey === selectedKey ? percentDrafts.entries : {};
+    let assignments = values;
+    for (const slot of selected.parameters) {
+      if (slot.valueType !== 'basis-points') continue;
+      const draft = drafts[slot.key];
+      if (draft === undefined) continue;
+      const basisPoints = percentDraftBasisPoints(draft);
+      if (basisPoints === null) {
+        setMessage(procedureSkillPercentDraftError(slot.label));
+        return;
+      }
+      assignments = assignments.map((entry) => entry.key === slot.key
+        ? Object.freeze({ key: entry.key, value: basisPoints })
+        : entry);
+    }
+    const result = await instantiateProcedureSkillV1(selected, assignments);
     if (result.status !== 'admitted') {
       setMessage('This saved version is stale, corrupt, or has invalid parameters. It was not loaded.');
       return;
     }
     setMessage('Fresh source admitted. Continue with role binding, review schedule acknowledgement, and an exact preview.');
     onLoadForReview(result.source);
-  }, [onLoadForReview, selected, values]);
+  }, [onLoadForReview, percentDrafts, selected, selectedKey, values]);
 
   const exportSkill = useCallback((skill: ProcedureSkillVersionV1) => {
     const text = JSON.stringify(skill.procedure, null, 2);
@@ -201,7 +262,21 @@ export function ProcedureSkillLibraryPanel({
           <details className="rounded border border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]"><summary className="focus-ring min-h-11 cursor-pointer py-2">Advanced artifact details</summary><p>Immutable digest <code>{selected.artifactDigest.slice(0, 12)}</code></p><ul className="mt-1">{selected.parameters.map((slot) => <li key={slot.key}>Internal slot <code>{slot.key}</code></li>)}</ul></details>
           {selected.parameters.map((slot) => {
             const assignment = values.find((entry) => entry.key === slot.key);
-            return <label key={slot.key} className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]"><span>{labelForValue(slot)}</span>{scalarInput(slot, assignment?.value ?? (slot.valueType === 'boolean' ? false : slot.valueType === 'basis-points' ? 0 : 'normal'), (value) => update(slot.key, value))}</label>;
+            const percentDraft = percentDrafts.versionKey === selectedKey
+              ? percentDrafts.entries[slot.key]
+              : undefined;
+            return (
+              <label key={slot.key} className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                <span>{labelForValue(slot)}</span>
+                {scalarInput(
+                  slot,
+                  assignment?.value ?? (slot.valueType === 'boolean' ? false : slot.valueType === 'basis-points' ? 0 : 'normal'),
+                  (value) => update(slot.key, value),
+                  percentDraft,
+                  (draft) => updatePercentDraft(slot.key, draft),
+                )}
+              </label>
+            );
           })}
           <div className="flex flex-wrap gap-2">
             <button type="button" className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-sm" onClick={() => void load()}>Load for Review</button>
