@@ -229,6 +229,46 @@ interface KeywordMatch {
   match: FuzzyMatch;
 }
 
+const SHORTCUT_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|cmd|ctrl|alt)/i;
+const SHORTCUT_MODIFIER_ALIASES: Record<string, string> = {
+  '⌘': 'meta', command: 'meta', cmd: 'meta',
+  '⌃': 'control', control: 'control', ctrl: 'control',
+  '⌥': 'alt', option: 'alt', alt: 'alt',
+  '⇧': 'shift', shift: 'shift',
+};
+
+function shortcutChord(value: string): string | null {
+  let remaining = value.trim();
+  const modifiers = new Set<string>();
+
+  while (true) {
+    const match = SHORTCUT_MODIFIER.exec(remaining);
+    if (!match) break;
+
+    const token = match[0];
+    const afterToken = remaining.slice(token.length);
+    if (/^[a-z]/i.test(token) && afterToken.length > 0 && !/^[\s+⌘⌃⌥⇧]/.test(afterToken)) {
+      return null;
+    }
+
+    const normalized = SHORTCUT_MODIFIER_ALIASES[token.toLowerCase()];
+    if (modifiers.has(normalized)) return null;
+    modifiers.add(normalized);
+
+    remaining = afterToken.trimStart();
+    if (remaining.startsWith('+') && (remaining.length > 1 || /^[a-z]/i.test(token))) {
+      remaining = remaining.slice(1).trimStart();
+    }
+  }
+
+  if (modifiers.size === 0) return null;
+
+  const key = remaining.trim().toLowerCase();
+  if (!/^(?:[a-z0-9]+|[^\s\w])$/u.test(key)) return null;
+
+  return `${[...modifiers].sort().join('+')}:${key}`;
+}
+
 /** Connector words a phrase query may contain without any alias carrying them. */
 const KEYWORD_CONNECTOR_TOKENS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with',
@@ -316,8 +356,9 @@ function strongestCandidate(candidates: readonly MatchCandidate[]): MatchCandida
 /**
  * Filter and rank commands for a query. With an empty query every command is
  * returned in declaration order (runnable commands first). Otherwise commands
- * are fuzzy-matched against the title first, then group + keywords, sorted so
- * runnable commands and stronger matches surface first.
+ * are fuzzy-matched against the title, group and keywords; a complete modifier
+ * chord also matches the shortcut displayed by the command. Runnable commands
+ * and stronger matches surface first.
  */
 export function rankPaletteCommands(
   commands: readonly PaletteCommand[],
@@ -341,6 +382,7 @@ export function rankPaletteCommands(
       }));
   }
 
+  const queryChord = shortcutChord(trimmed);
   const matches: Array<{
     command: PaletteCommand;
     hint?: PaletteCommandMatchHint;
@@ -378,6 +420,14 @@ export function rankPaletteCommands(
         priority: 0,
         ranges: [],
         score: keywordMatch.match.score - 1,
+      });
+    }
+
+    if (queryChord && command.shortcut && shortcutChord(command.shortcut) === queryChord) {
+      candidates.push({
+        priority: 3,
+        ranges: [],
+        score: 100,
       });
     }
 
