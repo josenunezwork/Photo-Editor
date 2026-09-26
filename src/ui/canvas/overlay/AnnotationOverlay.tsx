@@ -115,6 +115,7 @@ function AnnotationEditor({
     <div
       className="absolute flex flex-col overflow-x-hidden overflow-y-auto rounded border border-accent-muted bg-panel p-2 shadow-xl shadow-black/30 transition-[opacity,transform] duration-150 ease-pro motion-reduce:transition-none"
       onPointerDown={(event) => event.stopPropagation()}
+      onWheel={(event) => event.stopPropagation()}
       ref={editorRef}
       style={{ width, maxHeight }}
     >
@@ -132,7 +133,7 @@ function AnnotationEditor({
       <textarea
         aria-label="Annotation text"
         autoFocus
-        className="focus-ring block h-20 min-h-0 w-full flex-1 resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary placeholder:text-muted"
+        className="focus-ring block min-h-20 w-full shrink-0 resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary placeholder:text-muted"
         onChange={(event) => onTextChange(annotation.id, event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
