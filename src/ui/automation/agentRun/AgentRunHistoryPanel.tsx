@@ -49,6 +49,10 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { expectationAssertionLine } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
 import { AgentRunInsightsDisclosure } from './AgentRunInsightsDisclosure';
+import {
+  AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY,
+  agentStoredJournalSummary,
+} from './agentStoredJournalCopy';
 
 import { Suspense, lazy } from 'react';
 
@@ -998,15 +1002,21 @@ export function AgentRunHistoryPanel({
                     data-journal-summary={entry.summaryCode}
                     key={`${entry.turn}-${entry.kind}-${index}`}
                   >
-                    <span className="font-medium text-primary">
-                      Turn {entry.turn} · {entry.kind} · {entry.tool}
+                    <span className="block font-medium text-primary">
+                      Turn {entry.turn} · {agentStoredJournalSummary(entry)}
                     </span>
-                    <span className="numeric mt-1 block">
-                      {entry.outcome} · {entry.sideEffect} · revision{' '}
-                      {entry.revisionBefore} → {entry.revisionAfter} ·{' '}
-                      {entry.summaryCode}
-                      {entry.errorCode ? ` · ${entry.errorCode}` : ''}
-                    </span>
+                    <details className="mt-1">
+                      <summary className="focus-ring min-h-11 cursor-pointer content-center text-[11px] text-secondary">
+                        {AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY}
+                      </summary>
+                      <span className="numeric block break-words text-[10px] leading-4 text-muted">
+                        Turn {entry.turn} · {entry.kind} · {entry.tool} ·{' '}
+                        {entry.outcome} · {entry.sideEffect} · revision{' '}
+                        {entry.revisionBefore} → {entry.revisionAfter} ·{' '}
+                        {entry.summaryCode} · error code:{' '}
+                        {entry.errorCode ?? 'none'}
+                      </span>
+                    </details>
                   </li>
                 ))}
               </ol>

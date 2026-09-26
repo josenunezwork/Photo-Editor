@@ -7,6 +7,11 @@ import {
 } from '@/ui/automation/agentRun/agentProposalHumanization';
 import { repairOutlookV1 } from './repairOutlook';
 import {
+  AGENT_REPAIR_MEASUREMENT_DETAILS_COPY,
+  AGENT_REPAIR_RAW_MEASUREMENTS_LABEL,
+  agentRepairMeasurementDetail,
+} from './agentRepairMeasurementCopy';
+import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
   AGENT_REPAIR_OFFER_AUTHORITY_COPY,
   AGENT_REPAIR_TREND_COPY,
@@ -135,10 +140,10 @@ export function AgentRepairOfferCard({
           </ul>
           <details className="mt-2 rounded border border-border bg-panel-raised px-2 py-1">
             <summary className="focus-ring min-h-11 cursor-pointer content-center text-[11px] leading-5 text-secondary">
-              Measurement details
+              {AGENT_REPAIR_MEASUREMENT_DETAILS_COPY}
             </summary>
             <ul
-              aria-label="Raw basis-point measurements"
+              aria-label={AGENT_REPAIR_RAW_MEASUREMENTS_LABEL}
               className="mt-1 space-y-1"
             >
               {shortfall.map((entry) => (
@@ -146,11 +151,7 @@ export function AgentRepairOfferCard({
                   className="numeric text-[10px] leading-4 text-secondary"
                   key={entry.metric}
                 >
-                  {entry.metric} · {entry.comparator} · {entry.observedBp ?? 0}{' '}
-                  bp against {entry.targetBp[0]}–{entry.targetBp[1]} bp ·{' '}
-                  {entry.shortfallBp >= 0
-                    ? `${entry.shortfallBp} bp short`
-                    : `${-entry.shortfallBp} bp over`}
+                  {agentRepairMeasurementDetail(entry)}
                 </li>
               ))}
             </ul>
