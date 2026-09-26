@@ -411,7 +411,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
         </div>
         <div
           className={clsx(
-            'grid gap-1 [@media(pointer:coarse)]:[&_button]:h-11',
+            'grid gap-1 [@media(pointer:coarse)]:[&_button]:min-h-11',
             multiShape ? 'grid-cols-1' : 'grid-cols-2',
           )}
           role="list"
