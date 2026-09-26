@@ -1259,7 +1259,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
                   aria-label={`Show ${option.label}`}
                   aria-pressed={active}
                   className={
-                    'focus-ring inline-flex h-6 items-center rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro ' +
+                    'focus-ring inline-flex h-6 items-center rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ' +
                     (active
                       ? 'border-accent bg-accent-muted text-primary'
                       : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
@@ -1277,7 +1277,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
           <div className="ml-auto flex items-center gap-1.5" data-doc-sort="true">
             <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
             <Select
-              className="h-6"
+              className="h-6 [@media(pointer:coarse)]:min-h-11"
               label="Sort documents"
               onChange={(value) => setDocSort(value as DocumentSortOrder)}
               options={DOCUMENT_SORT_OPTIONS}
@@ -1299,7 +1299,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
           <div className="ml-auto flex items-center gap-1.5">
             <button
               aria-label={batchExportLabel(cullFilter)}
-              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
               data-doc-batch-export="true"
               disabled={working || visibleDocuments.length === 0}
               onClick={() => void handleBatchExport()}
@@ -1308,17 +1308,19 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
               <Download aria-hidden="true" className="h-3 w-3" />
               {batchExportLabel(cullFilter)}
             </button>
-            <button
-              aria-label="Remove rejects"
-              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
-              data-doc-batch-remove-rejects="true"
-              disabled={working || rejectDocuments.length === 0}
-              onClick={() => setRemoveRejectsOpen(true)}
-              type="button"
-            >
-              <Trash2 aria-hidden="true" className="h-3 w-3" />
-              Remove rejects
-            </button>
+            {cullFilter === 'rejects' ? (
+              <button
+                aria-label="Remove rejects"
+                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                data-doc-batch-remove-rejects="true"
+                disabled={working || rejectDocuments.length === 0}
+                onClick={() => setRemoveRejectsOpen(true)}
+                type="button"
+              >
+                <Trash2 aria-hidden="true" className="h-3 w-3" />
+                Remove rejects
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
