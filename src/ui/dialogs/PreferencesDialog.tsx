@@ -111,8 +111,8 @@ export function PreferencesDialog({
             <div className="numeric text-[10px] text-muted">{appearanceSummary(appearance)}</div>
           </div>
           <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
-            <span>Theme</span>
-            <div className="inline-flex overflow-hidden rounded border border-border bg-input">
+            <span id="preferences-theme-label">Theme</span>
+            <div aria-labelledby="preferences-theme-label" className="inline-flex overflow-hidden rounded border border-border bg-input" role="group">
               {(['dark', 'light', 'system'] as const).map((mode) => (
                 <button
                   aria-pressed={appearance.theme === mode}

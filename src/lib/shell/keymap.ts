@@ -237,6 +237,16 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
+    title: 'Document Tabs',
+    // The focused tablist handles these bare keys in documentTabStripKeyboardAction;
+    // no modifier chord or global editor shortcut is registered for them.
+    rows: [
+      { action: 'Switch to the previous or next document tab (wraps)', shortcut: 'Left / Right Arrow' },
+      { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
+      { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
+    ],
+  },
+  {
     title: 'Command Palette',
     // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
     // so the cheat sheet, the palette's footer strip and its key handler share one
