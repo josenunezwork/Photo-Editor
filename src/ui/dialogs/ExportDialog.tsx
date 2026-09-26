@@ -61,7 +61,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 //   3. Dialog State and Derived Export Model — One component closure derives targets, metadata, presets, and footer eligibility together.
 //   4. Preview Lifecycle                     — Snapshot capture, encoded measurement, object URLs, and fallback provenance stay in one cancellation path.
 //   5. Queue, Scope, and Preset Controls     — Queue edits, scope resolution, presets, and metadata update the shared export configuration.
-//   6. Export Batch Recovery                  — Submission, file-boundary Stop, and resumable checkpoints report disk truth.
+//   6. Export Batch Recovery                  — Submission, file-boundary Stop, and resumable checkpoints report download requests.
 //   7. Dialog Surface                         — Preview, configuration, accessibility, progress, and footer controls render from the same state.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
@@ -246,7 +246,7 @@ export function ExportDialog({
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
   const [exporting, setExporting] = useState(false);
-  // Files already written and how many were queued. Null while idle, so the
+  // Download requests completed and how many were queued. Null while idle, so the
   // footer's single-file wording is decided by the run, not by a queue the user
   // may have edited since — and so a stopped batch keeps counting the files it
   // actually started with.
@@ -268,7 +268,7 @@ export function ExportDialog({
   const scaleInputRef = useRef<HTMLInputElement>(null);
   // The count is read back synchronously the moment a run ends, before the
   // `exportProgress` state update has been applied, so the ref is the source of
-  // truth for "Saved N of M files." and the state is only what renders.
+  // truth for the partial-run request count, and the state is only what renders.
   const exportCompletedRef = useRef(0);
   const exportAbortRef = useRef<AbortController | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
@@ -809,8 +809,7 @@ export function ExportDialog({
       const reason = errorMessage(error, 'Export could not start.');
 
       // A single-file refusal says only why. A queue that failed part-way says
-      // how many files it wrote first — the number on screen has to match the
-      // number on disk.
+      // how many downloads it requested before the failure.
       setExportError(total > 1 && exportCompletedRef.current > 0
         ? exportBatchOutcomeMessage(exportCompletedRef.current, total, reason)
         : reason);
@@ -1491,7 +1490,7 @@ export function ExportDialog({
               </div>
             </div>
 
-            <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-panel-raised px-4 py-3">
+            <footer className="flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1">
                 {/* The summary line is what the bar measures, so the bar wraps it
                     rather than replacing it. `role="progressbar"` may own no
@@ -1533,7 +1532,7 @@ export function ExportDialog({
                   </div>
                 ) : null}
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex flex-wrap justify-end gap-2 sm:shrink-0 sm:flex-nowrap">
                 {/* The run's spoken channel, mounted whether or not an export is
                     running. A live region created together with its text is
                     announced by nothing, so this one is present and empty at rest
@@ -1552,7 +1551,7 @@ export function ExportDialog({
                     its whole duration. Stopping is offered at the file boundary,
                     which is the only boundary at which it is honest: the encode
                     in flight always finishes, and the header close stays shut so
-                    a half-written batch cannot vanish before it reports. */}
+                    a partial batch cannot vanish before it reports. */}
                 <Tooltip content={exportFooterAction.tooltip} side="top">
                   <button
                     aria-label={exportFooterAction.ariaLabel}

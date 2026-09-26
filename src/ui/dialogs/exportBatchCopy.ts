@@ -12,9 +12,9 @@
  *     targets and is never handed to the encoder. "Stop" therefore means "write
  *     no further files", which is exactly what the label promises.
  *  2. **A run that ends early reports its count.** A stopped or part-way-failed
- *     batch leads with `Saved N of M files.` so the number on screen matches the
- *     number on disk; a deliberate stop adds nothing after it, and a failure
- *     appends the reason.
+ *     batch leads with the number of download requests made. The browser may
+ *     block or cancel a download after the app clicks its link, so that count
+ *     cannot claim which files reached disk; a failure appends the reason.
  *
  * Sentences live here and are interpolated at the render site so tests import
  * the constant or the template rather than quoting the string.
@@ -24,7 +24,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Handed to `onSubmit` so the queue can report where it is and be stopped between files. */
 export interface ExportBatchControls {
-  /** Called with the number of files already written, before each file and once at the end. */
+  /** Called with the number of completed download requests, before each file and once at the end. */
   onProgress: (completed: number, total: number) => void;
   /** Aborted by Stop. Checked at the file boundary only — an encode in flight always finishes. */
   signal: AbortSignal;
@@ -61,7 +61,7 @@ export function exportBatchEncodingLabel(completed: number, total: number): stri
     return EXPORT_BATCH_ENCODING_LABEL;
   }
 
-  // `completed` is files already written, so the file in flight is the next one
+  // `completed` is download requests already completed, so the file in flight is the next one
   // — clamped, because the final report arrives with the whole queue complete.
   const current = Math.min(Math.max(completed, 0) + 1, total);
 
@@ -70,7 +70,7 @@ export function exportBatchEncodingLabel(completed: number, total: number): stri
 
 /** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */
 export function exportBatchSavedSummary(saved: number, total: number): string {
-  return 'Saved ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
+  return 'Requested downloads for ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
 }
 
 /**
