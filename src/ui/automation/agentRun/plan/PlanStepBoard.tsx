@@ -61,10 +61,10 @@ export function PlanStepBoard({
       data-testid="agent-run-plan-step-board"
     >
       {showPosture ? (
-        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-[11px] leading-4 text-secondary">
+        <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent motion-reduce:transition-none">
           <input
             checked={edit.postures[index] === 'review-now'}
-            className="focus-ring h-3.5 w-3.5 shrink-0 accent-accent"
+            className="focus-ring h-4 w-4 shrink-0 accent-accent"
             data-testid="agent-run-plan-step-posture"
             onChange={(event) =>
               onEditChange(
@@ -81,10 +81,10 @@ export function PlanStepBoard({
         </label>
       ) : null}
       {offersBoundary ? (
-        <label className="flex min-h-6 cursor-pointer items-center gap-2 text-[11px] leading-4 text-secondary">
+        <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent motion-reduce:transition-none">
           <input
             checked={edit.keptStepCount === index + 1}
-            className="focus-ring h-3.5 w-3.5 shrink-0 accent-accent"
+            className="focus-ring h-4 w-4 shrink-0 accent-accent"
             data-testid="agent-run-plan-step-stop-after"
             name="agent-run-plan-stop-after"
             onChange={(event) => {

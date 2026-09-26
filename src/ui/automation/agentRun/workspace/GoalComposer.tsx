@@ -228,8 +228,6 @@ export const GOAL_HELP_DISCLOSURE_ID = 'agent-run-goal-help-disclosure';
 /** Recent goals shown; enough to recognize one, few enough to scan. */
 const MAX_RECENT_GOALS = 4;
 const DEFAULT_PREFLIGHT_DEBOUNCE_MS = 250;
-/** Goal prefix length in the recent list, matching the history panel. */
-const MAX_RECENT_GOAL_CHARS = 80;
 
 /**
  * Badge tone per verdict. Closed over the admissibility union.
@@ -443,15 +441,8 @@ function clauseAlreadyInGoal(goal: string, clause: string): boolean {
 interface RecentGoal {
   readonly id: string;
   readonly goalText: string;
-  readonly prefix: string;
   readonly endedAt: number;
   readonly terminalStatus: string;
-}
-
-function goalPrefix(goalText: string): string {
-  const trimmed = goalText.trim();
-  if (trimmed.length <= MAX_RECENT_GOAL_CHARS) return trimmed;
-  return `${trimmed.slice(0, MAX_RECENT_GOAL_CHARS - 1).trimEnd()}…`;
 }
 
 /** Stable empty for the saved-selection selector; a fresh array per render loops it. */
@@ -1206,7 +1197,6 @@ export function GoalComposerHelpers({
             endedAt: entry.endedAt,
             goalText: entry.goalText,
             id: entry.id,
-            prefix: goalPrefix(entry.goalText),
             terminalStatus: entry.terminalStatus,
           });
           if (recent.length === MAX_RECENT_GOALS) break;
@@ -1358,18 +1348,10 @@ export function GoalComposerHelpers({
                       data-run-tone={tone}
                       disabled={readOnly}
                       onClick={() => onChange(recent.goalText)}
-                      title={recent.goalText}
                       type="button"
                     >
-                      {/*
-                        `goalPrefix` already elides at 80 characters, so the
-                        CSS `truncate` that used to sit here clipped the goal a
-                        second time — invisibly, and at whatever width the dock
-                        happened to be. The prefix wraps now; the full goal is
-                        in the title attribute.
-                      */}
-                      <span className="block text-primary">
-                        {recent.prefix}
+                      <span className="block whitespace-pre-wrap break-words text-primary">
+                        {recent.goalText}
                       </span>
                       {/*
                         `text-secondary` for the same reason as the disclosure
