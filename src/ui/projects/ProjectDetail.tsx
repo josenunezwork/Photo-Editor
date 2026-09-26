@@ -1311,7 +1311,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
             {cullFilter === 'rejects' ? (
               <button
                 aria-label="Remove rejects"
-                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                 data-doc-batch-remove-rejects="true"
                 disabled={working || rejectDocuments.length === 0}
                 onClick={() => setRemoveRejectsOpen(true)}
