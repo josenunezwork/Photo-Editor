@@ -57,7 +57,7 @@ import {
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
-import { filterAutomationJobsHistory } from './automationJobsHistorySearch';
+import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
 import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
