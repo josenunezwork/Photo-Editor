@@ -83,6 +83,7 @@ export function SizeOnlyDialog({
                 <Tooltip content={option.label} key={option.value} side="bottom">
                   <button
                     aria-label={'Anchor ' + option.label}
+                    aria-pressed={option.value === anchor}
                     className={[
                       'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                       option.value === anchor
