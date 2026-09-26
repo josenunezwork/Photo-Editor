@@ -48,6 +48,7 @@ import {
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
 import { exportPreviewAssetLabel, type ExportPreviewFallbackReason } from '@/ui/dialogs/exportPreviewCopy';
+import { EXPORT_SCOPE_COPY } from '@/ui/dialogs/exportScopeCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
@@ -257,6 +258,8 @@ export function ExportDialog({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
   const [scopeFallbackNotice, setScopeFallbackNotice] = useState<string | null>(null);
+  const selectionUnavailableReason = hasSelection ? null : EXPORT_SCOPE_COPY.selectionUnavailableReason;
+  const layerUnavailableReason = activeLayerExportable ? null : EXPORT_SCOPE_COPY.layerUnavailableReason(activeLayerName);
   const [avifSupported, setAvifSupported] = useState(false);
   const wasOpenRef = useRef(false);
   const metadataDocumentIdRef = useRef(documentId);
@@ -1053,27 +1056,35 @@ export function ExportDialog({
                       { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
                       {
                         disabled: !hasSelection,
+                        disabledReason: selectionUnavailableReason ?? undefined,
                         value: 'selection',
                         label: 'Selection',
-                        tooltip: hasSelection
-                          ? 'Export the visible composite clipped and cropped to the active selection'
-                          : 'Make a selection first.',
+                        tooltip: hasSelection ? 'Export the visible composite clipped and cropped to the active selection' : undefined,
                       },
                       {
                         disabled: !activeLayerExportable,
+                        disabledReason: layerUnavailableReason ?? undefined,
                         value: 'active-layer',
                         label: 'Layer',
                         tooltip: activeLayerExportable && activeLayerName
                           ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
-                          : activeLayerName
-                            ? 'Adjustment layers need a backdrop and cannot be exported alone.'
-                            : 'Select a layer first.',
+                          : undefined,
                       },
                     ]}
                     label="Export scope"
                     onValueChange={(value) => changeExportScope(value as ExportScope)}
                     value={exportScope}
                   />
+                  {selectionUnavailableReason || layerUnavailableReason ? (
+                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
+                      {selectionUnavailableReason ? (
+                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
+                      ) : null}
+                      {layerUnavailableReason ? (
+                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.layerLabel}:</span> {layerUnavailableReason}</li>
+                      ) : null}
+                    </ul>
+                  ) : null}
                   <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
                     {exportScope === 'selection'
                       ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
