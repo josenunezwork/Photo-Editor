@@ -2338,6 +2338,20 @@ export function AutomationJobsDialog({
     }
   };
 
+  /** Keep a newly settled History row visible for the existing focus handoff. */
+  const handleResumedJob = (resumedJob: AutomationJobRecord) => {
+    const handoff = automationJobResumeHandoff(resumedJob);
+    if (handoff.destination === 'history') setHistoryQuery('');
+    setHealthRefreshFeedback(null);
+    setResumeHandoff(handoff);
+  };
+  const handleReviewedJob = (reviewedJob: AutomationJobRecord) => {
+    const acknowledgement = automationJobReviewAcknowledgement(reviewedJob);
+    if (acknowledgement.destination === 'history') setHistoryQuery('');
+    setHealthRefreshFeedback(null);
+    setReviewAcknowledgement({ ...acknowledgement, jobId: reviewedJob.id });
+  };
+
   return (
     <Dialog.Root onOpenChange={onOpenChange} open={open}>
       <Dialog.Portal>
@@ -2600,23 +2614,8 @@ export function AutomationJobsDialog({
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
-                                onResumed={(resumedJob) => {
-                                  setHealthRefreshFeedback(null);
-                                  setResumeHandoff(
-                                    automationJobResumeHandoff(resumedJob),
-                                  );
-                                }}
-                                onReviewed={(reviewedJob) => {
-                                  const acknowledgement =
-                                    automationJobReviewAcknowledgement(
-                                      reviewedJob,
-                                    );
-                                  setHealthRefreshFeedback(null);
-                                  setReviewAcknowledgement({
-                                    ...acknowledgement,
-                                    jobId: reviewedJob.id,
-                                  });
-                                }}
+                                onResumed={handleResumedJob}
+                                onReviewed={handleReviewedJob}
                                 queuePosition={
                                   section.id === 'queued'
                                     ? index + 1
@@ -2852,12 +2851,7 @@ export function AutomationJobsDialog({
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
-                                onResumed={(resumedJob) => {
-                                  setHealthRefreshFeedback(null);
-                                  setResumeHandoff(
-                                    automationJobResumeHandoff(resumedJob),
-                                  );
-                                }}
+                                onResumed={handleResumedJob}
                                 onReviewed={() => undefined}
                                 scopeProjects={scopeProjects}
                                 scopeRevalidationStatus={
