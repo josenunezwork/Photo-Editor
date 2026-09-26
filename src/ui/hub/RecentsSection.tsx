@@ -1,4 +1,4 @@
-import { History, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { FolderOpen, History, Image as ImageIcon, Sparkles } from 'lucide-react';
 
 import {
   formatRecentRelativeTime,
@@ -8,6 +8,8 @@ import {
 import type { RecentAsset } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import { Tooltip } from '@/ui/primitives';
+
+import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 
 function recentKindLabel(kind: RecentFileEntry['kind']): string {
   if (kind === 'project') {
@@ -28,17 +30,16 @@ export interface RecentsSectionProps {
   recentAssets: Record<string, RecentAsset>;
   /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
   onOpenRecent: (entry: RecentFileEntry) => void;
-  /** Open the file picker (the "Pick File…" quick action in the populated header). */
+  /** Open the file picker from either the empty state or the populated header. */
   onOpenFilePicker: () => void;
-  /** Jump the hub to the Start section — the empty-state CTA (nothing to reopen yet). */
+  /** Jump the hub to the Start section from the empty state. */
   onJumpToStart: () => void;
 }
 
 /**
- * Recents pane of the Project Hub: the recent-activity grid ported verbatim from
- * the old HomeDashboard (composite thumbnails, kind + relative-time captions,
- * lossless-reopen vs re-pick accessible names). Standalone as its own hub section
- * now, so it owns an empty state following the house icon + heading + CTA pattern.
+ * The Project Hub's recent-activity grid pairs each entry with its thumbnail,
+ * kind, and relative time. Its accessible action distinguishes a stored handle
+ * from a file that needs picking again. The empty state offers Start and Open File.
  */
 export function RecentsSection({
   recentPreview,
@@ -55,18 +56,28 @@ export function RecentsSection({
           data-recents-empty="true"
         >
           <History aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
-          <p className="mt-3 text-[13px] font-medium text-primary">No recent files yet</p>
+          <p className="mt-3 text-[13px] font-medium text-primary">{RECENTS_SECTION_COPY.emptyTitle}</p>
           <p className="mt-1 text-[12px] text-secondary">
-            Files you open or export show up here so you can jump back into them.
+            {RECENTS_SECTION_COPY.emptyDescription}
           </p>
-          <button
-            className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
-            onClick={onJumpToStart}
-            type="button"
-          >
-            <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-            Start a document
-          </button>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+              onClick={onJumpToStart}
+              type="button"
+            >
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              {RECENTS_SECTION_COPY.startAction}
+            </button>
+            <button
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={onOpenFilePicker}
+              type="button"
+            >
+              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+              {RECENTS_SECTION_COPY.openFileAction}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -76,15 +87,15 @@ export function RecentsSection({
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Recent activity</div>
-          <div className="mt-0.5 text-[11px] text-secondary">Reopen a recent file, or pick a new one.</div>
+          <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
+          <div className="mt-0.5 text-[11px] text-secondary">{RECENTS_SECTION_COPY.activityDescription}</div>
         </div>
         <button
           className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={onOpenFilePicker}
           type="button"
         >
-          Pick File…
+          {RECENTS_SECTION_COPY.pickFileAction}
         </button>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">

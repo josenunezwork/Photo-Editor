@@ -1,19 +1,19 @@
 import { useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { FolderKanban, MoreHorizontal } from 'lucide-react';
+import { Check, FolderKanban, MoreHorizontal } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { pickCoverThumbnail } from './browserModel';
+import { PROJECT_CARD_COPY, projectCardProgressCopy, projectColorOptionLabel } from './projectCardCopy';
 import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
-import { projectCardProgressCopy } from './projectCardCopy';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 // Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
 // keep resolving the swatch map from here; the canonical copy lives in
@@ -57,8 +57,8 @@ interface ProjectCardProps {
  * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
  * button (never nested — a button cannot contain a button), absolutely positioned
  * over the cover so it stays clickable without triggering card-open. The menu is a
- * Radix DropdownMenu with a single "Duplicate project" item (IMP9 hub-organize).
- * All other state lives in `useLibraryStore`; the parent passes `onOpen`.
+ * Radix DropdownMenu for duplication and the mutually exclusive color labels.
+ * Project mutations live in `useLibraryStore`; the parent passes `onOpen`.
  */
 export function ProjectCard({
   project,
@@ -192,29 +192,40 @@ export function ProjectCard({
             </DropdownMenu.Item>
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary">
-                Color Label
+                {PROJECT_CARD_COPY.colorLabel}
               </DropdownMenu.SubTrigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.SubContent className="z-50 min-w-[152px] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30">
-                  {PROJECT_COLOR_TAGS.map((tag) => (
-                    <DropdownMenu.Item
-                      className="focus-ring flex min-h-7 cursor-default items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
-                      data-project-set-color={`${project.id}:${tag}`}
-                      key={tag}
-                      onSelect={() => handleColor(tag)}
-                    >
-                      <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }} />
-                      Set {tag[0]?.toUpperCase()}{tag.slice(1)}
-                    </DropdownMenu.Item>
-                  ))}
-                  <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                  <DropdownMenu.Item
-                    className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
-                    data-project-clear-color={project.id}
-                    onSelect={() => handleColor(null)}
+                  <DropdownMenu.RadioGroup
+                    onValueChange={(value) => handleColor(PROJECT_COLOR_TAGS.find((tag) => tag === value) ?? null)}
+                    value={project.colorTag ?? 'none'}
                   >
-                    Clear Color Label
-                  </DropdownMenu.Item>
+                    {PROJECT_COLOR_TAGS.map((tag) => (
+                      <DropdownMenu.RadioItem
+                        className="focus-ring flex min-h-7 cursor-default items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+                        data-project-set-color={`${project.id}:${tag}`}
+                        key={tag}
+                        value={tag}
+                      >
+                        <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }} />
+                        {projectColorOptionLabel(tag)}
+                        <DropdownMenu.ItemIndicator className="ml-auto inline-flex items-center text-primary">
+                          <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                        </DropdownMenu.ItemIndicator>
+                      </DropdownMenu.RadioItem>
+                    ))}
+                    <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                    <DropdownMenu.RadioItem
+                      className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+                      data-project-clear-color={project.id}
+                      value="none"
+                    >
+                      {PROJECT_CARD_COPY.noColorLabel}
+                      <DropdownMenu.ItemIndicator className="ml-auto inline-flex items-center text-primary">
+                        <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                      </DropdownMenu.ItemIndicator>
+                    </DropdownMenu.RadioItem>
+                  </DropdownMenu.RadioGroup>
                 </DropdownMenu.SubContent>
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>

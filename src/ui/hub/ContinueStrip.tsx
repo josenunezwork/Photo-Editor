@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
-import { ChevronRight } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives';
 
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { continueStripCards } from './hubModel';
@@ -70,23 +71,24 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
         >
           <div className="flex w-max min-w-full gap-2">
             {cards.map((card) => (
-              <button
-                aria-current={card.isCurrent ? 'page' : undefined}
-                aria-label={card.dirty ? `Continue editing ${card.title} (unsaved changes)` : `Continue editing ${card.title}`}
-                className="group focus-ring flex max-w-[220px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
-                data-hub-tab-card={card.tabId}
-                data-hub-tab-current={card.isCurrent ? 'true' : undefined}
-                key={card.tabId}
-                onClick={() => onContinue(card.tabId)}
-                type="button"
-              >
-                {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
-                {card.dirty ? (
-                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
-                ) : null}
-                <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
-                {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
-              </button>
+              <Tooltip content={card.title} key={card.tabId} side="bottom">
+                <button
+                  aria-current={card.isCurrent ? 'page' : undefined}
+                  aria-label={card.dirty ? `Continue editing ${card.title} (unsaved changes)` : `Continue editing ${card.title}`}
+                  className="group focus-ring flex max-w-[220px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
+                  data-hub-tab-card={card.tabId}
+                  data-hub-tab-current={card.isCurrent ? 'true' : undefined}
+                  onClick={() => onContinue(card.tabId)}
+                  type="button"
+                >
+                  {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
+                  {card.dirty ? (
+                    <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
+                  ) : null}
+                  <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
+                  {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
+                </button>
+              </Tooltip>
             ))}
           </div>
         </div>
