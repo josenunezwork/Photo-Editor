@@ -1331,7 +1331,7 @@ export function GoalComposerHelpers({
           </div>
         )}
         {recentGoals.length > 0 ? (
-          <div>
+          <div className="min-w-0">
             <p className="text-[11px] uppercase tracking-wide text-muted">
               Recent Goals
             </p>
@@ -1339,10 +1339,10 @@ export function GoalComposerHelpers({
               {recentGoals.map((recent) => {
                 const tone = terminalStatusTone(recent.terminalStatus);
                 return (
-                  <li key={recent.id}>
+                  <li className="min-w-0" key={recent.id}>
                     <button
                       className={
-                        'focus-ring block min-h-11 w-full rounded border px-2 py-2 text-left text-[12px] leading-4 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 ' +
+                        'focus-ring block min-h-11 min-w-0 w-full rounded border px-2 py-2 text-left text-[12px] leading-4 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 ' +
                         TONE_ROW_CLASSES[tone]
                       }
                       data-run-tone={tone}
@@ -1350,7 +1350,7 @@ export function GoalComposerHelpers({
                       onClick={() => onChange(recent.goalText)}
                       type="button"
                     >
-                      <span className="block whitespace-pre-wrap break-words text-primary">
+                      <span className="block whitespace-pre-wrap [overflow-wrap:anywhere] text-primary">
                         {recent.goalText}
                       </span>
                       {/*
