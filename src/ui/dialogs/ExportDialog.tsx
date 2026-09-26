@@ -48,7 +48,7 @@ import {
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
 import { exportPreviewAssetLabel, type ExportPreviewFallbackReason } from '@/ui/dialogs/exportPreviewCopy';
-import { EXPORT_SCOPE_COPY } from '@/ui/dialogs/exportScopeCopy';
+import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
