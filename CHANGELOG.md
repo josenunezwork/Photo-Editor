@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 — everyday navigation and review improvements (2026-09-26)
+
+This round is committed with testing deferred at the owner's request.
+
+- Command search accepts complete keyboard chords with familiar modifier names or platform symbols and identifies shortcut matches accurately.
+- Save Project As labels its download action **Download Copy**. Export shows inline reasons when Selection or Layer output is unavailable.
+- Empty Recents offers **Open File**; project color menus show the assigned choice; Continue editing reveals full document titles on hover and keyboard focus.
+- Agent Run shows complete recent goals before selection, gives plan review controls larger targets, distinguishes missing repair readings from measured zero, and summarizes stored journal events with the exact evidence available in a disclosure.
+- Color swatches and foreground/background controls are larger on touch screens. The shortcut guide now includes document-tab navigation; Preferences theme choices and Canvas Size anchors expose their selected context to assistive technology.
+- Annotation editors stay within the canvas, retain a readable text area on short canvases, and scroll without zooming the image. Notification actions are larger on touch screens.
+- Gradient presets include visual previews, and a full custom brush-tip library explains how to free a slot for an import.
+- Navigator frames the transformed active layer. History follows the current edit while preserving deliberate review scrolling and temporary typing or filtering pauses.
+
 ### UX14 — keep editing targets and unfinished goals in reach (2026-09-22)
 
 - Selecting a tool with a shortcut reveals its button in the Pro toolbar without moving canvas focus; Tool Options scrolling respects reduced-motion preferences.

@@ -1230,8 +1230,13 @@ The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-Navigation, panels, dialogs, project discovery, Agent Run review and outcomes,
-canvas overlays, and color controls form the first bounded batch.
+**First two passes committed; loop active.** Navigation, panels, dialogs,
+project discovery, Agent Run review and outcomes, canvas overlays, color
+controls, and tool preset previews are integrated on `main`. Eighteen GPT-6
+subagents contributed discovery, isolated implementation, and independent
+source review. Review corrections cover shortcut match explanations, long
+goal wrapping, annotation wheel isolation/readability, and History follow
+intent through typing, filtering, clearing and pruning.
 
 **Verification is deferred by owner instruction.** No tests, build, lint,
 typecheck, browser checks, or repository gates are run for this round. Source

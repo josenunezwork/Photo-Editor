@@ -78,8 +78,9 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-Implementation is in progress. The integration record below will name source
-review corrections, commits, and deferred checks.
+The first two implementation passes are integrated and committed. The record
+below names source-review corrections, commits, and deferred checks. The
+overall improvement loop remains active.
 
 ## Second pass
 
@@ -107,5 +108,42 @@ their callbacks and data contracts.
   this correction before integration.
 - History following must preserve intent while an input temporarily suppresses
   scrolling. Source review identified a stale anchor after edits during typing.
+  The integrated correction retains intent through typing, filtering and list
+  removal, records layout-driven scroll changes, and uses stable command keys
+  when interpreting subsequent scrolling. The final source recheck is clear.
 - Full recent-goal text needs intrinsic-width wrapping for long unbroken URLs
   or file identifiers; ordinary word wrapping alone can expand its grid.
+- Bounded annotation editors must stop wheel propagation to canvas zoom and
+  keep the textarea readable while their outer content scrolls. Both source
+  findings were corrected before integration.
+
+## Integrated source review
+
+Eight Luna scouts, eight Sol builders, and two Astra source reviewers worked
+in bounded lanes. The root reviewed small follow-up diffs and integrated
+accepted commits serially on `main`. Source review is not runtime proof.
+
+| Slice | Integrated commits |
+|---|---|
+| Download wording and export explanations | `a8257b8d`, `fcff0abf` |
+| Shortcut search and accurate match reason | `b0f8da5a`, `0780b08a` |
+| Color touch controls | `108213ce` |
+| Project navigation | `6fb795f7` |
+| Agent repair and stored journal clarity | `330bf764` |
+| Canvas Size selected anchor | `db8c8c7c` |
+| Plan targets and full recent goals | `7b3e4584`, `f525e59f` |
+| Tab shortcut help and Preferences theme context | `9a735e05` |
+| Annotation positioning and notification touch controls | `780ccbd4`, `c2de3b4b` |
+| Gradient previews and brush-tip capacity explanation | `5c32019b` |
+| Navigator framing and History follow intent | `f7cc2fcf`, `ebf9460c`, `68c6e927` |
+
+Tests, typechecking, lint, builds, browser checks, UI census, and bundle gates
+remain unrun at the owner's request. Commit hooks were disabled per invocation.
+One builder inspected whitespace with `git diff --check`; no executable
+product verification was performed. Existing test expectations and all runtime
+qualification are deferred to the owner's testing request. No budgets, test
+assertions, dependencies, or execution-policy files were changed.
+
+The managed worktrees remain attached for reuse by the ongoing loop. All work
+must start from the current integrated tree before another source slice; do not
+build a new batch on the old UX14 baseline. Retain one writer per checkout.
