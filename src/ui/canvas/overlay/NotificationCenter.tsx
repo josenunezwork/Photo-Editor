@@ -188,35 +188,37 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
           {open ? (
             <div
               aria-label="Recent notifications"
-              className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40"
+              className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40 [@media(pointer:coarse)]:bottom-12"
               data-notification-center-open="true"
               id={panelId}
               ref={panelRef}
               role="region"
             >
-              <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5">
+              <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5 [@media(pointer:coarse)]:h-auto [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:flex-wrap [@media(pointer:coarse)]:py-1">
                 <Bell aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
-                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary">Recent notifications</span>
-                <Tooltip content="Export diagnostic details for a bug report" side="top">
-                  <IconButton label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
-                    <Download aria-hidden="true" className="h-3 w-3" />
+                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary [@media(pointer:coarse)]:min-w-28">Recent notifications</span>
+                <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
+                  <Tooltip content="Export diagnostic details for a bug report" side="top">
+                    <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
+                      <Download aria-hidden="true" className="h-3 w-3" />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip content="Clear notification history" side="top">
+                    <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Clear notification history" onClick={() => {
+                      // Clearing removes the bell as well as this focused button.
+                      // Return to the stable canvas and keep later history closed.
+                      const workspace = panelRef.current?.closest<HTMLElement>('#canvas-workspace');
+                      setOpen(false);
+                      onClearHistory();
+                      workspace?.focus();
+                    }} size="sm">
+                      <Trash2 aria-hidden="true" className="h-3 w-3" />
+                    </IconButton>
+                  </Tooltip>
+                  <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Close recent notifications" onClick={() => closePanel()} size="sm">
+                    <X aria-hidden="true" className="h-3 w-3" />
                   </IconButton>
-                </Tooltip>
-                <Tooltip content="Clear notification history" side="top">
-                  <IconButton label="Clear notification history" onClick={() => {
-                    // Clearing removes the bell as well as this focused button.
-                    // Return to the stable canvas and keep later history closed.
-                    const workspace = panelRef.current?.closest<HTMLElement>('#canvas-workspace');
-                    setOpen(false);
-                    onClearHistory();
-                    workspace?.focus();
-                  }} size="sm">
-                    <Trash2 aria-hidden="true" className="h-3 w-3" />
-                  </IconButton>
-                </Tooltip>
-                <IconButton label="Close recent notifications" onClick={() => closePanel()} size="sm">
-                  <X aria-hidden="true" className="h-3 w-3" />
-                </IconButton>
+                </div>
               </header>
               <p aria-atomic="true" aria-live="polite" className={diagnosticExportNotice.message ? 'border-b border-border px-2.5 py-1.5 text-[11px] text-secondary' : 'sr-only'} role="status">
                 <span data-diagnostic-export-generation={diagnosticExportNotice.generation} key={diagnosticExportNotice.generation}>
@@ -233,7 +235,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                     </div>
                     {notification.action ? (
                       <button
-                        className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                         onClick={() => notification.action?.run()}
                         type="button"
                       >
@@ -272,7 +274,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
       <span className="min-w-0 flex-1 break-words text-left leading-4">{notification.message}</span>
       {notification.action ? (
         <button
-          className="focus-ring h-6 shrink-0 rounded border border-current bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20"
+          className="focus-ring h-6 shrink-0 rounded border border-current bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
           onClick={() => {
             onDismiss(notification.id);
             notification.action?.run();
@@ -283,6 +285,7 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
         </button>
       ) : null}
       <IconButton
+        className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         label={'Dismiss notification: ' + notification.message}
         onClick={() => onDismiss(notification.id)}
         size="sm"
