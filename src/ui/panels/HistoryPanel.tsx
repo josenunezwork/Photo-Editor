@@ -239,6 +239,7 @@ export function HistoryPanel() {
     thumbnailKey: string;
   } | null>(null);
   const historyTimelineRef = useRef<HTMLDivElement | null>(null);
+  const historyTimelinePositionRef = useRef<{ documentId: string | null; currentIndex: number } | null>(null);
   const historyTimelineFocusKeyRef = useRef<string | null>(null);
   const historyTimelineBlurPendingRef = useRef(false);
   const clearHistoryActionRef = useRef<HTMLButtonElement | null>(null);
@@ -323,6 +324,40 @@ export function HistoryPanel() {
       .find((candidate) => candidate.dataset.historyKey === focusKey);
     row?.focus();
   }, [filteredEntries, focusedHistoryEntry]);
+  useLayoutEffect(() => {
+    const previous = historyTimelinePositionRef.current;
+    historyTimelinePositionRef.current = { documentId, currentIndex };
+    const timeline = historyTimelineRef.current;
+    if (!documentId || !timeline || filtering) return;
+
+    const rows = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-index]')];
+    const currentRow = rows.find((row) => Number(row.dataset.historyIndex) === currentIndex);
+    if (!currentRow) return;
+
+    const activeElement = globalThis.document.activeElement;
+    if (activeElement && timeline.contains(activeElement)) return;
+    if (activeElement instanceof HTMLElement && (
+      activeElement.isContentEditable || activeElement.matches('input, textarea')
+    )) return;
+
+    if (previous?.documentId === documentId) {
+      if (previous.currentIndex === currentIndex) return;
+      const previousRow = rows.find((row) => Number(row.dataset.historyIndex) === previous.currentIndex);
+      if (!previousRow) return;
+      const viewport = timeline.getBoundingClientRect();
+      const priorBounds = previousRow.getBoundingClientRect();
+      // Follow only while the prior current row remains in view; manual history review keeps its scroll.
+      if (priorBounds.bottom <= viewport.top || priorBounds.top >= viewport.bottom) return;
+    }
+
+    const viewport = timeline.getBoundingClientRect();
+    const currentBounds = currentRow.getBoundingClientRect();
+    if (currentBounds.top < viewport.top) {
+      timeline.scrollTop += currentBounds.top - viewport.top;
+    } else if (currentBounds.bottom > viewport.bottom) {
+      timeline.scrollTop += currentBounds.bottom - viewport.bottom;
+    }
+  }, [currentIndex, documentId, filteredEntries, filtering]);
   // Stable while the filtered list is: a row only re-renders when roving focus genuinely moved.
   const handleHistoryRowKeyDown = useCallback((entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
     const currentPosition = filteredEntries.findIndex((entry) => entry.index === entryIndex);

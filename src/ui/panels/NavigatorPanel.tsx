@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEven
 import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import {
   navigatorCenterPan,
   navigatorFitRectViewport,
@@ -309,7 +310,7 @@ export function NavigatorPanel() {
       return;
     }
 
-    fitTarget({ x: layer.offset.x, y: layer.offset.y, w: layer.size.w, h: layer.size.h });
+    fitTarget(layerDocumentBounds(layer));
   }, [fitTarget]);
 
   const copyNavigatorViewSummary = useCallback(() => {
