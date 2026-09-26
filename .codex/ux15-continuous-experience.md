@@ -147,3 +147,56 @@ assertions, dependencies, or execution-policy files were changed.
 The managed worktrees remain attached for reuse by the ongoing loop. All work
 must start from the current integrated tree before another source slice; do not
 build a new batch on the old UX14 baseline. Retain one writer per checkout.
+
+## Third pass — next workflow surfaces (2026-09-26)
+
+The 16:44 PDT heartbeat starts from clean `main` at `c9778741`. All eight
+attached implementation worktrees are clean; their previous work is integrated.
+They now use `codex/ux15-pass3-<lane>` branches at this same baseline, preserving
+the prior branches. The existing GPT-6 Sol builders first inspect separate
+surfaces without writing: document tabs, Channels, export presets, project
+document filtering, Steps, Jobs, selection controls, and font discovery.
+
+The root selects bounded changes supported by the current source and records
+exclusive ownership here before implementation. Independent source review and
+serial integration remain required; all executable verification stays deferred.
+
+### Accepted third-pass ownership
+
+- **Dialogs:** `ExportDialog.tsx` and `exportBatchCopy.ts`. Describe completed
+  batch items as browser download requests rather than confirmed saved files;
+  allow the interrupted-batch footer to wrap on narrow screens. Source shows
+  completion follows a synthetic anchor click, and the three-action footer is
+  a single non-wrapping row inside a viewport-capped dialog.
+- **Projects:** `ProjectDetail.tsx`. Offer Remove Rejects in the Rejects view,
+  where its full affected set is visible, and enlarge document-filter, sort,
+  and batch controls for coarse pointers. Existing confirmation, removal,
+  selection, and persistence behavior remains intact.
+- **Navigation:** `DocumentTabStrip.tsx`. Resolve bare tab navigation and close
+  keys against the focused tab instead of a different tab activated elsewhere.
+  Preserve busy handling, roving focus, and close recovery. Geometry-driven
+  automatic scrolling is deferred to avoid adding a second intent heuristic.
+- **Panels:** `state/slices/channelsSlice.ts`,
+  `panels/properties/VectorSection.tsx`, and dedicated vector copy. Preserve RGB
+  visibility while Alpha temporarily overrides its display; correct the
+  multiple-shape notice and distinguish shape identities in anchor labels.
+  Channel paint targets, document data and vector edit/undo callbacks stay intact.
+- **Agent intake:** `ProcedureSkillLibraryPanel.tsx`,
+  `ReviewedProcedureWorkspaceV3.tsx`, and dedicated copy. Preserve incomplete
+  numeric drafts until valid input can be used for Load for Review; make V3
+  role selects readable and reachable in narrow layouts. Skill instantiation,
+  review, binding and grants remain unchanged.
+- **Agent outcomes:** `AutomationJobsDialog.tsx`, `automationJobsCopy.ts`, and
+  focused sibling UI/filter helpers. Add local History search without hiding
+  operational sections or an explicitly targeted job. Distinguish empty data
+  from unreadable records or a failed refresh. Storage and runner behavior
+  remain unchanged.
+- **Canvas:** the existing selection HUD region in `CanvasView.tsx`. Let its
+  summary and actions wrap within the canvas and retain readable empty-mask
+  copy. No new capture, crop, selection or execution semantics. Crop-strip
+  sizing/placement is deferred as a separate slice.
+- **Color/Inspector:** the Add effect picker in `PropertiesPanel.tsx` and
+  dedicated copy. Match the visible primary action to the existing available
+  adjustment-layer route when direct effects are unavailable; retain keyboard
+  choice semantics and make alternate actions readable and reachable. Font
+  chooser reuse is deferred until its loading boundary has been assessed.
