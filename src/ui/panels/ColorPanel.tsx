@@ -490,6 +490,7 @@ function ColorPanelBody() {
           <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="bottom">
             <IconButton
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
               onClick={swapColors}
               size="sm"
@@ -500,6 +501,7 @@ function ColorPanelBody() {
           <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="bottom">
             <IconButton
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
               onClick={resetColors}
               size="sm"
@@ -1405,7 +1407,7 @@ function ColorSwatchGrid({
     <div className="rounded border border-border bg-input p-2">
       <div className="mb-2 text-[10px] uppercase tracking-normal text-muted">{label}</div>
       {colors.length > 0 ? (
-        <div className="grid grid-cols-8 gap-1">
+        <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color) => {
             const swatchMeta = colorSwatchSelectMeta('palette color', color, target);
 
@@ -1488,7 +1490,7 @@ function RecentColorGrid({
         </div>
       </div>
       {colors.length > 0 ? (
-        <div className="grid grid-cols-8 gap-1">
+        <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
             const swatchMeta = recentColorSwatchMeta(color, index, target);
 
@@ -1648,7 +1650,6 @@ function SavedColorGrid({
                 <Tooltip content={swatchMeta.tooltip} side="bottom">
                   <ColorSwatch
                     active={color === activeColor}
-                    className="w-full [@media(pointer:coarse)]:h-11"
                     color={color}
                     label={swatchMeta.label}
                     onSelect={() => onSelect(color)}
@@ -1762,7 +1763,7 @@ function ColorHarmonyGrid({
           </TooltipIconButton>
         </div>
       </div>
-      <div className="grid grid-cols-5 gap-1">
+      <div className="grid grid-cols-5 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
         {swatches.map((swatch) => {
           const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
 
@@ -1820,7 +1821,7 @@ function ColorToneGrid({
           </TooltipIconButton>
         </div>
       </div>
-      <div className="grid grid-cols-6 gap-1">
+      <div className="grid grid-cols-6 gap-1 [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-2">
         {swatches.map((swatch) => {
           const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
 
@@ -1844,22 +1845,19 @@ function ColorToneGrid({
 
 interface ColorSwatchProps {
   active: boolean;
-  /** Extra utilities for a call site that needs a different size (rarely needed). */
-  className?: string;
   color: string;
   label?: string;
   onSelect: () => void;
 }
 
-const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch({ active, className, color, label, onSelect }, ref) {
+const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch({ active, color, label, onSelect }, ref) {
   return (
     <button
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
       aria-pressed={active}
       className={clsx(
-        'focus-ring h-6 rounded border transition-[border,box-shadow,transform] duration-150 ease-pro hover:scale-105',
+        'focus-ring h-6 w-full rounded border transition-[border,box-shadow,transform] duration-150 ease-pro hover:scale-105 [@media(pointer:coarse)]:h-11',
         active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
-        className,
       )}
       onClick={onSelect}
       ref={ref}
@@ -1890,7 +1888,7 @@ function ColorTargetButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro',
+          'focus-ring flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
           active ? 'border-accent bg-active text-primary' : 'border-border text-muted hover:bg-hover hover:text-primary',
         )}
         onClick={onClick}
