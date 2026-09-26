@@ -52,8 +52,12 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
   AUTOMATION_JOBS_ARTIFACT_COPY,
+  AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
+  automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
+import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
+import { filterAutomationJobsHistory } from './automationJobsHistorySearch';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
 import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
@@ -416,8 +420,7 @@ function automationJobsFocusDestination(
   return target ? root.querySelector<HTMLElement>(target) : null;
 }
 
-export const AUTOMATION_JOBS_EMPTY_COPY =
-  'Open a project → Automate Project → run and review a canary → approve and queue.';
+export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
 export const AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS = 2000;
 
 export function automationJobsDialogHealthPresentation(
@@ -1702,8 +1705,24 @@ export function AutomationJobsDialog({
   const mutationError = useAutomationJobsStore((state) => state.mutationError);
   const hydrate = useAutomationJobsStore((state) => state.hydrate);
   const refresh = useAutomationJobsStore((state) => state.refresh);
+  const projects = useLibraryStore((state) => state.projects);
   const sections = useMemo(() => automationJobSections(jobs), [jobs]);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const exactTargetRequestToken = exactTarget?.requestToken ?? null;
+  const historyJobs = sections.find((section) => section.id === 'history')?.jobs ?? [];
+  const visibleHistoryJobs = filterAutomationJobsHistory(
+    historyJobs,
+    exactTargetRequestToken === null ? historyQuery : '',
+    projects,
+  );
+  const emptyPresentation = automationJobsEmptyPresentation(
+    corruptCount,
+    refreshError !== null,
+  );
   const { requestJobControl } = useAutomationJobCoordinator();
+  useEffect(() => {
+    if (exactTargetRequestToken !== null) setHistoryQuery('');
+  }, [exactTargetRequestToken]);
   // R107 — the Cancel confirmation and its sentence live HERE, not on the row.
   // A row is re-parented when its job changes section, which unmounts it: a
   // batch that settles while the confirmation is open would take the whole
@@ -2492,10 +2511,10 @@ export function AutomationJobsDialog({
                   id="automation-jobs-empty-heading"
                   tabIndex={-1}
                 >
-                  No Automation Jobs Yet
+                  {emptyPresentation.heading}
                 </h2>
                 <p className="mt-1 max-w-sm text-[12px] leading-5 text-secondary">
-                  {AUTOMATION_JOBS_EMPTY_COPY}
+                  {emptyPresentation.body}
                 </p>
                 <button
                   className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] hover:bg-hover"
@@ -2796,8 +2815,20 @@ export function AutomationJobsDialog({
                               {section.jobs.length}
                             </span>
                           </div>
-                          <div className="space-y-3">
-                            {section.jobs.map((job) => (
+                          <AutomationJobsHistorySearch
+                            disabled={exactTargetRequestToken !== null}
+                            onQueryChange={setHistoryQuery}
+                            query={historyQuery}
+                            total={section.jobs.length}
+                            visible={visibleHistoryJobs.length}
+                          />
+                          <div className="space-y-3" id="automation-jobs-history-results">
+                            {visibleHistoryJobs.length === 0 ? (
+                              <p className="rounded border border-dashed border-border p-3 text-[12px] text-secondary">
+                                {AUTOMATION_JOBS_HISTORY_SEARCH_COPY.noResults}
+                              </p>
+                            ) : null}
+                            {visibleHistoryJobs.map((job) => (
                               <JobRow
                                 cancelNotice={
                                   cancelNotice?.jobId === job.id

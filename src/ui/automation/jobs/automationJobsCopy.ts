@@ -1,11 +1,53 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
+export const AUTOMATION_JOBS_EMPTY_COPY =
+  'Open a project → Automate Project → run and review a canary → approve and queue.';
+
 export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
   next: 'Next Artifacts',
   previous: 'Previous Artifacts',
   retainedMetadata:
     'Retained artifact metadata only; output file bytes are not retained here.',
 });
+
+export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
+  label: 'Search History',
+  placeholder: 'Search job or project name',
+  clear: 'Clear Search',
+  noResults: 'No History jobs match this search.',
+});
+
+export function automationJobsHistorySearchCount(
+  visible: number,
+  total: number,
+): string {
+  return `Showing ${countNoun(visible, 'job')} of ${countNoun(total, 'History job')}.`;
+}
+
+export function automationJobsEmptyPresentation(
+  corruptCount: number,
+  snapshotStale: boolean,
+): { heading: string; body: string } {
+  if (snapshotStale && corruptCount > 0)
+    return {
+      heading: 'No Readable Jobs in This Snapshot',
+      body: 'The last saved local snapshot has no readable jobs and may be out of date. Refresh Jobs to check again.',
+    };
+  if (snapshotStale)
+    return {
+      heading: 'No Jobs in This Snapshot',
+      body: 'The last saved local snapshot has no jobs and may be out of date. Refresh Jobs to check again.',
+    };
+  if (corruptCount > 0)
+    return {
+      heading: 'No Readable Jobs',
+      body: 'Unreadable job records were skipped. Their details cannot be shown here.',
+    };
+  return {
+    heading: 'No Automation Jobs Yet',
+    body: AUTOMATION_JOBS_EMPTY_COPY,
+  };
+}
 
 export function automationJobsArtifactPageSummary(
   displayedArtifactCount: number,
