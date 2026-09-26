@@ -165,7 +165,7 @@ export function ProcedureSkillLibraryPanel({
     let assignments = values;
     for (const slot of selected.parameters) {
       if (slot.valueType !== 'basis-points') continue;
-      const draft = drafts[slot.key];
+      const draft = Object.hasOwn(drafts, slot.key) ? drafts[slot.key] : undefined;
       if (draft === undefined) continue;
       const basisPoints = percentDraftBasisPoints(draft);
       if (basisPoints === null) {
@@ -262,7 +262,8 @@ export function ProcedureSkillLibraryPanel({
           <details className="rounded border border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]"><summary className="focus-ring min-h-11 cursor-pointer py-2">Advanced artifact details</summary><p>Immutable digest <code>{selected.artifactDigest.slice(0, 12)}</code></p><ul className="mt-1">{selected.parameters.map((slot) => <li key={slot.key}>Internal slot <code>{slot.key}</code></li>)}</ul></details>
           {selected.parameters.map((slot) => {
             const assignment = values.find((entry) => entry.key === slot.key);
-            const percentDraft = percentDrafts.versionKey === selectedKey
+            const percentDraft = percentDrafts.versionKey === selectedKey &&
+              Object.hasOwn(percentDrafts.entries, slot.key)
               ? percentDrafts.entries[slot.key]
               : undefined;
             return (
