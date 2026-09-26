@@ -7,6 +7,39 @@ export const LUT_IMPORT_INPUT_LABEL = 'Import 3D LUT';
 export const LUT_IMPORT_AVAILABLE_TOOLTIP = 'Import a local 3D LUT file';
 export const LUT_IMPORT_UNAVAILABLE_ERROR = 'Select a raster or adjustment layer before importing a 3D LUT.';
 export const LUT_IMPORT_UNAVAILABLE_TOOLTIP = 'Select a raster or adjustment layer to import a 3D LUT';
+export const ADJUSTMENT_PICKER_ROUTE_LABEL = 'Adjustment layer';
+export const ADJUSTMENT_PICKER_NEW_LAYER_TEXT = 'New layer';
+
+export function adjustmentPickerPrimaryActionLabel(
+  opLabel: string,
+  layerName: string,
+  description: string,
+  canAddDirectly: boolean,
+): string {
+  const action = canAddDirectly
+    ? `Add ${opLabel} to ${layerName}`
+    : `Add ${opLabel} as an adjustment layer`;
+
+  return `${action}. ${description}`;
+}
+
+export function adjustmentPickerNewLayerActionLabel(opLabel: string): string {
+  return `Add ${opLabel} as an adjustment layer`;
+}
+
+export function adjustmentPickerActiveOptionAnnouncement(
+  label: string | null,
+  description: string | null,
+  position: number,
+  total: number,
+  canAddDirectly: boolean,
+): string {
+  const announcement = addPickerActiveOptionAnnouncement(label, description, position, total);
+
+  return label && description && total > 0 && !canAddDirectly
+    ? announcement + ' Enter adds an adjustment layer.'
+    : announcement;
+}
 
 export function addPickerActiveOptionAnnouncement(
   label: string | null,

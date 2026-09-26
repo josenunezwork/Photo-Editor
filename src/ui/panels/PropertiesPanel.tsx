@@ -156,6 +156,11 @@ import {
   LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
   addPickerActiveOptionAnnouncement,
+  adjustmentPickerActiveOptionAnnouncement,
+  adjustmentPickerNewLayerActionLabel,
+  adjustmentPickerPrimaryActionLabel,
+  ADJUSTMENT_PICKER_NEW_LAYER_TEXT,
+  ADJUSTMENT_PICKER_ROUTE_LABEL,
 } from './properties/addPickerCopy';
 import {
   InspectorInlineDisclosure,
@@ -379,15 +384,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const visibleOps = useMemo(() => flattenOps(filteredCategories), [filteredCategories]);
   const activeVisibleOp = visibleOps.find((op) => op.type === activeOpType) ?? firstVisibleOp;
   const activeVisibleOpPosition = activeVisibleOp ? visibleOps.findIndex((op) => op.type === activeVisibleOp.type) + 1 : 0;
-  const activeVisibleOpAnnouncement = addPickerActiveOptionAnnouncement(
+  const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
+  const canAddAsAdjustment = document !== null;
+  const activeVisibleOpAnnouncement = adjustmentPickerActiveOptionAnnouncement(
     activeVisibleOp?.label ?? null,
     activeVisibleOp ? opDescription(activeVisibleOp) : null,
     activeVisibleOpPosition,
     visibleOps.length,
+    canAddToLayer,
   );
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
-  const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
 
   const importLut = useCallback(async (file: File | null) => {
     if (!file) return;
@@ -1021,46 +1028,48 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
                             const description = opDescription(op);
-                            const addToLayerLabel = canAddToLayer
-                              ? 'Add ' + op.label + ' to ' + activeLayer.name + '. ' + description
-                              : 'Select a raster or adjustment layer to add ' + op.label + ' directly.';
-                            const addAdjustmentLayerLabel = 'Add ' + op.label + ' as adjustment layer';
+                            const primaryLabel = adjustmentPickerPrimaryActionLabel(op.label, activeLayer.name, description, canAddToLayer);
+                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(op.label);
 
                             return (
                               <div
-                                className="grid grid-cols-[1fr_30px] gap-1"
+                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_52px] gap-1' : 'grid grid-cols-1'}
                                 key={op.type}
                                 onMouseEnter={() => setActiveOpType(op.type)}
                               >
                                 <Popover.Close asChild>
                                   <button
                                     aria-current={active ? 'true' : undefined}
-                                    aria-label={addToLayerLabel}
+                                    aria-label={primaryLabel}
                                     className={clsx(
-                                      'focus-ring min-h-[50px] rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                                      'focus-ring min-h-[50px] min-w-0 rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
                                       active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                                     )}
-                                    disabled={!canAddToLayer}
+                                    disabled={!canAddToLayer && !canAddAsAdjustment}
                                     onClick={() => submitOp(op, false)}
                                     ref={active ? activeOpButtonRef : undefined}
                                     type="button"
                                   >
                                     <span className="block truncate text-[12px] font-medium">{op.label}</span>
                                     <span className="mt-0.5 block text-[10px] leading-4 text-secondary">{description}</span>
+                                    {!canAddToLayer ? <span className="mt-1 block text-[10px] text-muted">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
                                 </Popover.Close>
-                                <Tooltip content={addAdjustmentLayerLabel} side="left">
-                                  <Popover.Close asChild>
-                                    <button
-                                      aria-label={addAdjustmentLayerLabel}
-                                      className="focus-ring grid h-full min-h-[50px] w-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                                      onClick={() => submitOp(op, true)}
-                                      type="button"
-                                    >
-                                      <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-                                    </button>
-                                  </Popover.Close>
-                                </Tooltip>
+                                {canAddToLayer && canAddAsAdjustment ? (
+                                  <Tooltip content={addAdjustmentLayerLabel} side="left">
+                                    <Popover.Close asChild>
+                                      <button
+                                        aria-label={addAdjustmentLayerLabel}
+                                        className="focus-ring flex h-full min-h-[50px] w-[52px] flex-col items-center justify-center gap-0.5 rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                                        onClick={() => submitOp(op, true)}
+                                        type="button"
+                                      >
+                                        <Layers aria-hidden="true" className="h-3.5 w-3.5" />
+                                        <span className="text-[10px] leading-3">{ADJUSTMENT_PICKER_NEW_LAYER_TEXT}</span>
+                                      </button>
+                                    </Popover.Close>
+                                  </Tooltip>
+                                ) : null}
                               </div>
                             );
                           })}
