@@ -10078,15 +10078,15 @@ export function CanvasView() {
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={experienceMode === 'essentials'
-            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
-            : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
+            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
+            : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
               + CANVAS_BOTTOM_STACKED_INSET_CLASS}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="flex h-7 min-w-0 shrink items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
+          <div className="flex min-h-7 min-w-[min(12rem,100%)] flex-auto items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
             <span className="shrink-0 text-muted">Selection</span>
-            <span className="numeric truncate text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
+            <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
               {selectionBounds
                 ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, {
                     height: document.height,
@@ -10095,30 +10095,32 @@ export function CanvasView() {
                 : selectionHudEmptySummary()}
             </span>
           </div>
-          {selectionBounds ? (
-            <Tooltip content={selectionHudActionTooltip('fit')} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('fit')} onClick={fitSelectionFromHud} size="sm">
-                <Scan aria-hidden="true" className="h-3.5 w-3.5" />
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
+            {selectionBounds ? (
+              <Tooltip content={selectionHudActionTooltip('fit')} side="top">
+                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('fit')} onClick={fitSelectionFromHud} size="sm">
+                  <Scan aria-hidden="true" className="h-3.5 w-3.5" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
+            <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
+              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
               </IconButton>
             </Tooltip>
-          ) : null}
-          <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
-            <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
-            <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
-              <Blend aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-          {selectionBounds ? (
-            <Tooltip content={selectionHudActionTooltip('copy')} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('copy')} onClick={() => void copySelectionStatusFromHud()} size="sm">
-                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+            <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
+              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
+                <Blend aria-hidden="true" className="h-3.5 w-3.5" />
               </IconButton>
             </Tooltip>
-          ) : null}
+            {selectionBounds ? (
+              <Tooltip content={selectionHudActionTooltip('copy')} side="top">
+                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('copy')} onClick={() => void copySelectionStatusFromHud()} size="sm">
+                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
+          </div>
         </div>
       ) : null}
       <CanvasViewBar onZoomReadout={showZoomReadout} />
