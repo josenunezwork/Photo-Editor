@@ -41,14 +41,13 @@ import {
 import { useEditorStore } from '@/state/editorStore';
 import { NumberInput, Select, Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
+import { MULTI_SHAPE_VECTOR_SCOPE, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
 
 /**
  * Live fill/stroke editing for a shape or path layer.
  *
- * v1 edits **shape 0** — the only shape either creation path produces today. The
- * header says so rather than pretending the controls are per-shape; multi-shape
- * layers can only arrive through interchange, and their extra shapes are listed
- * but not editable here.
+ * Style controls edit shape 0, the only shape either creation path produces today.
+ * Anchor controls address every shape, including extra shapes from interchange.
  */
 export function VectorSection({ layer }: { layer: Layer }) {
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
@@ -62,6 +61,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
     return null;
   }
 
+  const multiShape = content.shapes.length > 1;
   const shape = primaryVectorShape(content);
   const editDisabledReason = vectorSectionDisabledReason(layer);
   const rasterizeDisabledReason = rasterizeVectorLayerDisabledReason(layer);
@@ -144,9 +144,9 @@ export function VectorSection({ layer }: { layer: Layer }) {
         <span className="numeric text-[10px] text-muted">{vectorContentSummary(content)}</span>
       </div>
 
-      {content.shapes.length > 1 ? (
+      {multiShape ? (
         <p className="text-[11px] leading-4 text-muted">
-          These controls edit the first shape only. Rasterize the layer to bake the rest.
+          {MULTI_SHAPE_VECTOR_SCOPE}
         </p>
       ) : null}
 
@@ -409,14 +409,20 @@ export function VectorSection({ layer }: { layer: Layer }) {
             tooltip="Select the next anchor"
           />
         </div>
-        <div className="grid grid-cols-2 gap-1 [@media(pointer:coarse)]:[&_button]:h-11" role="list">
+        <div
+          className={clsx(
+            'grid gap-1 [@media(pointer:coarse)]:[&_button]:h-11',
+            multiShape ? 'grid-cols-1' : 'grid-cols-2',
+          )}
+          role="list"
+        >
           {anchorRefs.map((ref, index) => {
             const anchor = anchorAt(content, ref);
             const selected = selection !== null
               && selection.shapeIndex === ref.shapeIndex
               && selection.subpathIndex === ref.subpathIndex
               && selection.anchorIndex === ref.anchorIndex;
-            const label = 'Select anchor ' + (index + 1).toString() + ' of ' + anchorRefs.length.toString();
+            const label = vectorAnchorSelectLabel(ref, index, anchorRefs.length, multiShape);
 
             return (
               <div key={`${ref.shapeIndex}-${ref.subpathIndex}-${ref.anchorIndex}`} role="listitem">
@@ -424,14 +430,17 @@ export function VectorSection({ layer }: { layer: Layer }) {
                   aria-current={selected ? 'true' : undefined}
                   aria-label={label}
                   className={clsx(
-                    'focus-ring flex h-7 w-full items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
+                    'focus-ring flex w-full items-center rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
+                    multiShape ? 'min-h-9 gap-2 py-1' : 'h-7 justify-between',
                     selected ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
                   )}
                   onClick={() => setVectorSelection(ref)}
                   type="button"
                 >
-                  <span>Anchor {(index + 1).toString()}</span>
-                  <span className="numeric text-[10px] text-muted">
+                  <span className={multiShape ? 'min-w-0 flex-1' : undefined}>
+                    {vectorAnchorRowLabel(ref, index, multiShape)}
+                  </span>
+                  <span className="numeric shrink-0 text-[10px] text-muted">
                     {anchor ? `${Math.round(anchor.x).toString()}, ${Math.round(anchor.y).toString()}` : ''}
                   </span>
                 </button>

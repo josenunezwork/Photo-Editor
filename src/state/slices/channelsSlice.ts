@@ -89,9 +89,9 @@ export function createChannelsSlice<State extends ChannelsSliceState>(
 
       if (row === 'alpha') {
         // Alpha is not editable here, so selecting it only changes what you are looking at. Leaving
-        // the paint target alone is deliberate: it means clicking alpha to check coverage does not
-        // quietly re-aim the brush.
-        ports.set({ channelView: { alpha: true, blue: false, green: false, red: false } });
+        // the paint target alone avoids re-aiming the brush. Retaining the colour flags lets the
+        // Alpha eyeball restore the view that was visible before coverage inspection.
+        ports.set({ channelView: { ...ports.get().channelView, alpha: true } });
         return;
       }
 
