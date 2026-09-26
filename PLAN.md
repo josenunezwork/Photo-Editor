@@ -1223,3 +1223,17 @@ baseline differences, and every bundle limit. The record retains the repaired
 retry regression, modal Escape fixture correction and unexplained native
 Clone timeout that did not recur. A final live browser check confirms tool
 reveal and canvas focus. This round is local; no push is requested.
+
+## UX15 — Continuous experience improvements (2026-09-26) 🔵
+
+The owner requested repeating UX work with GPT-6 subagents, autonomous design
+decisions, and local commits without testing until explicitly requested.
+[The specification](.codex/ux15-continuous-experience.md) records the source
+findings, eight exclusive implementation worktrees, and deferred qualification.
+Navigation, panels, dialogs, project discovery, Agent Run review and outcomes,
+canvas overlays, and color controls form the first bounded batch.
+
+**Verification is deferred by owner instruction.** No tests, build, lint,
+typecheck, browser checks, or repository gates are run for this round. Source
+review is distinct from runtime qualification. The repeating chat heartbeat
+continues every 30 minutes; no push or deployment is requested.

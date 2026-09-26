@@ -51,5 +51,61 @@ and follow that request with the current combined tree.
 
 ## Accepted slices and results
 
-Discovery is in progress. The integration record below will name accepted
-changes, source-review corrections, commits, and deferred checks.
+The source inspection selected these exclusive implementation slices:
+
+| Lane | Owned surface | Intended improvement |
+|---|---|---|
+| Navigation | `lib/command/commandPalette.ts` | Search commands by their displayed shortcut and familiar modifier names. |
+| Panels | `NavigatorPanel`, `HistoryPanel`, and a focused hook if needed | Frame transformed layer bounds; keep the current History state visible while respecting deliberate scrolling. |
+| Dialogs | `SaveProjectAsDialog`, `ExportDialog`, and dedicated copy | Name downloaded copies accurately and explain unavailable export scopes inline. |
+| Projects | `RecentsSection`, `ProjectCard`, `ContinueStrip`, and dedicated copy | Open a file from empty Recents, identify the selected project color, and reveal full Continue titles. |
+| Agent intake | `PlanStepBoard`, `GoalComposer`, and dedicated copy | Enlarge plan review targets and make complete recent goals readable before selection. |
+| Agent outcomes | `AgentRepairOfferCard`, `AgentRunHistoryPanel`, and dedicated copy | Distinguish missing readings from zero and summarize stored journal events in ordinary language. |
+| Canvas | `AnnotationOverlay`, `NotificationCenter`, and focused helpers | Keep annotation editing within the canvas and make notification actions easier to tap. |
+| Color | `ColorPanel` | Apply the existing coarse-pointer palette pattern to Recent and generated colors and enlarge FG/BG targets. |
+
+Source evidence is in the named components: shortcut ranking omits the shortcut
+field; Fit Layer uses offset and size without transformed bounds; History has
+an oldest-first capped scroll area; export explanations depend on tooltips;
+empty Recents omits its available picker callback; project colors lack checked
+menu state; recent goals are shortened to 80 characters; repair detail uses a
+null-to-zero fallback; annotation editors use a fixed offset; affected touch
+controls retain desktop-sized targets.
+
+Rejected candidates: New Document deliberately respects the selected DPI, so
+its Print preset will not be changed to match the Hub's initial 300 DPI choice.
+Tool Options row-height changes and Layers grid-width changes are deferred
+because their layout contracts require a separate slice. No new command IDs,
+automation capabilities, dependencies, or storage policy are introduced.
+
+Implementation is in progress. The integration record below will name source
+review corrections, commits, and deferred checks.
+
+## Second pass
+
+The Agent intake builder reuses its free checkout for a separate small commit
+owning `lib/shell/keymap.ts` and `PreferencesDialog.tsx`: document the existing
+tab-strip arrow, Home/End, and close keys in the searchable shortcut guide;
+associate the theme choices with a named group. Existing key handlers and
+theme behavior remain unchanged. Source inspection found that these existing
+controls were missing discoverability or programmatic context.
+
+The Color builder reuses its checkout for `ToolOptionsBar.tsx` and dedicated
+copy: add decorative visual swatches to the named gradient presets and explain
+how to free a slot when the custom brush-tip library is full. The Dialogs
+builder owns a separate `SizeOnlyDialog.tsx` change to expose the current
+canvas-resize anchor using `aria-pressed`. These existing controls retain
+their callbacks and data contracts.
+
+## Deferred qualification notes
+
+- The recent-goal display change intentionally removes ellipsis and title-only
+  text. Two existing `GoalComposer.test.tsx` expectations still describe that
+  previous presentation; update them when the owner requests testing.
+- Command shortcut matches must carry their own match-source explanation,
+  rather than falling back to the command's group. Source review identified
+  this correction before integration.
+- History following must preserve intent while an input temporarily suppresses
+  scrolling. Source review identified a stale anchor after edits during typing.
+- Full recent-goal text needs intrinsic-width wrapping for long unbroken URLs
+  or file identifiers; ordinary word wrapping alone can expand its grid.
