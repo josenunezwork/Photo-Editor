@@ -241,7 +241,7 @@ export function HistoryPanel() {
   const historyTimelineRef = useRef<HTMLDivElement | null>(null);
   const historyTimelineFollowRef = useRef<{
     documentId: string | null;
-    currentIndex: number;
+    currentKey: string | null;
     scrollTop: number;
     following: boolean;
   } | null>(null);
@@ -332,28 +332,23 @@ export function HistoryPanel() {
   useLayoutEffect(() => {
     const previous = historyTimelineFollowRef.current;
     const timeline = historyTimelineRef.current;
-    if (!documentId || !timeline || filtering) {
+    if (!documentId || !timeline) {
       historyTimelineFollowRef.current = {
         documentId,
-        currentIndex,
+        currentKey: null,
         scrollTop: timeline?.scrollTop ?? 0,
         following: false,
       };
       return;
     }
 
-    const rows = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-index]')];
-    const currentRow = rows.find((row) => Number(row.dataset.historyIndex) === currentIndex);
-    if (!currentRow) return;
-
-    let following = previous?.documentId !== documentId || previous?.following === true;
-    if (previous && previous.documentId === documentId && Math.abs(timeline.scrollTop - previous.scrollTop) > 1) {
-      const previousRow = rows.find((row) => Number(row.dataset.historyIndex) === previous.currentIndex);
-      const viewport = timeline.getBoundingClientRect();
-      const priorBounds = previousRow?.getBoundingClientRect();
-      // A changed scroll position updates intent; edits during typing only advance the row index.
-      following = !!priorBounds && priorBounds.bottom > viewport.top && priorBounds.top < viewport.bottom;
-    }
+    const currentEntry = entries.find((entry) => entry.index === currentIndex);
+    const currentKey = currentEntry ? historyThumbnailKey(documentId, currentEntry.command, currentIndex) : null;
+    const currentRow = currentKey
+      ? [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')]
+        .find((row) => row.dataset.historyKey === currentKey)
+      : null;
+    const following = previous?.documentId !== documentId || previous?.following === true;
 
     const activeElement = globalThis.document.activeElement;
     const suppressReveal = Boolean(activeElement && timeline.contains(activeElement)) || (
@@ -362,7 +357,7 @@ export function HistoryPanel() {
       )
     );
 
-    if (following && !suppressReveal) {
+    if (following && !filtering && !suppressReveal && currentRow) {
       const viewport = timeline.getBoundingClientRect();
       const currentBounds = currentRow.getBoundingClientRect();
       if (currentBounds.top < viewport.top) {
@@ -371,8 +366,9 @@ export function HistoryPanel() {
         timeline.scrollTop += currentBounds.bottom - viewport.bottom;
       }
     }
-    historyTimelineFollowRef.current = { documentId, currentIndex, scrollTop: timeline.scrollTop, following };
-  }, [currentIndex, documentId, filteredEntries, filtering]);
+    // Record layout-driven clamping before scroll events; only a later scroll changes follow intent.
+    historyTimelineFollowRef.current = { documentId, currentKey, scrollTop: timeline.scrollTop, following };
+  }, [currentIndex, documentId, entries, filteredEntries, filtering]);
   // Stable while the filtered list is: a row only re-renders when roving focus genuinely moved.
   const handleHistoryRowKeyDown = useCallback((entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
     const currentPosition = filteredEntries.findIndex((entry) => entry.index === entryIndex);
@@ -764,6 +760,22 @@ export function HistoryPanel() {
         aria-label="History timeline"
         aria-orientation={emptyState ? undefined : 'vertical'}
         className="max-h-[300px] overflow-y-auto rounded border border-border bg-input"
+        onScroll={(event) => {
+          const timeline = event.currentTarget;
+          const previous = historyTimelineFollowRef.current;
+          if (!previous || previous.documentId !== documentId || Math.abs(timeline.scrollTop - previous.scrollTop) <= 1) return;
+          const currentRow = previous.currentKey
+            ? [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')]
+              .find((row) => row.dataset.historyKey === previous.currentKey)
+            : null;
+          const viewport = timeline.getBoundingClientRect();
+          const bounds = currentRow?.getBoundingClientRect();
+          historyTimelineFollowRef.current = {
+            ...previous,
+            scrollTop: timeline.scrollTop,
+            following: !!bounds && bounds.bottom > viewport.top && bounds.top < viewport.bottom,
+          };
+        }}
         onBlur={(event) => {
           const nextTarget = event.relatedTarget;
           if (nextTarget instanceof Node) {
