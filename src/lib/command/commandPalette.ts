@@ -1,5 +1,6 @@
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
+import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from '@/lib/command/commandPaletteCopy';
 import {
   fuzzyMatch,
   type FuzzyMatch,
@@ -38,10 +39,9 @@ export interface PaletteCommandMatch {
   matchHint?: PaletteCommandMatchHint;
 }
 
-export interface PaletteCommandMatchHint {
-  kind: 'keyword';
-  label: string;
-}
+export type PaletteCommandMatchHint =
+  | { kind: 'keyword'; label: string }
+  | { kind: 'shortcut' };
 
 export interface PaletteEmptyState {
   actionLabel: string;
@@ -425,6 +425,7 @@ export function rankPaletteCommands(
 
     if (queryChord && command.shortcut && shortcutChord(command.shortcut) === queryChord) {
       candidates.push({
+        hint: { kind: 'shortcut' },
         priority: 3,
         ranges: [],
         score: 100,
@@ -605,6 +606,10 @@ export function commandPalettePaginationMeta(
 function matchSourceLabel(match: PaletteCommandMatch): string {
   if (match.matchHint?.kind === 'keyword') {
     return 'Alias: ' + match.matchHint.label;
+  }
+
+  if (match.matchHint?.kind === 'shortcut') {
+    return COMMAND_PALETTE_SHORTCUT_MATCH_COPY;
   }
 
   if (match.ranges.length > 0) {

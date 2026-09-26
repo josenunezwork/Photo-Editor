@@ -1,5 +1,7 @@
 import type { PaletteCommand } from './commandPaletteCore';
 
+export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
+
 export interface CommandPaletteShortcutHint {
   /** The cheat sheet's row text — a full phrase, and what its search matches. */
   action: string;
