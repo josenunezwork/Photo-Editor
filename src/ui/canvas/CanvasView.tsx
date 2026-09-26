@@ -357,6 +357,7 @@ import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacemen
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
   CropGeometryInput,
@@ -10079,8 +10080,8 @@ export function CanvasView() {
         <div
           className={experienceMode === 'essentials'
             ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20'
-            : 'absolute left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
-              + CANVAS_BOTTOM_STACKED_INSET_CLASS}
+            : 'absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 '
+              + CANVAS_BOTTOM_STACKED_INSET_CLASS + ' ' + SELECTION_HUD_JOBS_CLEARANCE_CLASS}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >

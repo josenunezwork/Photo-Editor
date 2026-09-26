@@ -153,3 +153,10 @@ export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed 
  * the seat is a class pair like seat 2's.
  */
 export const SELECTION_HUD_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
+
+/**
+ * A wrapped Pro selection HUD stays left of the Jobs launcher's stage-right
+ * seat, including its count badge. The reserved width includes both edge gaps;
+ * the HUD keeps its natural width on a wide canvas.
+ */
+export const SELECTION_HUD_JOBS_CLEARANCE_CLASS = 'max-w-[calc(100%-9.25rem)]';
