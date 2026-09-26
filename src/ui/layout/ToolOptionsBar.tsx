@@ -1258,6 +1258,12 @@ export function ToolOptionsBar() {
 
 // ── 3. Gradient Editor ─────────────────────────────────────────────────────────
 
+function gradientPreviewStops(stops: readonly GradientStop[]): string {
+  return stops
+    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${stop.offset * 100}%`)
+    .join(', ');
+}
+
 function GradientRampEditor({
   onChange,
   stops,
@@ -1277,9 +1283,7 @@ function GradientRampEditor({
     stopButtonRefs.current.get(focusStopId)?.focus();
     setFocusStopId(null);
   }, [focusStopId, normalized]);
-  const cssGradient = normalized
-    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${Math.round(stop.offset * 100).toString()}%`)
-    .join(', ');
+  const cssGradient = gradientPreviewStops(normalized);
   const updateStop = (id: string, patch: Partial<GradientStop>) => {
     onChange(normalizeGradientStops(normalized.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)));
   };
@@ -1344,16 +1348,23 @@ function GradientRampEditor({
           </div>
           <div className="mb-2 h-8 rounded border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
           <div className="mb-3 flex flex-wrap gap-1">
-            {GRADIENT_PRESETS.map((preset) => (
-              <button
-                className="focus-ring rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary hover:bg-hover hover:text-primary"
-                key={preset.id}
-                onClick={() => onChange(instantiateGradientPreset(preset))}
-                type="button"
-              >
-                {preset.label}
-              </button>
-            ))}
+            {GRADIENT_PRESETS.map((preset) => {
+              const presetStops = instantiateGradientPreset(preset);
+
+              return (
+                <button
+                  className="focus-ring flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary hover:bg-hover hover:text-primary"
+                  key={preset.id}
+                  onClick={() => onChange(instantiateGradientPreset(preset))}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="checkerboard h-3 w-7 shrink-0 overflow-hidden rounded-sm border border-border">
+                    <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(90deg, ${gradientPreviewStops(presetStops)})` }} />
+                  </span>
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {normalized.map((stop, index) => (
@@ -1895,6 +1906,7 @@ function BrushTipPicker({
   const activeStored = customTips.find((tip) => tip.id === activeId);
   const activeName = activeTip?.name ?? activeStored?.name ?? 'Round';
   const pendingDelete = customTips.find((tip) => tip.id === pendingDeleteId) ?? null;
+  const brushTipLibraryFull = customTips.length >= MAX_CUSTOM_BRUSH_TIPS;
 
   const setTipId = (id: string | null) => updateToolOptions(activeTool === 'eraser' ? { eraserTipId: id } : { brushTipId: id });
   const selectTip = async (id: string | null) => {
@@ -1993,9 +2005,10 @@ function BrushTipPicker({
                 </div>
               ))}
             </div>
-            <button className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={customTips.length >= MAX_CUSTOM_BRUSH_TIPS} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
+            {brushTipLibraryFull ? <p className="mt-1 text-[10px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
             <Popover.Arrow className="fill-border" />
           </Popover.Content>

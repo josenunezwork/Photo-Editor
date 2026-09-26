@@ -19,6 +19,7 @@ export const toolOptionsBarCopy = {
    * as the prefix leaves every existing name match a prefix match.
    */
   brushTipTrigger: (tipName: string) => `Brush tip: ${tipName}`,
+  brushTipLibraryFull: (limit: number) => `${limit} custom brush tips saved. Delete one above to free a slot for another import.`,
 
   /** The arming toggle: its label is the name the refusals quote. */
   cloneSourceArm: 'Set source',
