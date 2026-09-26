@@ -159,14 +159,26 @@ export function DocumentTabStrip() {
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (transitionBusy || !actions) {
+      if (transitionBusy || !actions || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+
+      const targetTab = event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>('[role="tab"]')
+        : null;
+      const tabIds = tabs.map((tab) => tab.id);
+      // An external switch may leave focus on an earlier tab; keyboard actions
+      // follow that tab, while keys from its close button stay with the button.
+      const focusedTabId = tabs.find((tab) => tabRefs.current.get(tab.id) === targetTab)?.id;
+      const anchorId = focusedTabId ?? (event.target === event.currentTarget ? activeTabId : null);
+      if (!anchorId || !tabIds.includes(anchorId)) {
         return;
       }
 
       const action = documentTabStripKeyboardAction(
         event.key,
-        activeTabId,
-        tabs.map((tab) => tab.id),
+        anchorId,
+        tabIds,
       );
 
       if (!action) {
