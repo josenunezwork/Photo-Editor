@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first two implementation passes are integrated and committed. The record
+The first three implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -200,3 +200,48 @@ serial integration remain required; all executable verification stays deferred.
   adjustment-layer route when direct effects are unavailable; retain keyboard
   choice semantics and make alternate actions readable and reachable. Font
   chooser reuse is deferred until its loading boundary has been assessed.
+
+### Third-pass review and qualification notes
+
+- Source review corrected the multi-shape anchor list from a fixed coarse
+  height to a minimum height so wrapped identity labels can expand.
+- The Channels test that expects Alpha inspection to clear RGB visibility
+  needs an intentional expectation update when testing resumes. The new view
+  retains the prior RGB subset while Alpha overrides its display.
+- The existing selection HUD wrap needs to retain separation from the Jobs
+  launcher. The canvas lane also owns a narrowly scoped right-space reserve
+  in `canvasCornerSeats.ts` for this correction; overlay z-order is unchanged.
+- Jobs search receives a separate GPT-6 Astra source review of exact-target
+  navigation, filtering and degraded empty states.
+- All validation commands remain deferred. The source review and commits do
+  not establish browser, type, accessibility, or bundle qualification.
+- Percentage drafts now check own properties at render and load boundaries;
+  source review found that a valid parameter named `constructor` could
+  otherwise pick up an inherited value from an ordinary object.
+- The Jobs filter helper has a distinct filename from its React component so
+  extension resolution cannot confuse the two on a case-insensitive filesystem.
+  The Jobs review also preserves focus handoffs for reviewed/resumed jobs that
+  move into History while a search is active.
+
+### Third-pass integration
+
+All eight slices are committed on `main`. Eight existing GPT-6 Sol agents
+handled discovery and isolated implementation; three GPT-6 Astra reviewers
+inspected the completed source and corrections. Source review is clear for
+the accepted scope. Runtime and all executable qualification remain deferred.
+
+| Slice | Integrated commits |
+|---|---|
+| Export download count and responsive footer | `9c2a7c23` |
+| Project filter actions and touch controls | `17975f35`, `4c0e7110` |
+| Focused document-tab keyboard actions | `6971ef34` |
+| Alpha view restoration and vector identities | `79c83e63`, `c5bdecac` |
+| Effect picker destinations | `090ccb56` |
+| Skill percentage drafts and role selectors | `5cdcac7b`, `b7f14638` |
+| Selection HUD wrapping and Jobs clearance | `8e3cedd4`, `778150d4` |
+| Jobs History search, empty states and focus | `9716a190`, `3d3719f8`, `ec800726` |
+
+The next loop should start from the current integrated `main`, reuse the free
+attached checkouts, and reassess deferred candidates before assigning them.
+No test expectations, gate budgets, dependencies, storage policy, or execution
+grants were changed. No push or deployment occurred.

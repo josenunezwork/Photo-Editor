@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — focused navigation and workflow clarity (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Document-tab arrow and close keys act on the focused tab, including after another action changes the active document. Modified shortcuts and close-button keys retain their own behavior.
+- Partial batch exports report requested downloads without claiming files reached disk. The export footer stacks and wraps on narrow screens.
+- Remove Rejects appears in the Rejects view, where the affected documents are visible. Project filter, sort, and batch controls have larger touch targets.
+- Turning Alpha inspection off restores the prior color-channel view. Multi-shape vector anchor labels identify their shape and subpath, with rows that grow for wrapped labels.
+- The effect picker offers the existing adjustment-layer route directly when a layer cannot accept effects. The alternate New Layer action has a visible label and larger target.
+- Steps preserves incomplete percentage input and explains invalid values before loading a skill for review. V3 role selectors use full-width controls with clearer focus and larger targets.
+- Selection summaries and actions wrap on narrow canvases. In Pro mode, the HUD reserves room for the Jobs launcher while preserving the existing canvas insets.
+- Jobs History can be searched by displayed job and project names. Direct navigation and review/resume handoffs keep their destination reachable; empty states distinguish unreadable records and stale data from a genuinely empty history.
+
 ### UX15 — everyday navigation and review improvements (2026-09-26)
 
 This round is committed with testing deferred at the owner's request.
