@@ -124,6 +124,12 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
     }
   };
 
+  const focusOption = (optionId: string) => {
+    Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-font-option-id]') ?? [])
+      .find((option) => option.dataset.fontOptionId === optionId)
+      ?.focus();
+  };
+
   const handleListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const action = fontBrowserListKeyboardAction(event.key, rovingOptionId, optionIds);
 
@@ -133,9 +139,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
 
     event.preventDefault();
     setActiveOptionId(action.optionId);
-    listRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-font-option-id="${action.optionId}"]`)
-      ?.focus();
+    focusOption(action.optionId);
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -163,9 +167,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
 
     event.preventDefault();
     setActiveOptionId(optionId);
-    listRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-font-option-id="${optionId}"]`)
-      ?.focus();
+    focusOption(optionId);
   };
 
   return (
