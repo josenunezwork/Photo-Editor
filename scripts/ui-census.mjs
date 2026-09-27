@@ -49,6 +49,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { censusCoverageFailures } from './ui-census-coverage.mjs';
+import { openSampleAndWaitForEditor } from './ui-census-open-sample.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -717,7 +718,7 @@ async function runContext(browser, key, config, report) {
   }
   await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
   await settle(page);
-  R.openSampleMs = await openSample(page);
+  R.openSampleMs = await openSampleAndWaitForEditor(page, settle);
   await page.waitForTimeout(600);
   R.editor.essentials = await probe('editor-essentials', true);
   R.editor.essentialsAx = await axDuplicates(page);
@@ -779,7 +780,7 @@ async function runContext(browser, key, config, report) {
       R.editor.hubReturnedDuringDialogs = true;
       await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
       await settle(page);
-      await openSample(page);
+      await openSampleAndWaitForEditor(page, settle);
     }
     const launcher = page.getByRole('button', { name: /Open Search Commands/ }).first();
     if (await launcher.count()) {
@@ -796,7 +797,7 @@ async function runContext(browser, key, config, report) {
     if (await page.locator('#project-hub').count()) {
       await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
       await settle(page);
-      await openSample(page);
+      await openSampleAndWaitForEditor(page, settle);
     }
     const toPro = page.getByRole('button', { name: /Switch to Pro workspace/ }).first();
     if (await toPro.count()) {
@@ -873,22 +874,6 @@ async function runContext(browser, key, config, report) {
   R.errors = errors;
   report.contexts[key] = R;
   await context.close();
-}
-
-async function openSample(page) {
-  await page.waitForFunction(() => Boolean(window.gimpshopAutomation));
-  const started = Date.now();
-  await page.getByRole('button', { name: 'Open the layered sample document' }).click();
-  await page.waitForFunction(() => {
-    try {
-      return window.gimpshopAutomation.getStatus().structure.layerCount === 7;
-    } catch {
-      return false;
-    }
-  });
-  const ms = Date.now() - started;
-  await settle(page);
-  return ms;
 }
 
 async function tourMenus(page, tag, snap) {
