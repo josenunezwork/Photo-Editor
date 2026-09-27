@@ -1149,7 +1149,8 @@ export function GoalComposerHelpers({
   /**
    * Controlled open state for the disclosure. The workspace supplies it so a
    * refusal's "Show What It Can Do" redirect and the first-run auto-open can
-   * expand the same disclosure a person can toggle by hand.
+   * expand the same disclosure a person can toggle by hand. When omitted,
+   * this helper owns the open state and applies the same refresh behavior.
    */
   readonly open?: boolean;
   readonly readOnly: boolean;
@@ -1164,15 +1165,19 @@ export function GoalComposerHelpers({
   readonly value?: string;
 }) {
   const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const effectiveOpen = open ?? internalOpen;
   // Read at history-resolution time without re-running the effect per
   // keystroke: the first-run test is "blank when the empty history arrives".
   const goalIsBlankRef = useRef(goalIsBlank);
   goalIsBlankRef.current = goalIsBlank;
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
-  const openRef = useRef(open);
-  openRef.current = open;
-  const previousOpenRef = useRef(open);
+  const openRef = useRef(effectiveOpen);
+  openRef.current = effectiveOpen;
+  const controlledOpenRef = useRef(open);
+  controlledOpenRef.current = open;
+  const previousOpenRef = useRef(effectiveOpen);
   const firstRunOpenPendingRef = useRef(false);
   const historyStoreRef = useRef(historyStore);
   historyStoreRef.current = historyStore;
@@ -1204,7 +1209,11 @@ export function GoalComposerHelpers({
           !sessionStartersAutoOpened
         ) {
           sessionStartersAutoOpened = true;
-          if (onOpenChangeRef.current && openRef.current === false) {
+          if (!openRef.current && controlledOpenRef.current === undefined) {
+            firstRunOpenPendingRef.current = true;
+            setInternalOpen(true);
+            onOpenChangeRef.current?.(true);
+          } else if (!openRef.current && onOpenChangeRef.current) {
             firstRunOpenPendingRef.current = true;
             onOpenChangeRef.current(true);
           }
@@ -1242,20 +1251,22 @@ export function GoalComposerHelpers({
 
   useEffect(() => {
     const wasOpen = previousOpenRef.current;
-    previousOpenRef.current = open;
-    if (open === undefined || open === wasOpen) return;
-    if (open) {
+    previousOpenRef.current = effectiveOpen;
+    if (effectiveOpen === wasOpen) return;
+    if (effectiveOpen) {
       if (firstRunOpenPendingRef.current) firstRunOpenPendingRef.current = false;
       else readRecentGoals(false);
     } else {
       firstRunOpenPendingRef.current = false;
       historyReadGenerationRef.current += 1;
     }
-  }, [open, readRecentGoals]);
+  }, [effectiveOpen, readRecentGoals]);
 
   const handleOpenChange = (next: boolean) => {
-    if (next !== open) historyReadGenerationRef.current += 1;
+    if (next === effectiveOpen) return;
+    historyReadGenerationRef.current += 1;
     if (!next) firstRunOpenPendingRef.current = false;
+    if (open === undefined) setInternalOpen(next);
     onOpenChange?.(next);
   };
 
@@ -1275,7 +1286,7 @@ export function GoalComposerHelpers({
       className="mt-2"
       id={GOAL_HELP_DISCLOSURE_ID}
       onOpenChange={handleOpenChange}
-      open={open}
+      open={effectiveOpen}
       summaryLabel="Goal starters and recent goals"
       summaryRef={summaryRef}
       supporting={
