@@ -1193,7 +1193,7 @@ export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
-const LAYER_PICKER_CONTENT_CLASS ='z-50 w-56 overflow-hidden rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
 export interface LayerPickerMenuProps {
