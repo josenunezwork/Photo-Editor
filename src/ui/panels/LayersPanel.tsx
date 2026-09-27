@@ -73,7 +73,7 @@ import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel }
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { BlendMode } from '@/model/types';
-import { normalizeLayerOperationIds, useEditorStore, type LayerAnchor } from '@/state/editorStore';
+import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -98,6 +98,43 @@ import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterC
 interface DropIndicator {
   layerId: string;
   position: LayerDropPosition;
+}
+
+interface LayerConfirmationOwner {
+  document: Document;
+  activeLayerId: string;
+  activeEditTarget: ActiveEditTarget | null;
+  selectedLayerIds: readonly string[];
+}
+
+function layerConfirmationOwnerFor(layerId: string): LayerConfirmationOwner | null {
+  const state = useEditorStore.getState();
+  if (!state.document || state.activeLayerId !== layerId) return null;
+  return {
+    document: state.document,
+    activeLayerId: layerId,
+    activeEditTarget: state.activeEditTarget,
+    selectedLayerIds: [...state.selectedLayerIds],
+  };
+}
+
+function layerConfirmationIsCurrent(
+  owner: LayerConfirmationOwner | null,
+  state: {
+    document: Document | null;
+    activeLayerId: string | null;
+    activeEditTarget: ActiveEditTarget | null;
+    selectedLayerIds: readonly string[];
+  },
+): boolean {
+  return owner !== null
+    // Document identity binds the reviewed stack, including the merge neighbor and group descendants.
+    && owner.document === state.document
+    && owner.activeLayerId === state.activeLayerId
+    && owner.activeEditTarget?.kind === state.activeEditTarget?.kind
+    && owner.activeEditTarget?.layerId === state.activeEditTarget?.layerId
+    && owner.selectedLayerIds.length === state.selectedLayerIds.length
+    && owner.selectedLayerIds.every((id, index) => id === state.selectedLayerIds[index]);
 }
 
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
@@ -899,9 +936,29 @@ export function LayersPanel() {
   const [renameValue, setRenameValue] = useState('');
   const renameCancelledRef = useRef(false);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
+  const deleteConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
+  const mergeConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
+  useEffect(() => {
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (deleteConfirmationOwnerRef.current && !layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, state)) {
+        deleteConfirmationOwnerRef.current = null;
+        setDeleteLayerId(null);
+      }
+      if (mergeConfirmationOwnerRef.current && !layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, state)) {
+        mergeConfirmationOwnerRef.current = null;
+        setMergeDownLayerId(null);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      deleteConfirmationOwnerRef.current = null;
+      mergeConfirmationOwnerRef.current = null;
+    };
+  }, []);
   // The eye's whole state lives in its accessible name, and a name change on the
   // control the user is already focused on is not re-read after activation. The
   // sequence number is what makes two presses that produce the SAME sentence —
@@ -1099,9 +1156,13 @@ export function LayersPanel() {
     : activeLayer.clipToBelow
       ? 'Release ' + activeLayer.name + ' from its clipping base'
       : activeLayerCanClip
-        ? 'Clip ' + activeLayer.name + ' to the nearest raster or group below'
-        : 'Move this layer above a raster or group in the same parent first';
+      ? 'Clip ' + activeLayer.name + ' to the nearest raster or group below'
+      : 'Move this layer above a raster or group in the same parent first';
+  const confirmationState = { document, activeLayerId, activeEditTarget, selectedLayerIds };
+  const deleteConfirmationCurrent = deleteLayerId !== null && layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, confirmationState);
+  const mergeConfirmationCurrent = mergeDownLayerId !== null && layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, confirmationState);
   const pendingDelete = useMemo(() => {
+    if (!deleteConfirmationCurrent) return null;
     const summary = layerDeleteSummary(document, deleteLayerId);
 
     if (!summary || !document || !deleteLayerId || !selectedLayerIdSet.has(deleteLayerId) || selectedLayerIds.length <= 1) {
@@ -1134,10 +1195,13 @@ export function LayersPanel() {
       title: 'Delete Selected Layers',
       totalLayerCount: affectedIds.size,
     };
-  }, [deleteLayerId, document, selectedLayerIdSet, selectedLayerIds]);
+  }, [deleteConfirmationCurrent, deleteLayerId, document, selectedLayerIdSet, selectedLayerIds]);
   const pendingMaskDelete = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
   const pendingMaskApply = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
-  const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
+  const pendingMergeDown = useMemo(
+    () => mergeConfirmationCurrent ? layerMergeDownSummary(document, mergeDownLayerId) : null,
+    [document, mergeConfirmationCurrent, mergeDownLayerId],
+  );
   // The same resolution Add Layer actually uses, so the footer tooltip cannot
   // drift from where the layer lands.
   const newLayerParent = document
@@ -1460,47 +1524,59 @@ export function LayersPanel() {
     setRenamingLayerId(null);
     setRenameValue('');
   };
+  const closeDeleteConfirmation = () => {
+    deleteConfirmationOwnerRef.current = null;
+    setDeleteLayerId(null);
+  };
+  const closeMergeConfirmation = () => {
+    mergeConfirmationOwnerRef.current = null;
+    setMergeDownLayerId(null);
+  };
   const requestDeleteLayer = (layer: Layer) => {
     activateLayerForAction(layer.id);
     setDeleteMaskLayerId(null);
     setApplyMaskLayerId(null);
-    setMergeDownLayerId(null);
-    setDeleteLayerId(layer.id);
+    closeMergeConfirmation();
+    deleteConfirmationOwnerRef.current = layerConfirmationOwnerFor(layer.id);
+    setDeleteLayerId(deleteConfirmationOwnerRef.current ? layer.id : null);
   };
   const requestDeleteMask = (layer: Layer) => {
     activateLayerForAction(layer.id);
-    setDeleteLayerId(null);
+    closeDeleteConfirmation();
     setApplyMaskLayerId(null);
-    setMergeDownLayerId(null);
+    closeMergeConfirmation();
     setDeleteMaskLayerId(layer.id);
   };
   const requestApplyMask = (layer: Layer) => {
     activateLayerForAction(layer.id);
-    setDeleteLayerId(null);
+    closeDeleteConfirmation();
     setDeleteMaskLayerId(null);
-    setMergeDownLayerId(null);
+    closeMergeConfirmation();
     setApplyMaskLayerId(layer.id);
   };
   const requestMergeDown = (layer: Layer) => {
     activateLayerForAction(layer.id);
-    setDeleteLayerId(null);
+    closeDeleteConfirmation();
     setDeleteMaskLayerId(null);
     setApplyMaskLayerId(null);
 
     if (!layerMergeDownSummary(document, layer.id)) {
+      closeMergeConfirmation();
       actions?.mergeDown();
       return;
     }
 
-    setMergeDownLayerId(layer.id);
+    mergeConfirmationOwnerRef.current = layerConfirmationOwnerFor(layer.id);
+    setMergeDownLayerId(mergeConfirmationOwnerRef.current ? layer.id : null);
   };
   const confirmDeleteLayer = () => {
-    if (!pendingDelete) {
+    if (!pendingDelete || !layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, useEditorStore.getState())) {
+      closeDeleteConfirmation();
       return;
     }
 
     deleteActiveLayer();
-    setDeleteLayerId(null);
+    closeDeleteConfirmation();
   };
   const confirmDeleteMask = () => {
     if (!pendingMaskDelete) {
@@ -1519,12 +1595,13 @@ export function LayersPanel() {
     setApplyMaskLayerId(null);
   };
   const confirmMergeDown = () => {
-    if (!pendingMergeDown) {
+    if (!pendingMergeDown || !layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, useEditorStore.getState())) {
+      closeMergeConfirmation();
       return;
     }
 
     actions?.mergeDown();
-    setMergeDownLayerId(null);
+    closeMergeConfirmation();
   };
 
   const copyTextLayer = (layer: Layer, format: TextLayerClipboardFormat) => {
@@ -2242,7 +2319,7 @@ export function LayersPanel() {
           onConfirm={confirmDeleteLayer}
           onOpenChange={(open) => {
             if (!open) {
-              setDeleteLayerId(null);
+              closeDeleteConfirmation();
             }
           }}
           open={true}
@@ -2284,7 +2361,7 @@ export function LayersPanel() {
           onConfirm={confirmMergeDown}
           onOpenChange={(open) => {
             if (!open) {
-              setMergeDownLayerId(null);
+              closeMergeConfirmation();
             }
           }}
           open={true}
