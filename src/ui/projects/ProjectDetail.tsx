@@ -369,6 +369,8 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
   // (no File System Access picker), routing plain File objects to the snapshot path.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const filePickerProjectEpochRef = useRef(0);
+  const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
   // The version pending a Restore confirmation ({ref, version}), or null. Kept
   // outside the popover so the ConfirmDialog survives the popover's own close.
@@ -434,6 +436,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
 
   useLayoutEffect(() => {
     shownProjectIdRef.current = project.id;
+    filePickerProjectEpochRef.current += 1;
     titleEditGenerationRef.current += 1;
     setRemoveTarget(null);
     setFlattenedAddPending(null);
@@ -445,6 +448,8 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     }
     return () => {
       shownProjectIdRef.current = null;
+      filePickerProjectEpochRef.current += 1;
+      filePickerIntentRef.current = null;
       titleEditGenerationRef.current += 1;
       archiveBuildAttemptRef.current += 1;
       const owner = ingestOwnerRef.current;
@@ -954,8 +959,14 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       }
       return;
     }
-    fileInputRef.current?.click();
-  }, [actions, beginIngest, isCurrentIngest, releaseIngest, runIngest]);
+    if (fileInputRef.current) {
+      filePickerIntentRef.current = {
+        projectEpoch: filePickerProjectEpochRef.current,
+        projectId: project.id,
+      };
+      fileInputRef.current.click();
+    }
+  }, [actions, beginIngest, isCurrentIngest, project.id, releaseIngest, runIngest]);
 
   // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
   // elsewhere). Enumerates the picked directory with the ingest-name predicate,
@@ -1034,9 +1045,17 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   // Hidden-input fallback change handler: no handles, so every file takes the
   // durable snapshot path. Resets the input so re-picking the same file re-fires.
   const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const intent = filePickerIntentRef.current;
+    filePickerIntentRef.current = null;
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
-    if (files.length > 0) {
+    if (
+      files.length > 0
+      && intent?.projectId === project.id
+      && intent.projectEpoch === filePickerProjectEpochRef.current
+      && shownProjectIdRef.current === intent.projectId
+      && event.currentTarget === fileInputRef.current
+    ) {
       const owner = beginIngest();
       if (owner) {
         void runIngest(owner, files.map((file) => ({ file })));
@@ -1140,6 +1159,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       <input
         accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"
         className="hidden"
+        key={project.id}
         multiple
         onChange={handleFileInputChange}
         ref={fileInputRef}
