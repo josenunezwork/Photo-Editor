@@ -96,6 +96,7 @@ export function NavigatorPanel() {
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const admittedPointerIdRef = useRef<number | null>(null);
   // A cached sample belongs to both the document and the bridge that rendered it.
   const thumbnailRef = useRef<{ canvas: HTMLCanvasElement; documentId: string; bridge: LayerResourceBridge } | null>(null);
   const summary = hasDocument
@@ -360,6 +361,9 @@ export function NavigatorPanel() {
             onKeyDown={handleKeyDown}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0) return;
+              const admittedPointerId = admittedPointerIdRef.current;
+              if (admittedPointerId !== null && event.currentTarget.hasPointerCapture(admittedPointerId)) return;
+              admittedPointerIdRef.current = event.pointerId;
               // Recenter first so a click still works even if pointer capture is
               // unavailable; capture only enables the optional drag-to-pan.
               recenter(event);
@@ -371,9 +375,18 @@ export function NavigatorPanel() {
               }
             }}
             onPointerMove={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              if (admittedPointerIdRef.current === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) {
                 recenter(event);
               }
+            }}
+            onPointerUp={(event) => {
+              if (admittedPointerIdRef.current === event.pointerId) admittedPointerIdRef.current = null;
+            }}
+            onPointerCancel={(event) => {
+              if (admittedPointerIdRef.current === event.pointerId) admittedPointerIdRef.current = null;
+            }}
+            onLostPointerCapture={(event) => {
+              if (admittedPointerIdRef.current === event.pointerId) admittedPointerIdRef.current = null;
             }}
             ref={canvasRef}
             role="application"
