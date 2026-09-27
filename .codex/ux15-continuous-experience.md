@@ -1924,3 +1924,38 @@ The first combined gate on `65f20827` passed app and script typechecking, lint
 and import checks, then stopped at the section-map rule for HistoryPanel.
 The rule remained unchanged; an accurate section map was required before
 restarting the complete gate. Later gate evidence supersedes this attempt.
+
+### Full-suite findings and recovery
+
+The second gate on `ad190257` passed `verify` in 1m15s and the complete unit
+corpus in 7m33s: 1,541 files, 19,528 passing tests and 32 skipped. That is 113
+additional cases over the initial corpus. The default browser suite finished
+in 16m07s with 196 passed, two skipped and two failed. The existing CR8 runtime
+guard skipped the warm clipping family after a 1,228 ms first trial projected
+159,640 ms; its aggregate score case was also skipped. Those guards were not
+changed. The gate stopped before Agent Run, the UI census and bundle budget.
+
+- CP18 timed out waiting for the public Ask composer. Its trace shows the
+  intended loading surface and an unfinished cold module graph, with no page
+  error. Matched runs on `ad190257` and published baseline `a40305be` did not
+  reproduce the timeout. Isolated click-to-ready times were 2.370s and 2.358s;
+  matched three-worker CP18/AI Treatment/CR8 runs were 3.965s and 4.498s.
+  Every matched run passed. No timeout or product change was made, and the
+  original broad-suite failure remains recorded rather than called a flake.
+- The strict text-treatment canary test pressed Escape after the canary had
+  completed, so the non-busy dialog correctly closed. Its old 800 ms decode
+  hook did not control this execution path. The replacement holds the exact
+  required automation Web Lock until the pending-state assertions finish,
+  then restores and releases the native method in `finally`. It preserves
+  duplicate-click, Close, Escape, provider and result assertions. The focused
+  browser case passed; integrated commit `d60cea6c` changes only the test.
+
+A standalone bundle diagnostic against that built tree then found install
+precache at 1,139.30 kB gzip versus the unchanged 1,126.00 kB limit. Other byte
+and shape fences passed. The bundle investigation uses Node 24.20.0 and zlib
+`1.3.2.1-motley-42c2f19`; no alternate runtime or budget increase qualifies it.
+Resolving ag-psd to its shipped TypeScript ESM entry reduced the measured total
+to 1,129.92 kB, with 73 PSD tests passing. Its published `dist-es` entry is
+CommonJS. A separate Pako ESM alias was byte-neutral because the build already
+used that entry. The remaining reduction is under qualification; no green
+bundle or final gate is claimed by these intermediate results.
