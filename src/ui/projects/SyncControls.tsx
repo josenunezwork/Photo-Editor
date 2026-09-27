@@ -20,7 +20,7 @@ import {
   type RemoteProjectSummary,
 } from '@/state/libraryStore';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
-import { Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 
 import {
   handleSourceDocCount,
@@ -254,14 +254,14 @@ export function RemoteProjectActions({
     void Promise.resolve(backend.downloadRemoteProject(remoteId))
       .catch(() => setActionError(CLOUD_PROJECT_DOWNLOAD_FAILED));
   };
-  const confirmDelete = () => {
-    if (!backend) {
-      return;
-    }
+  const confirmDelete = async () => {
+    if (!backend) throw new Error(CLOUD_BACKUP_UNAVAILABLE);
     setActionError(null);
-    void Promise.resolve(backend.deleteRemoteProject(remoteId))
-      .catch(() => setActionError(CLOUD_PROJECT_DELETE_FAILED));
-    setDialog(false);
+    try {
+      await backend.deleteRemoteProject(remoteId);
+    } catch {
+      throw new Error(CLOUD_PROJECT_DELETE_FAILED);
+    }
   };
 
   return (
@@ -312,35 +312,18 @@ export function RemoteProjectActions({
         </button>}
       </div>
       {actionError ? <p className="mt-1 text-[11px] text-primary" role="alert">{actionError}</p> : null}
-      <Dialog
-        description={
+      <ConfirmDialog
+        body={
           'Permanently delete the cloud backup of “' +
           remoteName +
           '”? This removes the stored copy and its files from your account. Copies already on other devices are untouched.'
         }
+        confirmLabel="Delete from cloud"
+        onConfirm={confirmDelete}
         onOpenChange={setDialog}
         open={confirmOpen}
-        role="alertdialog"
         title="Delete From Cloud?"
-      >
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={() => setDialog(false)}
-            type="button"
-          >
-            Cancel
-          </button>
-          <button
-            className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
-            data-remote-delete-confirm={remoteId}
-            onClick={confirmDelete}
-            type="button"
-          >
-            Delete from cloud
-          </button>
-        </div>
-      </Dialog>
+      />
     </>
   );
 }
