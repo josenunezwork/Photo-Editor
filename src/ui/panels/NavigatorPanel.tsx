@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -20,7 +20,7 @@ import {
 import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Slider, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
@@ -83,6 +83,7 @@ export function NavigatorPanel() {
   const actions = useCanvasActions();
   const bridge = useEditorStore((state) => state.resourceBridge);
   const hasDocument = useEditorStore((state) => state.document !== null);
+  const documentId = useEditorStore((state) => state.document?.id ?? null);
   const documentName = useEditorStore((state) => state.document?.name ?? null);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
   const viewport = useEditorStore((state) => state.viewport);
@@ -95,8 +96,8 @@ export function NavigatorPanel() {
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Cached composite thumbnail so panning/zooming only redraws the rectangle.
-  const thumbnailRef = useRef<HTMLCanvasElement | null>(null);
+  // A cached sample belongs to both the document and the bridge that rendered it.
+  const thumbnailRef = useRef<{ canvas: HTMLCanvasElement; documentId: string; bridge: LayerResourceBridge } | null>(null);
   const summary = hasDocument
     ? navigatorViewSummary(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport)
     : null;
@@ -164,7 +165,7 @@ export function NavigatorPanel() {
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
 
-    const { document, viewport: currentViewport, canvasSize: currentCanvasSize } = useEditorStore.getState();
+    const { document, resourceBridge, viewport: currentViewport, canvasSize: currentCanvasSize } = useEditorStore.getState();
 
     if (!document) {
       return;
@@ -181,9 +182,9 @@ export function NavigatorPanel() {
 
     const thumbnail = thumbnailRef.current;
 
-    if (thumbnail) {
+    if (thumbnail?.documentId === document.id && thumbnail.bridge === resourceBridge) {
       context.imageSmoothingEnabled = true;
-      context.drawImage(thumbnail, thumb.x, thumb.y, thumb.w, thumb.h);
+      context.drawImage(thumbnail.canvas, thumb.x, thumb.y, thumb.w, thumb.h);
     }
 
     const rect = navigatorViewRect(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
@@ -192,9 +193,16 @@ export function NavigatorPanel() {
     context.strokeRect(rect.x + 0.75, rect.y + 0.75, Math.max(1, rect.w - 1.5), Math.max(1, rect.h - 1.5));
   }, []);
 
+  useLayoutEffect(() => {
+    const thumbnail = thumbnailRef.current;
+    if (thumbnail && thumbnail.documentId === documentId && thumbnail.bridge === bridge) return;
+    thumbnailRef.current = null;
+    draw();
+  }, [bridge, documentId, draw]);
+
   // Re-sample the composite thumbnail when the document changes.
   useEffect(() => {
-    if (!bridge || !hasDocument) {
+    if (!bridge || !documentId) {
       thumbnailRef.current = null;
       draw();
       return undefined;
@@ -202,14 +210,17 @@ export function NavigatorPanel() {
 
     let cancelled = false;
     const frame = window.requestAnimationFrame(() => {
-      if (cancelled) {
+      const current = useEditorStore.getState();
+      if (cancelled || current.document?.id !== documentId || current.resourceBridge !== bridge) {
         return;
       }
 
       const sample = bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
+      const latest = useEditorStore.getState();
+      if (cancelled || latest.document?.id !== documentId || latest.resourceBridge !== bridge) return;
 
       if (sample && sample.width > 0 && sample.height > 0) {
-        const source = thumbnailRef.current ?? window.document.createElement('canvas');
+        const source = thumbnailRef.current?.canvas ?? window.document.createElement('canvas');
         source.width = sample.width;
         source.height = sample.height;
         const sourceContext = source.getContext('2d');
@@ -218,7 +229,7 @@ export function NavigatorPanel() {
           const imageData = sourceContext.createImageData(sample.width, sample.height);
           imageData.data.set(sample.data);
           sourceContext.putImageData(imageData, 0, 0);
-          thumbnailRef.current = source;
+          thumbnailRef.current = { canvas: source, documentId, bridge };
         }
       }
 
@@ -229,12 +240,12 @@ export function NavigatorPanel() {
       cancelled = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [bridge, hasDocument, revision, draw]);
+  }, [bridge, documentId, revision, draw]);
 
   // Redraw the viewport rectangle when the view (but not the pixels) changes.
   useEffect(() => {
     draw();
-  }, [draw, viewport, canvasSize, documentWidth, documentHeight]);
+  }, [draw, viewport, canvasSize, documentId, documentWidth, documentHeight]);
 
   const recenter = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
