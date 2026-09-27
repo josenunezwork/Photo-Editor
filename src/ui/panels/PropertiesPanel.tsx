@@ -59,12 +59,14 @@ import type {
 import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
 import {
   OP_PRESETS,
+  isSupportedOpPresetNode,
   opPresetButtonMeta,
   validOpPresetNodeCount,
   type OpPreset,
 } from '@/engine/ops/presets';
 import {
   effectOpacityPercent,
+  effectPresetSaveDescription,
   effectPresetSaveMeta,
   effectPresetSearchEmptyState,
   effectRowMetaText,
@@ -404,6 +406,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
   const [saveLookDialogOpen, setSaveLookDialogOpen] = useState(false);
   const [saveLookName, setSaveLookName] = useState('Custom Look');
+  const saveLookOwnerRef = useRef<{ documentId: string; layerId: string } | null>(null);
+  useEffect(() => {
+    if (!saveLookDialogOpen) return;
+    const owner = saveLookOwnerRef.current;
+    if (!owner || owner.documentId !== document?.id || owner.layerId !== activeLayer?.id) {
+      saveLookOwnerRef.current = null;
+      setSaveLookDialogOpen(false);
+    }
+  }, [activeLayer?.id, document?.id, saveLookDialogOpen]);
   const [deletePresetId, setDeletePresetId] = useState<string | null>(null);
   const filteredCategories = useMemo(() => filterOpCategories(categories, opSearch), [categories, opSearch]);
   const visibleOpCount = countOps(filteredCategories);
@@ -747,16 +758,29 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     setActiveOpType((currentType) => adjacentOp(filteredCategories, currentType, direction)?.type ?? null);
   };
   const openSaveLookDialog = () => {
-    if (activeLayer.effects.length === 0) {
+    if (!document || !activeLayer.effects.some(isSupportedOpPresetNode)) {
       return;
     }
 
+    saveLookOwnerRef.current = { documentId: document.id, layerId: activeLayer.id };
     setSaveLookName(activeLayer.name.trim() ? activeLayer.name.trim() + ' Look' : 'Custom Look');
     setSaveLookDialogOpen(true);
   };
-  const submitSaveLook = () => {
-    saveCurrentLayerAsPreset(saveLookName);
+  const closeSaveLookDialog = () => {
+    saveLookOwnerRef.current = null;
     setSaveLookDialogOpen(false);
+  };
+  const submitSaveLook = () => {
+    const owner = saveLookOwnerRef.current;
+    const current = useEditorStore.getState();
+    const currentLayer = findLayerById(current.document?.layers, current.activeLayerId);
+    if (!owner || !currentLayer || owner.documentId !== current.document?.id || owner.layerId !== currentLayer.id) {
+      closeSaveLookDialog();
+      return;
+    }
+    if (currentLayer.type === 'group' || !currentLayer.effects.some(isSupportedOpPresetNode)) return;
+    saveCurrentLayerAsPreset(saveLookName);
+    closeSaveLookDialog();
   };
   const presetPendingDelete = customPresets.find((preset) => preset.id === deletePresetId) ?? null;
   const confirmDeletePreset = () => {
@@ -771,10 +795,18 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     histogram?.sampleCount ?? null,
   );
   const effectCount = activeLayer.effects.length;
+  const supportedLookEffectCount = activeLayer.effects.filter(isSupportedOpPresetNode).length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const allEffectsUnavailable = effectCount > 0 && activeLayer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled);
   const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
-  const saveLookMeta = effectPresetSaveMeta(effectCount);
+  const saveLookMeta = effectPresetSaveMeta(effectCount, supportedLookEffectCount);
+  const saveLookOwner = saveLookOwnerRef.current;
+  const saveLookDialogForOwner = Boolean(
+    saveLookDialogOpen
+    && saveLookOwner
+    && saveLookOwner.documentId === document?.id
+    && saveLookOwner.layerId === activeLayer.id,
+  );
   const EffectStackIcon = effectStackToggle.nextEnabled ? Eye : EyeOff;
   const effectSoloActive = Boolean(
     document
@@ -1446,11 +1478,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       {layoutFramesLead ? null : layoutFrames}
       <SaveLookDialog
         name={saveLookName}
-        nodeCount={activeLayer.effects.length}
+        nodeCount={supportedLookEffectCount}
+        excludedNodeCount={effectCount - supportedLookEffectCount}
         onNameChange={setSaveLookName}
-        onOpenChange={setSaveLookDialogOpen}
+        onOpenChange={(open) => { if (!open) closeSaveLookDialog(); }}
         onSubmit={submitSaveLook}
-        open={saveLookDialogOpen}
+        open={saveLookDialogForOwner}
       />
       <ConfirmDialog
         body={
@@ -1541,6 +1574,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 function SaveLookDialog({
   name,
   nodeCount,
+  excludedNodeCount,
   onNameChange,
   onOpenChange,
   onSubmit,
@@ -1548,12 +1582,13 @@ function SaveLookDialog({
 }: {
   name: string;
   nodeCount: number;
+  excludedNodeCount: number;
   onNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
   onSubmit: () => void;
   open: boolean;
 }) {
-  const canSave = name.trim().length > 0;
+  const canSave = name.trim().length > 0 && nodeCount > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Save Look">
@@ -1576,7 +1611,7 @@ function SaveLookDialog({
           />
         </label>
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          Saves {nodeCount.toString()} non-destructive adjustment {nodeCount === 1 ? 'node' : 'nodes'} as a reusable preset.
+          {effectPresetSaveDescription(nodeCount, excludedNodeCount)}
         </div>
         <div className={DIALOG_FOOTER_CLASS}>
           <button

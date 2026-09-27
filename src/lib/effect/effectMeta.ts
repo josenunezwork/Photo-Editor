@@ -1,5 +1,6 @@
 import { isSupportedOpPresetNode } from '@/engine/ops/presets';
 import { getOpDefinition } from '@/engine/ops/registry';
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
 export interface EffectQuickStartOption {
@@ -35,7 +36,7 @@ export interface EffectPresetSearchPreset {
 export const EMPTY_EFFECT_QUICK_START_TYPES = ['brightness-contrast', 'levels', 'curves'] as const satisfies AdjustmentOpType[];
 
 function effectCountLabel(count: number): string {
-  return count.toString() + ' effect ' + (count === 1 ? 'node' : 'nodes');
+  return countNoun(count, 'effect node');
 }
 
 function matchesEffectPreset(preset: EffectPresetSearchPreset, normalizedQuery: string): boolean {
@@ -129,8 +130,9 @@ export function effectStackToggleMeta(layerName: string, effectCount: number, en
   };
 }
 
-export function effectPresetSaveMeta(effectCount: number): EffectPresetSaveMeta {
+export function effectPresetSaveMeta(effectCount: number, supportedCount: number = effectCount): EffectPresetSaveMeta {
   const total = Math.max(0, Math.floor(effectCount));
+  const supported = Math.max(0, Math.min(total, Math.floor(supportedCount)));
 
   if (total === 0) {
     return {
@@ -140,13 +142,39 @@ export function effectPresetSaveMeta(effectCount: number): EffectPresetSaveMeta 
     };
   }
 
-  const count = effectCountLabel(total);
+  if (supported === 0) {
+    return {
+      ariaLabel: 'No effects on this layer can be saved as a look preset',
+      disabled: true,
+      tooltip: '3D LUTs and unsupported effects cannot be saved in a reusable look preset',
+    };
+  }
+
+  const count = effectCountLabel(supported);
+  const excluded = total - supported;
 
   return {
     ariaLabel: 'Save ' + count + ' as a look preset',
     disabled: false,
-    tooltip: 'Save ' + count + ' from this layer as a reusable look preset',
+    tooltip: 'Save ' + count + ' from this layer as a reusable look preset'
+      + (excluded > 0 ? '; ' + effectCountLabel(excluded) + ' excluded' : ''),
   };
+}
+
+export function effectPresetSaveDescription(supportedCount: number, excludedCount: number): string {
+  if (supportedCount === 0) {
+    return excludedCount === 0
+      ? 'Add an effect before saving a reusable look preset.'
+      : 'No effects on this layer can be saved as a reusable look preset. 3D LUTs and unsupported effects cannot be included.';
+  }
+
+  const saved = countNoun(supportedCount, 'non-destructive adjustment node');
+  const description = 'Saves ' + saved + ' as a reusable preset.';
+  if (excludedCount === 0) return description;
+
+  return description + ' ' + effectCountLabel(excludedCount)
+    + (excludedCount === 1 ? ' is' : ' are')
+    + ' excluded because 3D LUTs and unsupported effects cannot be included in a look preset.';
 }
 
 export function filterEffectPresets<TPreset extends EffectPresetSearchPreset>(
