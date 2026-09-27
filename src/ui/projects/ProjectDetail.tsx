@@ -669,16 +669,13 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     }
   };
 
-  // Swap the confirmed version into the head (the outgoing head becomes a saved
-  // version — reversible, no pixels deleted). Fire-and-forget; the store persists.
-  const confirmRestoreVersion = () => {
-    if (!restoreTarget) {
-      return;
-    }
-    void restoreDocumentVersion(project.id, restoreTarget.ref.id, restoreTarget.version.id).catch((error) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not restore the version.', 'error');
-    });
-    setRestoreTarget(null);
+  // ConfirmDialog retains the selected version and reports a rejected write
+  // inline; it closes through onOpenChange only after persistence resolves.
+  const confirmRestoreVersion = async () => {
+    const target = restoreTarget;
+    const projectId = project.id;
+    if (!target) return;
+    await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
