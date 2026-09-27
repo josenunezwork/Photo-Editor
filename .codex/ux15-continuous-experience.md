@@ -458,3 +458,21 @@ hooks remain deferred. No publication or deployment is authorized.
 - Stored versions: ProjectDetail only. Return the restore promise to the
   existing ConfirmDialog so its pending/error/retry lifecycle retains the
   exact selected version on rejection. Preserve store and version semantics.
+- Effect input: GradientRampWidget and its ParamControl call site. Buffer stop
+  position/opacity through the existing DraftNumberInput; settle one bounded
+  edit on blur/Enter and cancel with Escape instead of previewing empty text
+  as zero. Keep normalization, stop IDs and undo semantics.
+- Dimension labels: SizeOnlyDialog only. Give the shared compact W/H inputs
+  explicit accessible names including their pixel unit.
+- Preferences: PreferencesDialog only. Expand the native accent and color
+  picker targets for coarse pointers while preserving desktop density.
+- Color input: ColorPanel only. Keep invalid nonempty HEX drafts available
+  for correction after blur, and retain focus on invalid Enter.
+- Canvas viewport: CanvasViewBar only. Isolate zoom-draft Escape from the
+  global annotation/provenance placement cancellation listener.
+- Attachments: AgentBriefAttachmentStrip and dedicated copy. Identify local
+  completed runs by their retained goal and completion time. The worked-example
+  attachment facts and provider payload remain unchanged.
+- Receipts: AgentRunHistoryPanel only. Bind asynchronous copy feedback to the
+  selected run and current action, suppressing obsolete completions after
+  navigation or a newer receipt action.
