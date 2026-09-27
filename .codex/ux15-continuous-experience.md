@@ -1480,3 +1480,23 @@ integrates serially after independent GPT-6 source review. No tests, test edits,
 builds, lint, typechecking, browser checks, benchmarks, gates or hooks run.
 Preserve data, undo, accessibility, consent, Stop, provider and Cloud boundaries.
 No push or deployment is authorized.
+
+### Fifteenth-pass accepted ownership
+
+- CreativePartnerSharingReview only: give Send Reviewed Request and Cancel
+  the existing 44 px minimum action target. Preserve explicit review identity,
+  disabled state, callbacks, focus styling and provider sharing payloads.
+- ProjectsSection, ProjectCard and projectCardCopy only: reserve per-project
+  dropped-file imports before asynchronous source preparation, expose preparing
+  status and Stop, and guard progress/cleanup by request identity. Preserve
+  independent imports on other cards, scan limits and file-boundary persistence.
+- AgentRunReplayDialog only: keep filmstrip keyboard focus on the frame selected
+  by filmstrip navigation, without moving focus from other replay controls.
+- VectorSection and dedicated vector copy only: use one anchor-list Tab stop
+  with keyboard navigation to selected anchors, keeping nudge controls reachable.
+  Preserve anchor identity, pointer selection, geometry and edit guards.
+- CanvasView layer-picker class only: limit the Layers under pointer menu to
+  available viewport height and enable vertical scrolling using existing tokens.
+- PropertiesPanel Save Layer Styles only: bind the dialog to its opening
+  document/layer and recheck current owner/styles before saving a preset.
+  Preserve serialization, names, modal controls and preset storage.
