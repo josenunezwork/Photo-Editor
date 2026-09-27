@@ -52,13 +52,12 @@ import {
 } from './agentBriefAttachmentFacts';
 import {
   AGENT_BRIEF_OUTCOME_CHOICE_BOUNDARY_COPY,
+  AGENT_BRIEF_OUTCOME_HISTORY_UNAVAILABLE_COPY,
   agentBriefOutcomeChoiceGoal,
   agentBriefOutcomeChoiceTime,
 } from './agentBriefOutcomeChoiceCopy';
 
 const EMPTY_ATTACHMENTS: readonly AgentBriefAttachmentV1[] = Object.freeze([]);
-const HISTORY_UNAVAILABLE_MESSAGE =
-  'Run History is unavailable, so no worked examples were loaded.';
 
 interface HistoryOutcomeChoice {
   readonly id: string;
@@ -439,13 +438,13 @@ export function AgentBriefAttachmentStrip({
       documentIdRef.current === requestedDocumentId &&
       historyStoreRef.current === requestedStore;
     setHistoryLoadState('loading');
-    setStatus((current) => current === HISTORY_UNAVAILABLE_MESSAGE ? null : current);
+    setStatus((current) => current === AGENT_BRIEF_OUTCOME_HISTORY_UNAVAILABLE_COPY ? null : current);
     void requestedStore.list().then(
       (result) => {
         if (!requestIsCurrent()) return;
         if (result.status === 'unavailable') {
           setHistoryLoadState('unavailable');
-          setStatus(HISTORY_UNAVAILABLE_MESSAGE);
+          setStatus(AGENT_BRIEF_OUTCOME_HISTORY_UNAVAILABLE_COPY);
           return;
         }
         setHistoryChoices(
@@ -467,7 +466,7 @@ export function AgentBriefAttachmentStrip({
       () => {
         if (!requestIsCurrent()) return;
         setHistoryLoadState('unavailable');
-        setStatus(HISTORY_UNAVAILABLE_MESSAGE);
+        setStatus(AGENT_BRIEF_OUTCOME_HISTORY_UNAVAILABLE_COPY);
       },
     );
   };
