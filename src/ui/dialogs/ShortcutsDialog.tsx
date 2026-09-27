@@ -30,6 +30,11 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
     }
   }, [open]);
 
+  const clearShortcutSearch = () => {
+    searchRef.current?.focus({ preventScroll: true });
+    setShortcutSearch('');
+  };
+
   return (
     <Dialog
       initialFocusRef={searchRef}
@@ -54,7 +59,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           inputRef={searchRef}
           label="Search keyboard shortcuts"
           onChange={setShortcutSearch}
-          onClear={() => setShortcutSearch('')}
+          onClear={clearShortcutSearch}
           placeholder="Search shortcuts"
           value={shortcutSearch}
         />
@@ -65,7 +70,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
             <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
             <button
               className="focus-ring mt-3 h-8 rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setShortcutSearch('')}
+              onClick={clearShortcutSearch}
               type="button"
             >
               {emptyState.actionLabel}
