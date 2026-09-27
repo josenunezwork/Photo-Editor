@@ -755,6 +755,7 @@ export function ProjectMissionWorkspace({
   onPlanningChange,
   showCriteriaPlanner = false,
 }: ProjectMissionWorkspaceProps) {
+  const workspaceRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const matchReviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [goal, setGoal] = useState(() => initialHandoff?.goal ?? '');
@@ -879,17 +880,35 @@ export function ProjectMissionWorkspace({
 
   useEffect(() => {
     // The parent dialog and the optional helper can both finish mounting after
-    // this workspace. Wait until their focus work has settled before making
-    // Project Mission's entry point the durable focus target.
+    // this workspace. Deferred entry focus yields to a control already claimed
+    // within this workspace or to a newer pointer or keyboard action.
+    let explicitInteraction = false;
+    const claimFocus = () => {
+      explicitInteraction = true;
+    };
+    document.addEventListener('pointerdown', claimFocus, true);
+    document.addEventListener('keydown', claimFocus, true);
+    const stopWatching = () => {
+      document.removeEventListener('pointerdown', claimFocus, true);
+      document.removeEventListener('keydown', claimFocus, true);
+    };
     let innerFrame: number | null = null;
     const outerFrame = requestAnimationFrame(() => {
-      innerFrame = requestAnimationFrame(() =>
-        headingRef.current?.focus({ preventScroll: true }),
-      );
+      innerFrame = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (
+          !explicitInteraction &&
+          !workspaceRef.current?.contains(active)
+        ) {
+          headingRef.current?.focus({ preventScroll: true });
+        }
+        stopWatching();
+      });
     });
     return () => {
       cancelAnimationFrame(outerFrame);
       if (innerFrame !== null) cancelAnimationFrame(innerFrame);
+      stopWatching();
     };
   }, [project.id]);
   useEffect(() => {
@@ -928,6 +947,7 @@ export function ProjectMissionWorkspace({
       aria-labelledby="project-mission-heading"
       className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto"
       data-project-mission-workspace
+      ref={workspaceRef}
     >
       <header className="min-w-0">
         <p className="text-[11px] text-accent-hover">AI Treatment</p>
