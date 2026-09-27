@@ -1602,3 +1602,24 @@ documentation and integrates serially after independent GPT-6 source review.
 No tests, test edits, builds, lint, typechecking, browser checks, benchmarks,
 gates or hooks run. Preserve data, undo, accessibility, consent, Stop, provider
 and Cloud boundaries. No push or deployment is authorized.
+
+### Sixteenth-pass accepted ownership
+
+- ScopesPanel only: scope readback, canvas presentation and sample metadata to
+  the current document/bridge, including equal-revision tab switches. Reject
+  obsolete queued work and keep existing scope algorithms and mode choices.
+- AutomationJobCriticDisclosure only: publish Pixel checks results and review
+  notifications only for the current open read and job identity. Preserve
+  explicit-open reads, current-result caching, thresholds and storage behavior.
+- ReviewedProcedureWorkspaceV3 and focused copy only: distinguish role candidate
+  labels with existing reviewer-safe path/ordinal information while preserving
+  tokens, disabled choices, binding checks and consent/execution boundaries.
+- LayerStyleSliderControl in PropertiesPanel only: buffer numeric typing through
+  the existing DraftNumberInput, commit on blur/Enter and cancel with Escape.
+  Preserve slider/scrub gestures, exact values, bounds and history semantics.
+- ProjectDetail and projectDetailCopy only: distinguish saved versions with exact
+  local saved time, optional title and a stable captured position in action and
+  restore-confirmation copy. Preserve version IDs, storage and restore behavior.
+- CanvasView provenance placement only: keep inspection armed after an
+  out-of-document miss, consume that pointer gesture and retain existing valid
+  image-click inspection. Preserve inspector bounds and mutation behavior.
