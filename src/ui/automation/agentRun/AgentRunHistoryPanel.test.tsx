@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import {
+  AgentRunHistoryStore,
+  type AgentRunHistoryEntryV1,
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 
 import {
@@ -15,6 +19,10 @@ import {
   type AgentRunHistoryGoalOutcome,
 } from './agentRunHistoryGoalCopy';
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
+import {
+  AGENT_STORED_JOURNAL_SUMMARY_COPY,
+  AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY,
+} from './agentStoredJournalCopy';
 import {
   REPAIR_TERMINAL_PRESENTATION_COPY,
   repairAccountingPresentationV1,
@@ -353,6 +361,46 @@ describe('AgentRunHistoryPanel', () => {
         screen.getByRole('heading', { name: 'Agent Run History' }),
       ),
     );
+  });
+
+  it('renders journal entries with missing, null, or numeric tools after actual storage', async () => {
+    const base = {
+      kind: 'execution',
+      outcome: 'ok',
+      sideEffect: 'mutation',
+      revisionBefore: 3,
+      revisionAfter: 4,
+      summaryCode: 'executed',
+      errorCode: null,
+    };
+    const journal = [
+      { ...base, turn: 1 },
+      { ...base, turn: 2, tool: null },
+      { ...base, turn: 3, tool: 17 },
+    ];
+    const store = new AgentRunHistoryStore({ indexedDb: new IDBFactory() });
+    const entry = makeEntry({
+      id: 'run-opaque-journal',
+      endedAt: NOW - 60_000,
+      receipt: makeReceipt({ journal }),
+    });
+    expect((await store.append(entry)).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected readable stored History');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries[0]?.receipt.journal).toEqual(journal);
+
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+    await user.click(screen.getByText('Step journal'));
+    const rows = within(screen.getByRole('list', { name: 'Stored run journal' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    for (const [index, row] of rows.entries()) {
+      expect(row.textContent).toContain(`Turn ${index + 1} · ${AGENT_STORED_JOURNAL_SUMMARY_COPY.unnamedEdit}`);
+      expect(within(row).getByText(AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY)).toBeTruthy();
+    }
+    expect(rows[2]?.textContent).toContain('· 17 · ok · mutation');
   });
 
   it.each([

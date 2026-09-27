@@ -5,7 +5,16 @@ type JournalRow = AgentRunReceiptV1['journal'][number];
 
 export const AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY = 'Technical details';
 
-const ERROR_COPY: Readonly<Record<string, string>> = Object.freeze({
+export const AGENT_STORED_JOURNAL_SUMMARY_COPY = Object.freeze({
+  rejected: 'Step rejected.',
+  failed: 'Step failed.',
+  skipped: 'Step skipped.',
+  incomplete: 'Step did not complete.',
+  unnamedEdit: 'An edit was applied.',
+  editApplied: (tool: string): string => `Edit applied: ${tool}.`,
+});
+
+export const AGENT_STORED_JOURNAL_ERROR_COPY: Readonly<Record<string, string>> = Object.freeze({
   'invalid-observation': 'The observation was invalid.',
   'budget-exhausted': 'The run reached a limit.',
   'validation-failed': 'The step did not pass validation.',
@@ -16,12 +25,16 @@ const ERROR_COPY: Readonly<Record<string, string>> = Object.freeze({
 /** Closed journal facts only; unknown codes keep an honest generic status. */
 export function agentStoredJournalSummary(row: JournalRow): string {
   if (row.outcome !== 'ok') {
-    const status = {
-      rejected: 'Step rejected.',
-      failed: 'Step failed.',
-      skipped: 'Step skipped.',
-    }[row.outcome] ?? 'Step did not complete.';
-    const reason = row.errorCode ? ERROR_COPY[row.errorCode] : undefined;
+    const status = row.outcome === 'rejected'
+      ? AGENT_STORED_JOURNAL_SUMMARY_COPY.rejected
+      : row.outcome === 'failed'
+        ? AGENT_STORED_JOURNAL_SUMMARY_COPY.failed
+        : row.outcome === 'skipped'
+          ? AGENT_STORED_JOURNAL_SUMMARY_COPY.skipped
+          : AGENT_STORED_JOURNAL_SUMMARY_COPY.incomplete;
+    const reason = typeof row.errorCode === 'string' && Object.hasOwn(AGENT_STORED_JOURNAL_ERROR_COPY, row.errorCode)
+      ? AGENT_STORED_JOURNAL_ERROR_COPY[row.errorCode]
+      : undefined;
     return reason ? `${status} ${reason}` : status;
   }
 
@@ -30,7 +43,9 @@ export function agentStoredJournalSummary(row: JournalRow): string {
   if (row.tool === 'gimpshop.revert_last_agent_change' && row.sideEffect === 'mutation')
     return 'The last Agent Run edit was reverted.';
   if (row.sideEffect === 'mutation')
-    return `Edit applied: ${humanizeAgentCode(row.tool)}.`;
+    return typeof row.tool === 'string' && row.tool.trim().length > 0
+      ? AGENT_STORED_JOURNAL_SUMMARY_COPY.editApplied(humanizeAgentCode(row.tool))
+      : AGENT_STORED_JOURNAL_SUMMARY_COPY.unnamedEdit;
   if (row.sideEffect === 'visual-observation')
     return 'Visual review was required.';
   if (row.sideEffect === 'local-region-review')
