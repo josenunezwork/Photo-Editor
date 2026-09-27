@@ -76,6 +76,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
   const composing = useRef(false);
+  const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity } | null>(null);
   const inputSplices = useTextInputSplices({
     onCompositionChange: (change) => {
       composing.current = change.phase === 'start';
@@ -117,18 +118,17 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   }, [inputRef, readSelection]);
   // Synchronize the DOM selection only when the value changes.
   useLayoutEffect(() => { readSelection(); }, [readSelection, value]);
-  const setCursorAt = (event: PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
+  const caretStopAt = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const sourcePoint = pointerToSource ? pointerToSource({ x: event.clientX, y: event.clientY }) : { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
-    if (!sourcePoint) return;
+    if (!sourcePoint) return null;
     const { x, y } = sourcePoint;
     // Hit-test against the measured line boxes rather than dividing by a
     // constant: with paragraph spacing the stack no longer advances by one.
     const hit = visibleLines.findIndex((candidate) => y < candidate.top + candidate.height);
     const lineIndex = Math.max(0, hit === -1 ? visibleLines.length - 1 : hit);
     const line = visibleLines[lineIndex];
-    if (!line) return;
+    if (!line) return null;
     const target = x - lineOffsetX(layout, line, text);
     // Negative tracking can make advances non-monotonic; choosing the nearest
     // shaped prefix is stable in either direction (rather than assuming x
@@ -137,10 +137,41 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     for (const candidate of line.caretStops) {
       if (Math.abs(target - candidate.x) < Math.abs(target - stop.x)) stop = candidate;
     }
+    return stop;
+  };
+  const beginPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
+    if (pointerDragRef.current || !event.isPrimary || event.button !== 0 || composing.current) return;
+    const stop = caretStopAt(event);
+    if (!stop) return;
+    event.preventDefault();
     const node = inputRef.current;
     node?.focus({ preventScroll: true });
     node?.setSelectionRange(stop.offset, stop.offset);
     setSelection({ anchor: stop.offset, focus: stop.offset, anchorAffinity: stop.affinity, focusAffinity: stop.affinity, preferredX: stop.x });
+    pointerDragRef.current = { pointerId: event.pointerId, anchor: stop.offset, anchorAffinity: stop.affinity };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const extendPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = pointerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || composing.current) return;
+    event.stopPropagation();
+    const stop = caretStopAt(event);
+    if (!stop) return;
+    inputRef.current?.setSelectionRange(
+      Math.min(drag.anchor, stop.offset),
+      Math.max(drag.anchor, stop.offset),
+      stop.offset < drag.anchor ? 'backward' : 'forward',
+    );
+    setSelection({ anchor: drag.anchor, focus: stop.offset, anchorAffinity: drag.anchorAffinity, focusAffinity: stop.affinity, preferredX: stop.x });
+  };
+  const endPointerSelection = (event: PointerEvent<HTMLDivElement>, updateFocus: boolean) => {
+    if (pointerDragRef.current?.pointerId !== event.pointerId) return;
+    if (updateFocus) extendPointerSelection(event);
+    event.stopPropagation();
+    pointerDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   };
   const selectionRects = (() => {
     const start = Math.min(selection.anchor, selection.focus); const end = Math.max(selection.anchor, selection.focus);
@@ -186,7 +217,18 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
     else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onCommit(); }
   };
-  return <div className="relative" data-inline-text-editor="true" onPointerDown={setCursorAt} style={{ width: width * zoom, height: height * zoom }}>
+  return <div
+    className="relative"
+    data-inline-text-editor="true"
+    onLostPointerCapture={(event) => {
+      if (pointerDragRef.current?.pointerId === event.pointerId) pointerDragRef.current = null;
+    }}
+    onPointerCancel={(event) => endPointerSelection(event, false)}
+    onPointerDown={beginPointerSelection}
+    onPointerMove={extendPointerSelection}
+    onPointerUp={(event) => endPointerSelection(event, true)}
+    style={{ width: width * zoom, height: height * zoom }}
+  >
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true" style={{ color: text.color, fontFamily: text.fontFamily, fontSize: layout.effectiveFontSize, fontStyle: text.italic ? 'italic' : 'normal', fontWeight: text.fontWeight ?? (text.bold ? 700 : 400), fontStretch: (text.fontStretch ?? 100).toString() + '%', letterSpacing: text.letterSpacing, lineHeight: layout.lineHeight.toString() + 'px', textTransform: text.caps === 'all' ? 'uppercase' : 'none', fontVariantCaps: text.caps === 'small' ? 'small-caps' : 'normal', textDecorationLine: [text.underline ? 'underline' : '', text.strikethrough ? 'line-through' : ''].filter(Boolean).join(' ') || 'none' }}>
       {visibleLines.map((line) => <span key={line.start.toString() + ':' + line.end.toString()} className="absolute whitespace-pre" style={{ left: lineOffsetX(layout, line, text), top: line.top, lineHeight: line.height.toString() + 'px' }}>{line.text}</span>)}
