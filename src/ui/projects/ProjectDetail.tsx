@@ -1,4 +1,4 @@
-import { Suspense, forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -75,6 +75,14 @@ import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
+import {
+  discardProjectNotesDraft,
+  editProjectNotesDraft,
+  flushProjectNotesDraft,
+  getProjectNotesDraft,
+  retryProjectNotesDraft,
+  subscribeProjectNotesDraft,
+} from './projectNotesDraftSession';
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
 import type { ArchiveResultItem } from './projectArchiveResultModel';
 import {
@@ -162,9 +170,6 @@ const DisabledProjectAction = forwardRef<HTMLSpanElement, {
 });
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
-
-/** Debounce window for the notes autosave, per the brief (~600 ms). */
-const NOTES_SAVE_DELAY_MS = 600;
 
 /**
  * Documents-grid sort options (`data-doc-sort`) in brief order (Added default).
@@ -276,16 +281,19 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const hosted = useHostedAccess();
 
   const [titleDraft, setTitleDraft] = useState(project.name);
-  const [notesDraft, setNotesDraft] = useState(project.notes ?? '');
+  const notesSession = useSyncExternalStore(
+    useCallback((listener) => subscribeProjectNotesDraft(project.id, listener), [project.id]),
+    useCallback(() => getProjectNotesDraft(project.id), [project.id]),
+  );
+  const notesDraft = notesSession?.notes ?? project.notes ?? '';
+  const notesInputRef = useRef<HTMLTextAreaElement>(null);
   // The optional Agent graph is on-demand and intentionally absent from the
   // offline precache. Keep it unmounted until the operator opens this row so
   // cold-offline Project Detail remains fully usable.
   const [briefOpen, setBriefOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
-  // Notes is a collapsible disclosure (IMP10 D1): default open only when the
-  // project already carries a note, so a fresh project keeps the documents grid
-  // higher up. Re-seeded on project switch alongside the other per-project drafts.
-  const [notesOpen, setNotesOpen] = useState(() => notesDefaultOpen(project.notes));
+  // An unsaved session draft opens Notes on return even when the stored note is empty.
+  const [notesOpen, setNotesOpen] = useState(() => getProjectNotesDraft(project.id) !== null || notesDefaultOpen(project.notes));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<LibraryDocumentRef | null>(null);
   // Cloud-delete state for the delete-project dialog (item 4). Default ON so a
@@ -375,53 +383,24 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     [project.documents],
   );
 
-  // --- Notes autosave (debounced, flushed on unmount / project switch / blur) ---
-  const notesTimer = useRef<number | null>(null);
-  const pendingNotes = useRef<{ projectId: string; notes: string } | null>(null);
-
-  const flushNotes = useCallback(() => {
-    if (notesTimer.current !== null) {
-      window.clearTimeout(notesTimer.current);
-      notesTimer.current = null;
-    }
-    const pending = pendingNotes.current;
-    if (pending) {
-      pendingNotes.current = null;
-      // `mutateProject` genuinely rejects (no IndexedDB, another tab holding the
-      // DB, the 4 MiB project-metadata cap). Without this the typed notes stayed
-      // on screen looking saved and the rejection landed in the diagnostics log
-      // as a generic unhandled rejection — the user found them gone next session.
-      // The flush also runs from the project-switch cleanup, so the toast can
-      // fire after the pane is gone; that is correct, and it cannot spam (600 ms
-      // debounce, and `pendingNotes` is cleared before the call).
-      void setProjectNotes(pending.projectId, pending.notes).catch((error) => {
-        actions?.showToast(error instanceof Error ? error.message : 'Could not save the project notes.', 'error');
-      });
-    }
-  }, [actions, setProjectNotes]);
+  // --- Notes autosave (one retained draft and serialized writer per project) ---
+  const reportNotesFailure = useCallback((error: unknown) => {
+    actions?.showToast(error instanceof Error ? error.message : PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
+  }, [actions]);
 
   const handleNotesChange = (value: string) => {
     const clamped = value.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS);
-    setNotesDraft(clamped);
-    pendingNotes.current = { projectId: project.id, notes: clamped };
-    if (notesTimer.current !== null) {
-      window.clearTimeout(notesTimer.current);
-    }
-    notesTimer.current = window.setTimeout(() => {
-      notesTimer.current = null;
-      flushNotes();
-    }, NOTES_SAVE_DELAY_MS);
+    editProjectNotesDraft(project.id, clamped, setProjectNotes, reportNotesFailure);
   };
 
-  // Re-seed the local drafts when the shown project changes, flushing any pending
-  // notes for the outgoing project first (the cleanup runs before the next effect,
-  // and `pendingNotes` carries the correct projectId).
+  // Re-seed disclosure state for the shown project. Notes text comes directly
+  // from the project-keyed session; cleanup flushes only the outgoing project.
   useEffect(() => {
     setTitleDraft(project.name);
-    setNotesDraft(project.notes ?? '');
+    const retainedNotes = getProjectNotesDraft(project.id);
     setBriefOpen(false);
     setContextOpen(false);
-    setNotesOpen(notesDefaultOpen(project.notes));
+    setNotesOpen(retainedNotes !== null || notesDefaultOpen(project.notes));
     // Culling view state is ephemeral and per-project: reset it so a stale filter
     // never carries across into a different project's grid.
     setCullFilter('all');
@@ -438,7 +417,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     // A batch must not keep writing into a project the user has left.
     ingestAbortRef.current?.abort();
     return () => {
-      flushNotes();
+      flushProjectNotesDraft(project.id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
   }, [project.id]);
@@ -550,6 +529,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         // A committed local deletion resolves even when its cleanup remains pending.
         await deleteProject(project.id);
       }
+      discardProjectNotesDraft(project.id);
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
@@ -1746,8 +1726,6 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         ) : null}
       </div>
 
-      {/* Notes — collapsible disclosure (IMP10 D1), default open iff notes exist.
-          Autosave/flush logic and the data-project-notes* contract are unchanged. */}
       <div className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-notes-section="true">
         <button
           aria-controls="project-notes-input"
@@ -1759,6 +1737,11 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         >
           <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">Notes</span>
+          {notesSession?.status === 'failed' ? (
+            <span className="rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] text-secondary">
+              {PROJECT_DETAIL_COPY.notesHeaderFailed}
+            </span>
+          ) : null}
           {shouldShowNotesCounter(notesLength) ? (
             <span className="numeric text-[10px] text-muted" data-project-notes-counter="true">
               {notesLength.toString()} / {MAX_LIBRARY_PROJECT_NOTES_CHARS.toString()}
@@ -1769,15 +1752,46 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
           <div className="p-2.5">
             <textarea
               aria-label="Project notes"
+              aria-describedby={notesSession ? 'project-notes-status' : undefined}
               className="focus-ring min-h-[72px] w-full resize-y rounded border border-border bg-input px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
               data-project-notes="true"
               id="project-notes-input"
               maxLength={MAX_LIBRARY_PROJECT_NOTES_CHARS}
-              onBlur={flushNotes}
+              onBlur={() => flushProjectNotesDraft(project.id)}
               onChange={(event) => handleNotesChange(event.currentTarget.value)}
               placeholder="Add notes about this project…"
+              ref={notesInputRef}
               value={notesDraft}
             />
+            {notesSession ? (
+              <div
+                aria-live="polite"
+                className={`mt-2 flex flex-wrap items-center gap-2 rounded border px-2.5 py-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'border-danger bg-danger-surface' : 'border-border bg-panel'}`}
+                data-project-notes-status={notesSession.status}
+                id="project-notes-status"
+                role="status"
+              >
+                <span className="min-w-0 flex-1">
+                  {notesSession.status === 'failed'
+                    ? PROJECT_DETAIL_COPY.notesFailed
+                    : notesSession.status === 'saving'
+                      ? PROJECT_DETAIL_COPY.notesSaving
+                      : PROJECT_DETAIL_COPY.notesQueued}
+                </span>
+                {notesSession.status === 'failed' ? (
+                  <button
+                    className="focus-ring min-h-7 rounded border border-border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                    onClick={() => {
+                      notesInputRef.current?.focus();
+                      retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
+                    }}
+                    type="button"
+                  >
+                    {PROJECT_DETAIL_COPY.notesRetry}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

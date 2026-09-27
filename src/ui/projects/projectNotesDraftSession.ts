@@ -1,0 +1,160 @@
+import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
+import { useLibraryStore } from '@/state/libraryStore';
+
+export type ProjectNotesDraft = Readonly<{
+  notes: string;
+  revision: number;
+  status: 'queued' | 'saving' | 'failed';
+}>;
+
+type SaveNotes = (projectId: string, notes: string) => Promise<void>;
+type ReportFailure = (error: unknown) => void;
+type Entry = {
+  snapshot: ProjectNotesDraft;
+  timer: number | null;
+  inFlight: boolean;
+  ready: boolean;
+  save: SaveNotes;
+  reportFailure: ReportFailure;
+};
+
+const SAVE_DELAY_MS = 600;
+const entries = new Map<string, Entry>();
+const listeners = new Map<string, Set<() => void>>();
+
+function publish(projectId: string): void {
+  listeners.get(projectId)?.forEach((listener) => listener());
+}
+
+function update(projectId: string, entry: Entry, status: ProjectNotesDraft['status']): void {
+  entry.snapshot = { ...entry.snapshot, status };
+  publish(projectId);
+}
+
+function clearTimer(entry: Entry): void {
+  if (entry.timer !== null) {
+    window.clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+}
+
+// Each project has one writer. A newer revision waits behind its predecessor,
+// so an older completion cannot overwrite the latest draft in storage.
+function startSave(projectId: string, entry: Entry): void {
+  if (entries.get(projectId) !== entry || entry.inFlight || !entry.ready) return;
+  entry.ready = false;
+  entry.inFlight = true;
+  const submitted = entry.snapshot;
+  update(projectId, entry, 'saving');
+
+  void (async () => {
+    let failed = false;
+    let failure: unknown;
+    try {
+      await entry.save(projectId, submitted.notes);
+      const persisted = useLibraryStore.getState().projects.find((project) => project.id === projectId);
+      if (!persisted || (persisted.notes ?? '') !== submitted.notes) {
+        failed = true;
+        failure = new Error('Could not confirm the project notes were saved.');
+      }
+    } catch (error) {
+      failed = true;
+      failure = error;
+    }
+
+    // Deletion removes the entry before a pending write can settle. Identity
+    // also fences a later project or draft created with the same id.
+    if (entries.get(projectId) !== entry) return;
+    entry.inFlight = false;
+    if (entry.snapshot.revision !== submitted.revision) {
+      if (entry.ready) startSave(projectId, entry);
+      return;
+    }
+    if (failed) {
+      update(projectId, entry, 'failed');
+      entry.reportFailure(failure);
+      return;
+    }
+    entries.delete(projectId);
+    publish(projectId);
+  })();
+}
+
+export function getProjectNotesDraft(projectId: string): ProjectNotesDraft | null {
+  return entries.get(projectId)?.snapshot ?? null;
+}
+
+export function subscribeProjectNotesDraft(projectId: string, listener: () => void): () => void {
+  const projectListeners = listeners.get(projectId) ?? new Set<() => void>();
+  projectListeners.add(listener);
+  listeners.set(projectId, projectListeners);
+  return () => {
+    projectListeners.delete(listener);
+    if (projectListeners.size === 0) listeners.delete(projectId);
+  };
+}
+
+export function editProjectNotesDraft(
+  projectId: string,
+  notes: string,
+  save: SaveNotes,
+  reportFailure: ReportFailure,
+): void {
+  const bounded = notes.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS);
+  let entry = entries.get(projectId);
+  if (!entry) {
+    entry = {
+      snapshot: { notes: bounded, revision: 1, status: 'queued' },
+      timer: null,
+      inFlight: false,
+      ready: false,
+      save,
+      reportFailure,
+    };
+    entries.set(projectId, entry);
+    publish(projectId);
+  } else {
+    entry.save = save;
+    entry.reportFailure = reportFailure;
+    entry.snapshot = { notes: bounded, revision: entry.snapshot.revision + 1, status: 'queued' };
+    entry.ready = false;
+    publish(projectId);
+  }
+  clearTimer(entry);
+  entry.timer = window.setTimeout(() => {
+    if (entries.get(projectId) !== entry) return;
+    entry.timer = null;
+    flushProjectNotesDraft(projectId);
+  }, SAVE_DELAY_MS);
+}
+
+export function flushProjectNotesDraft(projectId: string): void {
+  const entry = entries.get(projectId);
+  if (!entry) return;
+  clearTimer(entry);
+  // Blur, unmount, and StrictMode cleanup must not retry a rejected write.
+  if (entry.snapshot.status === 'failed') return;
+  entry.ready = true;
+  startSave(projectId, entry);
+}
+
+export function retryProjectNotesDraft(
+  projectId: string,
+  save: SaveNotes,
+  reportFailure: ReportFailure,
+): void {
+  const entry = entries.get(projectId);
+  if (!entry || entry.snapshot.status !== 'failed') return;
+  entry.save = save;
+  entry.reportFailure = reportFailure;
+  entry.ready = true;
+  startSave(projectId, entry);
+}
+
+export function discardProjectNotesDraft(projectId: string): void {
+  const entry = entries.get(projectId);
+  if (!entry) return;
+  clearTimer(entry);
+  entries.delete(projectId);
+  publish(projectId);
+}

@@ -3,4 +3,10 @@ export const PROJECT_DETAIL_COPY = {
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   addCurrentTooltip: (title: string): string => `Add “${title}” to this project`,
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
+  notesQueued: 'Notes have unsaved changes.',
+  notesSaving: 'Saving notes…',
+  notesFailed: 'Notes could not be saved. Your draft stays in this tab until you retry.',
+  notesHeaderFailed: 'Save failed',
+  notesRetry: 'Retry Save',
+  notesSaveFailedToast: 'Could not save the project notes.',
 } as const;
