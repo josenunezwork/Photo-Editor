@@ -9730,7 +9730,10 @@ export function CanvasView() {
           experienceMode={experienceMode}
           hasLiveDocument={document !== null}
           newMeta={emptyNewMeta}
-          onActivateTab={(tabId) => void switchDocumentTab(tabId)}
+          onActivateTab={async (tabId) => {
+            await switchDocumentTab(tabId);
+            return activeDocumentTabIdRef.current === tabId;
+          }}
           onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
           onCreateSample={() => void createSampleInTab()}
           onImportFolder={() => void openFolderPicker()}

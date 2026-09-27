@@ -106,8 +106,8 @@ export interface ProjectHubProps
   projectsSlot: ReactNode;
   /** Open document tabs, projected into the Continue-editing strip. */
   continueTabs: readonly DocumentTabSummary[];
-  /** Activate a tab (the shell also leaves the hub afterwards). */
-  onActivateTab: (tabId: string) => void;
+  /** Report whether the requested tab became active before leaving the hub. */
+  onActivateTab: (tabId: string) => Promise<boolean>;
   /** Exact active tab identity for the Continue-strip Current cue. */
   activeTabId?: string | null;
   /** Whether a live document is open — gates the Esc "return to editor" branch. */
@@ -167,6 +167,20 @@ export function ProjectHub(props: ProjectHubProps) {
   const restoreMobileSearchFocus = useRef(false);
   const searchListRef = useRef<HTMLDivElement | null>(null);
   const searchHitTimerRef = useRef<number | null>(null);
+  const continueRequestRef = useRef(0);
+
+  useEffect(() => {
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (previous.hubOpen && !state.hubOpen) {
+        continueRequestRef.current += 1;
+      }
+    });
+
+    return () => {
+      continueRequestRef.current += 1;
+      unsubscribe();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (mobileSearchOpen) {
@@ -495,11 +509,17 @@ export function ProjectHub(props: ProjectHubProps) {
       );
     });
 
-  // Continue-strip cards jump back into the editor: activate the tab, then leave
-  // the hub (setHubOpen(false) is safe now that the tab's document is live).
-  const handleContinue = (tabId: string) => {
-    onActivateTab(tabId);
-    setHubOpen(false);
+  // A refused switch leaves the requested card and its retry path in the hub.
+  const handleContinue = async (tabId: string) => {
+    const request = ++continueRequestRef.current;
+    try {
+      const activated = await onActivateTab(tabId);
+      if (activated && request === continueRequestRef.current && useEditorStore.getState().hubOpen) {
+        setHubOpen(false);
+      }
+    } catch {
+      // A rejected activation has no confirmed target; keep its card available for retry.
+    }
   };
 
   const activeMeta =
