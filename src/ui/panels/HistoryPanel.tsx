@@ -98,6 +98,7 @@ import {
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
+  HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
   historySnapshotLimitLabel,
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
@@ -500,14 +501,14 @@ export function HistoryPanel() {
 
   useLayoutEffect(() => {
     const request = bookmarkFocusRequestRef.current;
-    if (!request || request.documentId !== documentId) return;
+    if (!request || request.documentId !== documentId || bookmarkDialog !== null) return;
     bookmarkFocusRequestRef.current = null;
     const target = request.bookmarkId
       ? [...globalThis.document.querySelectorAll<HTMLButtonElement>('[data-history-snapshot-id]')]
         .find((candidate) => candidate.dataset.historySnapshotId === request.bookmarkId)
       : globalThis.document.querySelector<HTMLButtonElement>('[data-history-snapshot-create]');
     target?.focus();
-  }, [activeBookmarks, documentId]);
+  }, [activeBookmarks, bookmarkDialog, documentId]);
 
   const openCreateBookmarkDialog = () => {
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
@@ -520,7 +521,7 @@ export function HistoryPanel() {
   };
 
   const submitBookmarkDialog = () => {
-    if (!hasDocument || !bookmarkDialog) {
+    if (documentId === null || !bookmarkDialog) {
       return;
     }
 
@@ -544,18 +545,31 @@ export function HistoryPanel() {
       return;
     }
 
-    const renamed = renameHistoryBookmark(activeBookmarks, bookmarkDialog.bookmarkId, bookmarkDraftName);
-    const renamedBookmark = renamed.find((bookmark) => bookmark.id === bookmarkDialog.bookmarkId);
+    if (!resolvedBookmarks.some((bookmark) => bookmark.id === bookmarkDialog.bookmarkId)) {
+      const reconciliation = reconcileHistoryBookmarks(activeBookmarks, history);
+      if (reconciliation.changed) {
+        commitBookmarks(reconciliation.bookmarks);
+      }
+      bookmarkFocusRequestRef.current = {
+        bookmarkId: resolvedBookmarks[resolvedBookmarks.length - 1]?.id ?? null,
+        documentId,
+      };
+      setBookmarkDialog(null);
+      setBookmarkNotice(HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE);
+      return;
+    }
 
-    if (!renamedBookmark || !normalizeHistoryBookmarkName(bookmarkDraftName)) {
+    const normalizedName = normalizeHistoryBookmarkName(bookmarkDraftName);
+    if (!normalizedName) {
       actions?.showToast('Enter a snapshot name.', 'error');
       return;
     }
 
+    const renamed = renameHistoryBookmark(activeBookmarks, bookmarkDialog.bookmarkId, normalizedName);
     commitBookmarks(renamed);
     setBookmarkDialog(null);
     setBookmarkNotice(null);
-    actions?.showToast(historySnapshotRenamedToast(renamedBookmark.name), 'success');
+    actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
   };
 
   const jumpToBookmark = (bookmark: HistoryBookmark) => {

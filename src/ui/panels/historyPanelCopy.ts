@@ -25,6 +25,9 @@ export const HISTORY_SNAPSHOT_EMPTY_BODY =
 export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
   'Snapshots are available for this editor runtime only because browser storage is unavailable.';
 
+export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
+  'This snapshot is no longer available. Select another snapshot or create a new one.';
+
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
 export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Create named snapshot at the current history state';
 
