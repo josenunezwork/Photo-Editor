@@ -9726,6 +9726,7 @@ export function CanvasView() {
       {document && showRulers ? <RulerOverlay horizontalTicks={horizontalRulerTicks} verticalTicks={verticalRulerTicks} /> : null}
       {hubOpen ? (
         <ProjectHub
+          activeTabId={activeDocumentTabId}
           continueTabs={documentTabSummaries}
           experienceMode={experienceMode}
           hasLiveDocument={document !== null}
