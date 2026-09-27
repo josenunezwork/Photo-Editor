@@ -1418,7 +1418,11 @@ heartbeat remains paused for the authorized direct-main publication.
 The owner requested repairs for the two confirmed code-quality findings after
 UX15 qualification: malformed persisted journal fields can crash the new
 summary, and missing census measurements can still pass. Two isolated GPT-6
-lanes own implementation and targeted regressions, followed by independent
-review, measured baseline additions and one combined gate. Execution, consent,
-undo, provider and Cloud boundaries remain unchanged. See
+lanes implemented the repairs, added focused regressions and completed independent
+review. A complete census now measures Hub Ask at all five sizes without raising
+existing limits. The first combined gate passed static/build, unit and default
+browser stages; five Agent Run failures exposed three test-readiness/fixture
+omissions and two focus-ownership defects. Those bounded repairs are integrated
+and undergoing focused browser checks before final combined qualification.
+Execution, consent, undo, provider and Cloud boundaries remain unchanged. See
 [the FIX2 specification](.codex/fix2-history-census-integrity.md).

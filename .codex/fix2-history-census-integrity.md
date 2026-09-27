@@ -174,3 +174,108 @@ report, with no other baseline changes. Root `verify:quick`, `docs:check` and
 `git diff --check` passed for the baseline/docs freeze; the changed-test selector
 had no test files for these data/documentation-only edits. The complete test
 corpus follows in the combined gate.
+
+## Combined gate 1 and bounded qualification repairs
+
+The full Node 24.20.0 gate on frozen `f2251f35` finished
+`GATE_RESULT=RED:e2e-agent-run` in 44m50s. Static verification/build passed
+(2m36s); 1,544 unit files passed with 19,559 passing tests and 32 existing skips
+(10m06s); all 200 default browser cases passed (9m43s). Agent Run passed 261
+cases and failed five (22m26s). Census and bundle budget did not run in that
+attempt. The complete log and all five failure traces/screenshots are retained
+in `/private/tmp/fix2-gate-1-failures/`.
+
+The failures expand this repair only where source and captured evidence support
+a bounded correction:
+
+- CP12 Forget: all data-isolation and cross-tab assertions passed, then a valid
+  dirty-tab recovery dialog covered Hub Ask after reload. Test commit `d149f7d5`
+  integrated as `4e20be74` waits for that asynchronous offer and closes it through
+  its public Close button, retaining the checkpoint. Existing Forget assertions
+  and Ask hit-target checks remain. Independent review clear.
+- Whole-document geometry: the revision readiness poll repeatedly read and
+  serialized the raster and three masks, taking roughly 10 and 9 seconds for
+  two samples inside a 15-second timeout. The final UI reported the edit applied.
+  Test commit `262d9c20` integrated as `b71a14b8` polls the live revision only;
+  every full byte, mask, storage, history, undo/redo and isolation assertion
+  remains unchanged. Independent source-ordering and diff review clear. The
+  trace alone does not prove final pixels; focused browser qualification follows.
+- Jobs Close: the inbox closed successfully, but a background transient document
+  restored Hub and its unconditional entry focus stole focus from the launcher.
+  The isolated `ux-projects` lane owns both Hub and ProjectDetail entry-focus
+  callbacks and their tests. Four controlled unit failures demonstrate stealing
+  focus from a connected launcher/dialog. Keep the active-job browser case.
+- Initial Ask focus: asynchronous composer creation took 3.2 seconds, beyond the
+  opening helper's 30-animation-frame retry budget. The composer became visible
+  without focus. The isolated `ux-agent-intake` lane owns a readiness-driven
+  opening-focus repair with deliberate-focus and teardown regressions. Keep the
+  original browser focus assertion.
+- Measured clipping: the revision incremented, but the edit was then deliberately
+  rolled back and history returned to zero. Source/trace diagnosis is ongoing;
+  do not replace the undo assertion with a wait that hides a rolled-back result.
+
+The two committed browser-readiness changes passed lane `verify:quick` under
+Node 24 (no Vitest files selected for Playwright-only changes). Root owns all
+focused browser reruns, serial integration and the final frozen gate.
+
+### Focused qualification after gate 1
+
+The corrected CP12 Forget case and all four whole-document flip/rotate cases
+passed together (5/5) in the real Agent Run browser environment on `b71a14b8`;
+log: `/private/tmp/fix2-readiness-focused.log`. Geometry retained the complete
+source/mask byte and repeated undo/redo comparisons. The gate power log contains
+no sleep/wake transition during gate 1, so its five failures are not attributed
+to the earlier census startup transition.
+
+Hub/project focus lane `10901fbe` integrated as `57ac1391`. Hub's mount focus
+preserves connected external and dialog controls while retaining same-chrome
+editor entry. ProjectDetail's delayed title focus rechecks project, connection,
+inertness and current focus ownership when it executes. Four controlled tests
+failed on the original source; final focused suites passed 25/25. Quick checks
+passed types, lint and 202 affected tests before a final test-only addition,
+followed by another 25/25 focused run. Independent architecture review clear.
+Reopening Hub with a retained detail may leave focus on its active rail rather
+than taking a second automatic jump to the title; explicit card/search paths
+retain their title focus. The unchanged Jobs browser file is the next check.
+
+The unchanged Jobs inbox browser file passed 4/4 on integrated `57ac1391`,
+including Close during an active batch and launcher focus restoration; log:
+`/private/tmp/fix2-jobs-focus-browser.log`. Separate existing Hub/card/search
+focus scenarios are being checked for positive navigation behavior.
+
+The clipping failure is a fixture-contract mismatch: uniform `#f0f0f0` cannot
+satisfy the approved preset's required contrast increase. Its revision assertion
+could pass before the legitimate automatic rollback returned history to zero.
+The browser-readiness lane owns a three-band tonal fixture that retains more
+than the critic's 1% newly clipped highlight threshold while permitting the
+preset's median/contrast checks, plus a wait for the actual passing outcome
+verdict before unchanged exact revision/history assertions. Production outcome
+policy and automatic rollback remain untouched.
+
+Ordinary Hub/card/search focus also passed 4/4 in the existing default browser
+cases on `57ac1391`; log: `/private/tmp/fix2-project-navigation-focused.log`.
+
+Ask opening-focus lane `1bc4cebc` integrated as `3e60c962`. A scoped mutation
+observer waits for actual target insertion/visibility instead of expiring after
+30 animation frames. It releases ownership on deliberate interaction, focus
+change, blur, presentation/inactive cleanup or unmount. The existing modal frame
+retains sheet fallback ownership. A controlled delayed composer beyond 35 frames
+failed on original source; final shell tests passed 35/35 and quick verification
+passed 94 affected tests across four files plus types/lint. Independent read-only
+review checked refs, observer scope, cleanup and modal precedence.
+
+Clipping fixture lane `1799dfa1` integrated as `66f1465b`. The 96×96 opaque image
+uses 24 rows of `#808080`, 70 of `#b0b0b0`, and two of `#f0f0f0`. All 9,216 pixels
+are sampled; the ~2.08% highlight tail exceeds the 1% critic threshold while the
+linear-light p01/p99 spread and median can increase. The helper has one caller.
+The test waits for `[data-agent-outcome-verdict="pass"]` before the exact commit
+checks. It retains the 100% → 0% → 200% critic remeasurement and no-precommit-edit
+assertions; Escape restores the preset before approval. Types/lint/quick and
+independent source review passed. Focused browser checks follow for both fixes.
+
+Both remaining focused browser cases passed on `3e60c962` (2/2): the unchanged
+first-Ask composer focus scenario and the clipping/strength scenario with a
+settled passing outcome and one exact undoable edit. Log:
+`/private/tmp/fix2-ask-critic-focused.log`. All five first-gate failures now have
+bounded reviewed repairs and successful focused runtime evidence; the final
+combined gate follows after the documentation freeze.

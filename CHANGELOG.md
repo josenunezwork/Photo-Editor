@@ -14,9 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
-### Stored History resilience (2026-09-27)
+### History and focus repairs (2026-09-27)
 
 - Stored Run History no longer crashes on missing, null, or numeric tool names, and unknown result codes receive neutral summaries.
+- Returning from a background job preserves focus on the Jobs launcher or an active dialog instead of moving it to the project title.
+- Ask focuses its composer when a delayed session finishes loading, while yielding if you have already moved focus or interacted elsewhere.
 
 ### UX15 qualification repairs (2026-09-26)
 
