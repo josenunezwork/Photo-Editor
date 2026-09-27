@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { CircleAlert, Info, TriangleAlert, Undo2 } from 'lucide-react';
 
@@ -62,6 +62,19 @@ export function RunRollbackControl({
   );
   const mountedRef = useRef(true);
   const resultRef = useRef<HTMLParagraphElement | null>(null);
+  const refusalRef = useRef<HTMLParagraphElement | null>(null);
+  const confirmationRef = useRef<HTMLElement | null>(null);
+  const focusRefusalAfterWithdrawalRef = useRef(false);
+  // Capture focus as the confirming node detaches; the refusal receives it
+  // only if this confirmation, rather than another editor control, owned it.
+  const bindConfirmation = useCallback((node: HTMLElement | null) => {
+    if (
+      node === null &&
+      confirmationRef.current?.contains(document.activeElement)
+    )
+      focusRefusalAfterWithdrawalRef.current = true;
+    confirmationRef.current = node;
+  }, []);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -73,6 +86,15 @@ export function RunRollbackControl({
   useEffect(() => {
     if (plan.status !== 'available' && phase === 'confirming') setPhase('idle');
   }, [phase, plan]);
+  useLayoutEffect(() => {
+    if (
+      plan.status !== 'available' &&
+      phase === 'confirming' &&
+      focusRefusalAfterWithdrawalRef.current
+    )
+      refusalRef.current?.focus({ preventScroll: true });
+    focusRefusalAfterWithdrawalRef.current = false;
+  }, [phase, plan.status]);
   // The settled result is the one transition worth announcing; move focus to
   // it so keyboard users land on the verdict they just caused.
   useEffect(() => {
@@ -149,7 +171,11 @@ export function RunRollbackControl({
   if (plan.status !== 'available') {
     return (
       <section aria-label="Run rollback" className="mt-3">
-        <p className="flex items-start gap-2 text-[12px] leading-5 text-muted">
+        <p
+          className="flex items-start gap-2 text-[12px] leading-5 text-muted"
+          ref={refusalRef}
+          tabIndex={-1}
+        >
           <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
           <span className="min-w-0">
             {AGENT_RUN_ROLLBACK_REFUSAL_COPY[plan.reason]}
@@ -178,6 +204,7 @@ export function RunRollbackControl({
       <section
         aria-label="Run rollback"
         className="mt-3 rounded border border-border border-l-2 border-l-danger bg-panel p-3"
+        ref={bindConfirmation}
       >
         <p className={`flex items-start gap-2 ${CONFIRM_PROSE}`}>
           <TriangleAlert

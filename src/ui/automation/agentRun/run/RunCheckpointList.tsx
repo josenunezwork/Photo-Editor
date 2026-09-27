@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { CircleAlert, History, Info, TriangleAlert, Undo2 } from 'lucide-react';
 
@@ -71,6 +71,18 @@ function RunCheckpointRow({
   );
   const mountedRef = useRef(true);
   const resultRef = useRef<HTMLParagraphElement | null>(null);
+  const refusalRef = useRef<HTMLParagraphElement | null>(null);
+  const confirmationRef = useRef<HTMLDivElement | null>(null);
+  const focusRefusalAfterWithdrawalRef = useRef(false);
+  // Keep the same confirmation-withdrawal focus handoff as RunRollbackControl.
+  const bindConfirmation = useCallback((node: HTMLDivElement | null) => {
+    if (
+      node === null &&
+      confirmationRef.current?.contains(document.activeElement)
+    )
+      focusRefusalAfterWithdrawalRef.current = true;
+    confirmationRef.current = node;
+  }, []);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -82,6 +94,15 @@ function RunCheckpointRow({
   useEffect(() => {
     if (plan.status !== 'available' && phase === 'confirming') setPhase('idle');
   }, [phase, plan]);
+  useLayoutEffect(() => {
+    if (
+      plan.status !== 'available' &&
+      phase === 'confirming' &&
+      focusRefusalAfterWithdrawalRef.current
+    )
+      refusalRef.current?.focus({ preventScroll: true });
+    focusRefusalAfterWithdrawalRef.current = false;
+  }, [phase, plan.status]);
   useEffect(() => {
     if (outcome) resultRef.current?.focus();
   }, [outcome]);
@@ -156,7 +177,11 @@ function RunCheckpointRow({
 
   if (plan.status !== 'available') {
     return (
-      <p className="flex items-start gap-2 text-[12px] leading-5 text-muted">
+      <p
+        className="flex items-start gap-2 text-[12px] leading-5 text-muted"
+        ref={refusalRef}
+        tabIndex={-1}
+      >
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
         <span className="min-w-0">
           {`Checkpoint ${index}: `}
@@ -180,7 +205,10 @@ function RunCheckpointRow({
 
   if (phase === 'confirming') {
     return (
-      <div className="rounded border border-border border-l-2 border-l-danger bg-panel p-3">
+      <div
+        className="rounded border border-border border-l-2 border-l-danger bg-panel p-3"
+        ref={bindConfirmation}
+      >
         <p className="flex items-start gap-2 text-[12px] leading-5 text-primary">
           <TriangleAlert
             aria-hidden="true"
