@@ -131,6 +131,8 @@ export function AgentRunReplayDialog({
   const [announcement, setAnnouncement] = useState('');
   const [systemReducedMotion, setSystemReducedMotion] = useState(readReducedMotion);
   const regionRef = useRef<HTMLDivElement>(null);
+  const filmstripRef = useRef<HTMLOListElement>(null);
+  const filmstripMarksRef = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -197,10 +199,15 @@ export function AgentRunReplayDialog({
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (!film || frameCount === 0) return;
       if (agentRunReplayIgnoresKeyTarget(event.target)) return;
+      const fromFilmstrip =
+        event.target instanceof Node &&
+        filmstripRef.current?.contains(event.target);
       const step = (next: number) => {
         event.preventDefault();
         setPlaying(false);
-        moveTo(next);
+        const selected = Math.min(Math.max(next, 0), lastIndex);
+        moveTo(selected);
+        if (fromFilmstrip) filmstripMarksRef.current[selected]?.focus();
       };
       if (event.key === 'ArrowLeft') return step(index - 1);
       if (event.key === 'ArrowRight') return step(index + 1);
@@ -326,6 +333,7 @@ export function AgentRunReplayDialog({
             <ol
               aria-label="Run replay filmstrip"
               className="mt-2 flex flex-wrap gap-1"
+              ref={filmstripRef}
             >
               {film.frames.map((frame) => (
                 <li key={frame.index}>
@@ -350,6 +358,9 @@ export function AgentRunReplayDialog({
                     onClick={() => {
                       setPlaying(false);
                       moveTo(frame.index);
+                    }}
+                    ref={(node) => {
+                      filmstripMarksRef.current[frame.index] = node;
                     }}
                     tabIndex={frame.index === current.index ? 0 : -1}
                     type="button"
