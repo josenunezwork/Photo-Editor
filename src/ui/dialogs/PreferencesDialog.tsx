@@ -133,7 +133,7 @@ export function PreferencesDialog({
           </div>
           <div className="grid grid-cols-[88px_1fr] items-start gap-2 text-[12px] text-secondary">
             <span className="pt-1">Accent</span>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {ACCENT_PRESETS.map((preset) => {
                 const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
 
@@ -155,15 +155,15 @@ export function PreferencesDialog({
                   </Tooltip>
                 );
               })}
-              <label className="ml-1 flex h-6 cursor-pointer items-center gap-1.5 rounded border border-border bg-input px-1.5">
+              <label className="ml-1 flex h-6 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded border border-border bg-input px-1.5 [@media(pointer:coarse)]:ml-0 [@media(pointer:coarse)]:min-h-11">
                 <input
                   aria-label="Custom accent color"
-                  className="h-4 w-5 cursor-pointer rounded border border-border bg-transparent p-0"
+                  className="h-4 w-5 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                   onChange={(event) => onAccentChange(event.currentTarget.value)}
                   type="color"
                   value={appearance.accent}
                 />
-                <span className="font-mono text-[10px] uppercase text-muted">{appearance.accent}</span>
+                <span className="min-w-0 truncate font-mono text-[10px] uppercase text-muted">{appearance.accent}</span>
               </label>
             </div>
           </div>
@@ -239,8 +239,8 @@ function ColorPreference({ label, onChange, value }: { label: string; onChange: 
   return (
     <label className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
       <span>{label}</span>
-      <span className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2">
-        <input className="h-4 w-7 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => onChange(event.currentTarget.value)} type="color" value={value} />
+      <span className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 [@media(pointer:coarse)]:min-h-11">
+        <input className="h-4 w-7 cursor-pointer rounded border border-border bg-transparent p-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" onChange={(event) => onChange(event.currentTarget.value)} type="color" value={value} />
         <span className="font-mono text-[11px] uppercase">{value}</span>
       </span>
     </label>
