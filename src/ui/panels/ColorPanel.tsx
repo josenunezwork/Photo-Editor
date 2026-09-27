@@ -1588,7 +1588,7 @@ function SavedColorGrid({
     if (activeElement !== pending.source && activeElement !== pending.source.ownerDocument.body) return;
 
     const adjacentColor = [pending.nextColor, pending.previousColor]
-      .find((color) => color !== null && colors.includes(color));
+      .find((color) => color !== null && colors.includes(color)) ?? colors[0];
     const target = (adjacentColor ? removeButtonRefs.current.get(adjacentColor) : null) ?? undoButtonRef.current;
     target?.focus();
   }, [colors]);
