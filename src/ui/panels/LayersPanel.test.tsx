@@ -868,9 +868,9 @@ describe('LayersPanel selection and direct row actions', () => {
     });
     fireEvent.click(activeMaskButton, { shiftKey: true });
     expect(layerById(hero.id).maskEnabled).toBe(true);
-    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: hero.id });
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
     expect(within(row('Hero Glow')).getByRole('button', {
-      name: 'Select layer mask for Hero Glow. Shift-click to disable mask.',
+      name: 'Layer mask selected for Hero Glow. Shift-click to disable mask.',
     })).toBeTruthy();
   });
 });
@@ -883,13 +883,14 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
 
-    const status = screen.getByRole('status', { name: 'Hidden by filters: Hero Glow' });
-    expect(status.textContent).toContain('Hidden by filters: Hero Glow');
-    expect(screen.getByRole('button', { name: 'Reveal Active Layer' })).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('1 selected layer is outside this filtered view.');
+    expect(status.textContent).toContain('Duplicate and Delete still include it.');
+    expect(screen.getByRole('button', { name: 'Clear Filters' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-disabled')).not.toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Reveal Active Layer' }));
-    expect(screen.queryByRole('status', { name: 'Hidden by filters: Hero Glow' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
+    expect(screen.queryByRole('status')).toBeNull();
     expect(row('Hero Glow')).toBeTruthy();
   });
 
@@ -1103,6 +1104,43 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(deleteHistory[deleteHistory.length - 1]?.label).toBe('Delete layer');
   });
 
+  it('withdraws a reviewed deletion after a document or selection change, even if the old target returns', async () => {
+    const { base, hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).toBeTruthy();
+    act(() => useEditorStore.getState().setActiveLayer(base.id));
+    act(() => useEditorStore.getState().setActiveLayer(hero.id));
+    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+    expect(layerById(hero.id)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).toBeTruthy();
+    act(() => useEditorStore.getState().setDocument(standardDocument().document));
+    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+    expect(layerById(hero.id)).toBeTruthy();
+  });
+
+  it('refuses Delete when its reviewed selection changes before the Confirm click handler', async () => {
+    const { base, hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Delete Layer' }))
+      .getByRole('button', { name: 'Delete Layer' });
+    const historyCount = useEditorStore.getState().history.undoStack.length;
+    confirm.addEventListener('click', () => useEditorStore.getState().setActiveLayer(base.id), { once: true });
+    fireEvent.click(confirm);
+
+    expect(layerById(hero.id)).toBeTruthy();
+    expect(layerById(base.id)).toBeTruthy();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
+    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+  });
+
   it('dispatches blend, opacity, duplicate, and move controls into model history', async () => {
     const { hero } = installStandardDocument();
     const user = userEvent.setup();
@@ -1240,6 +1278,29 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Merge Down' }));
     expect(mergeDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('withdraws Merge Down when its neighbor changes and refuses a stale Confirm after target change', async () => {
+    const { base, hero } = installStandardDocument();
+    const mergeDown = vi.fn();
+    const user = userEvent.setup();
+    renderPanel({ mergeDown });
+
+    await openContextMenu('Hero Glow');
+    await user.click(screen.getByRole('menuitem', { name: 'Merge Down' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Merge Down' })).toBeTruthy();
+    act(() => useEditorStore.getState().setLayerName(base.id, 'New Lower Layer'));
+    expect(screen.queryByRole('alertdialog', { name: 'Merge Down' })).toBeNull();
+    expect(mergeDown).not.toHaveBeenCalled();
+
+    await openContextMenu('Hero Glow');
+    await user.click(screen.getByRole('menuitem', { name: 'Merge Down' }));
+    const confirm = within(await screen.findByRole('alertdialog', { name: 'Merge Down' }))
+      .getByRole('button', { name: 'Merge Down' });
+    confirm.addEventListener('click', () => useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: hero.id }), { once: true });
+    fireEvent.click(confirm);
+    expect(mergeDown).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog', { name: 'Merge Down' })).toBeNull();
   });
 
   it('creates a white mask from the context submenu and selects the new mask target', async () => {

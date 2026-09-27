@@ -63,6 +63,12 @@ interface PointerHarness {
   setPointerCapture: ReturnType<typeof vi.fn<(pointerId: number) => void>>;
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => { resolve = complete; });
+  return { promise, resolve };
+}
+
 const DEFAULT_TEST_FOREGROUND = '#336699';
 const DEFAULT_TEST_BACKGROUND = '#abcdef';
 
@@ -190,15 +196,23 @@ function installPointerHarness(element: HTMLButtonElement, width = 100, height =
 function firePointer(
   element: HTMLElement,
   type: 'pointercancel' | 'pointerdown' | 'pointermove' | 'pointerup',
-  { clientX, clientY, pointerId }: { clientX: number; clientY: number; pointerId: number },
+  { clientX, clientY, pointerId, button = 0, isPrimary = true }: {
+    clientX: number;
+    clientY: number;
+    pointerId: number;
+    button?: number;
+    isPrimary?: boolean;
+  },
 ): boolean {
   const event = new MouseEvent(type, {
     bubbles: true,
+    button,
     cancelable: true,
     clientX,
     clientY,
   });
   Object.defineProperty(event, 'pointerId', { value: pointerId });
+  Object.defineProperty(event, 'isPrimary', { value: isPrimary });
   return fireEvent(element, event);
 }
 
@@ -269,7 +283,7 @@ describe('ColorPanel color editing', () => {
     });
   });
 
-  it('commits normalized HEX on Enter, rejects invalid blur input, and restores a valid draft on Escape', async () => {
+  it('commits normalized HEX on Enter, retains invalid blur input for correction, and restores a valid draft on Escape', async () => {
     const user = userEvent.setup();
     renderPanel();
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
@@ -287,10 +301,13 @@ describe('ColorPanel color editing', () => {
     expect(screen.getByText('Invalid foreground HEX. Use #RGB or #RRGGBB.')).toBeTruthy();
     await user.tab();
     expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
-    expect(input.value).toBe('#aabbcc');
-    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.value).toBe('not-a-color');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
 
     await user.click(input);
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('not-a-color');
     await user.clear(input);
     await user.type(input, '#123456');
     await user.keyboard('{Escape}');
@@ -348,6 +365,23 @@ describe('ColorPanel color editing', () => {
 });
 
 describe('ColorPanel spectrum interaction', () => {
+  it('leaves color and capture untouched for secondary-button and nonprimary starts', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
+    renderPanel();
+
+    for (const control of [
+      screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ }),
+      screen.getByRole<HTMLButtonElement>('slider', { name: /^Set hue\./ }),
+    ]) {
+      const pointer = installPointerHarness(control);
+      expect(firePointer(control, 'pointerdown', { clientX: 50, clientY: 50, pointerId: 1, button: 2 })).toBe(true);
+      expect(firePointer(control, 'pointerdown', { clientX: 50, clientY: 50, pointerId: 2, isPrimary: false })).toBe(true);
+      expect(pointer.setPointerCapture).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().foregroundColor).toBe('#ff0000');
+      expect(useEditorStore.getState().recentColors).toEqual([]);
+    }
+  });
+
   it('maps saturation/value pointer capture, captured moves, and release into store colors', () => {
     useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
     renderPanel();
@@ -653,6 +687,50 @@ describe('ColorPanel contrast and external color actions', () => {
     await user.click(screen.getByRole('button', { name: 'Pick foreground color from screen' }));
     await waitFor(() => expect(useEditorStore.getState().foregroundColor).toBe('#12ab34'));
     expect(actions.showToast).toHaveBeenCalledWith('Picked #12ab34', 'success');
+  });
+
+  it('ignores a delayed Pick after the target switches away and back', async () => {
+    const pending = deferred<string | null>();
+    external.pickScreenColor.mockReturnValueOnce(pending.promise);
+    const actions = renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pick foreground color from screen' }));
+    expect(external.pickScreenColor).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Select background color target/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Select foreground color target/ }));
+    await act(async () => { pending.resolve('#12ab34'); await pending.promise; });
+
+    expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_TEST_FOREGROUND);
+    expect(useEditorStore.getState().recentColors).toEqual([]);
+    expect(actions.showToast).not.toHaveBeenCalled();
+  });
+
+  it('lets a newer Paste win over an older result, and preserves a later HEX draft', async () => {
+    const old = deferred<string>();
+    const later = deferred<string>();
+    external.readHex.mockReturnValueOnce(old.promise).mockReturnValueOnce(later.promise);
+    const actions = renderPanel();
+    const paste = screen.getByRole('button', { name: 'Paste HEX/CSS color to foreground' });
+
+    fireEvent.click(paste);
+    fireEvent.click(paste);
+    await act(async () => { later.resolve('#123456'); await later.promise; });
+    expect(useEditorStore.getState().foregroundColor).toBe('#123456');
+    expect(useEditorStore.getState().recentColors).toContain('#123456');
+
+    await act(async () => { old.resolve('#abcdef'); await old.promise; });
+    expect(useEditorStore.getState().foregroundColor).toBe('#123456');
+    expect(actions.showToast).toHaveBeenCalledTimes(1);
+
+    const latest = deferred<string>();
+    external.readHex.mockReturnValueOnce(latest.promise);
+    fireEvent.click(paste);
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+    fireEvent.change(input, { target: { value: '#ffeeaa' } });
+    await act(async () => { latest.resolve('#fedcba'); await latest.promise; });
+    expect(input.value).toBe('#ffeeaa');
+    expect(useEditorStore.getState().foregroundColor).toBe('#123456');
+    expect(actions.showToast).toHaveBeenCalledTimes(1);
   });
 
   it('keeps cancellation silent and reports real eyedropper or clipboard failures without mutating the color', async () => {

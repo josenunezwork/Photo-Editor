@@ -127,6 +127,38 @@ afterEach(() => {
 });
 
 describe('Inspector layer-style slider history', () => {
+  it('keeps Save Layer Styles disabled after styles disappear and refuses a changed owner at submit', () => {
+    renderInspectorWithDropShadow();
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
+    let dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });
+    const styleId = useEditorStore.getState().document?.layers
+      .find((layer) => layer.id === useEditorStore.getState().activeLayerId)?.styles[0]?.id;
+    if (!styleId) throw new Error('Expected a layer style');
+    act(() => useEditorStore.getState().deleteLayerStyle(styleId));
+    expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Save Layer Styles Preset' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    act(() => useEditorStore.getState().addLayerStyle('drop-shadow'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
+    dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });
+    const originalCount = useEditorStore.getState().customLayerStylePresets.length;
+    fireEvent.click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]') as HTMLButtonElement);
+    const saved = useEditorStore.getState().customLayerStylePresets;
+    expect(saved).toHaveLength(originalCount + 1);
+    expect(saved[saved.length - 1]?.styles).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
+    dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });
+    const beforeCount = useEditorStore.getState().customLayerStylePresets.length;
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(submit).not.toBeNull();
+    submit?.addEventListener('click', () => useEditorStore.getState().newDocument(160, 90, 'transparent'), { once: true });
+    fireEvent.click(submit as HTMLButtonElement);
+    expect(useEditorStore.getState().customLayerStylePresets).toHaveLength(beforeCount);
+    expect(screen.queryByRole('dialog', { name: 'Save Layer Styles Preset' })).toBeNull();
+  });
+
   it('names each style parameter with its style identity', () => {
     renderInspectorWithDropShadow();
 
@@ -192,6 +224,58 @@ describe('Inspector layer-style slider history', () => {
       useEditorStore.getState().undo();
     });
     expect(distance()).toBe(afterFirst);
+  });
+
+  it('keeps a drag after its numeric control remount as a separate undo entry', () => {
+    renderInspectorWithDropShadow();
+
+    let readout = scrubReadout('Distance');
+    stubPointerCapture(readout);
+    scrub(readout, [8, 16, 24]);
+    const afterFirst = distance();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 style' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 style' }));
+    readout = scrubReadout('Distance');
+    stubPointerCapture(readout);
+    scrub(readout, [8, 16, 32]);
+
+    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(afterFirst);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(8);
+  });
+
+  it('settles exact typed numbers once on blur or Enter and cancels Escape without history', () => {
+    renderInspectorWithDropShadow();
+    const opacity = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Opacity' });
+    const angle = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Angle' });
+
+    fireEvent.focus(opacity);
+    fireEvent.change(opacity, { target: { value: '0.37' } });
+    expect(styleParams().opacity).not.toBe(0.37);
+    expect(styleHistoryLabels()).toEqual([]);
+    fireEvent.blur(opacity);
+    expect(styleParams().opacity).toBe(0.37);
+    expect(styleHistoryLabels()).toEqual(['Change layer style']);
+
+    angle.focus();
+    fireEvent.change(angle, { target: { value: '-45' } });
+    expect(styleParams().angle).not.toBe(-45);
+    fireEvent.keyDown(angle, { key: 'Enter' });
+    expect(styleParams().angle).toBe(-45);
+    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+
+    opacity.focus();
+    fireEvent.change(opacity, { target: { value: '0.72' } });
+    fireEvent.keyDown(opacity, { key: 'Escape' });
+    expect(styleParams().opacity).toBe(0.37);
+    expect(styleHistoryLabels()).toHaveLength(2);
+    fireEvent.focus(opacity);
+    fireEvent.change(opacity, { target: { value: '0.37' } });
+    fireEvent.blur(opacity);
+    expect(styleHistoryLabels()).toHaveLength(2);
   });
 
   it('gives a double-click reset its own entry rather than merging it into the previous drag', () => {

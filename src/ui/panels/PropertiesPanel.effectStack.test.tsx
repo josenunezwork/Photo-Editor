@@ -120,6 +120,56 @@ afterEach(() => {
 });
 
 describe('PropertiesPanel effect stack', () => {
+  it('counts only portable effects for Save Look and refuses a changed owner at submit', () => {
+    renderEffectStack();
+    act(() => useEditorStore.getState().addEffectToActiveLayer('3d-lut'));
+    fireEvent.click(screen.getByRole('button', { name: /^Looks \d+ looks$/ }));
+
+    const save = button('Save 2 effect nodes as a look preset');
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    const dialog = screen.getByRole('dialog', { name: 'Save Look' });
+    expect(dialog.textContent).toContain('2 non-destructive adjustment nodes');
+    expect(dialog.textContent).toContain('1 effect node is excluded');
+
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(submit).not.toBeNull();
+    const originalCount = useEditorStore.getState().customPresets.length;
+    fireEvent.click(submit as HTMLButtonElement);
+    const saved = useEditorStore.getState().customPresets;
+    expect(saved).toHaveLength(originalCount + 1);
+    expect(saved[saved.length - 1]?.nodes).toHaveLength(2);
+    expect(saved[saved.length - 1]?.nodes.some((node) => node.type === '3d-lut')).toBe(false);
+
+    fireEvent.click(button('Save 2 effect nodes as a look preset'));
+    const nextDialog = screen.getByRole('dialog', { name: 'Save Look' });
+    const beforeCount = useEditorStore.getState().customPresets.length;
+    const staleSubmit = nextDialog.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(staleSubmit).not.toBeNull();
+    staleSubmit?.addEventListener('click', () => useEditorStore.getState().newDocument(160, 90, 'transparent'), { once: true });
+    fireEvent.click(staleSubmit as HTMLButtonElement);
+    expect(useEditorStore.getState().customPresets).toHaveLength(beforeCount);
+    expect(screen.queryByRole('dialog', { name: 'Save Look' })).toBeNull();
+  });
+
+  it('discards a numeric effect draft when the same node IDs move to another document', () => {
+    const fixture = renderEffectStack();
+    const input = numericInputBesideSlider('Vibrance');
+    fireEvent.change(input, { target: { value: '0.8' } });
+    expect(effectById(fixture.vibranceId).params.vibrance).not.toBe(0.8);
+
+    const before = useEditorStore.getState().document;
+    if (!before) throw new Error('Expected a document');
+    act(() => useEditorStore.getState().setDocument({ ...before, id: 'new-effect-draft-owner' }));
+
+    fireEvent.click(button('Select Vibrance effect'));
+    const replacement = numericInputBesideSlider('Vibrance');
+    expect(replacement).not.toBe(input);
+    expect(replacement.value).toBe(String(effectById(fixture.vibranceId).params.vibrance));
+    fireEvent.blur(replacement);
+    expect(effectById(fixture.vibranceId).params.vibrance).not.toBe(0.8);
+  });
+
   it('reorders both ways and moves the disabled boundaries with the nodes', () => {
     const fixture = renderEffectStack();
 

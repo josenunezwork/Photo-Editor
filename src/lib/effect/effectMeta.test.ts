@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import {
   effectOpacityPercent,
+  effectPresetSaveDescription,
   effectPresetSaveMeta,
   effectPresetSearchEmptyState,
   effectRowMetaText,
@@ -81,6 +82,26 @@ describe('effectStackToggleMeta', () => {
 });
 
 describe('effectPresetSaveMeta', () => {
+  it('refuses stacks with no portable effect and groups with effects', () => {
+    expect(effectPresetSaveMeta(1, 0)).toMatchObject({
+      ariaLabel: 'No effects on this layer can be saved as a look preset',
+      disabled: true,
+    });
+    expect(effectPresetSaveMeta(2, 2, true)).toMatchObject({
+      ariaLabel: 'Group effects cannot be saved as a look preset',
+      disabled: true,
+    });
+  });
+
+  it('names only portable effects and explains excluded effects in the dialog', () => {
+    expect(effectPresetSaveMeta(3, 2)).toEqual({
+      ariaLabel: 'Save 2 effect nodes as a look preset',
+      disabled: false,
+      tooltip: 'Save 2 effect nodes from this layer as a reusable look preset; 1 effect node excluded',
+    });
+    expect(effectPresetSaveDescription(2, 1)).toContain('1 effect node is excluded');
+  });
+
   it('explains why empty stacks cannot be saved as presets', () => {
     expect(effectPresetSaveMeta(0)).toEqual({
       ariaLabel: 'Add an effect before saving a look preset',

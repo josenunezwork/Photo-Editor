@@ -1118,7 +1118,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                   >
                                     <span className="block truncate text-[12px] font-medium">{op.label}</span>
                                     <span className="mt-0.5 block text-[10px] leading-4 text-secondary">{description}</span>
-                                    {!canAddToLayer ? <span className="mt-1 block text-[10px] text-muted">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
+                                    {!canAddToLayer ? <span className="mt-1 block text-[10px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
                                 </Popover.Close>
                                 {canAddToLayer && canAddAsAdjustment ? (
