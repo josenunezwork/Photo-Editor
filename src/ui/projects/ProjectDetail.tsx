@@ -402,6 +402,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   useLayoutEffect(() => {
     shownProjectIdRef.current = project.id;
     titleEditGenerationRef.current += 1;
+    setRemoveTarget(null);
     return () => {
       shownProjectIdRef.current = null;
       titleEditGenerationRef.current += 1;
@@ -569,14 +570,11 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     }
   };
 
-  const confirmRemoveDocument = () => {
-    if (!removeTarget) {
-      return;
-    }
-    void removeDocumentFromProject(project.id, removeTarget.id).catch((error) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not remove the document.', 'error');
-    });
-    setRemoveTarget(null);
+  const confirmRemoveDocument = async () => {
+    const target = removeTarget;
+    const projectId = project.id;
+    if (!target) return;
+    await removeDocumentFromProject(projectId, target.id);
   };
 
   const saveCurrentSnapshot = async (fidelity: 'editable' | 'flattened') => {
@@ -1908,29 +1906,30 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         />
       )}
 
-      <ConfirmDialog
-        body={
-          removeTarget
-            ? 'Remove “' +
-              removeTarget.title +
-              '” from ' +
-              project.name +
-              '? ' +
-              (removeTarget.source.kind === 'snapshot'
-                ? 'Its stored snapshot will be deleted.'
-                : 'The reference is removed; your file stays on your device.')
-            : ''
-        }
-        confirmLabel="Remove Document"
-        onConfirm={confirmRemoveDocument}
-        onOpenChange={(open) => {
-          if (!open) {
-            setRemoveTarget(null);
+      {removeTarget ? (
+        <ConfirmDialog
+          body={
+            'Remove “' +
+            removeTarget.title +
+            '” from ' +
+            project.name +
+            '? ' +
+            (removeTarget.source.kind === 'snapshot'
+              ? 'Its stored snapshot will be deleted.'
+              : 'The reference is removed; your file stays on your device.')
           }
-        }}
-        open={removeTarget !== null}
-        title="Remove Document"
-      />
+          confirmLabel="Remove Document"
+          key={`${project.id}:${removeTarget.id}`}
+          onConfirm={confirmRemoveDocument}
+          onOpenChange={(open) => {
+            if (!open && shownProjectIdRef.current === project.id) {
+              setRemoveTarget((current) => current?.id === removeTarget.id ? null : current);
+            }
+          }}
+          open
+          title="Remove Document"
+        />
+      ) : null}
 
       {rejectRemovalResult ? (
         <ProjectRejectRemovalResultDialog
