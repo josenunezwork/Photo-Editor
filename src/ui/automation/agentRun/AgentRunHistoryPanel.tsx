@@ -54,6 +54,7 @@ import {
   agentStoredJournalSummary,
 } from './agentStoredJournalCopy';
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
+import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
 
 import { Suspense, lazy } from 'react';
 
@@ -798,7 +799,7 @@ export function AgentRunHistoryPanel({
                 aria-label="Stored Agent Runs"
                 className="mt-2 space-y-2 text-[11px] text-muted"
               >
-                {view.entries.map((entry) => {
+                {view.entries.map((entry, index) => {
                   const tone = terminalStatusTone(entry.terminalStatus);
                   const prefix = goalPrefix(entry.goalText);
                   const attemptsReverted =
@@ -821,7 +822,13 @@ export function AgentRunHistoryPanel({
                       {compareMode ? (
                         <label className="flex min-h-11 shrink-0 items-center rounded border border-border bg-input px-2">
                           <input
-                            aria-label={`Compare the run that ended ${formatRecentRelativeTime(entry.endedAt, renderedAt)}`}
+                            aria-label={agentRunHistoryCompareCheckboxLabel(
+                              index + 1,
+                              view.entries.length,
+                              TONE_HEADINGS[tone],
+                              prefix,
+                              formatRecentRelativeTime(entry.endedAt, renderedAt),
+                            )}
                             checked={compareSelection.includes(entry.id)}
                             className="focus-ring h-4 w-4 accent-accent"
                             onChange={() => toggleCompareSelection(entry.id)}
