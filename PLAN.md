@@ -1411,3 +1411,14 @@ specification records exact repairs, failed attempts, preserved evidence,
 and remaining native-device/live-service coverage limits. The development
 server booted and served HTTP 200, all lane work is integrated, and the
 heartbeat remains paused for the authorized direct-main publication.
+
+
+## FIX2 — stored History and UI census integrity (2026-09-27) 🔵
+
+The owner requested repairs for the two confirmed code-quality findings after
+UX15 qualification: malformed persisted journal fields can crash the new
+summary, and missing census measurements can still pass. Two isolated GPT-6
+lanes own implementation and targeted regressions, followed by independent
+review, measured baseline additions and one combined gate. Execution, consent,
+undo, provider and Cloud boundaries remain unchanged. See
+[the FIX2 specification](.codex/fix2-history-census-integrity.md).

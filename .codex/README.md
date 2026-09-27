@@ -420,6 +420,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux14-active-target-and-drafts.md`](ux14-active-target-and-drafts.md) | UX14 — active editing target visibility and unfinished input protection (2026-09-22) |
 | [`ux15-continuous-experience.md`](ux15-continuous-experience.md) | UX15 — seventeen UX passes and completed Node 24 qualification (2026-09-26–27) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
+| [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
 | [`trim1-20260916-comment-conventions.md`](trim1-20260916-comment-conventions.md) | TRIM1 — comments that are wrong, duplicated or chronicled leave; a seven-rule standard, eleven glossary rows and six gates stop them coming back (2026-09-16) |
 | [`shape2-20260916-four-owned-seams.md`](shape2-20260916-four-owned-seams.md) | SHAPE2 — owned seams in the four largest files under ADR 0068 §4: export and merges out of CanvasView, pure helpers and input sub-hooks out of useCanvasInteraction, two slices out of editorStore, and the priced audit of AgentRunWorkspace (2026-09-16) |
 
