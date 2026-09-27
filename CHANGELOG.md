@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — keyboard navigation and project-card imports (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Send Reviewed Request and Cancel have larger minimum targets in the final sharing review.
+- Replay keeps keyboard focus on the filmstrip step selected by arrow, Home, End and Page navigation.
+- Layers under pointer scrolls within available viewport height, and scrolling the menu does not reach canvas zoom.
+- Save Layer Styles stays tied to its opening document and layer. Save is disabled if that layer loses its styles.
+- Vector anchors use one Tab stop with Up, Down, Home and End navigation, making Nudge controls easier to reach on long paths.
+- Dropping files on a project card shows Preparing and Stop immediately. Same-card imports cannot overlap, and obsolete requests cannot replace a newer import's progress or Stop control.
+
 ### UX15 continued — recoverable history and controlled imports (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

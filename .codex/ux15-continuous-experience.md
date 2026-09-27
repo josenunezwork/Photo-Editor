@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first fourteen implementation passes are integrated and committed. The record
+The first fifteen implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1495,8 +1495,95 @@ No push or deployment is authorized.
 - VectorSection and dedicated vector copy only: use one anchor-list Tab stop
   with keyboard navigation to selected anchors, keeping nudge controls reachable.
   Preserve anchor identity, pointer selection, geometry and edit guards.
-- CanvasView layer-picker class only: limit the Layers under pointer menu to
-  available viewport height and enable vertical scrolling using existing tokens.
+- CanvasView layer picker only: limit the Layers under pointer menu to available
+  viewport height and enable vertical scrolling using existing tokens. Source
+  review expands this to a local wheel boundary so portal events cannot reach
+  the canvas zoom handler while the menu is scrolled.
 - PropertiesPanel Save Layer Styles only: bind the dialog to its opening
   document/layer and recheck current owner/styles before saving a preset.
   Preserve serialization, names, modal controls and preset storage.
+
+### Fifteenth-pass review and deferred qualification
+
+Six reused GPT-6 Sol agents implemented accepted changes in their isolated
+worktrees. Three GPT-6 Astra reviewers inspected source before serial integration,
+including the layer-picker wheel correction. Navigation and dialogs remained
+idle. No tests or executable checks ran, and no test files were edited.
+
+- Send Reviewed Request and Cancel gain the established 44 px minimum target.
+  Their wrapping container, focus styling, ready-state guard, review ID and
+  callbacks remain. Sharing payloads and consent presentation are unchanged.
+- Replay keyboard navigation moves focus to the clamped selected filmstrip mark
+  only when the key starts in the filmstrip. Arrow, Home/End and Page boundary
+  navigation share this path. Slider/text exclusions, other control focus,
+  playback, initial dialog focus and receipt data remain unchanged. Ref indices
+  match contiguous frame indices, and no deferred focus callback is introduced.
+- Layers under pointer uses the shared dropdown's available-height limit and
+  vertical scroll treatment. Review caught React portal wheel propagation to
+  canvas zoom; Content now stops propagation while preserving default scrolling.
+  Existing selection, pointer isolation, labels and close-focus behavior remain.
+- Save Layer Styles records its opening document/layer, hides and closes after
+  an owner change, and checks live ownership and a nonempty style stack again
+  before submission. Its raster restriction matches the existing section.
+  Same-owner style removal disables Save and retains the name/dialog. Disabled
+  styles remain included, as required by the existing serializer. No preset
+  serialization, storage, history or unrelated Inspector draft behavior changes.
+- Vector anchors use one selected-or-first Tab stop. Up/Down/Home/End select
+  and focus the exact flattened anchor reference through the originating list;
+  external selection changes do not focus anything. All four arrow keys prevent
+  default so the window canvas handler cannot also nudge geometry. Left/Right
+  keep the current anchor. Pointer and Previous/Next actions retain their paths;
+  locked layers remain navigable with existing edit guards. Instruction copy
+  describes the keys. The handler changes transient selection, not history.
+- Project cards reserve each project's import before asynchronous handle/file
+  resolution or directory scanning. Same-card duplicates are refused while
+  other cards remain independent. Preparing status is nonnumeric, with Stop;
+  known counts appear on the progressbar and Stop remains a sibling. Stopping
+  during adding disables repeated Stop and retains ownership until the existing
+  file-boundary completion. Guards after awaits and inside queued React state
+  updates suppress old progress, toasts and cleanup. Full project removal and
+  section unmount abort/detach requests; filtering and opening Detail do not.
+  Progress-only card callers retain their prior presentation through the
+  optional phase prop. Scan limits, lazy loading and persistence stay intact.
+
+An in-flight card file write may still finish after cancellation or removal;
+the existing Promise<void> append API does not confirm whether a vanished
+project received the reference. A final file completing before another abort
+boundary may correctly yield a completed summary. Filtering a card or opening
+Detail still hides its controls while the section/import remain mounted. Card
+and detail request ownership remain separate existing UI lifetimes; this slice
+does not introduce a global import coordinator or cancellation surface.
+
+Deferred assertions include sharing target size and narrow wrapping; Replay
+focus/selection parity across keys, bounds, shorter films, playback and reopen;
+long layer lists at viewport edges with native wheel/trackpad and keyboard
+scrolling; Save Styles owner changes, style removal and modal focus; vector
+Tab/Shift+Tab, repeated/modified keys, multi-shape identities, locked edit guards,
+screen-reader navigation and absence of geometry/history mutation. No test files
+were edited. Card import assertions include delayed handles/scan/import loading,
+Stop then same-card retry, duplicate drops, independent cards, project removal,
+section unmount, queued state updates, preparing/stopping announcements and the
+existing file-boundary result. All earlier deferred expectations remain open.
+ProjectCard's current test reads processed text from the progressbar element;
+that sentence is now its visible sibling. Move the processed/not-Added text
+assertions to that visible container when testing is authorized, retaining the
+bar's aria-valuetext/count assertions. Preparing and stopping states need new
+coverage. These are source-identified expectations, not executed results.
+Native input/focus, React timing, storage, type safety, bundles and repository
+gates remain unverified. No real provider or Cloud operation was performed.
+
+### Fifteenth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Sharing review action targets | `d02b42b6` |
+| Replay filmstrip keyboard focus | `e072683f` |
+| Scrollable layer picker and wheel correction | `aa36389c`, `09a820fa` |
+| Save Layer Styles owner binding | `9204867e` |
+| Vector anchor keyboard navigation | `4b20d7b8` |
+| Project-card import ownership and Stop | `7ec3b8ba` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
+budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.
