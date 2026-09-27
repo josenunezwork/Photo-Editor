@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -1169,23 +1170,44 @@ export function GoalComposerHelpers({
   goalIsBlankRef.current = goalIsBlank;
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const previousOpenRef = useRef(open);
+  const firstRunOpenPendingRef = useRef(false);
+  const historyStoreRef = useRef(historyStore);
+  historyStoreRef.current = historyStore;
+  const historyReadGenerationRef = useRef(0);
 
-  useEffect(() => {
-    if (!historyStore) return undefined;
-    let cancelled = false;
+  const readRecentGoals = useCallback((initialRead: boolean) => {
+    const request = ++historyReadGenerationRef.current;
+    if (!historyStore) {
+      setRecentGoals(Object.freeze([]));
+      return;
+    }
     void historyStore
       .list()
       .then((result) => {
+        if (
+          historyReadGenerationRef.current !== request ||
+          historyStoreRef.current !== historyStore
+        ) return;
         // History being unavailable is never an error here: the helpers just
         // show no recent goals (and claim nothing about a first run).
-        if (cancelled || result.status !== 'listed') return;
+        if (result.status !== 'listed') {
+          setRecentGoals(Object.freeze([]));
+          return;
+        }
         if (
+          initialRead &&
           result.entries.length === 0 &&
           goalIsBlankRef.current &&
           !sessionStartersAutoOpened
         ) {
           sessionStartersAutoOpened = true;
-          onOpenChangeRef.current?.(true);
+          if (onOpenChangeRef.current && openRef.current === false) {
+            firstRunOpenPendingRef.current = true;
+            onOpenChangeRef.current(true);
+          }
         }
         const seen = new Set<string>();
         const recent: RecentGoal[] = [];
@@ -1203,11 +1225,39 @@ export function GoalComposerHelpers({
         }
         setRecentGoals(Object.freeze(recent));
       })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => {
+        if (
+          historyReadGenerationRef.current === request &&
+          historyStoreRef.current === historyStore
+        ) setRecentGoals(Object.freeze([]));
+      });
   }, [historyStore]);
+
+  useEffect(() => {
+    readRecentGoals(true);
+    return () => {
+      historyReadGenerationRef.current += 1;
+    };
+  }, [readRecentGoals]);
+
+  useEffect(() => {
+    const wasOpen = previousOpenRef.current;
+    previousOpenRef.current = open;
+    if (open === undefined || open === wasOpen) return;
+    if (open) {
+      if (firstRunOpenPendingRef.current) firstRunOpenPendingRef.current = false;
+      else readRecentGoals(false);
+    } else {
+      firstRunOpenPendingRef.current = false;
+      historyReadGenerationRef.current += 1;
+    }
+  }, [open, readRecentGoals]);
+
+  const handleOpenChange = (next: boolean) => {
+    if (next !== open) historyReadGenerationRef.current += 1;
+    if (!next) firstRunOpenPendingRef.current = false;
+    onOpenChange?.(next);
+  };
 
   const keylessPlanStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
     (starter) => starter.kind === 'reviewed-plan',
@@ -1224,7 +1274,7 @@ export function GoalComposerHelpers({
     <IntakeDisclosure
       className="mt-2"
       id={GOAL_HELP_DISCLOSURE_ID}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       open={open}
       summaryLabel="Goal starters and recent goals"
       summaryRef={summaryRef}
