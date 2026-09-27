@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
 import type { GuideOrientation } from '@/model/Guide';
@@ -19,7 +19,7 @@ export function NewGuideDialog({
   onOpenChange: (open: boolean) => void;
   onOrientationChange: (orientation: GuideOrientation) => void;
   onPositionChange: (position: number) => void;
-  onSubmit: () => void;
+  onSubmit: () => string | void;
   open: boolean;
   orientation: GuideOrientation;
   position: number;
@@ -27,14 +27,29 @@ export function NewGuideDialog({
   const maximum = orientation === 'vertical' ? documentWidth : documentHeight;
   const axisLabel = orientation === 'vertical' ? 'X position' : 'Y position';
   const positionInputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setError(null);
+    }
+  }, [open]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setError(null);
+    }
+    onOpenChange(nextOpen);
+  };
 
   return (
-    <Dialog initialFocusRef={positionInputRef} open={open} onOpenChange={onOpenChange} title="New Guide">
+    <Dialog initialFocusRef={positionInputRef} open={open} onOpenChange={handleOpenChange} title="New Guide">
       <form
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit();
+          const result = onSubmit();
+          setError(typeof result === 'string' ? result : null);
         }}
       >
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
@@ -42,6 +57,7 @@ export function NewGuideDialog({
           <Select
             label="Guide orientation"
             onChange={(value) => {
+              setError(null);
               const next = value === 'horizontal' ? 'horizontal' : 'vertical';
               const nextMaximum = next === 'vertical' ? documentWidth : documentHeight;
               // A tall document switched to the short axis used to strand a
@@ -63,7 +79,11 @@ export function NewGuideDialog({
           label={axisLabel}
           max={maximum ?? 16384}
           min={0}
-          onCommit={onPositionChange}
+          onCommit={(value) => {
+            setError(null);
+            onPositionChange(value);
+          }}
+          onInput={() => setError(null)}
           value={position}
         />
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
@@ -73,7 +93,12 @@ export function NewGuideDialog({
             {Math.round(position).toString()} px
           </div>
         </div>
-        <DialogButtons actionLabel="Add Guide" disabled={maximum === null} onCancel={() => onOpenChange(false)} />
+        {error ? (
+          <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-5 text-primary" role="alert">
+            {error}
+          </div>
+        ) : null}
+        <DialogButtons actionLabel="Add Guide" disabled={maximum === null} onCancel={() => handleOpenChange(false)} />
       </form>
     </Dialog>
   );

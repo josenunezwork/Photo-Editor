@@ -18,6 +18,7 @@ import { type ExportDownloadTarget } from '@/lib/export/workspace';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -3754,10 +3755,10 @@ export function MenuBar() {
     setCasDialogOpen(false);
   };
 
-  const submitNewGuide = () => {
+  const submitNewGuide = (): string | undefined => {
     if (!document || !guidePositionInBounds(newGuideOrientation, newGuidePosition, document)) {
-      actions?.showToast('Guide position must fall inside the canvas.', 'error');
-      return;
+      actions?.showToast(NEW_GUIDE_ERROR_COPY.invalidPosition, 'error');
+      return NEW_GUIDE_ERROR_COPY.invalidPosition;
     }
 
     const duplicate = document.guides.some((guide) => (
@@ -3765,15 +3766,15 @@ export function MenuBar() {
     ));
 
     if (duplicate) {
-      actions?.showToast('A guide already exists at that position.', 'error');
-      return;
+      actions?.showToast(NEW_GUIDE_ERROR_COPY.duplicate, 'error');
+      return NEW_GUIDE_ERROR_COPY.duplicate;
     }
 
     const guideId = addGuide(newGuideOrientation, newGuidePosition);
 
     if (!guideId) {
-      actions?.showToast('The guide could not be added.', 'error');
-      return;
+      actions?.showToast(NEW_GUIDE_ERROR_COPY.addFailed, 'error');
+      return NEW_GUIDE_ERROR_COPY.addFailed;
     }
 
     setNewGuideDialogOpen(false);
