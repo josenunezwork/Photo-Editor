@@ -242,7 +242,7 @@ export function TextLayerDialog({
 
 function textDialogStyleButtonClass(active: boolean): string {
   return [
-    'focus-ring grid h-7 w-7 place-items-center border-r border-border text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary',
+    'focus-ring grid h-7 w-7 place-items-center border-r border-border text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11',
     active ? 'bg-active text-primary' : '',
   ].join(' ');
 }
