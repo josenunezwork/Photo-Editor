@@ -105,13 +105,27 @@ describe('ShortcutsDialog search row', () => {
     const user = userEvent.setup();
     const dialog = renderShortcuts();
     const published = actionSpans(dialog).length;
+    const search = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'pinch');
+    await user.type(search, 'pinch');
 
     expect(actionSpans(dialog).length).toBeLessThan(published);
 
     await user.click(screen.getByRole('button', { name: 'Clear shortcut search' }));
 
     expect(actionSpans(dialog).length).toBe(published);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('returns focus to search after clearing an empty result', async () => {
+    const user = userEvent.setup();
+    renderShortcuts();
+    const search = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+
+    await user.type(search, 'no shortcut matches this');
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+
+    expect((search as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(search);
   });
 });

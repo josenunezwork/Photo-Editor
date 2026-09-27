@@ -43,6 +43,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
 import { NewGuideDialog } from './NewGuideDialog';
+import { NEW_GUIDE_ERROR_COPY } from './newGuideDialogCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 
@@ -90,7 +91,7 @@ describe('size fields', () => {
 
   it('holds the keystrokes of a multi-digit width and commits once on blur', () => {
     const { onWidthChange } = renderSize();
-    const width = field('W');
+    const width = field('Width in pixels');
 
     fireEvent.change(width, { target: { value: '2' } });
     fireEvent.change(width, { target: { value: '20' } });
@@ -105,7 +106,7 @@ describe('size fields', () => {
 
   it('leaves a cleared width cleared instead of snapping it to the minimum', () => {
     const { onHeightChange, onWidthChange } = renderSize();
-    const width = field('W');
+    const width = field('Width in pixels');
 
     fireEvent.change(width, { target: { value: '' } });
     fireEvent.blur(width);
@@ -119,10 +120,10 @@ describe('size fields', () => {
   it('can never commit a size the dialog would refuse', () => {
     const { onHeightChange, onWidthChange } = renderSize();
 
-    fireEvent.change(field('W'), { target: { value: '99999' } });
-    fireEvent.blur(field('W'));
-    fireEvent.change(field('H'), { target: { value: '-5' } });
-    fireEvent.blur(field('H'));
+    fireEvent.change(field('Width in pixels'), { target: { value: '99999' } });
+    fireEvent.blur(field('Width in pixels'));
+    fireEvent.change(field('Height in pixels'), { target: { value: '-5' } });
+    fireEvent.blur(field('Height in pixels'));
 
     expect(onWidthChange).toHaveBeenCalledWith(16_384);
     expect(onHeightChange).toHaveBeenCalledWith(1);
@@ -224,5 +225,29 @@ describe('new guide position', () => {
 
     expect(onPositionChange).not.toHaveBeenCalled();
     expect(onOrientationChange).toHaveBeenCalledWith('horizontal');
+  });
+
+  it('shows a duplicate refusal beside the position and clears it as the position changes', () => {
+    const onSubmit = vi.fn(() => NEW_GUIDE_ERROR_COPY.duplicate);
+    renderDialog(
+      <NewGuideDialog
+        documentHeight={768}
+        documentWidth={1024}
+        onOpenChange={vi.fn()}
+        onOrientationChange={vi.fn()}
+        onPositionChange={vi.fn()}
+        onSubmit={onSubmit}
+        open
+        orientation="vertical"
+        position={100}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Guide' }));
+    expect(screen.getByRole('alert').textContent).toBe(NEW_GUIDE_ERROR_COPY.duplicate);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    fireEvent.input(field('X position'), { target: { value: '101' } });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ const dialogPropsMock = vi.hoisted(() => ({
     open: boolean;
     previewBounds: { x: number; y: number; w: number; h: number } | null;
     settings: ColorRangeSettings;
+    submitError: string | null;
   },
 }));
 
@@ -40,6 +41,7 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { ColorRangeDialogHost } from '@/ui/dialogs/ColorRangeDialogHost';
+import { COLOR_RANGE_SAMPLE_ERROR } from '@/ui/dialogs/colorRangeDialogCopy';
 import {
   colorRangeSelectionFromPixels,
   openColorRangeDialog,
@@ -132,6 +134,51 @@ describe('ColorRangeDialogHost', () => {
     });
 
     expect(sampleMergedPixels).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps settings and selection untouched after a failed sample, then retries the readback', async () => {
+    const pixels = splitPixels(16, 8);
+    const sampleMergedPixels = vi.fn<() => typeof pixels | null>()
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce(null)
+      .mockReturnValue(pixels);
+    canvasActionsMock.current = {
+      previewSelectionOverlay: vi.fn(),
+      sampleMergedPixels,
+      showToast: vi.fn(),
+    };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Color range retry') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+
+    act(() => {
+      openColorRangeDialog();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    act(() => {
+      dialogPropsMock.current?.onSubmit();
+    });
+
+    expect(dialogPropsMock.current?.submitError).toBe(COLOR_RANGE_SAMPLE_ERROR);
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+    expect(useColorRangeDialogStore.getState().open).toBe(true);
+    expect(sampleMergedPixels).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      dialogPropsMock.current?.onSettingsChange({ threshold: 24 });
+    });
+    expect(dialogPropsMock.current?.submitError).toBeNull();
+    expect(dialogPropsMock.current?.settings.threshold).toBe(24);
+
+    act(() => {
+      dialogPropsMock.current?.onSubmit();
+    });
+
+    expect(sampleMergedPixels).toHaveBeenCalledTimes(3);
+    expect(useEditorStore.getState().document?.selection?.bounds).not.toBeNull();
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
   });
 
   it('clears preview state on close and resets the global open flag on unmount', async () => {

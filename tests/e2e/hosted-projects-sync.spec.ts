@@ -741,9 +741,10 @@ test('a remote-only project exposes Download and completes exact v2 delete clean
   // exact delete must conflict, retain the card, and gain no cleanup authority.
   mocks.setServerFence(remoteId, { generation: ACTIVE_GENERATION, rev: 4, exists: true });
   await deleteButton.click();
-  await page.locator(`[data-remote-delete-confirm="${remoteId}"]`).click();
+  const deleteConfirmation = page.getByRole('alertdialog', { name: 'Delete From Cloud?' });
+  await deleteConfirmation.getByRole('button', { name: 'Delete from cloud' }).click();
   await expect(card).toBeVisible();
-  await expect(card.getByRole('alert')).toContainText('This cloud project could not be deleted.');
+  await expect(deleteConfirmation.getByRole('alert')).toContainText('This cloud project could not be deleted.');
   expect(mocks.deleteRequests).toHaveLength(1);
   expect(Object.keys(mocks.deleteRequests[0]).sort()).toEqual([
     'expected', 'operationId', 'projectId', 'version',
@@ -758,8 +759,7 @@ test('a remote-only project exposes Download and completes exact v2 delete clean
   // A fresh read at the advanced fence allows a second explicit delete. Its
   // cleanup cannot complete until the exact Storage removal has occurred.
   mocks.setListRows([{ ...remoteRow, rev: 4 }]);
-  await deleteButton.click();
-  await page.locator(`[data-remote-delete-confirm="${remoteId}"]`).click();
+  await deleteConfirmation.getByRole('button', { name: 'Delete from cloud' }).click();
   await expect(card).toBeHidden();
 
   expect(mocks.deleteRequests).toHaveLength(2);
@@ -814,7 +814,8 @@ test('a malformed historical project is visible as delete-only and never exposes
   await expect(card.locator(`[data-remote-download="${remoteId}"]`)).toHaveCount(0);
 
   await card.locator(`[data-remote-delete="${remoteId}"]`).click();
-  await page.locator(`[data-remote-delete-confirm="${remoteId}"]`).click();
+  await page.getByRole('alertdialog', { name: 'Delete From Cloud?' })
+    .getByRole('button', { name: 'Delete from cloud' }).click();
   await expect(card).toBeHidden();
 
   expect(mocks.beginRequests).toEqual([]);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -252,14 +252,26 @@ describe('Cloud backup authority controls', () => {
 
     expect(screen.queryByRole('button', { name: 'Download Historical project from cloud' })).toBeNull();
     expect(screen.getByText(CLOUD_PROJECT_CONTENT_UNAVAILABLE)).toBeTruthy();
-    const remove = async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Delete Historical project from cloud' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Delete from cloud' }));
-      await waitFor(() => expect(screen.getByText(CLOUD_PROJECT_DELETE_FAILED)).toBeTruthy());
-    };
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Historical project from cloud' }));
+    const confirmation = screen.getByRole('alertdialog', { name: 'Delete From Cloud?' });
+    const confirm = within(confirmation).getByRole('button', { name: 'Delete from cloud' });
 
-    await remove();
-    await remove();
+    fireEvent.click(confirm);
+    await waitFor(() => {
+      expect(within(confirmation).getByRole('alert').textContent).toBe(CLOUD_PROJECT_DELETE_FAILED);
+    });
+    expect(screen.getByRole('alertdialog', { name: 'Delete From Cloud?' })).toBe(confirmation);
+
+    fireEvent.click(confirm);
+    await waitFor(() => {
+      expect(deleteRemoteProject).toHaveBeenCalledTimes(2);
+      expect(within(confirmation).getByRole('alert').textContent).toBe(CLOUD_PROJECT_DELETE_FAILED);
+    });
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog', { name: 'Delete From Cloud?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Historical project from cloud' }));
+    expect(within(screen.getByRole('alertdialog', { name: 'Delete From Cloud?' })).queryByRole('alert')).toBeNull();
     expect(deleteRemoteProject).toHaveBeenCalledTimes(2);
   });
 });

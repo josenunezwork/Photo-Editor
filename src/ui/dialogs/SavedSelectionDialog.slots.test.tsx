@@ -39,7 +39,9 @@ vi.mock('@/ui/primitives', () => ({
   Dialog: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   // The action label is derived from the typed name — Save or Replace — so the
   // stub has to render it. It stayed `null` while the label was a constant.
-  DialogButtons: ({ actionLabel }: { actionLabel: string }) => <button type="submit">{actionLabel}</button>,
+  DialogButtons: ({ actionLabel, disabled }: { actionLabel: string; disabled?: boolean }) => (
+    <button disabled={disabled} type="submit">{actionLabel}</button>
+  ),
   Select: ({ options }: { options: ReadonlyArray<{ label: string; value: string }> }) => (
     <ul data-testid="stored-selection-options">
       {options.map((option) => <li key={option.value}>{option.label}</li>)}
@@ -217,11 +219,12 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     expect(screen.getByText(savedSelectionCapacityLabel(MAX_SAVED_SELECTIONS_PER_DOCUMENT))).toBeTruthy();
     // The reason the store would return, shown before it is returned.
     expect(screen.getByText(/Only 8 selections can be stored per document\./u)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
 
     // Replacing a stored name still fits, and the form says so.
     typeName('Sky');
     expect(screen.queryByText(/Only 8 selections can be stored per document\./u)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Replace' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

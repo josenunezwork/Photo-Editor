@@ -221,7 +221,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     // text fields above, where it is observable.
     renderDialog(<SizeOnlyDialog {...sizeProps} actionLabel="Resize" title="Canvas Size" />);
 
-    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'W' }));
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Width in pixels' }));
   });
 
   it('opens New Document on the width field', async () => {
@@ -238,7 +238,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
       />,
     );
 
-    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'W' }));
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Width in pixels' }));
   });
 
   it('opens a selection adjustment on its radius field', async () => {
