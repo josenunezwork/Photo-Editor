@@ -1029,6 +1029,7 @@ export function ToolOptionsBar() {
             disabled={!canPositionLayer}
             offset={activeLayer?.offset ?? { x: 0, y: 0 }}
             onChange={updateActiveLayerOffset}
+            ownerKey={JSON.stringify([document?.id ?? null, activeLayer?.id ?? null])}
             xMeta={positionXMeta}
             yMeta={positionYMeta}
           />
@@ -1770,12 +1771,14 @@ function LayerPositionControls({
   disabled,
   offset,
   onChange,
+  ownerKey,
   xMeta,
   yMeta,
 }: {
   disabled: boolean;
   offset: { x: number; y: number };
   onChange: (axis: 'x' | 'y', value: number) => void;
+  ownerKey: string;
   xMeta: { ariaLabel: string; tooltip: string };
   yMeta: { ariaLabel: string; tooltip: string };
 }) {
@@ -1783,25 +1786,27 @@ function LayerPositionControls({
     <div className="flex items-center gap-2">
       <span className="text-[11px] text-secondary">Position</span>
       <div className="w-[72px]">
-        <NumberInput
+        <DraftNumberInput
           aria-label={xMeta.ariaLabel}
           disabled={disabled}
+          key={ownerKey + ':x'}
           label="X"
-          onChange={(event) => onChange('x', event.currentTarget.valueAsNumber)}
+          onCommit={(value) => onChange('x', value)}
           step={1}
           tooltip={xMeta.tooltip}
-          value={Math.round(offset.x)}
+          value={offset.x}
         />
       </div>
       <div className="w-[72px]">
-        <NumberInput
+        <DraftNumberInput
           aria-label={yMeta.ariaLabel}
           disabled={disabled}
+          key={ownerKey + ':y'}
           label="Y"
-          onChange={(event) => onChange('y', event.currentTarget.valueAsNumber)}
+          onCommit={(value) => onChange('y', value)}
           step={1}
           tooltip={yMeta.tooltip}
-          value={Math.round(offset.y)}
+          value={offset.y}
         />
       </div>
     </div>
