@@ -502,7 +502,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           }} />
           {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable' || savedSeriesStatus === 'partial'
             ? <div className="grid gap-2"><p role="status" className="text-[12px] leading-5 text-secondary">{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading
-              : savedSeriesStatus === 'partial' ? COPY.savedSeriesPartial : COPY.savedSeriesUnavailable}</p>
+              : savedSeriesStatus === 'partial' ? (savedSeries.length > 0 ? COPY.savedSeriesPartialWithReviews : COPY.savedSeriesPartial)
+                : COPY.savedSeriesUnavailable}</p>
               {savedSeriesStatus !== 'loading' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRetry(value => value + 1)}>{COPY.refreshSavedReviews}</button> : null}</div> : null}
         </>, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
           decisionId: regionReview.decisionId,
