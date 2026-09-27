@@ -50,11 +50,18 @@ import {
   inspectAgentBriefAttachmentImageV1,
   summarizeAgentBriefAttachmentFactsV1,
 } from './agentBriefAttachmentFacts';
+import {
+  AGENT_BRIEF_OUTCOME_CHOICE_BOUNDARY_COPY,
+  agentBriefOutcomeChoiceGoal,
+  agentBriefOutcomeChoiceTime,
+} from './agentBriefOutcomeChoiceCopy';
 
 const EMPTY_ATTACHMENTS: readonly AgentBriefAttachmentV1[] = Object.freeze([]);
 
 interface HistoryOutcomeChoice {
   readonly id: string;
+  readonly endedAt: number;
+  readonly goalText: string;
   readonly outcome: AgentOutcomeRecordV1;
 }
 
@@ -422,7 +429,12 @@ export function AgentBriefAttachmentStrip({
           Object.freeze(
             result.entries.flatMap((entry) =>
               entry.outcome
-                ? [Object.freeze({ id: entry.id, outcome: entry.outcome })]
+                ? [Object.freeze({
+                    id: entry.id,
+                    endedAt: entry.endedAt,
+                    goalText: entry.goalText,
+                    outcome: entry.outcome,
+                  })]
                 : [],
             ),
           ),
@@ -631,24 +643,31 @@ export function AgentBriefAttachmentStrip({
               No finished run has a closed outcome record to attach.
             </p>
           ) : historyLoadState === 'loaded' ? (
-            <ul className="grid gap-1">
-              {historyChoices.map((choice, index) => (
-                <li key={choice.id}>
-                  <button
-                    className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 py-1 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                    disabled={attachmentsDisabled}
-                    onClick={() => attachWorkedExample(choice)}
-                    type="button"
-                  >
-                    Finished outcome {(index + 1).toString()} ·{' '}
-                    {choice.outcome.verdict}
-                    <span className="block text-[12px] text-muted">
-                      Outcome metrics only · earlier goal and receipt excluded
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <p id="agent-brief-history-choice-boundary" className="p-2 text-[12px] leading-4 text-secondary">
+                {AGENT_BRIEF_OUTCOME_CHOICE_BOUNDARY_COPY}
+              </p>
+              <ul className="grid gap-1">
+                {historyChoices.map((choice, index) => (
+                  <li key={choice.id}>
+                    <button
+                      aria-describedby="agent-brief-history-choice-boundary"
+                      className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 py-1 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      disabled={attachmentsDisabled}
+                      onClick={() => attachWorkedExample(choice)}
+                      type="button"
+                    >
+                      Finished outcome {(index + 1).toString()} ·{' '}
+                      {choice.outcome.verdict}
+                      <span className="block whitespace-pre-wrap [overflow-wrap:anywhere] text-[12px] text-secondary">
+                        {agentBriefOutcomeChoiceGoal(choice.goalText)}
+                      </span>
+                      <span className="block text-[12px] text-muted">{agentBriefOutcomeChoiceTime(choice.endedAt)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : null}
         </div>
       ) : null}
