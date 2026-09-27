@@ -460,6 +460,11 @@ export function AgentRunHistoryPanel({
   // closes the dialog without touching the panel's existing handlers.
   const [replayEntryId, setReplayEntryId] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  // A late clipboard result may describe only the detail action that started it.
+  // Navigation, refresh, and newer actions invalidate that result before it can
+  // appear under another stored run.
+  const selectedIdRef = useRef<string | null>(null);
+  const receiptActionGenerationRef = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   // IMP15 lane C — Compare mode. Selection lives only in this component: it is
@@ -472,10 +477,13 @@ export function AgentRunHistoryPanel({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      receiptActionGenerationRef.current += 1;
     };
   }, []);
 
   const load = useCallback(async () => {
+    receiptActionGenerationRef.current += 1;
+    setFeedback(null);
     setView({ kind: 'loading' });
     const result = await store.list();
     if (!mountedRef.current) return;
@@ -501,6 +509,8 @@ export function AgentRunHistoryPanel({
   };
 
   const openDetail = (entryId: string) => {
+    receiptActionGenerationRef.current += 1;
+    selectedIdRef.current = entryId;
     setFeedback(null);
     setSelectedId(entryId);
     window.requestAnimationFrame(() =>
@@ -509,24 +519,33 @@ export function AgentRunHistoryPanel({
   };
 
   const closeDetail = () => {
+    receiptActionGenerationRef.current += 1;
+    selectedIdRef.current = null;
+    setFeedback(null);
     setSelectedId(null);
     focusHeading();
   };
 
   const copyReceipt = async (entry: AgentRunHistoryEntryV1) => {
     if (copyBusy) return;
+    const generation = ++receiptActionGenerationRef.current;
+    const isCurrentAction = () =>
+      mountedRef.current &&
+      receiptActionGenerationRef.current === generation &&
+      selectedIdRef.current === entry.id;
     const json = safeCanonicalJson(entry.receipt);
     if (json === null) {
-      setFeedback('This stored receipt could not be prepared for copying.');
+      if (isCurrentAction())
+        setFeedback('This stored receipt could not be prepared for copying.');
       return;
     }
     setCopyBusy(true);
     setFeedback(null);
     try {
       await copyTextToClipboard(json);
-      if (mountedRef.current) setFeedback('Run receipt copied locally.');
+      if (isCurrentAction()) setFeedback('Run receipt copied locally.');
     } catch (error) {
-      if (mountedRef.current)
+      if (isCurrentAction())
         setFeedback(
           clipboardErrorMessage(
             error,
@@ -539,6 +558,7 @@ export function AgentRunHistoryPanel({
   };
 
   const downloadReceipt = (entry: AgentRunHistoryEntryV1) => {
+    receiptActionGenerationRef.current += 1;
     const json = safeCanonicalJson(entry.receipt);
     if (json === null) {
       setFeedback('This stored receipt could not be prepared for download.');
@@ -557,14 +577,23 @@ export function AgentRunHistoryPanel({
 
   const applyAsGoal = (entry: AgentRunHistoryEntryV1) => {
     if (!onUseAsGoal) return;
+    receiptActionGenerationRef.current += 1;
     onUseAsGoal(entry.goalText);
     setFeedback(
       'Goal text returned for a new draft. No run started and no consent was granted.',
     );
   };
 
+  const openConfirm = (next: PendingConfirm) => {
+    receiptActionGenerationRef.current += 1;
+    setFeedback(null);
+    setPendingConfirm(next);
+  };
+
   const confirmPending = async () => {
     if (!pendingConfirm) return;
+    receiptActionGenerationRef.current += 1;
+    setFeedback(null);
     const copy = CONFIRM_COPY[pendingConfirm.kind];
     const result =
       pendingConfirm.kind === 'delete'
@@ -572,6 +601,7 @@ export function AgentRunHistoryPanel({
         : await store.clearAll();
     if (result.status === 'unavailable') throw new Error(copy.unavailable);
     if (!mountedRef.current) return;
+    selectedIdRef.current = null;
     setSelectedId(null);
     setFeedback(copy.done);
     // The store confirmed the removal; update the already-loaded list in
@@ -635,6 +665,7 @@ export function AgentRunHistoryPanel({
   );
 
   const toggleCompareMode = () => {
+    receiptActionGenerationRef.current += 1;
     setFeedback(null);
     setCompareSelection([]);
     setCompareOpen(false);
@@ -869,7 +900,7 @@ export function AgentRunHistoryPanel({
               </ul>
               <button
                 className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
-                onClick={() => setPendingConfirm({ kind: 'clear' })}
+                onClick={() => openConfirm({ kind: 'clear' })}
                 type="button"
               >
                 Clear All Stored Runs
@@ -1086,7 +1117,7 @@ export function AgentRunHistoryPanel({
             <button
               className="focus-ring min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
               onClick={() =>
-                setPendingConfirm({ kind: 'delete', entry: selectedEntry })
+                openConfirm({ kind: 'delete', entry: selectedEntry })
               }
               type="button"
             >
