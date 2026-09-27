@@ -439,3 +439,22 @@ No tests, builds, lint, typechecking, browser checks, repository gates or
 commit-hook checks ran. No dependencies, budgets, editor mutation contracts,
 provider/Stop grants or Cloud policies changed. No push or deployment occurred.
 The loop remains active from the integrated tree.
+
+## Sixth pass — editing input and operation feedback (2026-09-26)
+
+The 18:19 PDT heartbeat starts from clean `main` at `076d935d`. All eight
+attached worktrees are clean and their previous work is integrated. Fresh
+`codex/ux15-pass6-<lane>` branches begin at that tree and preserve older work.
+Eight reused GPT-6 Sol agents inspect Preferences, effect controls, document
+setup, stored versions, attachment presentation, receipts, viewport controls
+and color input. Each lane may return no worthwhile source-backed candidate.
+
+The root owns shared documentation and serial integration. Source review is
+allowed; tests, builds, lint, typechecking, browser sessions, gates and commit
+hooks remain deferred. No publication or deployment is authorized.
+
+### Sixth-pass accepted ownership
+
+- Stored versions: ProjectDetail only. Return the restore promise to the
+  existing ConfirmDialog so its pending/error/retry lifecycle retains the
+  exact selected version on rejection. Preserve store and version semantics.
