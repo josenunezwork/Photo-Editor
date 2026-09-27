@@ -64,7 +64,7 @@ export function ContextualActionBar({
           <button
             aria-expanded={disclosureMeta.ariaExpanded}
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover"
+            className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
