@@ -1399,7 +1399,7 @@ function GradientRampEditor({
                   max={100}
                   min={0}
                   onCommit={(opacity) => updateStop(stop.id, { opacity: opacity / 100 })}
-                  value={Math.round(stop.opacity * 100)}
+                  value={stop.opacity * 100}
                 />
                 <button
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
