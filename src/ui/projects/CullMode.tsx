@@ -9,7 +9,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { useLibraryStore } from '@/state/libraryStore';
+import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
@@ -23,6 +23,8 @@ import {
   cullPhotoIdentity,
 } from './cullModeCopy';
 import {
+  CULL_PERSISTENCE_CONTINUE_LABEL,
+  cullPersistenceContinueLabel,
   cullPersistenceFailure,
   cullPersistenceRetryLabel,
   cullPersistenceSaving,
@@ -44,6 +46,7 @@ const EMPTY_DOCUMENT_IDS: readonly string[] = [];
 
 type CullRatingMutation = {
   readonly action: 'rating';
+  readonly request: CullRequest;
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
@@ -52,6 +55,7 @@ type CullRatingMutation = {
 
 type CullFlagMutation = {
   readonly action: 'flag';
+  readonly request: CullRequest;
   readonly documentId: string;
   readonly documentTitle: string;
   readonly advance: boolean;
@@ -186,12 +190,10 @@ export function CullMode() {
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
+  const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   // The element focused when cull opened (the `data-cull-open` trigger), captured
   // once so focus can be restored to it on close/unmount.
   const restoreFocusRef = useRef<HTMLElement | null>(null);
-
-  // Close self (clear the request) on Esc, the Close button, or an empty set.
-  const onClose = closeCull;
 
   const [index, setIndex] = useState(() => {
     if (count === 0) {
@@ -221,6 +223,7 @@ export function CullMode() {
   cullRequestRef.current = cullRequest;
   const mountedRef = useRef(true);
   const persistencePendingRef = useRef(false);
+  const persistenceFailureRef = useRef<CullPersistenceMutation | null>(null);
 
   const [previewPixels, setPreviewPixels] = useState<PixelBuffer | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -235,7 +238,17 @@ export function CullMode() {
   const rating = current ? documentRating(current) : null;
   const flag = current ? documentFlag(current) : null;
   const isComplete = completedDocumentId === current?.id;
-  const interactionBlocked = persistencePending !== null || isComplete;
+  const interactionBlocked = persistencePending !== null || persistenceFailure !== null || isComplete;
+
+  // `continueWithoutSaving` settles the held action before Escape or Close can
+  // leave; a blocked close moves focus to that explicit choice.
+  const onClose = useCallback(() => {
+    if (persistenceFailureRef.current && count > 0) {
+      continueWithoutSavingRef.current?.focus();
+      return;
+    }
+    closeCull();
+  }, [closeCull, count]);
 
   useEffect(() => {
     // React StrictMode intentionally runs setup → cleanup → setup in development.
@@ -262,13 +275,19 @@ export function CullMode() {
     cache.prune(validKeys);
   }, [documents]);
 
+  useEffect(() => {
+    // A new overlay request owns a different selection and cannot retry the
+    // previous request's failed write.
+    persistenceFailureRef.current = null;
+    setPersistenceFailure(null);
+  }, [cullRequest]);
+
   const navigate = useCallback(
     (delta: number, allowPending = false) => {
-      if ((persistencePendingRef.current && !allowPending) || completedDocumentId !== null) {
+      if (((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) {
         return;
       }
       setCompletedDocumentId(null);
-      setPersistenceFailure(null);
       setIndex((prev) => {
         if (count === 0) {
           return 0;
@@ -281,11 +300,10 @@ export function CullMode() {
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
-    if (persistencePendingRef.current || completedDocumentId !== null) {
+    if (persistencePendingRef.current || persistenceFailureRef.current || completedDocumentId !== null) {
       return;
     }
     setCompletedDocumentId(null);
-    setPersistenceFailure(null);
     setIndex(nextIndex);
   }, [completedDocumentId]);
 
@@ -406,19 +424,20 @@ export function CullMode() {
 
   // --- Rate / flag, with persistence before mapper-defined auto-advance ---
   const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
-    if (persistencePendingRef.current || !projectId) {
+    if (persistencePendingRef.current || cullRequestRef.current !== mutation.request || (persistenceFailureRef.current && persistenceFailureRef.current !== mutation)) {
       return;
     }
-    const request = cullRequestRef.current;
+    const request = mutation.request;
     const selectionEpoch = selectionEpochRef.current;
     persistencePendingRef.current = true;
+    persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     setPersistencePending(mutation);
     try {
       if (mutation.action === 'rating') {
-        await setDocumentRating(projectId, mutation.documentId, mutation.value);
+        await setDocumentRating(request.projectId, mutation.documentId, mutation.value);
       } else {
-        await setDocumentFlag(projectId, mutation.documentId, mutation.value);
+        await setDocumentFlag(request.projectId, mutation.documentId, mutation.value);
       }
       if (
         mutation.advance
@@ -442,6 +461,7 @@ export function CullMode() {
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
+        persistenceFailureRef.current = mutation;
         setPersistenceFailure(mutation);
       } else {
         actions?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
@@ -452,14 +472,16 @@ export function CullMode() {
         setPersistencePending(null);
       }
     }
-  }, [actions, navigate, projectId, setDocumentFlag, setDocumentRating]);
+  }, [actions, navigate, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
-    if (!current || isComplete) {
+    const request = cullRequestRef.current;
+    if (!current || !request || isComplete || persistenceFailureRef.current) {
       return;
     }
     void persistMutation({
       action: 'rating',
+      request,
       advance,
       documentId: current.id,
       documentTitle: current.title,
@@ -468,17 +490,35 @@ export function CullMode() {
   }, [current, isComplete, persistMutation]);
 
   const applyFlag = useCallback((value: 'pick' | 'reject' | null, advance: boolean) => {
-    if (!current || isComplete) {
+    const request = cullRequestRef.current;
+    if (!current || !request || isComplete || persistenceFailureRef.current) {
       return;
     }
     void persistMutation({
       action: 'flag',
+      request,
       advance,
       documentId: current.id,
       documentTitle: current.title,
       value,
     });
   }, [current, isComplete, persistMutation]);
+
+  const continueWithoutSaving = useCallback(() => {
+    const failed = persistenceFailureRef.current;
+    if (persistencePendingRef.current || !failed) {
+      return;
+    }
+    const canAdvance = failed.advance
+      && cullRequestRef.current === failed.request
+      && currentIdRef.current === failed.documentId;
+    persistenceFailureRef.current = null;
+    setPersistenceFailure(null);
+    if (canAdvance) {
+      navigate(1);
+    }
+    rootRef.current?.focus();
+  }, [navigate]);
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
@@ -679,7 +719,7 @@ export function CullMode() {
       tabIndex={-1}
     >
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
+      <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 sm:py-0 ${persistenceFailure ? 'sm:flex-wrap' : 'sm:h-12 sm:flex-nowrap'}`}>
         <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
           {project ? <span className="shrink-0 truncate text-[13px] font-semibold text-primary">{project.name}</span> : null}
           <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
@@ -695,9 +735,11 @@ export function CullMode() {
         {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
             idiom): keyboard-first hint, hidden below sm so it never crowds the
             controls on narrow widths. */}
-        <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
-          ← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close
-        </span>
+        {persistenceFailure ? null : (
+          <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
+            ← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close
+          </span>
+        )}
 
         <div className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
@@ -769,8 +811,8 @@ export function CullMode() {
         ) : null}
 
         {persistenceFailure ? (
-          <div className="flex items-center gap-1.5 rounded border border-danger bg-danger-surface px-2 py-1" data-cull-persistence-error="true" role="alert">
-            <span className="text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 rounded border border-danger bg-danger-surface px-2 py-1" data-cull-persistence-error="true" role="alert">
+            <span className="min-w-0 break-words text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
             <button
               aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
               className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
@@ -778,6 +820,16 @@ export function CullMode() {
               type="button"
             >
               Retry
+            </button>
+            <button
+              aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+              className="focus-ring rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-10"
+              data-cull-persistence-continue="true"
+              onClick={continueWithoutSaving}
+              ref={continueWithoutSavingRef}
+              type="button"
+            >
+              {CULL_PERSISTENCE_CONTINUE_LABEL}
             </button>
           </div>
         ) : null}
@@ -792,8 +844,9 @@ export function CullMode() {
         </div>
 
         <button
+          aria-disabled={persistenceFailure !== null}
           aria-label="Close cull mode"
-          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary max-[479px]:order-2"
+          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
           data-cull-close="true"
           onClick={onClose}
           type="button"
