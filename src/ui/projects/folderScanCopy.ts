@@ -15,6 +15,10 @@ export const PROJECT_INGEST_BUSY = 'Finish the current import before adding more
 export const PROJECT_INGEST_PREPARING_STOP_TOOLTIP = 'Stop before files are added';
 export const PROJECT_INGEST_STOP_TOOLTIP = 'Stop after any file already being added finishes';
 
+export function projectIngestAdding(done: number, total: number): string {
+  return `Adding ${done.toString()} of ${total.toString()}…`;
+}
+
 /**
  * Whether a directory scan stopped at its cap rather than reaching the end of
  * the folder.

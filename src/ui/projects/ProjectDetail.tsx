@@ -80,6 +80,7 @@ import {
   addFolderTooltip,
   folderScanLimitNotice,
   folderScanWasTruncated,
+  projectIngestAdding,
 } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
@@ -1412,7 +1413,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
               : ingestPhase === 'stopping'
                 ? PROJECT_INGEST_STOPPING
                 : ingestProgress
-                  ? `Adding ${ingestProgress.done.toString()} of ${ingestProgress.total.toString()}…`
+                  ? projectIngestAdding(ingestProgress.done, ingestProgress.total)
                   : PROJECT_INGEST_PREPARING}
           </p>
           <button
