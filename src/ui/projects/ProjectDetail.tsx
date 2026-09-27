@@ -5,6 +5,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import type { Document as EditorDocument } from '@/model/Document';
 import {
   DIRECTORY_SCAN_MAX_DEPTH,
   DIRECTORY_SCAN_MAX_FILES,
@@ -46,7 +47,7 @@ import type {
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
@@ -243,6 +244,13 @@ export interface ProjectDetailDeletionResult {
   deletedProjectId: string;
 }
 
+interface AddCurrentRequest {
+  document: EditorDocument;
+  phase: 'assessing' | 'capturing';
+  projectId: string;
+  revision: number;
+}
+
 /**
  * `ProjectDetail` — the interior of the Projects hub section shown when a project
  * is selected (`hubProjectId`). Free in both editions. It renders the project
@@ -310,6 +318,9 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   // Single in-flight flag: snapshotting, reopening, and export read the compositor
   // / IndexedDB and must not overlap. Disables every document action while any runs.
   const [working, setWorking] = useState(false);
+  // Reserve Add Current before its asynchronous capacity check; the phase keeps
+  // an already-started capture busy while a stale preflight can be discarded.
+  const addCurrentRequestRef = useRef<AddCurrentRequest | null>(null);
 
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
@@ -345,7 +356,12 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   // The version pending a Restore confirmation ({ref, version}), or null. Kept
   // outside the popover so the ConfirmDialog survives the popover's own close.
   const [restoreTarget, setRestoreTarget] = useState<{ ref: LibraryDocumentRef; version: LibraryDocumentVersion } | null>(null);
-  const [flattenedAddPending, setFlattenedAddPending] = useState<{ documentId: string; revision: number } | null>(null);
+  const [flattenedAddPending, setFlattenedAddPending] = useState<{
+    document: EditorDocument;
+    documentId: string;
+    projectId: string;
+    revision: number;
+  } | null>(null);
 
   const rollup = useMemo(() => projectRollup(project), [project]);
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
@@ -403,12 +419,25 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     shownProjectIdRef.current = project.id;
     titleEditGenerationRef.current += 1;
     setRemoveTarget(null);
+    setFlattenedAddPending(null);
+    if (addCurrentRequestRef.current?.phase === 'assessing' && addCurrentRequestRef.current.projectId !== project.id) {
+      addCurrentRequestRef.current = null;
+      setWorking(false);
+    }
     return () => {
       shownProjectIdRef.current = null;
       titleEditGenerationRef.current += 1;
       archiveBuildAttemptRef.current += 1;
     };
   }, [project.id]);
+
+  useLayoutEffect(() => {
+    const request = addCurrentRequestRef.current;
+    if (request?.phase === 'assessing' && (request.document !== activeDocument || request.revision !== activeDocument?.revision)) {
+      addCurrentRequestRef.current = null;
+      setWorking(false);
+    }
+  }, [activeDocument, activeDocument?.revision]);
 
   // Re-seed disclosure state for the shown project. Notes text comes directly
   // from the project-keyed session; cleanup flushes only the outgoing project.
@@ -577,14 +606,22 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     await removeDocumentFromProject(projectId, target.id);
   };
 
+  const captureCurrentSnapshot = async (
+    fidelity: 'editable' | 'flattened',
+    document: EditorDocument,
+    projectId: string,
+    projectName: string,
+    canvasActions: CanvasActions,
+  ) => {
+    await addCurrentDocument({ projectId, document, actions: canvasActions, addDocumentToProject, fidelity });
+    canvasActions.showToast(`Added “${document.name.trim() || 'Untitled'}” to ${projectName}.`, 'success');
+  };
+
   const saveCurrentSnapshot = async (fidelity: 'editable' | 'flattened') => {
-    if (!actions || !activeDocument || working) {
-      return;
-    }
+    if (!actions || !activeDocument || working) return;
     setWorking(true);
     try {
-      await addCurrentDocument({ projectId: project.id, document: activeDocument, actions, addDocumentToProject, fidelity });
-      actions.showToast(`Added “${activeDocument.name.trim() || 'Untitled'}” to ${project.name}.`, 'success');
+      await captureCurrentSnapshot(fidelity, activeDocument, project.id, project.name, actions);
     } catch (error) {
       actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
     } finally {
@@ -595,14 +632,40 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const activeDocumentName = activeTabTitle?.trim() || activeDocument?.name.trim() || 'Untitled';
 
   const handleAddCurrent = async () => {
-    if (!activeDocument || !actions || working) return;
-    const choice = editableSnapshotDecision(await assessProjectSnapshotCapacity(activeDocument, 'editable'));
-    if (choice.kind === 'capture-editable') {
-      await saveCurrentSnapshot('editable');
-    } else if (choice.kind === 'confirm-flattened') {
-      setFlattenedAddPending({ documentId: activeDocument.id, revision: activeDocument.revision });
-    } else {
-      actions.showToast(choice.message, 'error');
+    if (!activeDocument || !actions || working || addCurrentRequestRef.current) return;
+    const request: AddCurrentRequest = {
+      document: activeDocument,
+      phase: 'assessing',
+      projectId: project.id,
+      revision: activeDocument.revision,
+    };
+    addCurrentRequestRef.current = request;
+    setWorking(true);
+    try {
+      const choice = editableSnapshotDecision(await assessProjectSnapshotCapacity(request.document, 'editable'));
+      if (
+        addCurrentRequestRef.current !== request
+        || shownProjectIdRef.current !== request.projectId
+        || useEditorStore.getState().document !== request.document
+        || request.document.revision !== request.revision
+      ) return;
+      if (choice.kind === 'capture-editable') {
+        request.phase = 'capturing';
+        await captureCurrentSnapshot('editable', request.document, request.projectId, project.name, actions);
+      } else if (choice.kind === 'confirm-flattened') {
+        setFlattenedAddPending({ document: request.document, documentId: request.document.id, projectId: request.projectId, revision: request.revision });
+      } else {
+        actions.showToast(choice.message, 'error');
+      }
+    } catch (error) {
+      if (request.phase === 'capturing' || (addCurrentRequestRef.current === request && shownProjectIdRef.current === request.projectId)) {
+        actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+      }
+    } finally {
+      if (addCurrentRequestRef.current === request) {
+        addCurrentRequestRef.current = null;
+        if (shownProjectIdRef.current !== null) setWorking(false);
+      }
     }
   };
 
@@ -1219,9 +1282,9 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
               {exportBusy ? 'Exporting…' : 'Export project…'}
             </button>}
           </Tooltip>
-          <Tooltip content={canAddCurrent ? PROJECT_DETAIL_COPY.addCurrentTooltip(activeDocumentName) : 'Open or create a document before adding it'} side="left">
+          <Tooltip content={working ? PROJECT_BUSY_REFUSAL : canAddCurrent ? PROJECT_DETAIL_COPY.addCurrentTooltip(activeDocumentName) : 'Open or create a document before adding it'} side="left">
             {!canAddCurrent ? <DisabledProjectAction
-              ariaLabel={PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)}
+              ariaLabel={refusedProjectControlName(PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName), working ? PROJECT_BUSY_REFUSAL : null)}
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-project-add-current': 'true' }}
             >
@@ -2006,7 +2069,8 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         onConfirm={() => {
           const pending = flattenedAddPending;
           setFlattenedAddPending(null);
-          if (!pending || !pendingSnapshotMatches(pending, activeDocument)) {
+          if (!pending || pending.projectId !== project.id) return;
+          if (pending.document !== activeDocument || !pendingSnapshotMatches(pending, activeDocument)) {
             actions?.showToast('The active document changed before the flattened snapshot was confirmed. Review the document and try again.', 'error');
             return;
           }
