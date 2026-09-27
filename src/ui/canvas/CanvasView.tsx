@@ -1322,6 +1322,7 @@ export function CanvasView() {
   const transientComparisonCheckpointShowingRef = useRef(false);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
+  const comparisonDividerPointerIdRef = useRef<number | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
   const inlineTextLockNoticeRef = useRef<string | null>(null);
@@ -9643,29 +9644,53 @@ export function CanvasView() {
               }}
               onPointerCancel={(event) => {
                 event.stopPropagation();
-
+                if (comparisonDividerPointerIdRef.current === event.pointerId) {
+                  comparisonDividerPointerIdRef.current = null;
+                }
                 if (event.currentTarget.hasPointerCapture(event.pointerId)) {
                   event.currentTarget.releasePointerCapture(event.pointerId);
                 }
               }}
               onPointerDown={(event) => {
                 event.stopPropagation();
+                const activePointerId = comparisonDividerPointerIdRef.current;
+                // A remounted divider cannot receive the old capture event, so stale ownership expires here.
+                if (activePointerId !== null && !event.currentTarget.hasPointerCapture(activePointerId)) {
+                  comparisonDividerPointerIdRef.current = null;
+                }
+                if (event.button !== 0 || !event.isPrimary || comparisonDividerPointerIdRef.current !== null) {
+                  if (comparisonDividerPointerIdRef.current !== event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                  }
+                  return;
+                }
                 event.currentTarget.focus();
                 event.currentTarget.setPointerCapture(event.pointerId);
+                comparisonDividerPointerIdRef.current = event.pointerId;
                 updateEffectComparisonSplitFromClientX(event.clientX);
               }}
               onPointerMove={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                  event.stopPropagation();
+                event.stopPropagation();
+                if (comparisonDividerPointerIdRef.current === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) {
                   updateEffectComparisonSplitFromClientX(event.clientX);
                 }
               }}
               onPointerUp={(event) => {
                 event.stopPropagation();
-                updateEffectComparisonSplitFromClientX(event.clientX);
-
+                if (comparisonDividerPointerIdRef.current === event.pointerId) {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    updateEffectComparisonSplitFromClientX(event.clientX);
+                  }
+                  comparisonDividerPointerIdRef.current = null;
+                }
                 if (event.currentTarget.hasPointerCapture(event.pointerId)) {
                   event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+              }}
+              onLostPointerCapture={(event) => {
+                event.stopPropagation();
+                if (comparisonDividerPointerIdRef.current === event.pointerId) {
+                  comparisonDividerPointerIdRef.current = null;
                 }
               }}
               role="slider"
