@@ -5059,26 +5059,6 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
     )
       providerPosts += 1;
   });
-  await page.addInitScript(() => {
-    const nativeCreateImageBitmap = window.createImageBitmap.bind(window);
-    let delayNextCanaryDecode = false;
-    Object.defineProperty(window, '__delayNextAiTreatmentCanaryDecode', {
-      configurable: true,
-      get: () => delayNextCanaryDecode,
-      set: (value: unknown) => {
-        delayNextCanaryDecode = value === true;
-      },
-    });
-    window.createImageBitmap = (async (
-      ...args: Parameters<typeof window.createImageBitmap>
-    ) => {
-      if (delayNextCanaryDecode) {
-        delayNextCanaryDecode = false;
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 800));
-      }
-      return nativeCreateImageBitmap(...args);
-    }) as typeof window.createImageBitmap;
-  });
   await openFreshEditor(page);
   const createdProject = await libraryApi(page).createProject(
     'AI Treatment text canary journey',
@@ -5241,29 +5221,102 @@ test('imports a strict text-treatment plan, reviews a real canary, and queues on
     name: 'Run 1 Disposable Local Canary',
   });
 
-  await page.evaluate(() => {
-    (
-      window as Window & { __delayNextAiTreatmentCanaryDecode?: boolean }
-    ).__delayNextAiTreatmentCanaryDecode = true;
-  });
-  await runCanary.evaluate((button) => {
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
-  expect(providerPosts).toBe(0);
-  await expect(
-    planner.getByRole('heading', { name: 'Applying Disposable Canary' }),
-  ).toBeVisible();
   const closeWhileCanaryRuns = planner.getByRole('button', {
     exact: true,
     name: 'Close',
   });
-  await expect(closeWhileCanaryRuns).toBeDisabled();
-  await expect(planner).toContainText(
-    'Wait for the disposable canary to finish before closing this workspace.',
-  );
-  await page.keyboard.press('Escape');
-  await expect(planner).toBeVisible();
+  try {
+    await page.evaluate(() => {
+      const locks = navigator.locks;
+      const originalDescriptor = Object.getOwnPropertyDescriptor(locks, 'request');
+      const nativeRequest = locks.request.bind(locks);
+      let blockNextAutomationLock = true;
+      let canaryLockEntered = false;
+      let releaseCanaryLock: () => void = () => {};
+      const canaryLockReleased = new Promise<void>((resolve) => {
+        releaseCanaryLock = resolve;
+      });
+      const wrappedRequest = <T,>(
+        name: string,
+        optionsOrCallback: LockOptions | LockGrantedCallback<T>,
+        callback?: LockGrantedCallback<T>,
+      ): Promise<T> => {
+        const requestNative = () =>
+          typeof optionsOrCallback === 'function'
+            ? nativeRequest(name, optionsOrCallback)
+            : nativeRequest(name, optionsOrCallback, callback!);
+        if (
+          blockNextAutomationLock &&
+          (name === 'gimpshop-automation-execution' ||
+            name.startsWith('gimpshop-automation-execution:'))
+        ) {
+          blockNextAutomationLock = false;
+          canaryLockEntered = true;
+          return canaryLockReleased.then(requestNative);
+        }
+        return requestNative();
+      };
+      Object.defineProperty(locks, 'request', {
+        configurable: true,
+        value: wrappedRequest,
+      });
+      const gateWindow = window as Window & {
+        __aiTreatmentCanaryLockGate?: {
+          readonly entered: boolean;
+          release: () => void;
+        };
+      };
+      gateWindow.__aiTreatmentCanaryLockGate = {
+        get entered() {
+          return canaryLockEntered;
+        },
+        release: () => {
+          blockNextAutomationLock = false;
+          if (originalDescriptor) {
+            Object.defineProperty(locks, 'request', originalDescriptor);
+          } else {
+            Reflect.deleteProperty(locks, 'request');
+          }
+          releaseCanaryLock();
+          delete gateWindow.__aiTreatmentCanaryLockGate;
+        },
+      };
+    });
+    await runCanary.evaluate((button) => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () =>
+        (
+          window as Window & {
+            __aiTreatmentCanaryLockGate?: { readonly entered: boolean };
+          }
+        ).__aiTreatmentCanaryLockGate?.entered === true,
+      undefined,
+      { timeout: 15_000 },
+    );
+    expect(providerPosts).toBe(0);
+    await expect(
+      planner.getByRole('heading', { name: 'Applying Disposable Canary' }),
+    ).toBeVisible();
+    await expect(closeWhileCanaryRuns).toBeDisabled();
+    await expect(planner).toContainText(
+      'Wait for the disposable canary to finish before closing this workspace.',
+    );
+    await page.keyboard.press('Escape');
+    await expect(planner).toBeVisible();
+  } finally {
+    if (!page.isClosed()) {
+      await page.evaluate(() => {
+        (
+          window as Window & {
+            __aiTreatmentCanaryLockGate?: { release: () => void };
+          }
+        ).__aiTreatmentCanaryLockGate?.release();
+      });
+    }
+  }
   await expect(
     planner.getByRole('heading', { name: 'Review Disposable Canary' }),
   ).toBeVisible({ timeout: 45_000 });
