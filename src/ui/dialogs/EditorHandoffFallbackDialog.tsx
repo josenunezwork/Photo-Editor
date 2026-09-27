@@ -32,9 +32,9 @@ export function EditorHandoffFallbackDialog({
           value={text}
         />
       </div>
-      <div className={DIALOG_SPLIT_FOOTER_CLASS}>
-        <span className="numeric self-center text-[11px] text-muted">{meta.statsLabel}</span>
-        <div className="flex justify-end gap-2">
+      <div className={DIALOG_SPLIT_FOOTER_CLASS + ' flex-col items-stretch sm:flex-row sm:items-center'}>
+        <span className="numeric self-start text-[11px] text-muted sm:self-center">{meta.statsLabel}</span>
+        <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
           <button
             className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
