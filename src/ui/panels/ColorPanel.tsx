@@ -190,15 +190,21 @@ function ColorPanelBody() {
   const commitHexDraft = () => {
     if (suppressNextColorBlur.current) {
       suppressNextColorBlur.current = false;
-      return;
+      return true;
     }
     if (normalizedHexDraft) {
       setActiveColor(normalizedHexDraft);
       setHexDraft(normalizedHexDraft);
       suppressNextColorBlur.current = true;
-    } else {
-      setHexDraft(activeColor);
+      return true;
     }
+
+    if (hexInvalid) {
+      return false;
+    }
+
+    setHexDraft(activeColor);
+    return true;
   };
 
   const supportsEyeDropper = eyeDropperSupported();
@@ -546,8 +552,11 @@ function ColorPanelBody() {
             onFocus={() => { suppressNextColorBlur.current = false; }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
-                commitHexDraft();
-                event.currentTarget.blur();
+                if (commitHexDraft()) {
+                  event.currentTarget.blur();
+                } else {
+                  event.preventDefault();
+                }
               }
 
               if (event.key === 'Escape') {
