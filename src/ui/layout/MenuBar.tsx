@@ -632,6 +632,9 @@ export function MenuBar() {
   const [flattenImageDialogOpen, setFlattenImageDialogOpen] = useState(false);
   const [pendingResetWorkspace, setPendingResetWorkspace] = useState<WorkspaceResetSummary | null>(null);
   const [handoffFallbackText, setHandoffFallbackText] = useState<string | null>(null);
+  // A clipboard result may change the fallback only while its copy intent is current.
+  const handoffCopyGenerationRef = useRef(0);
+  useEffect(() => () => { handoffCopyGenerationRef.current += 1; }, []);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const [deleteLayerUsesSelection, setDeleteLayerUsesSelection] = useState(false);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
@@ -1715,12 +1718,15 @@ export function MenuBar() {
       return;
     }
 
+    const generation = ++handoffCopyGenerationRef.current;
     void copyTextToClipboard(text)
       .then(() => {
+        if (generation !== handoffCopyGenerationRef.current) return;
         setHandoffFallbackText(null);
         actions?.showToast('Copied editor handoff pack.', 'success');
       })
       .catch((error: unknown) => {
+        if (generation !== handoffCopyGenerationRef.current) return;
         setHandoffFallbackText(text);
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy editor handoff pack.'), 'error');
       });
@@ -4212,6 +4218,7 @@ export function MenuBar() {
             onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
             onOpenChange={(open) => {
               if (!open) {
+                handoffCopyGenerationRef.current += 1;
                 setHandoffFallbackText(null);
               }
             }}
