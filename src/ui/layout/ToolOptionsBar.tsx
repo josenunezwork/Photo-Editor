@@ -1908,6 +1908,7 @@ function BrushTipPicker({
   const cacheDecodedBrushTip = useEditorStore((state) => state.cacheDecodedBrushTip);
   const deleteCustomBrushTip = useEditorStore((state) => state.deleteCustomBrushTip);
   const fileInput = useRef<HTMLInputElement>(null);
+  const tipSelectionIntentRef = useRef(0);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const starters = getStarterBrushTips();
   const activeId = activeTool === 'eraser' ? options.eraserTipId : options.brushTipId;
@@ -1919,8 +1920,13 @@ function BrushTipPicker({
   const pendingDelete = customTips.find((tip) => tip.id === pendingDeleteId) ?? null;
   const brushTipLibraryFull = customTips.length >= MAX_CUSTOM_BRUSH_TIPS;
 
+  useEffect(() => () => {
+    tipSelectionIntentRef.current += 1;
+  }, [activeTool]);
+
   const setTipId = (id: string | null) => updateToolOptions(activeTool === 'eraser' ? { eraserTipId: id } : { brushTipId: id });
   const selectTip = async (id: string | null) => {
+    const intent = ++tipSelectionIntentRef.current;
     if (!id) {
       setTipId(null);
       return;
@@ -1931,12 +1937,16 @@ function BrushTipPicker({
     }
     const stored = customTips.find((tip) => tip.id === id);
     if (!stored) return;
+    const isCurrentStoredTip = () => useEditorStore.getState().customBrushTips.find((tip) => tip.id === id) === stored;
     try {
       const tip = await decodeStoredBrushTip(stored);
+      if (tipSelectionIntentRef.current !== intent || !isCurrentStoredTip()) return;
       cacheDecodedBrushTip(tip);
       setTipId(id);
     } catch (error) {
-      actions?.showToast(errorMessage(error, 'Could not decode that brush tip.'), 'error');
+      if (tipSelectionIntentRef.current === intent && isCurrentStoredTip()) {
+        actions?.showToast(errorMessage(error, 'Could not decode that brush tip.'), 'error');
+      }
     }
   };
 
@@ -1944,6 +1954,7 @@ function BrushTipPicker({
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
+    const intent = ++tipSelectionIntentRef.current;
     if (customTips.length >= MAX_CUSTOM_BRUSH_TIPS) {
       actions?.showToast('Brush tip library is full. Delete a custom tip before importing another.', 'info');
       return;
@@ -1961,7 +1972,9 @@ function BrushTipPicker({
         actions?.showToast('Brush tip library is full. Delete a custom tip before importing another.', 'info');
         return;
       }
-      setTipId(decoded.tip.id);
+      if (tipSelectionIntentRef.current === intent) {
+        setTipId(decoded.tip.id);
+      }
       actions?.showToast('Imported brush tip “' + decoded.tip.name + '”.', 'success');
     } catch (error) {
       actions?.showToast(errorMessage(error, 'Could not import that brush tip.'), 'error');
@@ -1970,6 +1983,7 @@ function BrushTipPicker({
 
   const confirmDelete = () => {
     if (!pendingDeleteId) return;
+    tipSelectionIntentRef.current += 1;
     const result = deleteCustomBrushTip(pendingDeleteId);
     if (result === 'storage-error') {
       actions?.showToast('Could not delete the brush tip from local storage.', 'error');
@@ -2012,7 +2026,7 @@ function BrushTipPicker({
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
-                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger-surface hover:text-danger" onClick={() => setPendingDeleteId(stored.id)} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                 </div>
               ))}
             </div>
