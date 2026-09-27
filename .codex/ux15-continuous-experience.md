@@ -559,3 +559,18 @@ is included.
 - SavedSelectionDialog only: disable a known full-capacity Save while allowing
   replacement, and clear obsolete feedback when its name changes. Use existing
   predicted outcomes and preserve the saved-selection store and mask behavior.
+- documentStats only: describe browser downloads as requests in persistent
+  status and detail copy, preserving savepoints and actual disk-save labels.
+- LayersPanel only: Shift-click toggles mask enablement without changing the
+  selected layer or mask/pixel edit target; retain its undoable store command.
+- SyncControls only: remote-only Cloud deletion uses the existing asynchronous
+  confirmation lifecycle so rejected writes retain the exact target for retry.
+- ProjectContextWorkspaceAdapter only: clear a prior written-intention refusal
+  when its draft or explicit scope changes, preserving all save/use dispatch.
+- ActivityPanel, dedicated copy and its two callers: distinguish checking,
+  unavailable and partial saved activity from a confirmed empty result.
+- MenuBar only: bind handoff clipboard completion to the latest request and
+  invalidate it on dismissal, so an old result cannot reopen the dialog.
+- ColorRangeDialogHost and ColorRangeDialog: keep settings after failed
+  sampling and show the existing failure message inside the retained dialog.
+  Retain explicit retry/Cancel and the existing successful selection path.
