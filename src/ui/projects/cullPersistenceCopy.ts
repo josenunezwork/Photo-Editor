@@ -24,7 +24,7 @@ export function cullPersistenceSaving(action: CullPersistenceAction, title: stri
 }
 
 export function cullPersistenceClosingAfterSave(action: CullPersistenceAction, title: string): string {
-  return `Saving the ${action} for “${title}”… Cull will close when it finishes.`;
+  return `Saving the ${action} for “${title}”… Cull will close after the save succeeds.`;
 }
 
 export function cullPersistenceCloseNowLabel(action: CullPersistenceAction, title: string): string {
