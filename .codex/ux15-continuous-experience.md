@@ -1134,3 +1134,28 @@ integrates serially after independent GPT-6 source review. Tests, test edits,
 builds, lint, typechecking, browser checks, benchmarks, gates and hooks remain
 deferred. Data, undo, accessibility, consent, Stop, provider and Cloud boundaries
 remain in place. No push or deployment is authorized.
+
+### Twelfth-pass accepted ownership
+
+- MenuBar's Help items only: declare the existing Keyboard Shortcuts and About
+  dialogs so the shared opener-restoration path handles them.
+- ProjectsSection and an optional Cancel-disabled prop in dialogLayout only:
+  keep New Project's pending write and its dialog lifecycle consistent, with
+  existing success navigation and retained failure input.
+- AgentRunHistoryPanel, RunHistoryDisclosure, AgentRunHistoryRegion and a small
+  outcome-copy helper: report whether Use as New Goal drafted, queued or refused
+  the request, using the existing execution paths and guarded async feedback.
+- ColorPanel's saturation/value and hue drag starts only: require primary
+  input before capture or color changes. Preserve normal drag and keyboard paths.
+- NotificationCenter only: let its own panel or trigger handle Escape, respecting
+  prior handling and focus in another surface. Keep its existing close/focus path.
+- ProcedureRoleBindingsV2 and ReviewedProcedureWorkspaceV3 role presentation:
+  treat only own selection properties as selected values, so legal imported
+  prototype-named roles start unselected. Preserve parsing and binding authority.
+- PropertiesPanel and effect preset copy/meta: use the store's existing supported
+  node predicate for Save Look availability and counts, explain excluded effects,
+  and prevent a changed document/layer target from being saved through an old dialog.
+  Preserve preset serialization and the existing LUT exclusion.
+
+The editor-dialog lane closes without edits: source review found no additional
+blocked workflow strong enough to justify a change in its inspected surfaces.
