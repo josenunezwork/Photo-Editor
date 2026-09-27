@@ -107,7 +107,7 @@ export function SavedSelectionDialog() {
     : mode === 'load'
       ? 'Brings a stored selection back, on its own or combined with the current one.'
       : 'Deletes a stored selection. The current selection is unaffected.';
-  const canSubmit = mode === 'save' ? hasDocument && hasSelection : selected !== null;
+  const canSubmit = mode === 'save' ? hasDocument && hasSelection && !atCapacity : selected !== null;
 
   const submit = () => {
     const store = useEditorStore.getState();
@@ -204,7 +204,10 @@ export function SavedSelectionDialog() {
               <input
                 className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
                 id="saved-selection-name"
-                onChange={(event) => setName(event.currentTarget.value)}
+                onChange={(event) => {
+                  setName(event.currentTarget.value);
+                  setMessage(null);
+                }}
                 placeholder="Selection name"
                 ref={nameInputRef}
                 value={name}
