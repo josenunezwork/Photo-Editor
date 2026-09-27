@@ -217,7 +217,7 @@ describe('Reviewed Procedure boundaries', () => {
     renderWorkspace({ executionAvailable: false });
     fireEvent.change(screen.getByLabelText('Reviewed procedure JSON'), { target: { value: source } });
     await user.click(screen.getByRole('button', { name: 'Review Imported Procedure' }));
-    const heading = await screen.findByRole('heading', { name: headingName, exact: true });
+    const heading = await screen.findByRole('heading', { name: headingName });
     expect(document.activeElement).toBe(heading);
     expect((screen.getByRole('button', { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
   });
