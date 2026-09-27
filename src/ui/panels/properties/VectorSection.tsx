@@ -1,3 +1,5 @@
+import type { KeyboardEvent } from 'react';
+
 import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Search, Spline, Trash2 } from 'lucide-react';
 
@@ -41,7 +43,7 @@ import {
 import { useEditorStore } from '@/state/editorStore';
 import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
-import { MULTI_SHAPE_VECTOR_SCOPE, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
+import { MULTI_SHAPE_VECTOR_SCOPE, VECTOR_ANCHOR_NAVIGATION_HELP, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
 
 /**
  * Live fill/stroke editing for a shape or path layer.
@@ -135,6 +137,34 @@ export function VectorSection({ layer }: { layer: Layer }) {
     if (next) {
       setVectorSelection(next);
     }
+  };
+  const handleAnchorRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      return;
+    }
+
+    let nextIndex: number;
+
+    if (event.key === 'ArrowUp') {
+      nextIndex = Math.max(0, index - 1);
+    } else if (event.key === 'ArrowDown') {
+      nextIndex = Math.min(anchorRefs.length - 1, index + 1);
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = anchorRefs.length - 1;
+    } else {
+      return;
+    }
+
+    const next = anchorRefs[nextIndex];
+    if (!next) return;
+    event.preventDefault();
+    const list = event.currentTarget.closest('[data-vector-anchor-list]');
+    const nextButton = list?.querySelector<HTMLButtonElement>(`[data-vector-anchor-index="${nextIndex}"]`);
+    setVectorSelection(next);
+    nextButton?.focus();
   };
 
   return (
@@ -390,7 +420,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
       </div>
 
       <div aria-label="Anchor navigator" className="space-y-1" role="group">
-        <p className="text-[11px] text-muted">Choose an anchor, then use the arrow controls to nudge it.</p>
+        <p className="text-[11px] text-muted">{VECTOR_ANCHOR_NAVIGATION_HELP}</p>
         <div className="grid grid-cols-2 gap-1 [@media(pointer:coarse)]:[&>button]:h-11 [@media(pointer:coarse)]:[&>[role=button]]:h-11">
           <TextActionButton
             disabled={anchorRefs.length === 0 || selectedAnchorPosition === 0}
@@ -412,6 +442,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
             'grid gap-1 [@media(pointer:coarse)]:[&_button]:min-h-11',
             multiShape ? 'grid-cols-1' : 'grid-cols-2',
           )}
+          data-vector-anchor-list
           role="list"
         >
           {anchorRefs.map((ref, index) => {
@@ -420,6 +451,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
               && selection.shapeIndex === ref.shapeIndex
               && selection.subpathIndex === ref.subpathIndex
               && selection.anchorIndex === ref.anchorIndex;
+            const tabStop = selectedAnchorPosition === -1 ? index === 0 : selected;
             const label = vectorAnchorSelectLabel(ref, index, anchorRefs.length, multiShape);
 
             return (
@@ -432,7 +464,10 @@ export function VectorSection({ layer }: { layer: Layer }) {
                     multiShape ? 'min-h-9 gap-2 py-1' : 'h-7 justify-between',
                     selected ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
                   )}
+                  data-vector-anchor-index={index}
                   onClick={() => setVectorSelection(ref)}
+                  onKeyDown={(event) => handleAnchorRowKeyDown(event, index)}
+                  tabIndex={tabStop ? 0 : -1}
                   type="button"
                 >
                   <span className={multiShape ? 'min-w-0 flex-1' : undefined}>
