@@ -1230,7 +1230,7 @@ The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-**First six passes committed; loop active.** Navigation, panels, dialogs,
+**First seven passes committed; loop active.** Navigation, panels, dialogs,
 project discovery, Agent Run review and outcomes, canvas overlays, color
 controls, and tool preset previews are integrated on `main`. GPT-6 subagents
 contributed discovery, isolated implementation, and independent
@@ -1279,6 +1279,17 @@ payloads; receipt-copy feedback stays tied to its selected run and action.
 Eight Sol lanes and three Astra reviewers completed source review. The spec
 records the restore API's existing no-op/missing-result limit, changed
 dimension-label expectations and all deferred qualification.
+
+The seventh pass keeps Saved Selection capacity feedback current, labels
+browser downloads as requests, and preserves selection and edit targets when
+Shift-clicking a mask toggle. Color Range retains failed settings with an
+inline error; remote Cloud deletion retains its exact confirmation on failure.
+Ask clears revised-intention refusals and distinguishes incomplete activity
+reads from empty results. Dismissed handoff-copy requests cannot reopen their
+fallback dialog. Eight Sol lanes and three Astra reviewers completed source
+review, including corrections for stale confirmation errors and unreadable
+Series records. The spec records exact commits and deferred status-copy,
+mask-target, Cloud-dialog and hosted-selector expectations.
 
 **Verification is deferred by owner instruction.** No tests, build, lint,
 typecheck, browser checks, or repository gates are run for this round. Source

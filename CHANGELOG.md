@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — saved choices and recovery controls (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Saved Selection disables new-name saves at capacity while still allowing replacement. Editing the name clears obsolete submission feedback.
+- Browser-download status says Download requested and asks users to check that the file arrived.
+- Shift-clicking a layer mask toggles its enablement while preserving the selected layer and pixel or mask editing target.
+- Color Range keeps its settings after sampling fails and shows the error inside the dialog for retry or Cancel.
+- Delete From Cloud keeps the exact confirmation open through a failed request, with inline feedback and duplicate-submit prevention. Cancel clears that attempt's error before reopening.
+- Editing a written Ask intention or changing its scope clears feedback from an earlier refusal. Activity distinguishes incomplete or unreadable saved records from a confirmed empty list.
+- Closing the Editor Handoff fallback prevents a delayed clipboard result from reopening it or showing obsolete feedback.
+
 ### UX15 continued — editable values and accurate feedback (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

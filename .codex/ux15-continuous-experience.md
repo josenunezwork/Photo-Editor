@@ -575,4 +575,73 @@ is included.
   invalidate it on dismissal, so an old result cannot reopen the dialog.
 - ColorRangeDialogHost and ColorRangeDialog: keep settings after failed
   sampling and show the existing failure message inside the retained dialog.
-  Retain explicit retry/Cancel and the existing successful selection path.
+  Retain explicit retry/Cancel and the existing successful selection path;
+  the reused sentence lives in a dedicated sibling copy module.
+
+### Seventh-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented the bounded slices. Three GPT-6
+Astra reviewers inspected source and corrections. Source review is separate
+from runtime qualification; no executable check was run.
+
+- Saved Selection uses the existing predicted outcome, whose normalized-name
+  matching agrees with the store's replacement rule. A full list still accepts
+  a replacement name; editing a name clears obsolete submission feedback.
+- Browser download status and its shared detail describe the requested action
+  and ask the user to check arrival. Dirty-state precedence, actual disk-save
+  wording and savepoints are unchanged. Synthetic download-link activation
+  cannot establish that the browser saved a file.
+- Shift-click on a mask thumbnail keeps the event inside that control and
+  calls the existing undoable mask toggle by layer ID. Removing layer
+  activation preserves selection and the current pixel/mask edit target;
+  ordinary mask clicks and existing lock behavior remain unchanged.
+- Color Range sampling failure leaves settings and dialog open, with the
+  existing failure sentence shown as an inline alert. Retry and setting changes
+  clear the prior error; session matching prevents stale errors on reopening.
+  Failed readbacks are not cached. The successful applySelection call and
+  selection/history path remain unchanged.
+- Remote-only Cloud deletion awaits the same backend call in ConfirmDialog.
+  Pending controls prevent a duplicate confirmation, and rejection retains the
+  exact target with inline feedback. Source review found that always mounting
+  ConfirmDialog retained a rejected attempt's error across Cancel and reopen;
+  conditional mounting now gives each new confirmation fresh local state.
+  Success may remove the remote card before the close continuation runs.
+- Written-intention text and scope changes clear only local refusal feedback.
+  Save/use dispatch, pending guards and draft retention are unchanged. Activity
+  distinguishes idle/loading, unavailable and partial reads from ready-empty
+  results. Review found that Series can report ready alongside unknown records;
+  its caller maps that combination to partial without changing the controller.
+  The adjacent host notice only claims shown saved reviews when any exist.
+- Handoff clipboard completion requires the current request generation.
+  New attempts, dismissal and unmount invalidate older UI feedback. This does
+  not cancel an already-started clipboard write; text and download paths are
+  unchanged.
+- Deferred test expectations: `documentStats.test.ts` retains the old download
+  label/detail; `LayersPanel.test.tsx` expects Shift-click to select pixels;
+  `SyncControls.test.tsx` expects deletion failure on the card rather than in
+  its retained confirmation. `tests/e2e/hosted-projects-sync.spec.ts` uses the
+  custom `data-remote-delete-confirm` attribute removed by reuse of ConfirmDialog.
+  These require intentional updates when testing resumes. Earlier-pass deferred
+  expectations remain open; no test files were edited.
+- Pointer/focus behavior, mask undo, capacity/replacement interaction, Color
+  Range readback recovery, async clipboard timing, Cloud failure/retry and
+  assistive-technology announcements remain unverified. Types, bundles and all
+  repository gates are deferred. No real Cloud action was performed.
+
+### Seventh-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Honest browser download status | `b069e0cd` |
+| Revised Ask intention feedback | `cf414dcd` |
+| Handoff clipboard dismissal | `c7ceaef3` |
+| Saved Selection capacity | `d55f780d` |
+| Color Range recovery and copy | `84961a16`, `38db25d1` |
+| Mask toggle target preservation | `e958d3dd` |
+| Cloud deletion retry confirmation | `66bb596a`, `414974e9` |
+| Accurate Activity read states | `f5d4f440`, `6bbe53da`, `bdf601e9` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks or repository gates ran. No dependencies, budgets,
+editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.
