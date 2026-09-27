@@ -63,11 +63,11 @@ export function RunRollbackControl({
   const mountedRef = useRef(true);
   const resultRef = useRef<HTMLParagraphElement | null>(null);
   const refusalRef = useRef<HTMLParagraphElement | null>(null);
-  const confirmationRef = useRef<HTMLElement | null>(null);
+  const confirmationRef = useRef<HTMLDivElement | null>(null);
   const focusRefusalAfterWithdrawalRef = useRef(false);
   // Capture focus as the confirming node detaches; the refusal receives it
   // only if this confirmation, rather than another editor control, owned it.
-  const bindConfirmation = useCallback((node: HTMLElement | null) => {
+  const bindConfirmation = useCallback((node: HTMLDivElement | null) => {
     if (
       node === null &&
       confirmationRef.current?.contains(document.activeElement)
@@ -204,7 +204,6 @@ export function RunRollbackControl({
       <section
         aria-label="Run rollback"
         className="mt-3 rounded border border-border border-l-2 border-l-danger bg-panel p-3"
-        ref={bindConfirmation}
       >
         <p className={`flex items-start gap-2 ${CONFIRM_PROSE}`}>
           <TriangleAlert
@@ -219,7 +218,7 @@ export function RunRollbackControl({
             }, returning the document from revision ${plan.fromRevision} to revision ${plan.toRevision}. Each undone change stays available to native Redo in History.`}
           </span>
         </p>
-        <div className="mt-3 grid gap-2">
+        <div className="mt-3 grid gap-2" ref={bindConfirmation}>
           <button
             className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:bg-danger-action-hover"
             onClick={confirmRollback}
