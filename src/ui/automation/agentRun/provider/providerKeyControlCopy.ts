@@ -5,7 +5,7 @@ export type ProviderKeyListingStatus = 'checking' | 'listed' | 'unreadable';
 
 export const PROVIDER_KEY_CONTROL_COPY = Object.freeze({
   title: 'Provider keys',
-  requirements: `Paste a key of at least ${countNoun(MIN_PROVIDER_KEY_CHARS, 'character')} and no more than ${countNoun(MAX_PROVIDER_KEY_CHARS, 'character')}. Spaces, line breaks, and invisible characters are not accepted.`,
+  requirements: `Paste a key of at least ${countNoun(MIN_PROVIDER_KEY_CHARS, 'character')} and no more than ${countNoun(MAX_PROVIDER_KEY_CHARS, 'character')}. Spaces and line breaks around the pasted key are removed. The saved key cannot contain whitespace or invisible characters.`,
   summaryChecking: 'Checking key status…',
   summaryUnavailable: 'Key status unavailable',
   rowChecking: 'Checking key status…',
@@ -15,7 +15,7 @@ export const PROVIDER_KEY_CONTROL_COPY = Object.freeze({
   rowStored: 'Key stored',
   rowAbsent: 'No key',
   noneStored: 'No key stored',
-  storedCount: (count: number) => `${String(count)} stored`,
+  storedCount: (count: number) => `${countNoun(count, 'key')} stored`,
   keyLabel: (provider: string) => `${provider} API key`,
   replaceKey: 'Replace stored key',
   pasteKey: 'Paste API key',
