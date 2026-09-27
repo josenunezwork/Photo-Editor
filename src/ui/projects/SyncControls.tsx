@@ -312,18 +312,20 @@ export function RemoteProjectActions({
         </button>}
       </div>
       {actionError ? <p className="mt-1 text-[11px] text-primary" role="alert">{actionError}</p> : null}
-      <ConfirmDialog
-        body={
-          'Permanently delete the cloud backup of “' +
-          remoteName +
-          '”? This removes the stored copy and its files from your account. Copies already on other devices are untouched.'
-        }
-        confirmLabel="Delete from cloud"
-        onConfirm={confirmDelete}
-        onOpenChange={setDialog}
-        open={confirmOpen}
-        title="Delete From Cloud?"
-      />
+      {confirmOpen ? (
+        <ConfirmDialog
+          body={
+            'Permanently delete the cloud backup of “' +
+            remoteName +
+            '”? This removes the stored copy and its files from your account. Copies already on other devices are untouched.'
+          }
+          confirmLabel="Delete from cloud"
+          onConfirm={confirmDelete}
+          onOpenChange={setDialog}
+          open
+          title="Delete From Cloud?"
+        />
+      ) : null}
     </>
   );
 }
