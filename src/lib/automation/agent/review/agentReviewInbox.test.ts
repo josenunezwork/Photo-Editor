@@ -25,7 +25,7 @@ function row(
     subject: `Subject ${key}`,
     since,
     consequence: 'job-stays-in-attention',
-    destination: { kind: 'automation-jobs-attention' },
+    destination: { kind: 'automation-jobs-attention', jobId: key },
     ...overrides,
   };
 }

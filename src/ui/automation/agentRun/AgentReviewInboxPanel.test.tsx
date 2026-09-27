@@ -39,7 +39,7 @@ function jobRow(
     subject: 'Spring catalog',
     since: Date.now() - 2 * 60_000,
     consequence: 'job-stays-in-attention',
-    destination: { kind: 'automation-jobs-attention' },
+    destination: { kind: 'automation-jobs-attention', jobId: 'job-one' },
     ...overrides,
   };
 }
@@ -232,7 +232,8 @@ describe('AgentReviewInboxPanel', () => {
 
     expect(listener).toHaveBeenCalledOnce();
     expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
-      opener: 'agent-capability',
+      opener: 'job-attention',
+      jobId: 'job-one',
     });
     window.removeEventListener('gimpshop:open-automation-jobs', listener);
   });

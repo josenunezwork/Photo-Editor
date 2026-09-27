@@ -11,6 +11,7 @@ import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
+import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
 
 /*
   R6-H item 4 — a hold on the compare dialog's own module, so the Suspense
@@ -219,17 +220,31 @@ describe('AgentRunHistoryPanel — Compare mode', () => {
     expect(await compareCheckboxes()).toHaveLength(3);
   });
 
-  it('names each row checkbox by when its run ended', async () => {
+  it('names each row checkbox by position, outcome, goal, and end time', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
     expect(checkboxes[0]?.getAttribute('aria-label')).toBe(
-      'Compare the run that ended 5 minutes ago',
+      agentRunHistoryCompareCheckboxLabel(1, 3, 'Completed', 'Brighten the sky', '5 minutes ago'),
     );
     expect(checkboxes[2]?.getAttribute('aria-label')).toBe(
-      'Compare the run that ended 3 hours ago',
+      agentRunHistoryCompareCheckboxLabel(3, 3, 'Completed', 'Brighten the sky', '3 hours ago'),
     );
+  });
+
+  it('keeps checkbox names distinct for runs with the same goal and end time', async () => {
+    renderPanel([
+      entry('same-time-a', NOW - 60_000, 2),
+      entry('same-time-b', NOW - 60_000, 3),
+    ]);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Compare Runs' }));
+    const checkboxes = await compareCheckboxes();
+    expect(checkboxes.map((checkbox) => checkbox.getAttribute('aria-label'))).toEqual([
+      agentRunHistoryCompareCheckboxLabel(1, 2, 'Completed', 'Brighten the sky', '1 minute ago'),
+      agentRunHistoryCompareCheckboxLabel(2, 2, 'Completed', 'Brighten the sky', '1 minute ago'),
+    ]);
+    expect(checkboxes[0]?.getAttribute('aria-label')).not.toBe(checkboxes[1]?.getAttribute('aria-label'));
   });
 
   it('keeps the compare action disabled until exactly two runs are selected', async () => {

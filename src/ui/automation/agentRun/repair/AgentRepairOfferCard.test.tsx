@@ -119,6 +119,22 @@ describe('AgentRepairOfferCard', () => {
     );
   });
 
+  it('distinguishes a missing observation from an actual zero in measurement details', () => {
+    renderCard({
+      shortfall: [
+        { ...OVERSHOOT, observedBp: null },
+        { ...UNDERSHOOT, observedBp: 0 },
+      ],
+    });
+    const details = screen.getByText('Measurement details').closest('details');
+    expect(details?.textContent).toContain('luminance-p50 · increase · not measured against 100–500 bp');
+    expect(details?.textContent).toContain('alpha-nontransparent-coverage · decrease · 0 bp against 200–900 bp');
+    const missing = screen.getByTestId('agent-run-repair-offer').querySelector('[data-metric="luminance-p50"]');
+    const zero = screen.getByTestId('agent-run-repair-offer').querySelector('[data-metric="alpha-nontransparent-coverage"]');
+    expect(missing?.hasAttribute('data-observed-bp')).toBe(false);
+    expect(zero?.getAttribute('data-observed-bp')).toBe('0');
+  });
+
   it('omits the shortfall list rather than rendering an empty one', () => {
     renderCard({ shortfall: [] });
     expect(

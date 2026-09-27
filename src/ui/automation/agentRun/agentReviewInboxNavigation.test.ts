@@ -37,14 +37,14 @@ describe('openAgentReviewInboxDestination', () => {
     const leaveHub = vi.fn();
 
     openAgentReviewInboxDestination(
-      { kind: 'automation-jobs-attention' },
+      { kind: 'automation-jobs-attention', jobId: 'job-7' },
       openWorkspace,
       openJobsAttention,
       leaveHub,
       vi.fn(),
     );
 
-    expect(openJobsAttention).toHaveBeenCalledOnce();
+    expect(openJobsAttention).toHaveBeenCalledExactlyOnceWith('job-7');
     expect(openWorkspace).not.toHaveBeenCalled();
     expect(leaveHub).toHaveBeenCalledOnce();
     expect(openJobsAttention.mock.invocationCallOrder[0]).toBeLessThan(

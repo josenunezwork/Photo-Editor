@@ -124,6 +124,42 @@ describe('RunRollbackControl', () => {
     ).toBeTruthy();
   });
 
+  it.each(['Confirm: Undo Entire Run', 'Cancel'])(
+    'moves focus from the withdrawn %s control to its refusal', async (buttonName) => {
+      const user = userEvent.setup();
+      const { rerender } = render(
+        <RunRollbackControl onRollback={vi.fn()} plan={availablePlan} />,
+      );
+      await user.click(screen.getByRole('button', { name: 'Undo This Entire Run…' }));
+      const ownedButton = screen.getByRole('button', { name: buttonName });
+      ownedButton.focus();
+      rerender(<RunRollbackControl onRollback={vi.fn()} plan={unavailablePlan} />);
+      const refusal = screen.getByText(
+        AGENT_RUN_ROLLBACK_REFUSAL_COPY['foreign-commands-after-run'],
+      ).closest('p');
+      expect(refusal).not.toBeNull();
+      expect(document.activeElement).toBe(refusal);
+    },
+  );
+
+  it('does not take external focus when withdrawing confirmation', async () => {
+    const user = userEvent.setup();
+    const port = vi.fn();
+    const { rerender } = render(<>
+      <button type="button">Other editor control</button>
+      <RunRollbackControl onRollback={port} plan={availablePlan} />
+    </>);
+    await user.click(screen.getByRole('button', { name: 'Undo This Entire Run…' }));
+    const outside = screen.getByRole('button', { name: 'Other editor control' });
+    outside.focus();
+    rerender(<>
+      <button type="button">Other editor control</button>
+      <RunRollbackControl onRollback={port} plan={unavailablePlan} />
+    </>);
+    expect(document.activeElement).toBe(outside);
+    expect(port).not.toHaveBeenCalled();
+  });
+
   it('disables while in flight and calls the port exactly once', async () => {
     const user = userEvent.setup();
     let settle: ((outcome: AgentRunRollbackOutcomeV1) => void) | null = null;

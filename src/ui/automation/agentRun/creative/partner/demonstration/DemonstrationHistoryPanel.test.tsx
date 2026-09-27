@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createDemonstrationWorkspaceControllerV1, type DemonstrationWorkspaceViewV1, type DemonstrationWorkspacePortV1 } from './demonstrationWorkspaceController';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { DemonstrationHistoryPanel } from './DemonstrationHistoryPanel';
-import { FOLLOW_THIS_EDIT_COPY as COPY } from './followThisEditCopy';
+import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 afterEach(cleanup);
 function setup() {
   const rows = [{ commandId: 'recent', label: 'Change effect parameter', count: 1 }, { commandId: 'older', label: 'Exposure <script>do not run</script>', count: 2 }];
@@ -48,6 +48,32 @@ describe('mounted History selection presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
     expect(screen.getByRole('button', { name: COPY.open })).toBeTruthy();
     expect(port.selectHistory).not.toHaveBeenCalled(); expect(port.prepare).not.toHaveBeenCalled();
+  });
+  it('shows the no-edit instruction only for an empty History without refusal', () => {
+    const { controller: base } = setup();
+    const empty: DemonstrationWorkspaceViewV1 = {
+      ...base.getView(),
+      open: true,
+      history: { listId: 'native-list', rows: [] },
+      refusal: null,
+    };
+    const controller = { ...base, getView: () => empty };
+    render(<DemonstrationHistoryPanel controller={controller} />);
+    expect(screen.getByText(COPY.noHistory)).toBeTruthy();
+  });
+  it('shows a History refusal without also claiming there were no edits', () => {
+    const { controller: base } = setup();
+    const refused: DemonstrationWorkspaceViewV1 = {
+      ...base.getView(),
+      open: true,
+      history: null,
+      refusal: { origin: 'demonstration', reason: 'unsupported-span' },
+    };
+    const controller = { ...base, getView: () => refused };
+    render(<DemonstrationHistoryPanel controller={controller} />);
+    expect(screen.queryByText(COPY.noHistory)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(FOLLOW_THIS_EDIT_FAILURE_COPY(refused.refusal!));
+    expect(screen.getByRole('button', { name: COPY.cancel })).toBeTruthy();
   });
   it('keeps Cancel available and disables reselection when the assignment needs recovery', async () => {
     const { port, controller } = setup();

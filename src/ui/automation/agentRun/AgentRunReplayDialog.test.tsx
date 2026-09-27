@@ -285,6 +285,35 @@ describe('AgentRunReplayDialog — position control', () => {
     ).toBe('true');
   });
 
+  it('moves filmstrip focus with Arrow, Home, End, and turn-boundary keys', () => {
+    renderDialog();
+    const marks = within(screen.getByRole('list', { name: 'Run replay filmstrip' })).getAllByRole('button');
+    marks[0]?.focus();
+    expect(document.activeElement).toBe(marks[0]);
+
+    fireEvent.keyDown(marks[0]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(marks[1]);
+    expect(marks[1]?.getAttribute('aria-current')).toBe('true');
+    fireEvent.keyDown(marks[1]!, { key: 'PageDown' });
+    expect(document.activeElement).toBe(marks[2]);
+    fireEvent.keyDown(marks[2]!, { key: 'End' });
+    expect(document.activeElement).toBe(marks[3]);
+    fireEvent.keyDown(marks[3]!, { key: 'PageUp' });
+    expect(document.activeElement).toBe(marks[2]);
+    fireEvent.keyDown(marks[2]!, { key: 'Home' });
+    expect(document.activeElement).toBe(marks[0]);
+    expect(currentStepText()).toContain('Step 1 of 4');
+  });
+
+  it('leaves focus on a non-filmstrip control while its key changes position', () => {
+    renderDialog();
+    const next = screen.getByRole('button', { name: 'Next Step' });
+    next.focus();
+    fireEvent.keyDown(next, { key: 'ArrowRight' });
+    expect(currentStepText()).toContain('Step 2 of 4');
+    expect(document.activeElement).toBe(next);
+  });
+
   it('labels every filmstrip mark so the strip is never mute', () => {
     renderDialog();
 

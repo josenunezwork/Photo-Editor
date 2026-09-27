@@ -27,7 +27,7 @@ function row(
     destination:
       source === 'assignment'
         ? { kind: 'assignment', assignmentId: key }
-        : { kind: 'automation-jobs-attention' },
+        : { kind: 'automation-jobs-attention', jobId: key },
   };
 }
 

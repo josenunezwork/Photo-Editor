@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,11 @@ import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
+import {
+  AGENT_RUN_HISTORY_GOAL_COPY,
+  type AgentRunHistoryGoalOutcome,
+} from './agentRunHistoryGoalCopy';
+import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
 import {
   REPAIR_TERMINAL_PRESENTATION_COPY,
   repairAccountingPresentationV1,
@@ -350,7 +355,11 @@ describe('AgentRunHistoryPanel', () => {
     );
   });
 
-  it('returns only the stored goal text through the Use as New Goal callback', async () => {
+  it.each([
+    ['drafted', AGENT_RUN_HISTORY_GOAL_COPY.drafted],
+    ['queued', AGENT_RUN_HISTORY_GOAL_COPY.queued],
+    ['refused', AGENT_RUN_HISTORY_GOAL_COPY.refused],
+  ] as const)('reports the confirmed %s result from Use as New Goal', async (outcome, expected) => {
     const store = fakeStore([
       makeEntry({
         id: 'run-new',
@@ -358,7 +367,7 @@ describe('AgentRunHistoryPanel', () => {
         goalText: 'Add gentle warmth to the portrait',
       }),
     ]);
-    const onUseAsGoal = vi.fn();
+    const onUseAsGoal = vi.fn(async (): Promise<AgentRunHistoryGoalOutcome> => outcome);
     const user = userEvent.setup();
     render(
       <AgentRunHistoryPanel
@@ -380,9 +389,38 @@ describe('AgentRunHistoryPanel', () => {
     );
     expect(store.deleteMock).not.toHaveBeenCalled();
     expect(store.clearMock).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toMatch(
-      /No run started and no consent was granted/,
-    );
+    expect(await screen.findByText(expected)).toBeTruthy();
+  });
+
+  it('reports an unconfirmed goal result when the callback rejects', async () => {
+    const store = fakeStore([makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel
+      now={() => NOW}
+      onUseAsGoal={async () => { throw new Error('goal destination unavailable'); }}
+      store={store}
+    />);
+    await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+    await user.click(screen.getByRole('button', { name: 'Use as New Goal' }));
+    expect(await screen.findByText(AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed)).toBeTruthy();
+  });
+
+  it('discards a late goal outcome after navigating away from its run', async () => {
+    let resolveGoal: ((outcome: AgentRunHistoryGoalOutcome) => void) | undefined;
+    const onUseAsGoal = vi.fn(() => new Promise<AgentRunHistoryGoalOutcome>((resolve) => {
+      resolveGoal = resolve;
+    }));
+    const store = fakeStore([makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} onUseAsGoal={onUseAsGoal} store={store} />);
+    await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+    await user.click(screen.getByRole('button', { name: 'Use as New Goal' }));
+    expect(onUseAsGoal).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+    await act(async () => { resolveGoal?.('queued'); });
+    expect(screen.queryByText(AGENT_RUN_HISTORY_GOAL_COPY.queued)).toBeNull();
+    await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+    expect(screen.queryByText(AGENT_RUN_HISTORY_GOAL_COPY.queued)).toBeNull();
   });
 
   it('hides the Use as New Goal action when no callback is provided', async () => {
@@ -455,6 +493,24 @@ describe('AgentRunHistoryPanel', () => {
     );
   });
 
+  it('offers confirmed Clear All when only unreadable stored records remain', async () => {
+    const store = fakeStore([], { corruptCount: 2 });
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+
+    expect(await screen.findByText(AGENT_RUN_HISTORY_EMPTY_COPY.unreadableOnly)).toBeTruthy();
+    const clear = screen.getByRole('button', { name: 'Clear All Stored Runs' });
+    await user.click(clear);
+    expect(store.clearMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Keep Stored Runs' }));
+    expect(store.clearMock).not.toHaveBeenCalled();
+    await user.click(clear);
+    await user.click(screen.getByRole('button', { name: 'Delete All Runs' }));
+    await waitFor(() => expect(store.clearMock).toHaveBeenCalledOnce());
+    expect(await screen.findByText(AGENT_RUN_HISTORY_EMPTY_COPY.confirmedEmpty)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear All Stored Runs' })).toBeNull();
+  });
+
   it('shows a calm History unavailable state instead of an error and can retry', async () => {
     const entries = [makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })];
     const listMock = vi
@@ -491,6 +547,36 @@ describe('AgentRunHistoryPanel', () => {
     );
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await screen.findByText(/2 stored runs could not be read and were skipped/);
+  });
+
+  it('keeps the latest Refresh result when an earlier History read settles afterward', async () => {
+    type ListResult = Awaited<ReturnType<AgentRunHistoryPanelStore['list']>>;
+    let resolveFirst: ((result: ListResult) => void) | undefined;
+    const oldEntry = makeEntry({ id: 'old-read', endedAt: NOW - 120_000, goalText: 'Old read goal' });
+    const freshEntry = makeEntry({ id: 'fresh-read', endedAt: NOW - 60_000, goalText: 'Fresh read goal' });
+    const list = vi.fn()
+      .mockImplementationOnce(() => new Promise<ListResult>((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ status: 'listed', entries: [freshEntry], corruptCount: 0 });
+    const store = {
+      list,
+      deleteEntry: vi.fn(),
+      clearAll: vi.fn(),
+    } as unknown as AgentRunHistoryPanelStore;
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await waitFor(() => expect(list).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    const listNode = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    expect(listNode.textContent).toContain('Fresh read goal');
+    expect(within(listNode).getAllByRole('listitem')).toHaveLength(1);
+
+    await act(async () => {
+      resolveFirst?.({ status: 'listed', entries: [oldEntry], corruptCount: 2 });
+    });
+    expect(screen.getByRole('list', { name: 'Stored Agent Runs' })).toBe(listNode);
+    expect(screen.queryByText(/stored runs could not be read and were skipped/)).toBeNull();
+    expect(listNode.textContent).toContain('Fresh read goal');
+    expect(listNode.textContent).not.toContain('Old read goal');
   });
 });
 

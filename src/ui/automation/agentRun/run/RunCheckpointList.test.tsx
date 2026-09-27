@@ -167,6 +167,56 @@ describe('RunCheckpointList', () => {
     );
   });
 
+  it.each(['Confirm: Rewind to Checkpoint 2', 'Cancel'])(
+    'moves focus from the withdrawn %s control to its refusal', async (buttonName) => {
+      const user = userEvent.setup();
+      const port = vi.fn();
+      const { rerender } = render(<RunCheckpointList offers={offers()} onRewind={port} />);
+      await user.click(screen.getByRole('button', { name: 'Rewind to Checkpoint 2…' }));
+      screen.getByRole('button', { name: buttonName }).focus();
+      rerender(<RunCheckpointList
+        offers={[
+          { index: 3, plan: plan(1, 8) },
+          { index: 2, plan: { status: 'unavailable', reason: 'foreign-commands-after-run' } },
+          { index: 1, plan: plan(3, 6) },
+        ]}
+        onRewind={port}
+      />);
+      const refusal = screen.getByText(
+        AGENT_RUN_ROLLBACK_REFUSAL_COPY['foreign-commands-after-run'],
+        { exact: false },
+      ).closest('p');
+      expect(refusal).not.toBeNull();
+      expect(document.activeElement).toBe(refusal);
+      expect(port).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps external focus when a checkpoint confirmation is withdrawn', async () => {
+    const user = userEvent.setup();
+    const port = vi.fn();
+    const { rerender } = render(<>
+      <button type="button">Other editor control</button>
+      <RunCheckpointList offers={offers()} onRewind={port} />
+    </>);
+    await user.click(screen.getByRole('button', { name: 'Rewind to Checkpoint 2…' }));
+    const outside = screen.getByRole('button', { name: 'Other editor control' });
+    outside.focus();
+    rerender(<>
+      <button type="button">Other editor control</button>
+      <RunCheckpointList
+        offers={[
+          { index: 3, plan: plan(1, 8) },
+          { index: 2, plan: { status: 'unavailable', reason: 'foreign-commands-after-run' } },
+          { index: 1, plan: plan(3, 6) },
+        ]}
+        onRewind={port}
+      />
+    </>);
+    expect(document.activeElement).toBe(outside);
+    expect(port).not.toHaveBeenCalled();
+  });
+
   it('renders an unavailable plan as quiet coded copy, never a disabled mystery button', () => {
     render(
       <RunCheckpointList
