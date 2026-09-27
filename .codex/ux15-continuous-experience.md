@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first twelve implementation passes are integrated and committed. The record
+The first thirteen implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1270,3 +1270,76 @@ boundaries. No push or deployment is authorized.
 
 The navigation lane closes without edits after source review found no further
 issue strong enough to justify a change. The dialog lane remains idle.
+
+### Thirteenth-pass review and deferred qualification
+
+Seven reused GPT-6 Sol agents inspected independent surfaces; six implemented
+accepted changes and the navigation lane closed without edits. Three GPT-6
+Astra reviewers inspected source and the Navigator correction before serial
+integration. No tests or executable checks ran, and no test files were edited.
+
+- LayersPanel and MenuBar Fit Layer now use the existing layerDocumentBounds
+  helper, matching Navigator for rotated and perspective layers. Existing
+  document clipping, empty-intersection refusal, margins, zoom limits and
+  group exclusions remain; only viewport state changes.
+- Canvas image paste yields before reading clipboard files when the event is
+  already handled, or its target belongs to an existing editable or automation
+  boundary. Image extraction, open/place routing, errors and listener cleanup
+  retain their paths. The suggested Hub guard was excluded because Hub paste
+  may intentionally open an image; Hub routing remains unchanged.
+- Current Batch Treatment identifies cached status and progress as last known
+  values when Jobs refresh fails. A status notice points to Open Jobs and
+  Refresh Jobs. Recorded job values, controls, polling and terminal status are
+  unchanged; a successful refresh clears the existing error and this notice.
+- Navigator minimap starts require primary input and button zero. Review found
+  that browsers can implicitly capture a rejected second touch, so movement
+  must also match the explicitly admitted pointer ID. Pointer up, cancel and
+  lost capture clear only that identity; a captured admitted gesture cannot be
+  replaced. Initial click recentering survives optional capture failure.
+- Skill saves capture the save generation, procedure object and selected
+  artifact identity. New saves, slug/parameter edits, selection changes, Load
+  for Review, deletion, procedure replacement and unmount suppress stale UI
+  completion. Durable writes still finish. Assignments reset only when the
+  skill ID, version or artifact digest changes; same-content hydration keeps
+  parameter values and percent drafts. The digest covers procedure source and
+  parameter declarations, and stored records are checked during listing.
+  Instantiation, review admission and execution authority are unchanged.
+- Add Current reserves its request before asynchronous capacity assessment,
+  retaining it through editable capture. Obsolete assessments cannot save or
+  release a newer request after project/document identity or revision changes.
+  Busy controls use the existing project-action explanation. A started capture
+  still follows the existing store path and may finish for its original project
+  after navigation. The flattened decision uses the existing modal to own
+  consent instead of retaining the request reservation; source review found no
+  ordinary duplicate trigger while that modal is open. Cancel clears the
+  decision, and confirmation checks project, document object and revision.
+  Confirmation still closes before capture; a failure uses the existing toast
+  and an explicit retry through Add Current.
+- Deferred test expectation: Navigator's synthetic pointer starts currently
+  omit isPrimary. Successful interactions need explicit primary pointer data;
+  add rejected-secondary implicit-capture moves and matching up/cancel/lost-
+  capture assertions when testing is authorized. Test files remain untouched.
+- Deferred coverage also includes transformed Fit Layer entrypoint parity and
+  off-document bounds; native paste targeting and prior handling; stale/fresh
+  cached-job notices; slow/out-of-order skill saves, rehydration, changed digests,
+  procedure changes and unmount; rapid Add Current clicks, delayed capacity,
+  context changes, flattened decisions, storage failures and busy recovery.
+  Earlier deferred expectations remain open. Native pointer/focus behavior,
+  React timing, storage, type safety, bundles and repository gates remain
+  unverified. No real provider or Cloud operation was performed.
+
+### Thirteenth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Transformed Fit Layer entrypoints | `f681227f` |
+| Image paste target boundaries | `fcb07b46` |
+| Last-known Current Batch status | `4e921bef` |
+| Primary Navigator input and admitted-pointer correction | `fc08d669`, `d28ea426` |
+| Pending skill saves and stable parameter drafts | `d3b5d244` |
+| Add Current capacity reservation and context checks | `ea8ac2e4` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
+budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.

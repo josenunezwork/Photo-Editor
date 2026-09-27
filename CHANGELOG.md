@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — reliable framing and pending actions (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Fit Layer in menus and Layers uses rotated or perspective bounds, matching Navigator.
+- Image paste respects events already handled by another surface and existing editable or automation targets.
+- Current Batch Treatment labels cached status and progress as last known values when Jobs cannot refresh.
+- Navigator ignores secondary pointer starts and keeps dragging tied to the pointer that began the gesture.
+- A pending skill save cannot replace newer selections or edits. Refreshing unchanged saved content preserves parameter drafts.
+- Add Current becomes busy before checking snapshot capacity, preventing duplicate requests. Obsolete assessments are discarded, and flattened confirmation stays tied to its project and document.
+
 ### UX15 continued — truthful outcomes and deliberate input (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.
