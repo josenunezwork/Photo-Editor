@@ -75,6 +75,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -1330,6 +1331,11 @@ function GradientRampEditor({
         <Popover.Content
           align="start"
           className="z-50 w-[330px] rounded border border-border bg-panel p-3 shadow-2xl shadow-black/40"
+          onEscapeKeyDown={(event) => {
+            if (escapeBelongsToActiveDraft(event.target)) {
+              event.preventDefault();
+            }
+          }}
           sideOffset={6}
         >
           <div className="mb-2 flex items-center justify-between gap-2">
