@@ -80,6 +80,7 @@ import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, S
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -1004,11 +1005,22 @@ export function LayersPanel() {
       ?? visibleLayerIds[0]
       ?? null;
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
+  // Filtered rows include descendants even when their groups are collapsed, so
+  // an absent selected ID is outside the filter rather than hidden by collapse.
+  const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
+  const selectedOutsideFilteredViewCount = layerFilterActive
+    ? selectedLayerIds.filter((layerId) => !filteredLayerIdSet.has(layerId)).length
+    : 0;
   const activeLayerHiddenByFilters = Boolean(
     activeLayer
     && layerFilterActive
-    && !visibleLayerIds.includes(activeLayer.id),
+    && !filteredLayerIdSet.has(activeLayer.id),
   );
+  const filteredViewNotice = selectedOutsideFilteredViewCount > 0
+    ? selectedLayersOutsideFilteredViewNotice(selectedOutsideFilteredViewCount)
+    : activeLayerHiddenByFilters && activeLayer
+      ? { message: 'Hidden by filters: ' + activeLayer.name, actionLabel: 'Reveal Active Layer' }
+      : null;
   useEffect(() => {
     const documentId = document?.id ?? null;
     const previous = observedActiveLayerRef.current;
@@ -1921,19 +1933,18 @@ export function LayersPanel() {
         </TooltipIconButton>
       </div>
 
-      {activeLayerHiddenByFilters && activeLayer ? (
+      {filteredViewNotice ? (
         <div
-          aria-label={'Hidden by filters: ' + activeLayer.name}
           className="flex items-center justify-between gap-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] text-secondary"
           role="status"
         >
-          <span className="min-w-0 truncate">Hidden by filters: {activeLayer.name}</span>
+          <span className="min-w-0 leading-4">{filteredViewNotice.message}</span>
           <button
-            className="focus-ring h-6 shrink-0 rounded border border-border bg-panel px-1.5 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring min-h-6 shrink-0 rounded border border-border bg-panel px-1.5 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={clearLayerFilters}
             type="button"
           >
-            Reveal Active Layer
+            {filteredViewNotice.actionLabel}
           </button>
         </div>
       ) : null}
@@ -2141,6 +2152,10 @@ export function LayersPanel() {
                 onKeyDown={(event) => handleLayerKeyDown(layer.id, event)}
                 onRenameCommit={commitRename}
                 onRenameKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                    return;
+                  }
+
                   if (event.key === 'Enter') {
                     event.preventDefault();
                     event.stopPropagation();
