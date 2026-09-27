@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — current readings and distinct saved versions (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Scopes clears its previous chart and refreshes when document tabs change, including tabs with equal revision numbers.
+- Jobs Pixel checks discards obsolete reads and keeps results tied to the current open job version.
+- Procedure role choices show the layer path and candidate number, with a wrapped selected identity below the picker.
+- Layer Style number fields retain incomplete typing until blur or Enter; Escape cancels the draft.
+- Saved versions show their position, stored title when available, and local save time through seconds. Restore confirmation keeps the identity selected from the list.
+- Clicking outside the image leaves Pixel provenance inspection armed for another click.
+
 ### UX15 continued — keyboard navigation and project-card imports (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

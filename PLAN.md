@@ -1230,7 +1230,7 @@ The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-**First fifteen passes committed; loop active.** Navigation, panels, dialogs,
+**First sixteen passes committed; loop active.** Navigation, panels, dialogs,
 project discovery, Agent Run review and outcomes, canvas overlays, color
 controls, and tool preset previews are integrated on `main`. GPT-6 subagents
 contributed discovery, isolated implementation, and independent
@@ -1371,6 +1371,17 @@ three Astra reviewers handled implementation and source review, including the
 picker wheel correction. The specification records exact commits, deferred
 native input/React/storage checks, and the existing hidden-card/cross-surface
 import and in-flight persistence limits.
+
+The sixteenth pass binds Scopes to its document and renderer, rejects obsolete
+Pixel checks reads, and distinguishes procedure role choices by their existing
+review paths and ordinals. Layer Style numbers buffer unfinished typing; saved
+versions show precise local times and retain the selected identity in Restore.
+A missed Pixel provenance click leaves inspection armed. Six Sol lanes and
+three Astra reviewers handled implementation and source review. Review also
+identified repeating slider gesture keys across control remounts; the accepted
+correction keeps separate gestures in separate undo entries. The specification
+records exact commits and deferred async ordering, native input, undo, locale,
+layout and accessibility assertions.
 
 **Verification is deferred by owner instruction.** No tests, build, lint,
 typecheck, browser checks, or repository gates are run for this round. Source

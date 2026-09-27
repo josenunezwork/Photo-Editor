@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first fifteen implementation passes are integrated and committed. The record
+The first sixteen implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1623,3 +1623,85 @@ and Cloud boundaries. No push or deployment is authorized.
 - CanvasView provenance placement only: keep inspection armed after an
   out-of-document miss, consume that pointer gesture and retain existing valid
   image-click inspection. Preserve inspector bounds and mutation behavior.
+
+### Sixteenth-pass review and deferred qualification
+
+Six reused GPT-6 Sol agents implemented accepted changes in separate worktrees.
+Three GPT-6 Astra reviewers inspected the source before serial integration.
+Navigation and dialogs remained idle. No tests or executable checks ran, and
+no test files were edited.
+
+- Scopes binds sample metadata to document ID, resource bridge and mode. A
+  document/bridge change clears its canvas in a layout effect before paint;
+  document identity also triggers capture when revisions match. Queued frames
+  check the live document and bridge before and after capture, and unavailable
+  samples clear the canvas. Copy uses the selected summary and suppresses stale
+  owner feedback. Scope calculations, sampling size and frame coalescing remain.
+  This does not cancel an already-requested clipboard write or add a same-ID,
+  same-revision document-object replacement signal.
+- Pixel checks associates visible state with the job ID/update key and the
+  digest's active/terminal projection. Completion requires the current read
+  generation, matching key and open disclosure; obsolete reads cannot publish
+  a digest, error or Review notification. Closing a pending read invalidates it
+  and permits retry; successful same-key reads remain cached. Current failures
+  remain retryable on reopening. Eligibility loss and unmount invalidate pending
+  work. A closed disclosure performs no eager ledger read. Digest calculations,
+  thresholds, database operations and authority remain unchanged.
+- V3 role choices show the existing normalized reviewer-safe path and ordinal
+  alongside name, type and availability. A wrapping selected-choice readout
+  repeats the full identity visually and is hidden from assistive technology
+  because the native option already has that text. Opaque values, unavailable
+  options, own-property lookup, binding confirmation and execution guards remain.
+  Root review moved the new template into a focused copy module.
+- Layer Style numbers use the existing DraftNumberInput with exact model values
+  and existing bounds/steps. Incomplete edits remain local; blur/Enter commits an
+  actual changed value after ending any pointer gesture, and Escape cancels.
+  The control is keyed by document/layer/style/parameter. Source review found
+  that local gesture counters could repeat across remounts and merge separate
+  undo entries. A unique mounted-control token now distinguishes those gestures
+  while retaining the same key and original undo document throughout one drag.
+  Slider/scrub behavior and store actions otherwise remain. Exact model values
+  may display more decimal places than the prior three-decimal presentation.
+- Saved versions show a list position, optional stored title and local date/time
+  through seconds. Invalid dates use a fallback before formatting. The same
+  description labels the row and actions; Restore captures it with the exact
+  reference/version, so list changes cannot relabel the pending confirmation.
+  The popover wraps long text and scrolls within viewport caps. Version IDs,
+  Open Copy, awaited Restore, storage and pending/error dialog behavior remain.
+  Existing resolved-no-op storage outcomes still do not confirm a restoration.
+- Pixel provenance consumes an armed pointer gesture before rejecting nonfinite
+  or out-of-document coordinates. A miss leaves placement armed and cannot
+  reach an editing tool. Valid coordinates retain the existing one-shot disarm
+  and inspection; the right and bottom bounds match available pixel coordinates.
+
+Deferred assertions include equal-revision tab switches, stale queued frames,
+bridge replacement, unavailable samples and delayed clipboard completion;
+out-of-order Pixel checks success/error, immediate key changes, close/reopen,
+eligibility loss, successful cache reuse, failure retry and terminal transitions;
+duplicate role names/paths, locked choices, long labels and native select speech;
+Layer Style partial/negative/fractional typing, no-op/blur/Enter/Escape, owner
+changes, slider/scrub history, remounts and undo across separate gestures; saved
+versions from the same minute/second, missing titles, invalid dates, locale and
+narrow-screen formatting, keyboard scrolling and stable confirmation text;
+provenance clicks at pan/zoom edges and overlay targets. No directly related
+version-flow exact-label assertion was identified by source inspection; existing
+tests and all new behavior remain unexecuted. All earlier deferred expectations
+remain open. Native input, React timing, GPU readback, storage, accessibility,
+type safety, bundles and repository gates remain unverified. No real provider
+or Cloud operation was performed.
+
+### Sixteenth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Scopes document and bridge ownership | `138b6d5e` |
+| Pixel provenance missed-click recovery | `82489dd1` |
+| Saved version descriptions and confirmation identity | `caa476d8` |
+| Pixel checks latest read and cache ownership | `dea21eae` |
+| V3 role candidate identity and copy extraction | `841a207e`, `6a8c4193` |
+| Layer Style numeric drafts and unique gesture keys | `3f5a4044`, `332fd88f` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No test files,
+dependencies, budgets, consent/provider/Stop grants or Cloud policies changed.
+No push or deployment occurred; the improvement loop remains active.
