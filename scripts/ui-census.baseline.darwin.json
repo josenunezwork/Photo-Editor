@@ -788,6 +788,21 @@
           "hOverflow": 0,
           "viewBarOneRow": true
         },
+        "hub.ask": {
+          "status": "ok",
+          "tightInputs": 0,
+          "truncated": 1,
+          "clipped": 0,
+          "unspaced": 0,
+          "lowContrast": 0,
+          "unnamed": 0,
+          "titleOnly": 0,
+          "errors": 0,
+          "overlaps": 0,
+          "collisions": [],
+          "hOverflow": 0,
+          "viewBarOneRow": true
+        },
         "editor.essentials": {
           "status": "ok",
           "tightInputs": 0,
@@ -948,6 +963,21 @@
           "status": "ok",
           "tightInputs": 0,
           "truncated": 0,
+          "clipped": 0,
+          "unspaced": 0,
+          "lowContrast": 0,
+          "unnamed": 0,
+          "titleOnly": 0,
+          "errors": 0,
+          "overlaps": 0,
+          "collisions": [],
+          "hOverflow": 0,
+          "viewBarOneRow": true
+        },
+        "hub.ask": {
+          "status": "ok",
+          "tightInputs": 0,
+          "truncated": 2,
           "clipped": 0,
           "unspaced": 0,
           "lowContrast": 0,

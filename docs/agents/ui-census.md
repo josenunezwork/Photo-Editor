@@ -33,7 +33,7 @@ two browser suites measures it. This census does, and it fails the build when a 
 Five contexts — `desk1440` (1440×900), `desk1280` (1280×720), `tablet1024touch` (1024×768, touch),
 `phone375` (375×812, touch, mobile), `short1280x560` (1280×560) — tour the Hub, the layered sample
 in Essentials, the inspector panels and Ask. Wider contexts also tour Pro, the command palette,
-nine menus and nine dialogs. On each surface the census counts:
+nine menus and nine dialogs.
 
 Every viewport must successfully measure Hub landing, Projects, Recents, Start, Review and Ask;
 Essentials and editor Ask; and the four inspector panels (Layers, Inspector, History and Color).
@@ -61,6 +61,14 @@ Plus, per context: each menu's `scrollHeight`, each dialog's initial-focus class
 (`control` / `close-button` / `outside` / `none`), a CDP accessibility duplicate census, and the
 `viewBarOneRow` boolean — the view bar is one row (`clientHeight < 60`) **and** its first control
 starts inside `#canvas-workspace`. That boolean is round 7's second regression reduced to a gate.
+
+### When the editor is ready
+
+The layered sample can report seven layers before its tab transaction closes the Hub. The tour
+waits for both document data and visible editor chrome: Hub removal, the tool rail, and either
+the desktop dock and Edit menu or the phone inspector trigger. `openSampleMs` includes this
+visible-ready wait. A model-only signal or a fixed delay cannot establish that editor controls
+are ready to measure.
 
 ### Which tablist the panel tour walks
 
@@ -120,9 +128,11 @@ npm run ui:census:update   # rewrites scripts/ui-census.baseline.<platform>.json
 ```
 
 Run it **in the commit that earned the decrease**, and stage the baseline with the source change
-that caused it, so the diff shows the fix and the new floor together. A baseline update in a commit
-that changes no UI is a silenced gate; reviewers should refuse it. The baseline records the
-`commit` it was generated from for exactly this reason.
+that caused it, so the diff shows the fix and the new floor together. Do not raise existing limits
+to admit a regression. When a repaired tour reaches a surface
+that previously had no measurement, add only that surface from a successful full tour and record
+the source commit and report in the repair specification. Preserve existing limits and their
+original provenance; adding coverage does not rebase the older measurements.
 
 `--update` refuses a subset of contexts (`--contexts`). A subset tour is a scoped diagnostic and
 prints `DIAGNOSTIC` rather than a full `PASS`, even if its visited context has no regressions.

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored History resilience (2026-09-27)
+
+- Stored Run History no longer crashes on missing, null, or numeric tool names, and unknown result codes receive neutral summaries.
+
 ### UX15 qualification repairs (2026-09-26)
 
 The seventeen UX15 passes below passed the complete landing gate on
