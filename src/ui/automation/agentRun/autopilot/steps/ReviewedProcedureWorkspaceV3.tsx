@@ -71,6 +71,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { captureAdaptiveAgentPreview } from '@/ui/automation/agentRun/agentPreviewCapture';
 import { reviewedProcedureV3RunCoordinator } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
+import { reviewedProcedureV3RoleCandidateLabel } from './reviewedProcedureV3RoleCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Provenance and Workspace Contracts — Lazy provenance, leases, and public props define the reviewed V3 entry boundary.
@@ -236,12 +237,6 @@ function arrayContains<T>(items: readonly T[], candidate: T): boolean {
 }
 
 type RoleCandidate = AgentProcedureRoleCandidateSessionV3['candidates'][number];
-
-function roleCandidateLabel(candidate: RoleCandidate, compatible: boolean): string {
-  const type = candidate.type.slice(0, 1).toUpperCase() + candidate.type.slice(1);
-  const state = !compatible ? 'Incompatible with this role' : candidate.locked ? 'Locked' : 'Available';
-  return `${candidate.name} — ${type}; ${candidate.reviewPath}; candidate ${candidate.ordinal}; ${state}`;
-}
 
 function candidateForToken(candidates: readonly RoleCandidate[], token: string): RoleCandidate | null {
   for (let index = 0; index < candidates.length; index += 1)
@@ -2248,13 +2243,13 @@ export function ReviewedProcedureWorkspaceV3({
                   value={candidate.token}
                   disabled={candidate.locked || !compatible}
                 >
-                  {roleCandidateLabel(candidate, compatible)}
+                  {reviewedProcedureV3RoleCandidateLabel(candidate, compatible)}
                 </option>;
               })}
             </select>
             {selectedCandidate && (
               <span aria-hidden="true" className="mt-1 block min-w-0 text-[11px] [overflow-wrap:anywhere]">
-                {roleCandidateLabel(selectedCandidate, arrayContains(role.accepts, selectedCandidate.type))}
+                {reviewedProcedureV3RoleCandidateLabel(selectedCandidate, arrayContains(role.accepts, selectedCandidate.type))}
               </span>
             )}
           </label>;
