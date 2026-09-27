@@ -220,7 +220,10 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
     expect(before.masks.map((entry) => entry.type)).toEqual(['raster', 'group', 'adjustment']);
     await installGeometryStorageObserver(page);
     await approvePendingAgentProposal(page, workspace);
-    await expect.poll(async () => (await geometryResourceState(page)).revision).toBe(before.revision + 1);
+    await expect.poll(() => page.evaluate(async () => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      return useEditorStore.getState().document?.revision;
+    })).toBe(before.revision + 1);
     await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' }).or(
       workspace.getByRole('button', { name: 'Prepare Recovery Preview' }),
     )).toBeVisible();
