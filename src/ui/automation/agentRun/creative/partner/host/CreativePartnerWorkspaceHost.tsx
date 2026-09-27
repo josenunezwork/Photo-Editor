@@ -209,15 +209,15 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         && event.target !== retryButtonRef.current) abandon();
     };
     document.addEventListener('focusin', onFocusIn);
-    document.addEventListener('pointerdown', abandon);
-    document.addEventListener('keydown', abandon);
-    document.addEventListener('wheel', abandon);
+    document.addEventListener('pointerdown', abandon, true);
+    document.addEventListener('keydown', abandon, true);
+    document.addEventListener('wheel', abandon, true);
     window.addEventListener('blur', abandon);
     return () => {
       document.removeEventListener('focusin', onFocusIn);
-      document.removeEventListener('pointerdown', abandon);
-      document.removeEventListener('keydown', abandon);
-      document.removeEventListener('wheel', abandon);
+      document.removeEventListener('pointerdown', abandon, true);
+      document.removeEventListener('keydown', abandon, true);
+      document.removeEventListener('wheel', abandon, true);
       window.removeEventListener('blur', abandon);
     };
   }, [failure, retry, view]);
@@ -289,7 +289,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const useWrittenIntentionForEdit = (text: string): boolean => {
     const outcome = dispatchWrittenIntentionV1(sessionRef.current, text);
     if (outcome.refusal) setFailure(ASK_REFUSAL_COPY[outcome.refusal]);
-    if (outcome.used) recordMessage(text.trim());
+    if (outcome.used) { setFailure(null); recordMessage(text.trim()); }
     return outcome.used;
   };
   const admitSource = async (): Promise<boolean> => {
