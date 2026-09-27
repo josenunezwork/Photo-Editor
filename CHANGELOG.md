@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — truthful outcomes and deliberate input (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Closing Keyboard Shortcuts or About opened from Help uses the shared menu focus-restoration path.
+- Right-clicks and secondary pointers no longer start color-spectrum drags.
+- New Project keeps its dialog open during creation, with dismissal restored after a failure so the entered name can be retried or cancelled.
+- Notification History leaves Escape to another focused surface or a dialog opened by a recovery action.
+- Imported procedure roles with names such as constructor begin unselected instead of reading an inherited object property.
+- Run History's Use as New Goal reports whether text was drafted, added to the brief inbox, refused, or could not be confirmed.
+- Save Look explains when LUT-only stacks or groups cannot be saved, and reports actual saved and excluded effect counts for mixed stacks. Switching its document or layer closes the old dialog.
+
 ### UX15 continued — keyboard continuity and current previews (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first eleven implementation passes are integrated and committed. The record
+The first twelve implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1159,3 +1159,81 @@ remain in place. No push or deployment is authorized.
 
 The editor-dialog lane closes without edits: source review found no additional
 blocked workflow strong enough to justify a change in its inspected surfaces.
+
+### Twelfth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents inspected independent surfaces; seven implemented
+accepted changes and the dialog lane closed without edits. Three GPT-6 Astra
+reviewers inspected source and corrections before serial integration. No tests
+or executable checks ran, and no test files were edited.
+
+- Keyboard Shortcuts and About in Help now declare their existing dialog
+  behavior, enabling the shared remembered-opener focus path. Their callbacks,
+  shortcut and command IDs are unchanged. Both titles were already classified
+  as requiring input, so derived automation metadata remains unchanged.
+- Color spectrum saturation/value and hue controls reject nonprimary pointers
+  and buttons before preventing default, capturing or changing color. Existing
+  primary dragging, cancellation, keyboard control and recent-color commits
+  retain their existing paths.
+- New Project cannot be dismissed by Cancel, close, Escape or outside click
+  while its storage write is pending. Existing duplicate-submit prevention,
+  Creating status, success navigation and retained failure input remain.
+  DialogButtons gains an optional Cancel-disabled prop that defaults to false.
+  This does not cancel an IndexedDB write: external unmount can still leave
+  the existing create-and-select continuation running. A pending write retains
+  the modal until it resolves or rejects; storage timeout policy is unchanged.
+- Notification History respects an already-handled Escape and handles Escape
+  only when its panel or bell owns the event or focus. Closing its own surface
+  still restores the bell. A recovery-opened dialog or control elsewhere keeps
+  its own Escape path. Outside-click handling and modal primitives are unchanged.
+- V2 role validation and selection display, plus the V3 select value, read only
+  own properties of selection records. A valid role named constructor therefore
+  starts unset instead of inheriting a function from an empty object. Candidate
+  selection, parsers, binding checks and execution authority are unchanged.
+- Use as New Goal now awaits a typed drafted, queued or refused result from
+  the existing caller and uses truthful feedback for that outcome. Undefined,
+  unrecognized or rejected callback results are unconfirmed. Mounted state,
+  selected-run ID and action generation suppress obsolete feedback; opening
+  Replay also invalidates a pending result. The existing enqueue payload,
+  checkpoint notice, unlocked goal update and focus are unchanged. Review
+  corrected queued copy to describe a completed enqueue because the pump may
+  already have promoted the brief by the time the callback returns.
+- Save Look uses the store's existing supported-node predicate for availability
+  and counts. A LUT-only stack explains why it cannot be saved, and mixed stacks
+  state the actual saved count and exclusions. The dialog belongs to its opening
+  document/layer and rechecks the live owner on submit. A same-owner stack with
+  no supported nodes disables Save. Review found that native groups can carry
+  effects but the store refuses group presets; the action now explains that
+  restriction, and opening, rendering and submission all honor it. Preset
+  serialization, local LUT bytes and the existing exclusion remain unchanged.
+- Deferred test expectation: ColorPanel's synthetic pointer helper creates a
+  MouseEvent and supplies pointerId but no isPrimary. Existing successful-drag
+  cases need a primary pointer when testing is authorized; add secondary-button
+  and nonprimary-pointer refusal coverage. Run History's void callback mocks
+  must return explicit presentation outcomes, and its panel/region assertions
+  should cover all outcomes using copy constants, including late completions.
+- Deferred coverage also includes both Help dialog focus returns, New Project
+  pending dismissal and failure recovery, notification Escape after focus moves
+  or a recovery dialog opens, legal prototype-named roles before/after selection,
+  LUT-only/mixed/group Save Look availability and counts, owner changes, and
+  same-owner stacks losing supported nodes. Earlier-pass deferred expectations
+  remain open. Native focus, touch/pen input, modal propagation, storage and
+  preset persistence, type safety, bundles and repository gates remain unverified.
+  No real provider or Cloud operation was performed.
+
+### Twelfth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Help dialog opener restoration | `aff51974` |
+| Primary color-spectrum input | `906ecdf6` |
+| Pending New Project dialog | `80f81f8a` |
+| Notification History Escape ownership | `2d1e92a7` |
+| Own-property procedure role presentation | `74c27a2c` |
+| Factual stored-goal outcome and copy correction | `0ae2792b`, `c21d0e04` |
+| Supported Save Look counts and group correction | `76a0c94f`, `bb64c934` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
+budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.
