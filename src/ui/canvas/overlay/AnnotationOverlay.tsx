@@ -60,6 +60,7 @@ interface DragSession {
   clientY: number;
   moved: boolean;
   pointerId: number;
+  target: HTMLButtonElement;
 }
 
 const ANNOTATION_EDITOR_INSET = 8;
@@ -180,6 +181,28 @@ export function AnnotationOverlay({
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef<string | null>(null);
 
+  useLayoutEffect(() => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const current = annotations.find((annotation) => annotation.id === drag.annotation.id);
+    if (current && annotationScreenPoint(current, viewport, canvasSize)) return;
+
+    // An offscreen or removed pin unmounts before its capture event can reach this component.
+    dragRef.current = null;
+    suppressClickRef.current = null;
+    if (drag.target.hasPointerCapture(drag.pointerId)) {
+      drag.target.releasePointerCapture(drag.pointerId);
+    }
+  }, [annotations, canvasSize, viewport]);
+  useLayoutEffect(() => () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    suppressClickRef.current = null;
+    if (drag && drag.target.hasPointerCapture(drag.pointerId)) {
+      drag.target.releasePointerCapture(drag.pointerId);
+    }
+  }, []);
+
   const beginDrag = (event: PointerEvent<HTMLButtonElement>, annotation: Annotation) => {
     event.stopPropagation();
     if (dragRef.current) return;
@@ -187,7 +210,7 @@ export function AnnotationOverlay({
     if (!event.isPrimary || event.button !== 0) return;
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { annotation, clientX: event.clientX, clientY: event.clientY, moved: false, pointerId: event.pointerId };
+    dragRef.current = { annotation, clientX: event.clientX, clientY: event.clientY, moved: false, pointerId: event.pointerId, target: event.currentTarget };
   };
 
   const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
