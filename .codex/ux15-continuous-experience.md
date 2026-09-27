@@ -810,3 +810,77 @@ in place. No push or deployment is authorized.
 - PropertiesPanel font Size only: use an exact numeric draft keyed by document
   and layer; preserve advertised bounds and the existing text update callback.
   Keep the enclosing text-content draft lifecycle intact.
+
+### Ninth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented the accepted slices. Three GPT-6
+Astra reviewers inspected source and corrections. No executable qualification
+ran, and no tests were edited.
+
+- Continue editing awaits the existing tab switch and compares the exact
+  requested tab against the authoritative active-tab getter. Only a successful
+  current request closes the Hub; newer clicks, dismissal and unmount revoke
+  older completions. Refused or rejected activation leaves the Hub available.
+  Current-tab Continue still returns to the editor. Tab switching, rollback,
+  persistence and document authority remain unchanged.
+- Layer Position X/Y and text Size use exact model values with the shared
+  numeric draft primitive. Blur/Enter settles finite changes and Escape cancels.
+  Document/layer keys discard obsolete drafts. Position retains the existing
+  integer-rounding, lock and history path; Size enforces its advertised 6–400
+  bounds through the same text mutation callback. The enclosing text-content
+  editor is not remounted. Typed canvas previews now update at settlement.
+- Project-card drop catches directory enumeration failure before ingest;
+  detail-pane drop uses the source-resolution rejection callback separately
+  from its existing ingest path. Both show the same actionable copy. Scanning,
+  caps, permissions, file fallback and partial-import policy remain unchanged;
+  an unreadable child still stops the batch before ingest.
+- The handoff fallback footer stacks its summary below the small breakpoint
+  and wraps its action group, preserving order, callbacks, target sizes and
+  sticky placement. Rendered phone/zoom geometry remains unqualified.
+- Follow This Edit suppresses the no-edit instruction when History has a
+  refusal. It only deduplicates a review refusal with the same origin and
+  reason, so a distinct History recovery failure remains visible. Empty
+  History without refusal, selection locks and review/Stop decisions remain.
+- Skill Load for Review captures a generation before asynchronous instantiation.
+  Version/parameter edits, new loads, deletion intent, selected save results,
+  selected-record replacement and unmount revoke earlier results before local
+  feedback or review admission. Invalid percent drafts remain editable and
+  retryable. Instantiation, role bindings, leases and execution are unchanged.
+- Annotation dragging records movement of at least 4 CSS pixels and suppresses
+  only its following pointer click; taps and keyboard activation still open the
+  editor. Review found offscreen pin removal could strand the new drag guard.
+  Layout cleanup now clears/releases capture when the pin becomes unrenderable
+  or disappears, and unmount cleanup handles the whole overlay. Normal up
+  retains click suppression; cancel/lost capture and the next press clear it.
+  onMove coordinates, annotation storage and history are unchanged.
+- Deferred expectation: `ToolOptionsBar.test.tsx` has a transform geometry case
+  that expects Position X/Y writes immediately after change; it needs explicit
+  blur/Enter settlement. ProjectHub's search/landing/Ask fixtures use generic
+  onActivateTab mocks and need the new Promise<boolean> contract for activation
+  coverage. No existing font Size interaction assertion was found in the
+  targeted panel sources. Earlier-pass deferred expectations remain open.
+- New coverage remains deferred for exact/refused/superseded Continue requests,
+  numeric draft ownership and single-undo settlement, rejected folder scans,
+  phone/zoom action wrapping, History refusal versus empty/review failures,
+  delayed skill instantiation after choice changes, and annotation tap/drag/
+  keyboard/cancel/offscreen lifetimes. Native pointer capture, touch, IME,
+  focus, file API behavior, types, bundles and all repository gates remain
+  unverified. No real provider or Cloud operation was performed.
+
+### Ninth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Layer Position drafts | `db1c6690` |
+| History refusal presentation | `8fc14b2d` |
+| Narrow handoff footer | `3cfaab98` |
+| Text Size drafts | `343e3751` |
+| Folder-drop failure feedback | `76d024cb` |
+| Current skill-load intent | `ec3e4357` |
+| Exact Continue activation | `f448a680` |
+| Annotation drag/click and capture lifetime | `251c28df`, `94b61e8c` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks or repository gates ran. No dependencies, budgets,
+editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.

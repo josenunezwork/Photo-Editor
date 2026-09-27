@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — reliable destinations and settled edits (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Continue editing keeps the Hub open when the requested document tab cannot be activated. Older clicks cannot close a reopened Hub.
+- Position X/Y and text Size preserve incomplete typing, commit on blur or Enter, and cancel on Escape. Changing the document or layer discards that field's unfinished draft.
+- Failed folder-drop scans show a retry message before import begins.
+- The Editor Handoff fallback stacks its summary and wraps its actions on narrow screens.
+- Follow This Edit shows a History refusal without suggesting another edit, while keeping distinct recovery messages visible.
+- Load for Review ignores an older skill result after its selected version or parameters change.
+- Dragging an annotation pin no longer opens its text editor through the click that follows the drag.
+
 ### UX15 continued — precise editing and direct navigation (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.
