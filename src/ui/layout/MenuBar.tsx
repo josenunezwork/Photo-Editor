@@ -55,6 +55,7 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
@@ -1880,12 +1881,7 @@ export function MenuBar() {
       return;
     }
 
-    fitViewToTarget({
-      x: layer.offset.x,
-      y: layer.offset.y,
-      w: layer.size.w,
-      h: layer.size.h,
-    });
+    fitViewToTarget(layerDocumentBounds(layer));
   }, [fitViewToTarget]);
 
   const copyNavigatorViewSummary = useCallback(() => {

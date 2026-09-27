@@ -38,6 +38,7 @@ import { clippingReleaseNoteForRemoval, layerDeleteSummary, layerMaskApplySummar
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import {
@@ -1563,12 +1564,7 @@ export function LayersPanel() {
     }
 
     const nextViewport = navigatorFitRectViewport(
-      {
-        x: layer.offset.x,
-        y: layer.offset.y,
-        w: layer.size.w,
-        h: layer.size.h,
-      },
+      layerDocumentBounds(layer),
       currentDocument.width,
       currentDocument.height,
       state.canvasSize.width,
