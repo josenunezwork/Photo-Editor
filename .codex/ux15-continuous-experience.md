@@ -1986,3 +1986,56 @@ targeted lint on Node 24.20.0. Coverage includes compressed PSD layer/mask
 round trips, an input larger than 32 KiB, subarrays, unchanged input bytes,
 encoder interoperability, original decoder identity and corrupt checksum
 rejection. These focused results do not replace the final combined gate.
+
+
+### Third gate and UI census preflight
+
+The third gate on `67e88b88` passed `verify` in 2m06s and the complete unit
+corpus in 5m28s: 1,542 files, 19,536 passing tests and 32 skipped. The default
+browser suite ran in 4m20s with 199 passed and one failed; no browser case was
+skipped in this run. CP18 and the repaired strict text-treatment canary both
+passed. The gate stopped before Agent Run, the census and the final budget.
+
+The remaining failure was the first-character focus assertion in the Gemini
+Rule Helper case. The textarea retained its entered `W` and remained mounted
+in the same open dialog, but lost focus. The source contains an unconditional
+heading focus after two animation frames; that code also exists at `a40305be`.
+The saved trace timing supports this race; its failure screenshot shows the
+heading focus ring above the textarea containing `W`. An isolated reproduction
+attempt passed. Qualification
+therefore targets a deterministic regression for the delayed focus callback,
+rather than weakening or delaying the browser assertion.
+
+A separate full UI census passed on the same source. Color-panel clipping
+fell from 8 to 0 on tablet and 14 to 11 on phone; the baseline was left unchanged.
+The tablet and phone screenshots were inspected. The report also exposes a
+standing coverage gap: at phone and short-window sizes, editor Ask is captured,
+but the subsequent click on Project Hub is blocked by the open modal sheet.
+The script records `askError` and does not visit Hub Ask at those sizes. The
+committed baseline omits the same surfaces and the earlier script uses the
+same navigation sequence. This is a census coverage limit, not proof of a
+new product failure. The separate passing CP18 browser case covers Ask across
+breakpoints and 200% zoom. The census's empty page/console error arrays must
+not be read as proof that every attempted navigation completed.
+
+
+### Deferred mission focus repair
+
+Integrated `f782b88e` makes the delayed Batch Treatment heading focus yield to
+an already focused mission control or a newer pointer/keyboard interaction.
+It still focuses the heading on untouched entry and cancels its frames and
+capture listeners on cleanup. Controlled animation-frame tests failed on the
+old code for typed-goal focus and newer outside-pointer focus, then passed
+9/9 with the repair, including focus-only and unmount cases. Independent source
+review found no blocking issue. The exact Gemini Rule Helper browser case then
+passed on the combined tree in 10.6 seconds. The per-character focus assertion
+and provider-consent assertions were retained.
+
+The separate Agent Run preflight on `67e88b88` finished with 265 passed and one
+failed in 11.5 minutes. Its phone change-mark case timed out while scrolling
+the Pixel Provenance action into view. The root mistakenly started the next
+default browser run before copying this trace, and the runner removed its
+artifact directory; the full failure log remains at
+`/private/tmp/ux15-agent-preflight.log`. A focused canvas-lane reproduction will
+capture replacement evidence. This preflight does not establish a green
+Agent Run suite or final release gate.

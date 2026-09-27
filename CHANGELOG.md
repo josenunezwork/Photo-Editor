@@ -22,6 +22,7 @@ testing-deferral notes describe the state when each pass was committed.
 - Project Hub search keeps Enter and Escape within an active input-method composition.
 - Procedure review waits for its heading to mount before completing the keyboard focus handoff.
 - History returns focus to a surviving snapshot control after a rename target disappears, while respecting a newer user interaction.
+- Batch Treatment keeps focus in a goal the user has started typing instead of moving it to the heading after opening.
 - Project notes Retry uses the configured field border, and Inspector adjustment explanations use readable contrast on raised panels.
 - PSD packaging shares the existing compression encoder, reducing the offline installation size while retaining the original decoder and its integrity checks.
 
