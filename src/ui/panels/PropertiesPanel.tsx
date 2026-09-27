@@ -869,7 +869,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
-      {activeLayer.vector ? <VectorSection layer={activeLayer} /> : null}
+      {activeLayer.vector ? <VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /> : null}
 
       {activeLayer.type === 'raster' ? (
         <InspectorDisclosure

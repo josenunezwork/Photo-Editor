@@ -39,7 +39,7 @@ import {
   type VectorStrokeJoin,
 } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
-import { NumberInput, Select, Tooltip } from '@/ui/primitives';
+import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
 import { MULTI_SHAPE_VECTOR_SCOPE, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
 
@@ -272,17 +272,15 @@ export function VectorSection({ layer }: { layer: Layer }) {
           {gradient.kind === 'linear' ? (
             <div className="grid grid-cols-[64px_1fr] items-center gap-2">
               <span className="text-[11px] text-muted">Angle</span>
-              <NumberInput
+              <DraftNumberInput
                 disabled={editDisabled}
                 label="Gradient angle"
-                max={359}
-                min={0}
-                onChange={(event) => applyToPrimaryShape(
+                onCommit={(angle) => applyToPrimaryShape(
                   (target) => {
                     const current = target.fill.gradient;
 
                     if (current?.kind === 'linear') {
-                      const angle = event.currentTarget.valueAsNumber || 0;
+                      // Leave the field unbounded so its draft reaches this modulo intact.
                       current.angleDeg = ((angle % 360) + 360) % 360;
                     }
                   },
@@ -298,13 +296,13 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Width</span>
-        <NumberInput
+        <DraftNumberInput
           disabled={editDisabled}
           label="Stroke width"
           max={512}
           min={0}
-          onChange={(event) => applyToPrimaryShape(
-            (target) => { target.stroke.width = Math.max(0, event.currentTarget.valueAsNumber || 0); },
+          onCommit={(width) => applyToPrimaryShape(
+            (target) => { target.stroke.width = Math.max(0, width); },
             'Edit vector stroke width',
           )}
           step={1}
@@ -347,14 +345,14 @@ export function VectorSection({ layer }: { layer: Layer }) {
 
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Dash</span>
-        <NumberInput
+        <DraftNumberInput
           disabled={editDisabled}
           label="Stroke dash"
           max={512}
           min={0}
-          onChange={(event) => applyToPrimaryShape(
+          onCommit={(length) => applyToPrimaryShape(
             (target) => {
-              const dash = vectorStrokeDashFor(Math.max(0, event.currentTarget.valueAsNumber || 0));
+              const dash = vectorStrokeDashFor(Math.max(0, length));
 
               if (dash) {
                 target.stroke.dash = dash;
