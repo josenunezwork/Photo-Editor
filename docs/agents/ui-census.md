@@ -31,9 +31,18 @@ two browser suites measures it. This census does, and it fails the build when a 
 ## What it measures
 
 Five contexts — `desk1440` (1440×900), `desk1280` (1280×720), `tablet1024touch` (1024×768, touch),
-`phone375` (375×812, touch, mobile), `short1280x560` (1280×560) — each touring the hub's sections,
-the layered sample in the Essentials editor, every panel, the command palette, Ask, the Pro
-workspace, nine menus and nine dialogs. On each surface it counts:
+`phone375` (375×812, touch, mobile), `short1280x560` (1280×560) — tour the Hub, the layered sample
+in Essentials, the inspector panels and Ask. Wider contexts also tour Pro, the command palette,
+nine menus and nine dialogs. On each surface the census counts:
+
+Every viewport must successfully measure Hub landing, Projects, Recents, Start, Review and Ask;
+Essentials and editor Ask; and the four inspector panels (Layers, Inspector, History and Color).
+The four viewports at least 1024 px wide also require Pro, the command palette, all nine menus and
+all nine dialogs. The phone deliberately excludes Pro, palette, menus and dialogs, but still opens
+the inspector drawer to measure its four panels and proves the drawer closed afterward. The
+required inventory lives in `scripts/ui-census-coverage.mjs`, independently of any platform's
+counter baseline. A missing, failed or malformed probe, a failed Ask tour, or a page error fails
+coverage even if that platform has no baseline. A newly attempted panel failure fails too.
 
 | Counter | What it means |
 | --- | --- |
@@ -94,10 +103,12 @@ UI census: FAIL — 1 regressions
 3. Fix the layout. Re-run `npm run ui:census`; the counter returns to the baseline value and the
    run is green again. **Do not** run `ui:census:update` to make a red run green.
 
-Three lines are failures and nothing else is: a counter that rose, a floating-chrome collision the
-baseline does not record, and a dialog whose initial focus regressed from `control` to
-`close-button`. Everything under `Warnings (not gated)` is information — menu heights move with
-copy, and a surface that stops opening is reported but not gated.
+Coverage failures are printed before counter comparisons. A required context or surface that was
+not measured, a non-success probe, a failed menu or dialog measurement, a page error, or a surface
+the baseline used to hold that disappears fails the run. Once coverage passes, raised counters,
+new floating-chrome collisions, and dialog focus regressions remain failures. Menu height changes
+and newly successful surfaces absent from the counter baseline are warnings until reviewed and
+measured into that baseline.
 
 ## Lowering the baseline honestly
 
@@ -113,14 +124,15 @@ that caused it, so the diff shows the fix and the new floor together. A baseline
 that changes no UI is a silenced gate; reviewers should refuse it. The baseline records the
 `commit` it was generated from for exactly this reason.
 
-`--update` on a subset of contexts (`--contexts`) prints a `::warning::` and must not be committed:
-the baseline it writes is missing the contexts it did not visit.
+`--update` refuses a subset of contexts (`--contexts`). A subset tour is a scoped diagnostic and
+prints `DIAGNOSTIC` rather than a full `PASS`, even if its visited context has no regressions.
 
 ## The Linux baseline
 
 Text metrics differ between macOS and Linux, so a baseline is per `process.platform` and only
-`darwin` is committed today. A missing baseline for the running platform is **not** a failure: the
-script prints `::warning::UI census: no baseline for linux…` and exits 0, so CI stays green.
+`darwin` is committed today. Without a counter baseline, a complete and successful tour prints a
+coverage-only pass and `::warning::UI census: no baseline for linux…`. Missing or failed required
+measurements still fail.
 
 To bootstrap the Linux baseline:
 
@@ -135,12 +147,12 @@ To bootstrap the Linux baseline:
    ```
 
    `--from-report` tours nothing. It takes the **platform and the commit from the report**, so a
-   Linux artifact writes `scripts/ui-census.baseline.linux.json` from a macOS desk. Two refusals
-   keep it honest: a report that does not carry all five contexts is rejected (a `--contexts`
-   subset would write a partial baseline that reads as a clean bill of health), and it refuses to
-   write the running platform's own committed baseline, so nobody launders an untoured darwin
-   report back over `ui-census.baseline.darwin.json`. `--out-baseline <path>` writes elsewhere,
-   which is how the flag is tested without touching `scripts/`.
+   Linux artifact writes `scripts/ui-census.baseline.linux.json` from a macOS desk. It refuses a
+   report missing any of the five contexts or any required successful measurement, and rejects
+   previously baselined surfaces that disappeared. It also refuses to write the running
+   platform's own committed baseline, so nobody launders an untoured darwin report back over
+   `ui-census.baseline.darwin.json`. `--out-baseline <path>` writes elsewhere, which is how the
+   flag is tested without touching `scripts/`.
 
    Step 1 only yields a report once the nightly workflow's `ui-census` job has run green
    (`.github/workflows/nightly.yml`, scheduled daily and `workflow_dispatch`); the artifact is
@@ -178,8 +190,8 @@ Playwright range (`docs/agents/e2e-discipline.md`) — so a census never fights 
 It does share `node_modules/.vite` with any other dev server in the same checkout, so stop your own
 `npm run dev` first or point the census at it with `--base-url`.
 
-The full tour writes 210 screenshots (~77 MB). Use `--shots key` (one per major surface) or
-`--shots none` when that matters.
+The full tour writes a screenshot at each measurement. Use `--shots key` (one per major surface)
+or `--shots none` when file size matters.
 
 ### The self-test
 
@@ -188,27 +200,14 @@ is unchanged, so every lowered counter must read as a regression and the run mus
 `UI census: FAIL`. That is the gate's own fail-closed proof, and it is the receipt to paste when
 changing the comparator — a comparator that stops failing is a gate that stopped existing.
 
-## The darwin baseline as committed
+## The current baseline
 
-Generated 2026-09-15 at `80b1eb9a` (UX8 lane U8-A), totalled over the surfaces of each context:
+Read `scripts/ui-census.baseline.<platform>.json` for the current per-surface limits, generated
+commit, and measured counts. The report's `contexts` section identifies every surface that a
+successful tour reached; a baseline surface that later disappears fails coverage. The required
+inventory above also protects surfaces before their first counter baseline is committed. Keep
+counts in the JSON instead of a copied table here so a measured baseline update has one source of
+truth.
 
-| Context | surfaces | tightInputs | truncated | clipped | unspaced | lowContrast | unnamed | titleOnly | errors | overlaps | hOverflow |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `desk1440` | 16 | 0 | 32 | 2 | 38 | 22 | 2 | 2 | 0 | 0 | 0 |
-| `desk1280` | 16 | 0 | 32 | 10 | 46 | 22 | 2 | 2 | 0 | 0 | 0 |
-| `tablet1024touch` | 16 | 0 | 44 | 14 | 32 | 22 | 2 | 2 | 0 | 6 | 2 |
-| `phone375` | 8 | 0 | 3 | 2 | 0 | 1 | 1 | 1 | 0 | 0 | 0 |
-| `short1280x560` | 15 | 0 | 25 | 18 | 53 | 19 | 1 | 1 | 0 | 0 | 0 |
-
-Nine dialogs in each desktop context focus a `control`, never a close button. Menu scroll heights
-are identical across the desktop contexts: File 521, Edit 573, Image 569, Layer 810, Select 530,
-Filter 176, View 685, Window 263, Help 64 — the Edit menu is back under the 1280×720 fold, which is
-round 7's second regression measured as fixed. `phone375` holds eight surfaces because the Pro
-workspace, the palette and four panel tabs are not reachable at that width; the four unreachable
-tabs are recorded as `click-failed` rather than dropped, so their return is noticed.
-
-`tightInputs` is **0 everywhere**, and that is a real change of instrument, not a change in the
-product: round 7's prototype subtracted 14 px from every number input for a native spinner that the
-round itself had removed in `src/index.css`. That phantom reservation was manufacturing four false
-tight inputs in the command palette and four more in the Color panel, in every context. The census
-drops the term, so the number it reports is the number on screen.
+The `tightInputs` counter does not reserve width for a native number-input spinner: the editor
+removed that spinner in `src/index.css`, so the counter measures the field as rendered.

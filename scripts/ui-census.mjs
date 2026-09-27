@@ -11,22 +11,23 @@
  * passed every unit test and every Playwright spec.
  *
  * WHAT IT DOES. For each of five contexts (1440x900, 1280x720, 1024x768 touch, 375x812 phone,
- * 1280x560 short) it walks the hub sections, opens the layered sample, visits every panel, the
- * command palette, Ask, the Pro workspace, nine menus and nine dialogs, and counts on each
+ * 1280x560 short) it walks the hub sections, opens the layered sample, visits every panel and Ask,
+ * then Pro, the command palette, nine menus and nine dialogs where width permits, and counts on each
  * surface: inputs whose value does not fit, ellipsised text that is actually cut, controls
  * clipped by an overflow ancestor, sub-24 px targets that also fail the spacing exception,
  * AA contrast failures, unnamed controls, title-only explanations, page errors, overlapping
  * floating chrome, and page-level horizontal overflow. It also records the menus' scroll heights,
  * each dialog's initial-focus class, and a CDP accessibility duplicate census.
  *
- * WHAT IT GATES. `scripts/ui-census.baseline.<platform>.json` holds the counters the tree is
- * known to produce. A counter that ROSE fails the run; a counter that FELL is printed so the
+ * WHAT IT GATES. The required viewport/surface inventory fails on missing or broken measurements
+ * before any baseline write or comparison. `scripts/ui-census.baseline.<platform>.json` holds the
+ * counters the tree is known to produce. A counter that ROSE fails; a counter that FELL is printed so the
  * baseline can be lowered in the commit that earned it. A floating-chrome collision the baseline
  * does not record, a page error, and a dialog whose initial focus regressed from a control to its
  * close button each fail outright; a collision the baseline DOES record is reported as standing
  * debt on every run. Menu growth is a warning, not a failure: it moves with copy and feature count.
- * A missing baseline for the running platform is a `::warning::`, never a failure — Linux text
- * metrics differ from macOS, so CI stays green until a Linux baseline is committed.
+ * A missing platform baseline warns after coverage passes — Linux text metrics differ from macOS,
+ * so its first complete tour can pass coverage before a Linux counter baseline is committed.
  *
  * Method, how to read a FAIL, and how to lower a baseline honestly: the same document.
  *
@@ -47,6 +48,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { censusCoverageFailures } from './ui-census-coverage.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -154,6 +156,12 @@ function parseArgs(argv) {
   const unknown = options.contexts.filter((name) => !(name in CONTEXTS));
   if (unknown.length) {
     throw new Error(`Unknown context(s): ${unknown.join(', ')}. Known: ${Object.keys(CONTEXTS).join(', ')}.`);
+  }
+  if (!options.contexts.length || new Set(options.contexts).size !== options.contexts.length) {
+    throw new Error('--contexts must name one or more distinct viewports.');
+  }
+  if (options.update && (new Set(options.contexts).size !== Object.keys(CONTEXTS).length || options.contexts.length !== Object.keys(CONTEXTS).length)) {
+    throw new Error('--update requires all five contexts; --contexts subsets are diagnostic tours.');
   }
   return options;
 }
@@ -841,8 +849,12 @@ async function runContext(browser, key, config, report) {
       await page.waitForTimeout(1_500);
       await settle(page);
       R.editor.ask = await probe('editor-ask');
+      await page.getByRole('button', { name: 'Show Editor Panels', exact: true }).first().click();
+      await page.locator('[data-agent-workspace-modal-layer="backdrop"]').waitFor({ state: 'hidden', timeout: 10_000 });
     }
-    await page.getByRole('button', { name: /open the Project Hub/ }).first().click();
+    const projectHub = page.getByRole('button', { name: /open the Project Hub/ }).first();
+    await projectHub.waitFor({ state: 'visible', timeout: 10_000 });
+    await projectHub.click();
     await page.waitForSelector('#project-hub', { timeout: 10_000 });
     await settle(page);
     await snap(`${key}-hub-return`);
@@ -1104,12 +1116,7 @@ function compare(baseline, current) {
       if (worse.length) say(regressions, key, `${name}: ${worse.join(' | ')}`);
       if (better.length) say(improvements, key, `${name}: ${better.join(' | ')}`);
     }
-    // A surface the baseline holds but this run never produced is not "no differences": a tour
-    // that stops reaching a surface loses its counters silently, which is how a scoping change
-    // can look clean while it deletes coverage.
-    for (const name of Object.keys(baseContext.surfaces)) {
-      if (!(name in currentContext.surfaces)) say(warnings, key, `${name}: in the baseline, not produced by this run`);
-    }
+    // censusCoverageFailures handles absent baselined surfaces before comparison.
     if (standing.length) {
       const pairs = [...new Set(standing)].sort().join(', ');
       say(warnings, key, `standing overlap debt on ${standing.length.toString()} surfaces: ${pairs} (docs/agents/ui-census.md § Standing debt)`);
@@ -1126,11 +1133,6 @@ function compare(baseline, current) {
       if (was === 'control' && now === 'close-button') say(regressions, key, `dialog.${name}: initial focus control → close-button`);
       else say(warnings, key, `dialog.${name}: initial focus ${String(was)} → ${String(now)}`);
     }
-  }
-  // A run that visits fewer contexts than the baseline holds is not a clean bill of health, and a
-  // bare "PASS" would read like one.
-  for (const key of Object.keys(baseline.contexts)) {
-    if (!current.contexts[key]) say(warnings, key, 'context was not visited in this run; its baseline was not checked');
   }
   return { regressions, improvements, warnings };
 }
@@ -1170,6 +1172,11 @@ function baselineFromReport(options) {
   const target = options.outBaseline ? resolve(process.cwd(), options.outBaseline) : canonical;
   if (target === resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`)) {
     throw new Error(`Refusing to write ${target} from a report: it is this machine's own committed baseline, and nothing was toured. Run the tour with --update instead.`);
+  }
+  const existing = existsSync(canonical) ? JSON.parse(readFileSync(canonical, 'utf8')) : null;
+  const coverage = censusCoverageFailures(report, Object.keys(CONTEXTS), existing, MENUS, DIALOGS.map(([menu, pattern]) => `${menu}/${pattern.source}`));
+  if (coverage.length) {
+    throw new Error(`${reportPath} has ${coverage.length.toString()} failed measurement(s): ${coverage.map(({ context, line }) => `${context} ${line}`).join('; ')}`);
   }
   const baseline = toBaseline(report, report.commit ?? 'unknown');
   baseline.platform = platform;
@@ -1252,23 +1259,28 @@ async function main() {
 
   const current = toBaseline(report, commit);
   const baselinePath = resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`);
+  const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : null;
+  const coverage = censusCoverageFailures(report, options.contexts, baseline, MENUS, DIALOGS.map(([menu, pattern]) => `${menu}/${pattern.source}`));
+  printGroup('Coverage failures:', coverage);
+  if (coverage.length) {
+    console.log(`\nUI census: FAIL — ${coverage.length.toString()} failed measurements`);
+    return 1;
+  }
 
   if (options.update) {
     writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
     console.log(`UI census: wrote ${baselinePath} (${Object.keys(current.contexts).length.toString()} contexts).`);
-    if (options.contexts.length !== Object.keys(CONTEXTS).length) {
-      console.log('::warning::UI census: the baseline was written from a SUBSET of contexts. Regenerate it with all five before committing.');
-    }
     return 0;
   }
 
-  if (!existsSync(baselinePath)) {
+  if (!baseline) {
     console.log(`::warning::UI census: no baseline for ${process.platform}; write one with npm run ui:census:update (${baselinePath})`);
-    console.log('UI census: PASS (no baseline)');
+    console.log(options.contexts.length === Object.keys(CONTEXTS).length
+      ? 'UI census: PASS (measurement coverage only; no counter baseline)'
+      : 'UI census: DIAGNOSTIC subset coverage passed (no counter baseline)');
     return 0;
   }
 
-  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
   if (process.env.UI_CENSUS_SELFTEST === '1') applySelfTest(baseline, current);
 
   const { regressions, improvements, warnings } = compare(baseline, current);
@@ -1282,7 +1294,9 @@ async function main() {
     console.log(`\nUI census: FAIL — ${regressions.length.toString()} regressions`);
     return 1;
   }
-  console.log('\nUI census: PASS');
+  console.log(options.contexts.length === Object.keys(CONTEXTS).length
+    ? '\nUI census: PASS'
+    : '\nUI census: DIAGNOSTIC subset passed; full qualification requires all five contexts');
   return 0;
 }
 
