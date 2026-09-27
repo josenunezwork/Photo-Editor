@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
@@ -1561,7 +1561,7 @@ function SavedColorGrid({
   onClear: () => void;
   onCopy: () => void;
   onCopyCssTokens: () => void;
-  onDelete: (color: string) => void;
+  onDelete: (color: string) => { evicted: readonly string[] };
   onExtract: () => void;
   onPaste: () => void;
   onSelect: (color: string) => void;
@@ -1570,6 +1570,29 @@ function SavedColorGrid({
   target: ColorTarget;
   undoAvailable: boolean;
 }) {
+  const undoButtonRef = useRef<HTMLButtonElement>(null);
+  const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingRemovalFocus = useRef<{
+    color: string;
+    nextColor: string | null;
+    previousColor: string | null;
+    source: HTMLButtonElement;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const pending = pendingRemovalFocus.current;
+    pendingRemovalFocus.current = null;
+    if (!pending || colors.includes(pending.color)) return;
+
+    const activeElement = pending.source.ownerDocument.activeElement;
+    if (activeElement !== pending.source && activeElement !== pending.source.ownerDocument.body) return;
+
+    const adjacentColor = [pending.nextColor, pending.previousColor]
+      .find((color) => color !== null && colors.includes(color));
+    const target = (adjacentColor ? removeButtonRefs.current.get(adjacentColor) : null) ?? undoButtonRef.current;
+    target?.focus();
+  }, [colors]);
+
   const activeSaved = colors.includes(activeColor);
   const canClear = colors.length > 0;
   const canCopy = colors.length > 0;
@@ -1643,6 +1666,7 @@ function SavedColorGrid({
           aria-label={SAVED_PALETTE_UNDO_COPY.label}
           className={clsx('focus-ring mb-2 flex min-h-7 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11', undoAvailable ? 'hover:bg-hover' : 'cursor-not-allowed opacity-40')}
           onClick={() => { if (undoAvailable) onUndo(); }}
+          ref={undoButtonRef}
           type="button"
         >
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -1694,7 +1718,23 @@ function SavedColorGrid({
                 <button
                   aria-label={colorSwatchActionLabel('Remove saved color', color)}
                   className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:opacity-100"
-                  onClick={() => onDelete(color)}
+                  onClick={(event) => {
+                    const index = colors.indexOf(color);
+                    pendingRemovalFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget
+                      ? {
+                          color,
+                          nextColor: colors[index + 1] ?? null,
+                          previousColor: colors[index - 1] ?? null,
+                          source: event.currentTarget,
+                        }
+                      : null;
+                    const receipt = onDelete(color);
+                    if (!receipt.evicted.includes(color)) pendingRemovalFocus.current = null;
+                  }}
+                  ref={(node) => {
+                    if (node) removeButtonRefs.current.set(color, node);
+                    else removeButtonRefs.current.delete(color);
+                  }}
                   type="button"
                 >
                   <X aria-hidden="true" className="h-2.5 w-2.5" />
