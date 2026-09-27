@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StoreApi, UseBoundStore } from 'zustand';
 
 import { downloadBlob } from '@/lib/export/encode';
@@ -21,6 +21,7 @@ import {
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import {
   PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY,
+  PROCEDURE_SKILL_RETRY_LOADING_COPY,
   procedureSkillPercentDraftError,
 } from './procedureSkillLibraryCopy';
 
@@ -113,10 +114,43 @@ export function ProcedureSkillLibraryPanel({
   }>>({ versionKey: '', entries: {} });
   const [message, setMessage] = useState(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
   const [deleteCandidate, setDeleteCandidate] = useState<ProcedureSkillVersionV1 | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const retryFocusPending = useRef(false);
   const versionSelectRef = useRef<HTMLSelectElement>(null);
   const selected = useMemo(() => skills.find((skill) => skillKey(skill) === selectedKey) ?? null, [selectedKey, skills]);
 
   useEffect(() => { void hydrate(); }, [hydrate]);
+  useLayoutEffect(() => {
+    if (!retryFocusPending.current || hydrationState === 'idle' || hydrationState === 'loading') return;
+    const focusIsUnclaimed = document.activeElement === document.body
+      || document.activeElement === document.documentElement
+      || document.activeElement === retryButtonRef.current;
+    retryFocusPending.current = false;
+    if (!focusIsUnclaimed) return;
+    const target = storageError ? retryButtonRef.current : skills.length ? versionSelectRef.current : headingRef.current;
+    target?.focus({ preventScroll: true });
+  }, [hydrationState, skills.length, storageError]);
+  useEffect(() => {
+    if (!retryFocusPending.current) return;
+    const abandon = () => { retryFocusPending.current = false; };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== document.body && event.target !== document.documentElement
+        && event.target !== retryButtonRef.current) abandon();
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('pointerdown', abandon, true);
+    document.addEventListener('keydown', abandon, true);
+    document.addEventListener('wheel', abandon, true);
+    window.addEventListener('blur', abandon);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('pointerdown', abandon, true);
+      document.removeEventListener('keydown', abandon, true);
+      document.removeEventListener('wheel', abandon, true);
+      window.removeEventListener('blur', abandon);
+    };
+  }, [hydrationState, storageError]);
   useEffect(() => {
     if (!selected) {
       setValues(Object.freeze([]));
@@ -239,7 +273,7 @@ export function ProcedureSkillLibraryPanel({
   return (
     <section aria-label="Procedure Skill Library" className="space-y-3 border-t border-[var(--border)] p-3" data-procedure-skill-library>
       <div>
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Procedure Skill Library</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="focus-ring text-sm font-semibold text-[var(--text-primary)]">Procedure Skill Library</h3>
         <p className="text-xs text-[var(--text-secondary)]">Versioned local V3 sources with bounded scalar parameters. No cloud, Jobs, provider, binding, preview, or execution authority is saved.</p>
       </div>
       {procedure ? <div className="flex flex-wrap items-end gap-2 rounded border border-[var(--border)] bg-[var(--bg-panel-raised)] p-2">
@@ -249,7 +283,13 @@ export function ProcedureSkillLibraryPanel({
         <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void save()}>Save New Version</button>
       </div> : <p className="rounded border border-dashed border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]">Load a saved procedure to begin a fresh review, or import and admit a V3 procedure before saving a new skill.</p>}
       {hydrationState === 'loading' && <p className="text-xs text-[var(--text-secondary)]">Loading local skills…</p>}
-      {storageError && <p role="status" className="text-xs text-[var(--danger)]">{storageError}</p>}
+      {storageError && hydrationState !== 'loading' && <div className="grid gap-2 rounded border-l-2 border-[var(--danger)] bg-[var(--bg-panel-raised)] p-2">
+        <p role="status" className="text-xs text-[var(--text-primary)]">{storageError}</p>
+        <button ref={retryButtonRef} type="button" className="focus-ring min-h-11 w-fit rounded border border-[var(--border)] px-3 text-sm" onClick={event => {
+          retryFocusPending.current = event.detail === 0 && document.activeElement === event.currentTarget;
+          void hydrate();
+        }}>{PROCEDURE_SKILL_RETRY_LOADING_COPY}</button>
+      </div>}
       {skills.length > 0 && <div className="space-y-2">
         <label className="grid gap-1 text-xs text-[var(--text-secondary)]">Saved local version
           <select aria-label="Saved procedure skill version" className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 text-sm" ref={versionSelectRef} value={selectedKey} onChange={(event) => setSelectedKey(event.currentTarget.value)}>
