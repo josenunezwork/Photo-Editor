@@ -661,3 +661,34 @@ owns shared documentation and serial integration. Source review is allowed;
 tests, test edits, builds, lint, typechecking, browser sessions, gates and hooks
 remain deferred. Data, undo, consent, Stop, provider and Cloud boundaries stay
 in place. No push or deployment is authorized.
+
+### Eighth-pass accepted ownership
+
+- statusBar only: use the established usable-quad predicate and document-space
+  layer bounds to label a perspective layer's actual bounds in its status
+  readout. Preserve affine fallback, empty handling and editor transforms.
+- NewGuideDialog, its dedicated copy and MenuBar's New Guide lifecycle only:
+  show the existing duplicate-guide refusal inside the retained modal, clearing
+  it when its inputs change or the dialog starts a new attempt. Preserve guide
+  creation, history and the existing duplicate check.
+- ProjectDetail title lifecycle only: bind asynchronous rename-failure feedback
+  to its submitted project and current edit generation, preserving newer drafts
+  and new project titles. Keep the existing store API and persistence ordering.
+- VectorSection numeric style fields and its PropertiesPanel mount key:
+  buffer angle, width and dash typing until blur/Enter, cancel with Escape,
+  and reset drafts when the document/layer owner changes. Preserve the existing
+  vector mutation path and explicit angle normalization.
+- ToolOptionsBar custom gradient opacity only: use the shared numeric draft
+  input so clearing or incomplete typing does not immediately make a stop
+  transparent. Preserve stop identity, normalization and tool-option updates.
+- InlineTextEditor only: enable pointer drag selection using existing shaped
+  caret mapping and textarea selection. Keep one captured pointer, complete
+  its lifecycle, and preserve IME, text mutations, undo and transformed mapping.
+- Review inbox attention navigation: agentReviewInbox, AgentReviewInboxPanel,
+  agentReviewInboxNavigation and AutomationWorkspaceHost carry the named job
+  to the existing exact-target Jobs handoff. Keep attention distinct from critic
+  notification consumption; preserve verification, recovery, focus return and
+  all job decisions and execution authority.
+- ReviewedProcedureWorkspace JSON editing only: invalidate pending file/read
+  admission attempts when the user types or pastes a newer draft. Keep explicit
+  review, versioned admission, leases, grants and execution unchanged.
