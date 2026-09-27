@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first ten implementation passes are integrated and committed. The record
+The first eleven implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1040,3 +1040,83 @@ deployment is authorized.
 - ColorPanel's SavedColorGrid only: restore focus after removal from its focused
   action to a surviving adjacent control or the existing palette Undo action.
   Preserve saved colors, undo receipts and deliberate focus elsewhere.
+
+### Eleventh-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented the accepted slices, with three
+GPT-6 Astra agents providing independent source review. The root integrated
+each slice serially with hooks disabled. No executable checks ran and no tests
+were edited.
+
+- Both Keyboard Shortcuts clear controls focus the persistent search input
+  before resetting the query and removing the clicked button. Filtering and
+  modal dismissal are unchanged.
+- Navigator's thumbnail records its document ID and resource bridge. A layout
+  effect clears a previous owner's thumbnail before paint, and the capture
+  effect includes document ID even when revisions and dimensions match.
+  Scheduled capture checks ownership before and after sampling. Source review
+  traced capture through the current document and the compositor's own ID-aware
+  cache. Pan, zoom, document pixels and History remain unchanged.
+- Remove Document returns the existing storage promise to ConfirmDialog.
+  Rejection retains the exact target and inline error; fulfillment follows the
+  existing close path. Conditional keyed mounting clears errors after dismissal,
+  and project changes clear old targets before paint. The store's resolved
+  missing/no-op behavior remains a completion-contract limitation; this change
+  adds rejection recovery without changing deletion, snapshot or Cloud semantics.
+- Add Text Layer Bold and Italic retain their 28px desktop size and gain a
+  44px minimum target for coarse pointers. Existing wrapping, pressed state,
+  labels, tooltips and creation callbacks remain in place.
+- Agent Run History reads capture a generation and store identity. Only the
+  latest mounted read can publish listed, unavailable or rejected outcomes.
+  Refresh and Retry remain available. Older reads still execute but cannot
+  replace the view; a latest read that never settles still leaves loading.
+  Stored data, selected IDs, comparison and replay are unchanged.
+- Starters & Recent Goals refreshes local History on later openings. Initial
+  loading alone can request the session's first-run auto-open, which skips a
+  duplicate read. Close, store changes and unmount invalidate obsolete reads;
+  unavailable results clear stale recent choices. Review caught the optional
+  uncontrolled mode bypassing the new handlers. Local fallback open state now
+  routes both modes through the same guarded disclosure. Goal drafts, four-item
+  deduplication/order, IME and provider-sharing behavior remain unchanged.
+- Transient canvas pins retire press-audition state on a new press, cancellation
+  or departure while pressed. An interrupted pointer click is suppressed, while
+  a keyboard activation remains available. Normal first-tap focus followed by
+  click still auditions without activating. Review found implicit touch/pen
+  capture could hide an outside-and-back gesture from pointerleave and pointerup;
+  held pointermove now checks bounds before hover handling. No display-only
+  audition is promoted to mutation or review authority.
+- Saved palette removal records focus intent only when its Remove button is
+  focused and the existing mutation receipt confirms eviction. After actual
+  removal, focus moves to the next, previous or other surviving Remove control,
+  then Undo if the palette is empty. Another focused control cancels the
+  handoff. Pointer removal without focused-button ownership schedules none.
+  Saved colors, undo receipts and swatch actions are unchanged.
+- Deferred coverage includes both shortcut clear paths, same-revision tab
+  thumbnails and rapid owner changes, removal rejection/retry/dismissal/project
+  changes, coarse-pointer text-style layout, out-of-order History reads and
+  store replacement, controlled/uncontrolled goal disclosure reopening and
+  first-run behavior, canceled/off-target pin presses under implicit capture,
+  first-tap versus keyboard activation, and palette focus after first/middle/last
+  removal or unrelated focus changes. Failure-toast and disclosure interaction
+  expectations should be reviewed when testing resumes; no test files changed.
+  Earlier-pass deferred expectations remain open. Native focus, touch/pen event
+  ordering, GPU capture, storage failure behavior, types, bundles and repository
+  gates remain unverified. No provider or Cloud operation was performed.
+
+### Eleventh-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Shortcut search focus | `e48d313c` |
+| Touch text styles | `7ca599db` |
+| Current History read | `182f4880` |
+| Document removal retry | `ab2081f1` |
+| Current Navigator thumbnail | `1784ae00` |
+| Saved palette focus | `cf5d1978`, `476fb149` |
+| Interrupted pin presses and capture correction | `4f4e2e6a`, `3b18686a` |
+| Recent-goal refresh and optional disclosure mode | `c9366812`, `aadb93c3` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
+budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.

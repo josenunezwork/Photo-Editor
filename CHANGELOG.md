@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — keyboard continuity and current previews (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Clearing Keyboard Shortcuts search returns focus to its search field.
+- Navigator refreshes its thumbnail when document tabs change, even when their dimensions and revision numbers match.
+- A failed Remove Document operation keeps the confirmation and exact target available for retry. Dismissing it clears that attempt's error.
+- Add Text Layer gives Bold and Italic larger targets on touch devices.
+- An older Agent Run History read cannot overwrite a newer Refresh result.
+- Starters & Recent Goals reloads local History on reopening while preserving first-run opening and the current goal draft.
+- Canceled or off-target canvas-pin presses do not activate the pin or suppress a later deliberate tap or keyboard action. First-tap preview behavior remains.
+- Removing a saved palette color from its focused button moves focus to a surviving removal control or Undo when the palette is empty.
+
 ### UX15 continued — current choices and recoverable downloads (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.
