@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -274,6 +274,7 @@ interface AddPopoverProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly triggerClassName: string;
+  readonly triggerRef?: Ref<HTMLButtonElement>;
 }
 
 function AddPopover({
@@ -283,11 +284,12 @@ function AddPopover({
   onOpenChange,
   open,
   triggerClassName,
+  triggerRef,
 }: AddPopoverProps) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
-        <button className={triggerClassName} type="button">
+        <button className={triggerClassName} ref={triggerRef} type="button">
           <Plus aria-hidden="true" className={iconClassName} />
           Add
         </button>
@@ -348,8 +350,34 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   );
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [inspectorDisclosures, setInspectorDisclosures] = useState<InspectorDisclosurePrefs>(loadInspectorDisclosurePrefs);
+  const effectSectionRef = useRef<HTMLDivElement | null>(null);
+  const effectAddButtonRef = useRef<HTMLButtonElement | null>(null);
+  const effectDeleteFocusRef = useRef<{
+    documentId: string;
+    layerId: string;
+    deletedNodeId: string;
+    nextNodeId: string | null;
+    sourceButton: HTMLButtonElement;
+  } | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
+  // A focused Delete button unmounts with its row; restore focus only if its owner and focus intent survive.
+  useLayoutEffect(() => {
+    const request = effectDeleteFocusRef.current;
+    if (!request) return;
+    effectDeleteFocusRef.current = null;
+    if (!active || request.documentId !== document?.id || request.layerId !== activeLayer?.id) return;
+    if (activeLayer.effects.some((effect) => effect.id === request.deletedNodeId)) return;
+    const focused = globalThis.document.activeElement;
+    if (focused !== globalThis.document.body && focused !== request.sourceButton) return;
+
+    const target = request.nextNodeId
+      ? [...(effectSectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-effect-select-id]') ?? [])]
+        .find((button) => button.dataset.effectSelectId === request.nextNodeId)
+      : activeLayer.effects.length === 0 ? effectAddButtonRef.current : null;
+    target?.focus();
+  }, [active, activeLayer, document]);
+  useEffect(() => () => { effectDeleteFocusRef.current = null; }, []);
   const hasSelection = Boolean(document?.selection?.bounds);
   const categories = useMemo(
     () => opDefinitionsByCategory().map((category) => ({ ...category, ops: category.ops.filter((op) => op.type !== '3d-lut') })).filter((category) => category.ops.length > 0),
@@ -883,7 +911,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         </InspectorDisclosure>
       ) : null}
 
-      <div className="rounded border border-border bg-input" data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'}>
+      <div className="rounded border border-border bg-input" data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'} ref={effectSectionRef}>
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-[10px] uppercase tracking-normal text-secondary">Adjustments &amp; Filters</div>
@@ -939,6 +967,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 }
               }}
               triggerClassName="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              triggerRef={effectAddButtonRef}
             >
                   <input
                     accept=".cube,text/plain"
@@ -1264,7 +1293,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 dropIndicator={effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
                 key={node.id}
                 node={node}
-                onDelete={() => deleteEffect(activeLayer.id, node.id)}
+                onDelete={(button) => {
+                  if (document && globalThis.document.activeElement === button) {
+                    effectDeleteFocusRef.current = {
+                      documentId: document.id,
+                      layerId: activeLayer.id,
+                      deletedNodeId: node.id,
+                      nextNodeId: (activeLayer.effects[index + 1] ?? activeLayer.effects[index - 1])?.id ?? null,
+                      sourceButton: button,
+                    };
+                  }
+                  deleteEffect(activeLayer.id, node.id);
+                  if (effectDeleteFocusRef.current?.sourceButton === button) {
+                    const remainingLayer = findLayerById(useEditorStore.getState().document?.layers, activeLayer.id);
+                    if (remainingLayer?.effects.some((effect) => effect.id === node.id) !== false) {
+                      effectDeleteFocusRef.current = null;
+                    }
+                  }
+                }}
                 onDuplicate={() => duplicateEffect(activeLayer.id, node.id)}
                 onMoveDown={() => {
                   const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'down');
@@ -3812,7 +3858,7 @@ interface EffectRowProps {
   dragging: boolean;
   dropIndicator: EffectDropPosition | null;
   node: AdjustmentNode;
-  onDelete: () => void;
+  onDelete: (button: HTMLButtonElement) => void;
   onDuplicate: () => void;
   onDragEnd: () => void;
   onDragOver: (event: React.DragEvent<HTMLElement>) => void;
@@ -3867,7 +3913,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
         />
       ) : null}
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
-      <button aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" type="button">
+      <button aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" data-effect-select-id={node.id} type="button">
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
         <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
       </button>
@@ -3928,7 +3974,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           label={deleteLabel}
           onClick={(event) => {
             event.stopPropagation();
-            onDelete();
+            onDelete(event.currentTarget);
           }}
           size="sm"
         >
