@@ -178,7 +178,9 @@ export function ProcedureRoleBindingsV2({
   let hasValidRoles = true;
   for (let index = 0; index < safeRoles.length; index += 1) {
     const role = safeRoles[index]!;
-    const selected = selections[role.roleKey];
+    const selected = Object.hasOwn(selections, role.roleKey)
+      ? selections[role.roleKey]
+      : undefined;
     const nextIssue = roleSelectionIssue(role, selected, selectedTokens);
     Array.prototype.push.call(issues, nextIssue);
     if (!nextIssue && selected) { selectedTokens.add(selected); bound += 1; }
@@ -230,7 +232,9 @@ export function ProcedureRoleBindingsV2({
           const descriptionId = `${idPrefix}-description-${index + 1}`;
           const availabilityId = `${idPrefix}-availability-${index + 1}`;
           const selectId = `${idPrefix}-select-${index + 1}`;
-          const selected = selections[role.roleKey] ?? '';
+          const selected = Object.hasOwn(selections, role.roleKey)
+            ? selections[role.roleKey] ?? ''
+            : '';
           const validCandidates = copyProcedureRoleBindingValuesV2<ProcedureRoleBindingCandidateV2>([]);
           const selectableCandidates = copyProcedureRoleBindingValuesV2<ProcedureRoleBindingCandidateV2>([]);
           const candidates = copyProcedureRoleBindingValuesV2(role.candidates);

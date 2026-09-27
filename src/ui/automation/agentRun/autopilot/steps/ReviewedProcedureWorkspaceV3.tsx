@@ -2216,7 +2216,7 @@ export function ReviewedProcedureWorkspaceV3({
             <select
               aria-label={`Bind ${role.label}`}
               className="focus-ring mt-2 min-h-11 w-full rounded border border-[var(--border)] bg-[var(--bg-input)] px-3 text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-              value={selected[role.key] ?? ''}
+              value={Object.hasOwn(selected, role.key) ? selected[role.key] : ''}
               onChange={(event) =>
                 setSelected((value) => ({
                   ...value,
