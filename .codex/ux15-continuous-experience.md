@@ -354,3 +354,30 @@ lane; the canvas lane is limited to independent overlay files.
 The root retains shared docs and serial integration. All executable checks,
 test edits, publication and deployment remain deferred. Independent source
 review remains available; no runtime qualification is implied.
+
+### Fifth-pass accepted ownership
+
+- Recovery dialogs: CanvasView only. Show the existing zero-success restore
+  outcome inside the reopened modal; clear stale errors on a new attempt or
+  dismissal. Retain the existing checkpoint, restore and toast behavior.
+- Navigation: useHorizontalOverflow only. Honor reduced motion in MenuBar
+  paging while preserving ordinary scroll distances and overflow detection.
+- History: HistoryPanel and dedicated copy. If a rename target was pruned,
+  explain its absence on submit, close the obsolete dialog and restore focus
+  to a surviving control. Keep snapshot and undo behavior unchanged.
+- Fonts: FontBrowser only. Arrow keys from search reach filtered results
+  without selecting a font or requesting local-font access.
+- Steps: ProcedureSkillLibraryPanel and dedicated copy. Retry a failed local
+  skills load through the existing hydrate action with truthful loading state.
+- Canvas overlay: ContextualActionBar only. Enlarge the collapsed reopen
+  control for coarse pointers within the existing phone seat reservation.
+  Expanded-row sizing remains deferred pending rendered geometry review.
+- Agent Run History: panel and dedicated copy. Distinguish an unreadable-only
+  saved history from a confirmed empty one using the existing corrupt count.
+- Project notes: ProjectDetail, dedicated copy and a small UI session helper.
+  Retain one latest bounded draft per project across navigation, serialize
+  saves and expose failure/Retry without automatic failure retries. A resolved
+  store promise is insufficient: the current project must still exist with
+  the submitted notes before a matching draft is cleared. Deletion discards
+  entries with identity fences so late completions cannot revive them. This
+  is tab-session memory, with no durable storage or Cloud policy change.
