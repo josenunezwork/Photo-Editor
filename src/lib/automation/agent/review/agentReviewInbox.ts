@@ -39,7 +39,10 @@ export type AgentReviewInboxConsequenceV1 =
 
 export type AgentReviewInboxDestinationV1 =
   | Readonly<{ readonly kind: 'agent-run-decision' }>
-  | Readonly<{ readonly kind: 'automation-jobs-attention' }>
+  | Readonly<{
+      readonly kind: 'automation-jobs-attention';
+      readonly jobId: string;
+    }>
   | Readonly<{
       readonly kind: 'assignment';
       readonly assignmentId: string;

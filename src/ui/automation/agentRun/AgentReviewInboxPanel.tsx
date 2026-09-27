@@ -69,14 +69,14 @@ function jobRows(
         : job.plan.recipeSnapshot.name,
     since: job.updatedAt,
     consequence: 'job-stays-in-attention',
-    destination: { kind: 'automation-jobs-attention' },
+    destination: { kind: 'automation-jobs-attention', jobId: job.id },
   }));
 }
 
-function openJobsAttention(): void {
+function openJobsAttention(jobId: string): void {
   window.dispatchEvent(
     new CustomEvent('gimpshop:open-automation-jobs', {
-      detail: { opener: 'agent-capability' },
+      detail: { opener: 'job-attention', jobId },
     }),
   );
 }

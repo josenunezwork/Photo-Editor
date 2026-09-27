@@ -122,6 +122,7 @@ type JobsFocusReturn =
 
 export type AutomationJobsOpenRequest =
   | { readonly kind: 'agent-capability' }
+  | { readonly kind: 'job-attention'; readonly jobId: string }
   /** CR8 — a session pixel-check notification opening its exact named record. */
   | { readonly kind: 'job-critic'; readonly jobId: string }
   | { readonly kind: 'project-l'; readonly token: string };
@@ -132,9 +133,9 @@ export function automationJobsOpenRequest(event: Event): AutomationJobsOpenReque
   if (!detail || typeof detail !== 'object') return null;
   const opener = (detail as { opener?: unknown }).opener;
   if (opener === 'agent-capability') return { kind: 'agent-capability' };
-  if (opener === 'job-critic') {
+  if (opener === 'job-attention' || opener === 'job-critic') {
     const jobId = (detail as { jobId?: unknown }).jobId;
-    return typeof jobId === 'string' && jobId.length > 0 ? { kind: 'job-critic', jobId } : null;
+    return typeof jobId === 'string' && jobId.length > 0 ? { kind: opener, jobId } : null;
   }
   const token = (detail as { token?: unknown }).token;
   return opener === 'project-l' && typeof token === 'string' && token.length > 0
@@ -146,6 +147,8 @@ export interface AutomationJobsExactTarget {
   readonly jobId: string;
   /** A host-owned nonce prevents an older lazy dialog from consuming a newer request. */
   readonly requestToken: string;
+  /** The host uses the matched request source when consuming session notices. */
+  readonly source?: 'job-attention' | 'job-critic';
 }
 
 export function automationJobsExactTargetMatches(
@@ -281,6 +284,7 @@ export function AutomationWorkspaceHost() {
     const current = jobsExactTargetRef.current;
     if (!automationJobsExactTargetMatches(current, target)) return;
     replaceJobsExactTarget(null);
+    if (current?.source !== 'job-critic') return;
     // The durable job remains unchanged. This consumes only the session notice
     // after the dialog either exposed its exact row or verified it is absent.
     void import('@/lib/automation/agent/review/agentReviewInboxChannel')
@@ -293,7 +297,7 @@ export function AutomationWorkspaceHost() {
       if (!request) return;
       if (request.kind === 'project-l') {
         jobsFocusReturnRef.current = request;
-      } else if (request.kind === 'job-critic') {
+      } else if (request.kind === 'job-attention' || request.kind === 'job-critic') {
         const opener = document.activeElement;
         jobsFocusReturnRef.current = {
           kind: 'review',
@@ -305,8 +309,8 @@ export function AutomationWorkspaceHost() {
           ? { kind: 'workspace', element: goal }
           : { kind: 'launcher' };
       }
-      replaceJobsExactTarget(request.kind === 'job-critic'
-        ? { jobId: request.jobId, requestToken: crypto.randomUUID() }
+      replaceJobsExactTarget(request.kind === 'job-attention' || request.kind === 'job-critic'
+        ? { jobId: request.jobId, requestToken: crypto.randomUUID(), source: request.kind }
         : null);
       setFocusJobsAttention(false);
       setJobsOpen(true);

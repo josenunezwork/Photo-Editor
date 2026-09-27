@@ -11,12 +11,12 @@ import type { AgentReviewInboxDestinationV1 } from '@/lib/automation/agent/revie
 export function openAgentReviewInboxDestination(
   destination: AgentReviewInboxDestinationV1,
   openWorkspace: () => void,
-  openJobsAttention: () => void,
+  openJobsAttention: (jobId: string) => void,
   leaveHub: () => void,
   openJobsCritic: (jobId: string) => void,
 ): void {
   if (destination.kind === 'automation-jobs-attention') {
-    openJobsAttention();
+    openJobsAttention(destination.jobId);
     leaveHub();
     return;
   }
