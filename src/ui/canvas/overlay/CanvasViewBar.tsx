@@ -134,12 +134,9 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
       // there is, and every one of them was 28 px. The two text controls
       // take the height only — their widths are their own readouts.
       //
-      // The lowest, widest piece of the canvas's own bottom chrome, and the
-      // first seat of the bottom-right stack. It stays ONE row at every width
-      // and scrolls instead — the crop strip's own shipped answer, which is
-      // still in `CanvasView`. Wrapping grew the bar upward past the bell's
-      // fixed offset and swallowed Compare at phone width, and it is what
-      // makes the seats above it a fixed arithmetic rather than a guess.
+      // This bottom-right bar stays one row and scrolls horizontally so its
+      // height remains a stable seat for the corner controls. CropActionStrip
+      // measures this bar and places its actions above it.
       //
       // Right-aligned by the first control's `ml-auto`, NOT by `justify-end`:
       // a flex container that overflows with `justify-content: flex-end`
