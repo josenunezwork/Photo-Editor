@@ -14,6 +14,7 @@ import {
   automationJobStatusLabel,
 } from './automationJobsViewModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
+import { AUTOMATION_CURRENT_RUN_STALE_COPY } from './automationCurrentRunCopy';
 import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 
 export interface AutomationCurrentRunProps {
@@ -113,6 +114,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   const hydrationState = useAutomationJobsStore(
     (state) => state.hydrationState,
   );
+  const refreshError = useAutomationJobsStore((state) => state.refreshError);
   const job = useAutomationJobsStore(
     (state) => state.jobs.find((candidate) => candidate.id === jobId) ?? null,
   );
@@ -215,6 +217,14 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             >
               Current Batch Treatment
             </h2>
+            {refreshError !== null ? (
+              <p
+                className="mt-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary"
+                role="status"
+              >
+                {AUTOMATION_CURRENT_RUN_STALE_COPY}
+              </p>
+            ) : null}
             {/*
               Visible status, not a live region. It used to be both, and its
               sentence changes on every completed target, so a 1,000-target

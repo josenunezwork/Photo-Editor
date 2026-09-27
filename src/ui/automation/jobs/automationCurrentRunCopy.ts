@@ -1,0 +1,2 @@
+export const AUTOMATION_CURRENT_RUN_STALE_COPY =
+  'Jobs could not refresh. The status and any progress shown here are the last known local values and may be out of date. Open Jobs and choose Refresh Jobs to check the saved record.';
