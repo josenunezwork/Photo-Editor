@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — recoverable history and controlled imports (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Stored Run History offers its existing confirmed Clear All action when all stored records are unreadable.
+- Clear history filters remains available after clearing commands, even when the baseline row still matches the filter.
+- Enter applies and Escape cancels a crop from its geometry fields. Enter leaves unfinished numeric input available for correction.
+- Delayed color Pick/Paste results yield to newer target selections, HEX edits, color changes and requests.
+- Project imports show preparation and Stop before folder scanning finishes, prevent overlapping requests, and discard obsolete results. During file ingestion, Stop waits for the current file to finish.
+- Fallback file selections stay with the project that opened the chooser; canceling it leaves import idle. Folder-limit notices describe the scan without claiming files have already been added.
+
 ### UX15 continued — reliable framing and pending actions (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

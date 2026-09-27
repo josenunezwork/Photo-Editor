@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first thirteen implementation passes are integrated and committed. The record
+The first fourteen implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1367,7 +1367,7 @@ No push or deployment is authorized.
 - ColorPanel only: bind delayed Pick/Paste results to the initiating target and
   input intent; discard obsolete completion after newer target/input/color
   changes. Preserve current completion, normalization and color history paths.
-- CropActionStrip only: make the advertised Enter/ Escape crop actions work
+- CropActionStrip only: make the advertised Enter/Escape crop actions work
   from its geometry fields through existing callbacks, respecting composition,
   prior handling and invalid numeric input. Preserve geometry and history logic.
 - HistoryPanel only: retain access to Clear filters when history commands are
@@ -1376,3 +1376,91 @@ No push or deployment is authorized.
   asynchronous picker/scan preparation, expose preparing status and Stop, and
   discard obsolete results after cancellation or project change. Preserve scan
   limits, file permissions, persistence and existing file-boundary cancellation.
+
+Agent intake closes without edits. Replacing an Ask local reference clears the
+previous resource before admission, so a refused replacement loses the earlier
+reference. Full failure-preserving replacement was deferred after tracing
+referenceResources, referenceAdmission, both host consumers and ADR 0078: each
+source and decoded image is capped at 8 MiB, and replacement releases the sole
+admitted resource. Retaining it during another decode could double decoded
+residency. A shared resource-policy change requires a separate design and
+qualification; this pass does not widen that contract or add a partial workaround.
+
+### Fourteenth-pass review and deferred qualification
+
+Six reused GPT-6 Sol agents inspected independent surfaces; five implemented
+accepted changes and Agent intake closed with a deferred resource-policy
+finding. Navigation and dialogs remained idle. Three GPT-6 Astra reviewers
+inspected source and corrections before serial integration. No tests or
+executable checks ran, and no test files were edited.
+
+- Stored Run History offers the existing Clear All Stored Runs action for a
+  ready list containing readable or unreadable rows. Empty, unavailable,
+  loading and detail states retain their previous behavior. The confirmation
+  defaults to Keep Stored Runs; deletion, failure recovery and heading focus
+  retain their existing paths. No storage or receipt data contract changes.
+- Crop geometry fields handle unmodified Enter and Escape locally, respecting
+  composition, prior handling and repeated keys. Escape calls the existing
+  cancel callback. Enter requires a nonempty finite value without badInput;
+  accepted finite values already pass through preview rounding and clamping.
+  Existing Apply/Cancel buttons, global keys and checked crop mutation remain.
+- Clear history filters remains reachable after clearing all commands if a
+  File filter or search still matches the baseline row. Kind chips stay hidden
+  without commands; the unfiltered baseline gains no additional controls.
+  Existing filter state, selection, focus and undo logic are unchanged.
+- Pick/Paste captures its color target and generation before awaiting a result.
+  Target changes, HEX edits/Escape, newer requests, synchronous foreground or
+  background store changes and unmount invalidate old completions. Success and
+  failure feedback are guarded before mutation. A current success still writes
+  through the target setter with recent-color publication, then updates HEX.
+  Its own store notification does not interrupt the admitted success path.
+- Import preparation and adding share one project-bound request/controller.
+  Native picker calls and drop handle capture stay synchronous. Preparing status
+  exposes Stop before file count is known; only the admitted request starts or
+  publishes progress. Stop during preparation ignores late results. Once file
+  ingest starts, stopping remains busy until the existing per-file boundary
+  settles. Project changes and unmount abort and detach the owner, so old
+  callbacks cannot clear or update another request. In-flight file persistence
+  can still finish for the original project, and an unabortable directory scan
+  can finish in the background after its result has been discarded.
+
+Import review identified a fallback-picker context gap: reserving on change
+avoids a Cancel deadlock, but must also retain an inert project context from
+opening the chooser. The correction records project ID and layout epoch before
+opening, invalidates them on project cleanup, consumes each change, and requires
+the matching project, epoch and current input element. A project-keyed input
+prevents reusing an older chooser element after A → B → A navigation. Cancel
+does not reserve busy state; the next opening replaces the previous intent.
+The ingest cap notice now describes reaching a scan limit without claiming
+files were already added; its tab-opening variant remains unchanged. Status
+copy lives in folderScanCopy, including the unchanged Adding count sentence.
+
+Deferred assertions include unreadable-only and mixed History clear/cancel/error
+states, confirmed-empty/detail absence, and focus return; crop native numeric,
+IME, invalid draft and repeat handling; baseline-matching history filters after
+Clear History; delayed/out-of-order clipboard and EyeDropper responses after
+target changes, typing, color changes or unmount, and current-result recents.
+Import assertions must cover concurrent scan/drop/picker requests, Stop before
+and during ingest, project changes/unmount, old cleanup after a newer request,
+fallback picker cancellation/context changes, progress and summary feedback.
+folderScanCopy tests contain exact ingest-notice wording expectations, including
+the custom-cap case; update these when testing is authorized. Synthetic fallback
+change fixtures now need a preceding picker opening to establish intent. All
+earlier deferred expectations remain open. Native picker, pointer/focus and IME
+behavior, React timing, storage, type safety, bundles and repository gates remain
+unverified. No real provider or Cloud operation was performed.
+
+### Fourteenth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Confirmed clear for unreadable stored runs | `2d4ae2dc` |
+| Crop shortcuts within geometry fields | `6666d0fa` |
+| Reachable History filter reset | `6c194d44` |
+| Current-intent color Pick/Paste | `5e97effc` |
+| Import lifecycle, copy and fallback chooser correction | `8d1313fc`, `900e8a2e`, `71fec2e0` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
+budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.
