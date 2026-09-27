@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { projectAgentRunSpendDisclosureV1 } from '@/lib/automation/agent/run/agentRunSpendDisclosure';
@@ -14,6 +14,12 @@ import {
   agentRunProviderRecipientLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { IntakeDisclosure } from '@/ui/automation/agentRun/workspace/intakeDisclosure';
+import {
+  PROVIDER_KEY_CONTROL_COPY,
+  providerKeyRowCopy,
+  providerKeySummaryCopy,
+  type ProviderKeyListingStatus,
+} from './providerKeyControlCopy';
 
 /**
  * ADR 0046 — the operator's own provider keys, and the per-run gesture that
@@ -49,6 +55,7 @@ export function AgentBrowserProviderControl({
   onForgetKey,
   onSaveKey,
   storedSources,
+  listingStatus = 'listed',
 }: {
   readonly armed: boolean;
   /** Locked while a run is live: neither key nor arming changes mid-run. */
@@ -64,7 +71,10 @@ export function AgentBrowserProviderControl({
     value: string,
   ) => void;
   readonly storedSources: readonly AgentBrowserProviderSourceV1[];
+  /** Presentation only; callers with a fallible listing must distinguish unknown from absent. */
+  readonly listingStatus?: ProviderKeyListingStatus;
 }) {
+  const requirementsId = useId();
   const [drafts, setDrafts] = useState<
     Partial<Record<AgentBrowserProviderSourceV1, string>>
   >({});
@@ -72,20 +82,21 @@ export function AgentBrowserProviderControl({
   return (
     <IntakeDisclosure
       className="mt-2"
-      summaryLabel="Provider keys"
+      summaryLabel={PROVIDER_KEY_CONTROL_COPY.title}
       supporting={
         <span data-testid="agent-browser-provider-summary">
-          {storedSources.length === 0
-            ? 'No key stored'
-            : `${String(storedSources.length)} stored`}
+          {providerKeySummaryCopy(storedSources.length, listingStatus)}
         </span>
       }
       testId="agent-browser-provider-disclosure"
-      title="Provider keys"
+      title={PROVIDER_KEY_CONTROL_COPY.title}
     >
       <div className="grid gap-2">
         <p className="text-[11px] leading-4 text-muted">
           {AGENT_BROWSER_PROVIDER_KEY_AUTHORITY_COPY}
+        </p>
+        <p className="text-[11px] leading-4 text-secondary" id={requirementsId}>
+          {PROVIDER_KEY_CONTROL_COPY.requirements}
         </p>
         {sources.map((source) => {
           const stored = storedSources.includes(source);
@@ -102,12 +113,13 @@ export function AgentBrowserProviderControl({
                   className="text-[11px] text-secondary"
                   data-testid={`agent-browser-provider-state-${source}`}
                 >
-                  {stored ? 'Key stored' : 'No key'}
+                  {providerKeyRowCopy(stored, listingStatus)}
                 </span>
               </div>
               <div className="mt-2 flex gap-2">
                 <input
-                  aria-label={`${PROVIDER_LABELS[source]} API key`}
+                  aria-describedby={requirementsId}
+                  aria-label={PROVIDER_KEY_CONTROL_COPY.keyLabel(PROVIDER_LABELS[source])}
                   autoComplete="off"
                   className="focus-ring min-h-11 min-w-0 flex-1 rounded border border-border bg-panel px-2 text-[12px] text-primary"
                   data-testid={`agent-browser-provider-key-${source}`}
@@ -119,7 +131,7 @@ export function AgentBrowserProviderControl({
                       [source]: event.target.value,
                     }));
                   }}
-                  placeholder={stored ? 'Replace stored key' : 'Paste API key'}
+                  placeholder={stored ? PROVIDER_KEY_CONTROL_COPY.replaceKey : PROVIDER_KEY_CONTROL_COPY.pasteKey}
                   // A password field, not a text field: this value is a
                   // credential, and it must not be shoulder-readable or land in
                   // a screenshot attached to a bug report.
@@ -127,6 +139,7 @@ export function AgentBrowserProviderControl({
                   value={drafts[source] ?? ''}
                 />
                 <button
+                  aria-describedby={requirementsId}
                   className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
                   data-testid={`agent-browser-provider-save-${source}`}
                   disabled={
@@ -139,7 +152,7 @@ export function AgentBrowserProviderControl({
                   }}
                   type="button"
                 >
-                  Save
+                  {PROVIDER_KEY_CONTROL_COPY.save}
                 </button>
                 {stored ? (
                   <button
@@ -149,7 +162,7 @@ export function AgentBrowserProviderControl({
                     onClick={() => onForgetKey(source)}
                     type="button"
                   >
-                    Forget
+                    {PROVIDER_KEY_CONTROL_COPY.forget}
                   </button>
                 ) : null}
               </div>

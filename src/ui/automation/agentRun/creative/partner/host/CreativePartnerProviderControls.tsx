@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativePartnerProviderControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { readStoredProviderListing, setProviderKey, forgetProviderKey } from '@/lib/library/providerKeyStore';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
+import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { CreativePartnerSharingReview } from '@/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
@@ -47,24 +48,42 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
   const view = useSyncExternalStore(controls.subscribe, controls.getView, controls.getView);
   const id = useId();
   const [stored, setStored] = useState<readonly AgentBrowserProviderSourceV1[]>([]);
+  const [listingStatus, setListingStatus] = useState<ProviderKeyListingStatus>('checking');
   const [keyFailure, setKeyFailure] = useState<ProviderKeyFailureV1 | null>(null);
+  const listingRevision = useRef(0);
   useEffect(() => {
     if (mode !== 'setup' || !view.available) return;
     let active = true;
+    const revision = ++listingRevision.current;
+    setListingStatus('checking');
     // `readStoredProviderListing` reports an unreadable store in its value and
     // never rejects, so there is no rejection path here to mistake for one.
     void readStoredProviderListing().then(listing => {
-      if (!active) return;
-      if (listing.status !== 'listed') { setKeyFailure('unreadable'); return; }
+      if (!active || revision !== listingRevision.current) return;
+      if (listing.status !== 'listed') {
+        setListingStatus('unreadable');
+        setKeyFailure('unreadable');
+        return;
+      }
       setStored(listing.providers.map(providerSourceFor));
+      setListingStatus('listed');
+      setKeyFailure(current => current === 'unreadable' ? null : current);
     });
     return () => { active = false; };
   }, [mode, view.available]);
   const disabled = assignment.publication === 'committing' || !['idle', 'paused', 'stopped'].includes(assignment.execution);
   const refreshStored = async () => {
+    const revision = ++listingRevision.current;
     const listing = await readStoredProviderListing();
-    if (listing.status !== 'listed') { setKeyFailure('unreadable'); return; }
+    if (revision !== listingRevision.current) return;
+    if (listing.status !== 'listed') {
+      setListingStatus('unreadable');
+      setKeyFailure('unreadable');
+      return;
+    }
     setStored(listing.providers.map(providerSourceFor));
+    setListingStatus('listed');
+    setKeyFailure(current => current === 'unreadable' ? null : current);
   };
   const saveKey = async (source: AgentBrowserProviderSourceV1, value: string) => {
     setKeyFailure(null);
@@ -110,7 +129,7 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
       <p className="text-[12px] text-secondary">{COPY.providerModel(view.provider === 'openai' ? 'OpenAI' : 'Google Gemini', view.model)}</p>
       <p className="text-[12px] text-secondary">{COPY.modelReviewFirst}</p>
       <AgentBrowserProviderControl armed={false} disabled={disabled} effectiveSource={null} maxTurns={0} onArmedChange={() => undefined}
-        storedSources={stored} onSaveKey={(source, value) => { void saveKey(source, value); }} onForgetKey={source => { void forgetKey(source); }} />
+        listingStatus={listingStatus} storedSources={stored} onSaveKey={(source, value) => { void saveKey(source, value); }} onForgetKey={source => { void forgetKey(source); }} />
       {keyFailure ? <p role="alert" data-testid={`creative-partner-provider-key-${keyFailure}-failed`}
         className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-4 text-primary">{PROVIDER_KEY_FAILURE_COPY[keyFailure]}</p> : null}
     </> : <p id={`${id}-model-reason`} className="text-[12px] text-secondary">{COPY.modelUnavailable}</p>}
