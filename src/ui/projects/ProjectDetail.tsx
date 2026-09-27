@@ -497,12 +497,18 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
   }, [project.id]);
 
-  // A card or hub-search result replaces the grid with this detail pane. Move
-  // focus to its labelled title field once the lazy detail has committed, so
-  // screen-reader and keyboard users receive an unambiguous context change.
+  // A card or hub-search result replaces the grid with this detail pane. Give
+  // its title entry focus after commit when no connected control already owns
+  // focus; a returning dialog or Jobs launcher keeps its focus instead.
   useEffect(() => {
+    const projectId = project.id;
     const frame = window.requestAnimationFrame(() => {
-      detailTitleRef.current?.focus({ preventScroll: true });
+      const title = detailTitleRef.current;
+      if (!title?.isConnected || shownProjectIdRef.current !== projectId || title.closest('[inert]')) return;
+      const document = title.ownerDocument;
+      const active = document.activeElement;
+      if (active?.isConnected && active !== document.body && active !== document.documentElement) return;
+      title.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [project.id]);

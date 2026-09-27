@@ -455,13 +455,23 @@ export function ProjectHub(props: ProjectHubProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hasLiveDocument, selectHubProject, setHubOpen]);
 
-  // First focus lands on the active rail item whenever the hub opens.
+  // Keep editor-to-Hub entry focus while preserving connected Hub and external controls.
   useEffect(() => {
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.
     const refs = window.innerWidth >= 640 ? desktopRailRefs : mobileRailRefs;
-    refs.current.get(useLibraryStore.getState().hubSection)?.focus();
+    const rail = refs.current.get(useLibraryStore.getState().hubSection);
+    if (!rail?.isConnected || rail.closest('[inert]')) return;
+    const document = rail.ownerDocument;
+    const active = document.activeElement;
+    const focusIsUnclaimed = !active || !active.isConnected || active === document.body || active === document.documentElement;
+    const chrome = rail.closest('.app-chrome');
+    const sameChromeOpener = active instanceof Element
+      && chrome !== null
+      && active.closest('.app-chrome') === chrome
+      && !active.closest('#project-hub, [role="dialog"], [role="alertdialog"]');
+    if (focusIsUnclaimed || sameChromeOpener) rail.focus();
   }, []);
 
   const navigate = (section: HubSection) => {

@@ -95,6 +95,33 @@ function renderDetail(shown: LibraryProject) {
   );
 }
 
+function controlledAnimationFrames() {
+  const pending = new Map<number, FrameRequestCallback>();
+  let nextId = 0;
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    const id = ++nextId;
+    pending.set(id, callback);
+    return id;
+  });
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    pending.delete(id);
+  });
+  return {
+    flush: () => {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      act(() => {
+        for (const callback of callbacks) callback(performance.now());
+      });
+    },
+    pending: () => pending.size,
+    restore: () => {
+      request.mockRestore();
+      cancel.mockRestore();
+    },
+  };
+}
+
 beforeEach(() => {
   discardProjectNotesDraft('project-1');
   discardProjectNotesDraft('project-2');
@@ -300,5 +327,110 @@ describe('Project Detail fallback picker intent', () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['pixels'], 'old.png', { type: 'image/png' })] } });
     expect(ingest).not.toHaveBeenCalled();
+  });
+});
+
+describe('Project Detail entry focus ownership', () => {
+  it('focuses the title after card navigation leaves focus unclaimed', () => {
+    const frames = controlledAnimationFrames();
+    const view = renderDetail(project('project-1', []));
+    try {
+      const title = screen.getByRole('textbox', { name: 'Project title' });
+      frames.flush();
+      expect(document.activeElement).toBe(title);
+    } finally {
+      view.unmount();
+      frames.restore();
+    }
+  });
+
+  it('preserves a connected Jobs launcher through a detail remount and its pending frame', () => {
+    const frames = controlledAnimationFrames();
+    const launcher = document.createElement('button');
+    launcher.textContent = 'Jobs';
+    document.body.append(launcher);
+    let view = renderDetail(project('project-1', []));
+    try {
+      frames.flush();
+      view.unmount();
+      launcher.focus();
+      view = renderDetail(project('project-1', []));
+      expect(document.activeElement).toBe(launcher);
+      frames.flush();
+      expect(document.activeElement).toBe(launcher);
+    } finally {
+      view.unmount();
+      launcher.remove();
+      frames.restore();
+    }
+  });
+
+  it('preserves focus inside a connected dialog while the detail frame settles', () => {
+    const frames = controlledAnimationFrames();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const input = document.createElement('input');
+    dialog.append(input);
+    document.body.append(dialog);
+    const view = renderDetail(project('project-1', []));
+    try {
+      input.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(input);
+    } finally {
+      view.unmount();
+      dialog.remove();
+      frames.restore();
+    }
+  });
+
+  it('preserves Jobs restoration that happens after detail mount but before its frame', () => {
+    const frames = controlledAnimationFrames();
+    const dialogInput = document.createElement('input');
+    const launcher = document.createElement('button');
+    launcher.textContent = 'Jobs';
+    document.body.append(dialogInput, launcher);
+    dialogInput.focus();
+    const view = renderDetail(project('project-1', []));
+    try {
+      launcher.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(launcher);
+    } finally {
+      view.unmount();
+      dialogInput.remove();
+      launcher.remove();
+      frames.restore();
+    }
+  });
+
+  it('does not take focus from a deliberately focused Hub rail', () => {
+    const frames = controlledAnimationFrames();
+    const rail = document.createElement('button');
+    rail.textContent = 'Projects';
+    document.body.append(rail);
+    const view = renderDetail(project('project-1', []));
+    try {
+      rail.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(rail);
+    } finally {
+      view.unmount();
+      rail.remove();
+      frames.restore();
+    }
+  });
+
+  it('cancels a pending title focus when the detail unmounts', () => {
+    const frames = controlledAnimationFrames();
+    const view = renderDetail(project('project-1', []));
+    try {
+      expect(frames.pending()).toBeGreaterThan(0);
+      view.unmount();
+      expect(frames.pending()).toBe(0);
+    } finally {
+      view.unmount();
+      frames.restore();
+    }
   });
 });

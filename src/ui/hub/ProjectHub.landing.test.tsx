@@ -30,6 +30,12 @@ function renderHub() {
   return render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
 }
 
+function projectsRail(): HTMLButtonElement {
+  const rail = document.querySelector<HTMLButtonElement>('[data-hub-nav="projects"]');
+  if (!rail) throw new Error('Projects rail is missing');
+  return rail;
+}
+
 function expectSection(section: string) {
   expect(screen.getByRole('heading', { name: section })).toBeTruthy();
 }
@@ -87,5 +93,80 @@ describe('Project Hub initial landing', () => {
     useLibraryStore.setState({ hydrated: true });
     await waitFor(() => expectSection('Projects'));
     expect(useLibraryStore.getState().hubAdaptiveLandingPending).toBe(false);
+  });
+});
+
+describe('Project Hub entry focus ownership', () => {
+  it('focuses the active rail after a removed project card leaves focus unclaimed', () => {
+    const card = document.createElement('button');
+    document.body.append(card);
+    card.focus();
+    card.remove();
+
+    renderHub();
+
+    expect(document.activeElement).toBe(projectsRail());
+  });
+
+  it('focuses the active rail when a same-chrome wordmark opens the hub', () => {
+    const view = render(<div className="app-chrome"><button type="button">Wordmark</button></div>);
+    const wordmark = screen.getByRole('button', { name: 'Wordmark' });
+    wordmark.focus();
+
+    view.rerender(
+      <div className="app-chrome">
+        <button type="button">Wordmark</button>
+        <TooltipProvider><ProjectHub {...props()} /></TooltipProvider>
+      </div>,
+    );
+
+    expect(document.activeElement).toBe(projectsRail());
+  });
+
+  it('preserves a connected Jobs launcher when the hub remounts after restoration', () => {
+    const launcher = document.createElement('button');
+    launcher.textContent = 'Jobs';
+    document.body.append(launcher);
+    launcher.focus();
+    try {
+      renderHub();
+      expect(document.activeElement).toBe(launcher);
+    } finally {
+      launcher.remove();
+    }
+  });
+
+  it('preserves dialog input ownership through hub mount and later Jobs restoration', () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const input = document.createElement('input');
+    dialog.append(input);
+    const launcher = document.createElement('button');
+    document.body.append(dialog, launcher);
+    input.focus();
+    try {
+      renderHub();
+      expect(document.activeElement).toBe(input);
+      launcher.focus();
+      expect(document.activeElement).toBe(launcher);
+    } finally {
+      dialog.remove();
+      launcher.remove();
+    }
+  });
+
+  it('does not treat a same-chrome dialog as a hub opener', () => {
+    const view = render(<div className="app-chrome"><div role="dialog"><input aria-label="Dialog input" /></div></div>);
+    const input = screen.getByRole('textbox', { name: 'Dialog input' });
+    input.focus();
+
+    view.rerender(
+      <div className="app-chrome">
+        <div role="dialog"><input aria-label="Dialog input" /></div>
+        <TooltipProvider><ProjectHub {...props()} /></TooltipProvider>
+      </div>,
+    );
+
+    expect(document.activeElement).toBe(input);
   });
 });
