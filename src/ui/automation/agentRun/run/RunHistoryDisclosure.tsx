@@ -17,8 +17,8 @@ const AgentRunHistoryPanel = lazy(async () => ({
  *
  * The disclosure is chrome only. Everything it reveals is local, device-only
  * receipt history, and "Use as New Goal" hands the stored goal text back to
- * the caller as a draft — it never starts a run, grants consent, or transfers
- * any authority; the caller decides whether drafting is allowed at all.
+ * the caller for drafting or queueing — it never starts a run, grants consent,
+ * or transfers authority; the caller reports the actual destination.
  */
 export function RunHistoryDisclosure({
   now,
@@ -26,7 +26,7 @@ export function RunHistoryDisclosure({
   store,
 }: {
   readonly now: AgentRunHistoryPanelProps['now'];
-  readonly onUseAsGoal: (goalText: string) => void;
+  readonly onUseAsGoal: NonNullable<AgentRunHistoryPanelProps['onUseAsGoal']>;
   readonly store: NonNullable<AgentRunHistoryPanelProps['store']>;
 }) {
   const [open, setOpen] = useState(false);

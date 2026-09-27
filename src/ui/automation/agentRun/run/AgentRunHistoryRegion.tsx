@@ -16,6 +16,7 @@ import {
 } from './AgentRunRestorePoint';
 import { RunHistoryDisclosure } from './RunHistoryDisclosure';
 import type { AgentRunStage } from '@/ui/automation/agentRun/workspace/types';
+import type { AgentRunHistoryGoalOutcome } from '@/ui/automation/agentRun/agentRunHistoryGoalCopy';
 
 interface AgentRunHistoryRegionProps {
   readonly focus: FocusHandoffs<AgentRunFocusTarget>;
@@ -78,7 +79,7 @@ export function AgentRunHistoryRegion({
             // bouncing; queueing starts nothing, and a failed enqueue falls
             // back to the original locked refusal, which stays true.
             if (goalLocked) {
-              void (async () => {
+              return (async (): Promise<AgentRunHistoryGoalOutcome> => {
                 try {
                   const [pump, copy] = await Promise.all([
                     import('@/lib/automation/agent/brief/agentBriefPump'),
@@ -93,16 +94,18 @@ export function AgentRunHistoryRegion({
                       ? copy.AGENT_BRIEF_QUEUE_COPY['goal-queued-while-run-live']
                       : CHECKPOINT_STATUS_COPY['goal-locked-by-live-run'],
                   );
+                  return queued.ok ? 'queued' : 'refused';
                 } catch {
                   setCheckpointStatus(
                     CHECKPOINT_STATUS_COPY['goal-locked-by-live-run'],
                   );
+                  return 'refused';
                 }
               })();
-              return;
             }
             updateGoal(goalText);
             focus.afterFrame({ preventScroll: true, target: 'goalInput' });
+            return 'drafted';
           }}
           store={historyStore ?? defaultAgentRunHistoryStore()}
         />

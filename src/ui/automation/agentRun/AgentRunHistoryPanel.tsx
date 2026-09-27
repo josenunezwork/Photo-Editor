@@ -55,6 +55,10 @@ import {
 } from './agentStoredJournalCopy';
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
 import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
+import {
+  AGENT_RUN_HISTORY_GOAL_COPY,
+  type AgentRunHistoryGoalOutcome,
+} from './agentRunHistoryGoalCopy';
 
 import { Suspense, lazy } from 'react';
 
@@ -94,11 +98,13 @@ export interface AgentRunHistoryPanelProps {
   readonly store?: AgentRunHistoryPanelStore;
   /**
    * "Use as New Goal" hands the stored, user-authored goal text back to the
-   * caller and does nothing else: no run starts, no consent is granted, and no
-   * authority of any kind is transferred. Drafting and focus are the caller's
-   * job. When omitted, the action is not rendered.
+   * caller and reports whether the caller drafted, queued, or refused it. The
+   * callback starts no run, grants no consent, and transfers no authority.
+   * When omitted, the action is not rendered.
    */
-  readonly onUseAsGoal?: (goalText: string) => void;
+  readonly onUseAsGoal?: (
+    goalText: string,
+  ) => AgentRunHistoryGoalOutcome | Promise<AgentRunHistoryGoalOutcome>;
   /** Injectable clock for relative end-time labels (defaults to `Date.now`). */
   readonly now?: () => number;
 }
@@ -465,9 +471,8 @@ export function AgentRunHistoryPanel({
   const loadGenerationRef = useRef(0);
   const currentStoreRef = useRef(store);
   currentStoreRef.current = store;
-  // A late clipboard result may describe only the detail action that started it.
-  // Navigation, refresh, and newer actions invalidate that result before it can
-  // appear under another stored run.
+  // Late clipboard and goal outcomes may describe only the detail action that
+  // started them. Navigation, refresh, and newer actions invalidate them.
   const selectedIdRef = useRef<string | null>(null);
   const receiptActionGenerationRef = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -589,19 +594,37 @@ export function AgentRunHistoryPanel({
     }
   };
 
-  const applyAsGoal = (entry: AgentRunHistoryEntryV1) => {
+  const applyAsGoal = async (entry: AgentRunHistoryEntryV1) => {
     if (!onUseAsGoal) return;
-    receiptActionGenerationRef.current += 1;
-    onUseAsGoal(entry.goalText);
-    setFeedback(
-      'Goal text returned for a new draft. No run started and no consent was granted.',
-    );
+    const generation = ++receiptActionGenerationRef.current;
+    const isCurrentAction = () =>
+      mountedRef.current &&
+      receiptActionGenerationRef.current === generation &&
+      selectedIdRef.current === entry.id;
+    setFeedback(null);
+    try {
+      const outcome = await onUseAsGoal(entry.goalText);
+      if (!isCurrentAction()) return;
+      setFeedback(
+        outcome === 'drafted' || outcome === 'queued' || outcome === 'refused'
+          ? AGENT_RUN_HISTORY_GOAL_COPY[outcome]
+          : AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed,
+      );
+    } catch {
+      if (isCurrentAction()) setFeedback(AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed);
+    }
   };
 
   const openConfirm = (next: PendingConfirm) => {
     receiptActionGenerationRef.current += 1;
     setFeedback(null);
     setPendingConfirm(next);
+  };
+
+  const openReplay = (entryId: string) => {
+    receiptActionGenerationRef.current += 1;
+    setFeedback(null);
+    setReplayEntryId(entryId);
   };
 
   const confirmPending = async () => {
@@ -1121,7 +1144,9 @@ export function AgentRunHistoryPanel({
             {onUseAsGoal && selectedEntry.goalText.trim().length > 0 ? (
               <button
                 className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
-                onClick={() => applyAsGoal(selectedEntry)}
+                onClick={() => {
+                  void applyAsGoal(selectedEntry);
+                }}
                 type="button"
               >
                 Use as New Goal
@@ -1129,7 +1154,7 @@ export function AgentRunHistoryPanel({
             ) : null}
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
-              onClick={() => setReplayEntryId(selectedEntry.id)}
+              onClick={() => openReplay(selectedEntry.id)}
               type="button"
             >
               Replay Stored Run
