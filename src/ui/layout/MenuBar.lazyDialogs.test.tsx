@@ -95,8 +95,10 @@ vi.mock('@/ui/dialogs/TextLayerDialog', () => ({
 }));
 
 import { MenuBar } from './MenuBar';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { SAVE_PROJECT_AS_DIALOG_COPY } from '@/ui/dialogs/SaveProjectAsDialog.copy';
 // Real export (the partial mock above spreads the original barrel): the real
 // Dialog primitive's close-button tooltip needs the provider, exactly as
 // AppShell provides it in the app.
@@ -132,7 +134,7 @@ describe('MenuBar lazy dialog group', () => {
     const fileName = screen.getByRole('textbox', { name: 'File name' });
     await user.clear(fileName);
     await user.type(fileName, 'Retained draft');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
 
     // The second argument is the refusal reporter, and pinning it is the point: the
     // dialog reports a refusal through this callback, and MenuBar used to drop it. A
@@ -143,7 +145,7 @@ describe('MenuBar lazy dialog group', () => {
     expect(screen.getByRole('dialog', { name: 'Save Project As' })).toBe(dialog);
     expect((fileName as HTMLInputElement).value).toBe('Retained draft');
 
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save Project As' })).toBeNull());
     expect(saveProject).toHaveBeenCalledTimes(2);
     expect(saveProject).toHaveBeenLastCalledWith('Retained draft', expect.any(Function));
@@ -210,6 +212,35 @@ describe('MenuBar lazy dialog group', () => {
 
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Preferences' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+    } finally {
+      trigger.remove();
+    }
+  });
+
+  it.each([
+    { item: 'Keyboard Shortcuts', title: 'Keyboard Shortcuts' },
+    { item: 'About GIMPshop Web', title: 'About GIMPshop Web' },
+  ])('returns focus to Help after closing $item', async ({ item, title }) => {
+    const user = renderEditorMenuBar();
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.textContent = 'Help';
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-haspopup', 'menu');
+    document.body.append(trigger);
+
+    try {
+      await user.click(screen.getByRole('button', { name: item }));
+      await screen.findByRole('dialog', { name: title });
+      trigger.setAttribute('aria-expanded', 'false');
+
+      if (item === 'About GIMPshop Web') {
+        await user.click(screen.getByRole('button', { name: dialogCloseMeta(title).ariaLabel }));
+      } else {
+        await user.keyboard('{Escape}');
+      }
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(trigger));
     } finally {
       trigger.remove();

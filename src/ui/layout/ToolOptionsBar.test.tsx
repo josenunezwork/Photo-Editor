@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
+import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 import { activeLayerOf } from '@/model/Layer';
@@ -992,6 +993,47 @@ describe('paint controls', () => {
     }
   });
 
+  it('keeps the latest custom brush-tip choice when decodes finish out of order', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const baseTip = getStarterBrushTips()[0];
+    if (!baseTip) throw new Error('Expected a starter brush tip fixture.');
+    const firstStored = { id: 'custom:first', name: 'First custom tip', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' };
+    const secondStored = { id: 'custom:second', name: 'Second custom tip', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' };
+    let resolveFirst!: (tip: typeof baseTip) => void;
+    let resolveSecond!: (tip: typeof baseTip) => void;
+    const firstDecode = new Promise<typeof baseTip>((resolve) => { resolveFirst = resolve; });
+    const secondDecode = new Promise<typeof baseTip>((resolve) => { resolveSecond = resolve; });
+    const decode = vi.spyOn(brushTipLibrary, 'decodeStoredBrushTip').mockImplementation((stored) => (
+      stored.id === firstStored.id ? firstDecode : secondDecode
+    ));
+
+    try {
+      useEditorStore.setState({ customBrushTips: [firstStored, secondStored], decodedBrushTips: {} });
+      renderReadyBar('brush');
+      await clickEnabled(user, brushTipTriggerName());
+      await clickEnabled(user, firstStored.name);
+      await clickEnabled(user, secondStored.name);
+      expect(decode.mock.calls.map(([stored]) => stored.id)).toEqual([firstStored.id, secondStored.id]);
+
+      await act(async () => {
+        resolveSecond({ ...baseTip, id: secondStored.id, name: secondStored.name });
+        await secondDecode;
+      });
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(secondStored.id);
+
+      await act(async () => {
+        resolveFirst({ ...baseTip, id: firstStored.id, name: firstStored.name });
+        await firstDecode;
+      });
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(secondStored.id);
+      expect(useEditorStore.getState().decodedBrushTips[firstStored.id]).toBeUndefined();
+    } finally {
+      decode.mockRestore();
+      restoreCanvas();
+    }
+  });
+
   it.each([
     { control: 'Use aligned clone source', field: 'cloneAligned', initialControl: 'Use fixed clone source', initialValue: false, nextValue: true, tool: 'clone' },
     { control: 'Clone from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Clone from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
@@ -1172,6 +1214,9 @@ describe('preset and specialist controls', () => {
 
     fireEvent.change(x, { target: { value: '23' } });
     fireEvent.change(y, { target: { value: '-7' } });
+    expect(activeLayerOf(useEditorStore.getState().document)?.offset).toEqual(layer.offset);
+    fireEvent.blur(x);
+    fireEvent.blur(y);
     fireEvent.change(angle, { target: { value: '90' } });
     const updated = activeLayerOf(useEditorStore.getState().document);
     expect(updated?.offset).toEqual({ x: 23, y: -7 });

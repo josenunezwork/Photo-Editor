@@ -162,6 +162,18 @@ describe('useHorizontalOverflow', () => {
     expect(row.scrollBy).toHaveBeenLastCalledWith({ behavior: 'smooth', left: 160 });
   });
 
+  it('uses instant paging when the viewer prefers reduced motion', () => {
+    const matchMedia = vi.fn().mockReturnValue({ matches: true });
+    vi.stubGlobal('matchMedia', matchMedia);
+    const row = makeRow({ clientWidth: 400, scrollLeft: 0, scrollWidth: 900 });
+    const { result } = mount(row);
+
+    act(() => result.current.scrollByPage('next'));
+
+    expect(matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)');
+    expect(row.scrollBy).toHaveBeenCalledWith({ behavior: 'auto', left: 300 });
+  });
+
   it('stops listening when the owner unmounts', () => {
     const row = makeRow({ clientWidth: 190, scrollLeft: 0, scrollWidth: 460 });
     const { result, unmount } = mount(row);

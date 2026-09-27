@@ -163,6 +163,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchComposingRef = useRef(false);
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreMobileSearchFocus = useRef(false);
   const searchListRef = useRef<HTMLDivElement | null>(null);
@@ -314,6 +315,14 @@ export function ProjectHub(props: ProjectHubProps) {
   // never reach the hub's global Esc handler: Arrow roving, Enter to activate,
   // Esc clears the query before leaving the search field.
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.nativeEvent.isComposing ||
+      searchComposingRef.current ||
+      event.nativeEvent.keyCode === 229
+    ) {
+      if (event.key === 'Escape') event.stopPropagation();
+      return;
+    }
     const direction =
       event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (direction) {
@@ -617,6 +626,12 @@ export function ProjectHub(props: ProjectHubProps) {
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
                 setQuery(event.target.value);
+              }}
+              onCompositionStart={() => {
+                searchComposingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                searchComposingRef.current = false;
               }}
               onKeyDown={handleSearchKeyDown}
               placeholder={PROJECT_HUB_SEARCH_COPY.placeholder}

@@ -134,6 +134,30 @@ describe('CommandPalette quick-action availability', () => {
   });
 });
 
+describe('CommandPalette composition', () => {
+  it('does not activate or dismiss a result while an IME owns Enter or Escape', () => {
+    const { runnable, runnableRun } = commands();
+    const { onOpenChange } = renderPalette([runnable]);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'open' } });
+
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(runnableRun).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(runnableRun).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+});
+
 describe('CommandPalette Essentials contextual home', () => {
   it('reads the pinned and recent sets back on the home a first-hour user opens', () => {
     // Both strips were gated on `!showContextualHome`, which is false in the

@@ -2,6 +2,7 @@ import { commandSearchLauncherCopy, commandSearchCloseCopy, commandSearchClearCo
 import { describe, expect, it } from 'vitest';
 
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
+import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from './commandPaletteCopy';
 
 import { mergeCommandKeywords } from './commandAliases';
 import {
@@ -170,6 +171,23 @@ describe('rankPaletteCommands', () => {
     expect(result.map((match) => match.command.id)).toEqual(['d']);
     expect(result[0]?.matchHint).toEqual({ kind: 'keyword', label: 'soften' });
     expect(result[0]?.ranges).toEqual([]);
+  });
+
+  it('matches a displayed shortcut through its glyph and full modifier name', () => {
+    const save = command({ id: 'save', title: 'Save Project', group: 'File', shortcut: '⌘S' });
+
+    for (const query of ['⌘S', 'Cmd+S', 'Command+S']) {
+      const matches = rankPaletteCommands([save], query);
+      expect(matches.map((match) => match.command.id)).toEqual(['save']);
+      expect(matches[0]?.matchHint).toEqual({ kind: 'shortcut' });
+      expect(matches[0]?.ranges).toEqual([]);
+      expect(commandPaletteQueryInsight(matches, query)?.matchSource).toBe(COMMAND_PALETTE_SHORTCUT_MATCH_COPY);
+    }
+
+    expect(rankPaletteCommands([save], 'Ctrl+S')).toEqual([]);
+    const ordinary = rankPaletteCommands([save], 'save');
+    expect(ordinary[0]?.ranges).toEqual([[0, 4]]);
+    expect(ordinary[0]?.matchHint).toBeUndefined();
   });
 
   it('matches multi-word hidden keyword phrases when the terms are present', () => {

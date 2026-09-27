@@ -16,6 +16,8 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
+import type { RecentFileEntry } from '@/lib/recent/recent';
+import { createBlankDocument } from '@/model/Document';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
@@ -78,6 +80,32 @@ afterEach(() => {
 });
 
 describe('hub search keyboard recovery', () => {
+  it('keeps IME confirmation and cancellation inside the search field', () => {
+    const entry: RecentFileEntry = { id: 'image:Beach.psd', name: 'Beach.psd', kind: 'image', timestamp: 1_000 };
+    const input = { ...props(), hasLiveDocument: true, recentPreview: [entry] };
+    useEditorStore.setState({ document: createBlankDocument(100, 100, 'Open') });
+    render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
+    const search = typeQuery('beach') as HTMLInputElement;
+    search.focus();
+
+    fireEvent.compositionStart(search);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.keyDown(search, { key: 'Escape' });
+
+    expect(input.onOpenRecent).not.toHaveBeenCalled();
+    expect(search.value).toBe('beach');
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+
+    fireEvent.compositionEnd(search);
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(search, { key: 'Escape', keyCode: 229 });
+    expect(input.onOpenRecent).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(input.onOpenRecent).toHaveBeenCalledExactlyOnceWith(entry);
+  });
+
   it.each(['{Enter}', ' '])('clears through native %s activation and returns focus to the field', async (key) => {
     const user = userEvent.setup();
     renderHub(sunsets(3));

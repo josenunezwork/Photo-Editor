@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import { createBlankDocument } from '@/model/Document';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+
+const tabs: DocumentTabSummary[] = [
+  { id: 'first', title: 'Retouch', kind: 'document', dirty: false, memoryBytes: 0 },
+  { id: 'second', title: 'Retouch', kind: 'document', dirty: true, memoryBytes: 0 },
+];
+
+function props(onActivateTab: ProjectHubProps['onActivateTab']): ProjectHubProps {
+  return {
+    activeTabId: 'first', continueTabs: tabs, onActivateTab, hasLiveDocument: true,
+    projectsSlot: null, experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'),
+    openMeta: emptyCanvasActionMeta('open'), pasteMeta: emptyCanvasActionMeta('paste'),
+    sampleMeta: emptyCanvasActionMeta('sample'), sampleTourItems: [], showMoreStartOptions: false,
+    quickCanvasRequest: { width: 100, height: 100, dpi: 72, fill: 'transparent' },
+    onToggleMoreStartOptions: vi.fn(), onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
+    onImportFolder: vi.fn(), onPasteImage: vi.fn(), onCreateSample: vi.fn(),
+    onCreateNewDocument: vi.fn(), onOpenSampleTour: vi.fn(), recentPreview: [], recentAssets: {},
+    onOpenRecent: vi.fn(),
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function renderHub(onActivateTab: ProjectHubProps['onActivateTab']) {
+  return render(<TooltipProvider><ProjectHub {...props(onActivateTab)} /></TooltipProvider>);
+}
+
+function card(id: string): HTMLButtonElement {
+  const button = document.querySelector(`[data-hub-tab-card="${id}"]`);
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`Missing Continue card ${id}`);
+  return button;
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    disconnect() {}
+    observe() {}
+    unobserve() {}
+  });
+  useEditorStore.setState({ hubOpen: true, document: createBlankDocument(100, 100, 'Retouch') });
+  useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start', hubAdaptiveLandingPending: false });
+  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Project Hub Continue ownership', () => {
+  it('marks the exact current tab even when another tab has the same title', () => {
+    renderHub(async () => false);
+
+    expect(card('first').getAttribute('aria-current')).toBe('page');
+    expect(card('first').getAttribute('data-hub-tab-current')).toBe('true');
+    expect(card('second').getAttribute('aria-current')).toBeNull();
+    expect(card('second').getAttribute('data-hub-tab-current')).toBeNull();
+  });
+
+  it('keeps Continue available after a refused or rejected activation', async () => {
+    const onActivateTab = vi.fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('Switch refused'));
+    renderHub(onActivateTab);
+
+    fireEvent.click(card('second'));
+    await act(async () => { await Promise.resolve(); });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+
+    fireEvent.click(card('second'));
+    await act(async () => { await Promise.resolve(); });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(onActivateTab).toHaveBeenNthCalledWith(1, 'second');
+    expect(onActivateTab).toHaveBeenNthCalledWith(2, 'second');
+  });
+
+  it('lets only the latest confirmed request close the Hub', async () => {
+    const first = deferred<boolean>();
+    const second = deferred<boolean>();
+    const onActivateTab = vi.fn((id: string) => id === 'first' ? first.promise : second.promise);
+    renderHub(onActivateTab);
+
+    fireEvent.click(card('first'));
+    fireEvent.click(card('second'));
+    await act(async () => { first.resolve(true); await first.promise; });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+
+    await act(async () => { second.resolve(true); await second.promise; });
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    expect(onActivateTab.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
+  });
+
+  it('does not let a prior request close a reopened Hub', async () => {
+    const pending = deferred<boolean>();
+    renderHub(() => pending.promise);
+
+    fireEvent.click(card('first'));
+    act(() => useEditorStore.getState().setHubOpen(false));
+    act(() => useEditorStore.getState().setHubOpen(true));
+    await act(async () => { pending.resolve(true); await pending.promise; });
+
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+  });
+});

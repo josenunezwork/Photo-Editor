@@ -249,6 +249,28 @@ describe('DocumentTabStrip', () => {
     await waitFor(() => expect(globalThis.document.activeElement).toBe(newlyActive));
   });
 
+  it('anchors bare navigation and close keys to the focused tab after an external switch', async () => {
+    const view = renderStrip(makeActions());
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    first.focus();
+
+    const externallySwitched = makeActions({ activeDocumentTabId: 'tab-b' });
+    view.rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge actions={externallySwitched} />
+      </CanvasActionsProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Second draft, unsaved changes' }).getAttribute('aria-selected')).toBe('true'));
+    expect(globalThis.document.activeElement).toBe(first);
+
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(externallySwitched.switchDocumentTab).toHaveBeenCalledWith('tab-b');
+    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('false'));
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Delete' });
+    expect(externallySwitched.closeDocumentTab).toHaveBeenCalledWith('tab-a');
+  });
+
   it('keeps focus on the committed active tab when a requested switch is refused', async () => {
     const completion = deferred();
     const actions = makeActions({ switchDocumentTab: vi.fn(() => completion.promise) });

@@ -2247,10 +2247,12 @@
         "items": [
           {
             "label": "Keyboard Shortcuts",
-            "shortcut": "?"
+            "shortcut": "?",
+            "opensDialog": true
           },
           {
-            "label": "About GIMPshop Web"
+            "label": "About GIMPshop Web",
+            "opensDialog": true
           }
         ],
         "label": "Help"
@@ -4499,10 +4501,12 @@
         "items": [
           {
             "label": "Keyboard Shortcuts",
-            "shortcut": "?"
+            "shortcut": "?",
+            "opensDialog": true
           },
           {
-            "label": "About GIMPshop Web"
+            "label": "About GIMPshop Web",
+            "opensDialog": true
           }
         ],
         "label": "Help"
@@ -6708,10 +6712,12 @@
         "items": [
           {
             "label": "Keyboard Shortcuts",
-            "shortcut": "?"
+            "shortcut": "?",
+            "opensDialog": true
           },
           {
-            "label": "About GIMPshop Web"
+            "label": "About GIMPshop Web",
+            "opensDialog": true
           }
         ],
         "label": "Help"
@@ -6753,10 +6759,12 @@
         "items": [
           {
             "label": "Keyboard Shortcuts",
-            "shortcut": "?"
+            "shortcut": "?",
+            "opensDialog": true
           },
           {
-            "label": "About GIMPshop Web"
+            "label": "About GIMPshop Web",
+            "opensDialog": true
           }
         ],
         "label": "Help"
