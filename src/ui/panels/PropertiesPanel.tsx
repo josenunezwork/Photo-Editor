@@ -3285,18 +3285,17 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
           step={step}
           value={value}
         />
-        <NumberInput
+        <DraftNumberInput
           label={accessibleLabel}
           max={max}
           min={min}
-          onChange={(event) => {
-            // A typed value is one event, not a gesture: close any open drag first so the two
-            // never merge into a single entry.
+          onCommit={(next) => {
+            // A settled numeric edit gets its own history entry after any pointer gesture.
             endGesture();
-            onSet(clampFinite(Number(event.currentTarget.value), min, max));
+            onSet(next);
           }}
           step={step}
-          value={Number(value.toFixed(3))}
+          value={value}
         />
       </div>
     </div>
@@ -3872,7 +3871,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     <LayerStyleSliderControl
                       accessibleLabel={styleIdentity + ' ' + spec.label}
                       defaultValue={numericDefault}
-                      key={spec.name}
+                      key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
                       onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
                       spec={spec}
                       styleId={style.id}
