@@ -14,7 +14,7 @@ interface ProjectArchiveResultDialogProps {
   onAction: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  requestStatus: 'ready' | 'requested' | 'failed';
+  requestStatus?: 'ready' | 'requested' | 'failed';
   title: string;
 }
 
@@ -27,7 +27,7 @@ export function ProjectArchiveResultDialog({
   onAction,
   onOpenChange,
   open,
-  requestStatus,
+  requestStatus = 'ready',
   title,
 }: ProjectArchiveResultDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -42,7 +42,6 @@ export function ProjectArchiveResultDialog({
           : `This archive includes ${archiveCountLabel(includedCount, 'document')} and excludes ${archiveCountLabel(excluded.length, 'document')}.`
       }
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
-      dismissable={requestStatus === 'ready'}
       initialFocusRef={cancelRef}
       onOpenChange={onOpenChange}
       open={open}
