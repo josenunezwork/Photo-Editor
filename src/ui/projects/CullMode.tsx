@@ -485,8 +485,11 @@ export function CullMode() {
       } else {
         await setDocumentFlag(request.projectId, mutation.documentId, mutation.value);
       }
+      // Store ownership changes synchronously when Close Now or another surface
+      // closes Cull, before this component's request ref re-renders.
       const currentMutation = mountedRef.current
         && cullRequestRef.current === request
+        && useLibraryStore.getState().cullRequest === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch;
       if (queuedCloseRef.current === mutation && currentMutation) {
@@ -513,6 +516,7 @@ export function CullMode() {
       if (
         mountedRef.current
         && cullRequestRef.current === request
+        && useLibraryStore.getState().cullRequest === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
@@ -765,7 +769,6 @@ export function CullMode() {
     <div
       aria-label="Cull mode"
       aria-modal="true"
-      aria-busy={persistencePending ? true : undefined}
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
       className="absolute inset-0 z-40 flex flex-col bg-app"
@@ -802,7 +805,7 @@ export function CullMode() {
           </span>
         )}
 
-        <div className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
@@ -826,7 +829,7 @@ export function CullMode() {
           })}
         </div>
 
-        <div className="flex items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
           <button
             aria-label="Flag as pick"
             aria-pressed={flag === 'pick'}
@@ -916,7 +919,7 @@ export function CullMode() {
           </div>
         ) : null}
 
-        <div className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
+        <div aria-busy={persistencePending ? true : undefined} className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
           <button aria-disabled={interactionBlocked} aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => navigate(-1)} type="button">
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -1009,6 +1012,7 @@ export function CullMode() {
 
       {/* Filmstrip */}
       <div
+        aria-busy={persistencePending ? true : undefined}
         aria-label="Documents to cull"
         className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2.5"
         data-cull-film="true"
