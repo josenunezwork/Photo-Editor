@@ -84,7 +84,7 @@ export function ParamControl({ begin, cancel, commit, histogram, node, preview, 
   }
 
   if (spec.kind === 'gradient') {
-    return <GradientRampWidget begin={begin} commit={commit} ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onPreview={(ramp) => preview(spec.name, ramp)} onSet={(ramp) => setParam(spec.name, ramp)} />;
+    return <GradientRampWidget ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
   }
 
   if (Array.isArray(value)) {
