@@ -539,3 +539,23 @@ All commits are local on `main`, with hooks disabled. No tests, builds, lint,
 typechecking, browser checks or repository gates ran. No dependencies, budgets,
 editor mutation contracts, consent/provider/Stop grants or Cloud policies
 changed. No push or deployment occurred; the improvement loop remains active.
+
+## Seventh pass — saved choices and recovery controls (2026-09-26)
+
+The 18:39 PDT heartbeat starts from clean `main` at `11ad7098`. The eight
+attached worktrees are clean and their changes are integrated. Fresh
+`codex/ux15-pass7-<lane>` branches preserve prior work. Existing GPT-6 Sol
+agents inspect status controls, channels, saved selections, sync/results,
+Ask context/activity, handoff fallback and color-range selection. A lane may
+return no worthwhile source-backed finding.
+
+Shared documentation and serial integration remain with the root. Source
+review is allowed; all executable checks and test edits remain deferred.
+No push, deployment, or expansion of data/consent/provider/Cloud authority
+is included.
+
+### Seventh-pass accepted ownership
+
+- SavedSelectionDialog only: disable a known full-capacity Save while allowing
+  replacement, and clear obsolete feedback when its name changes. Use existing
+  predicted outcomes and preserve the saved-selection store and mask behavior.
