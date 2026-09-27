@@ -143,8 +143,8 @@ export function SizeFields({
   // the Result guide could describe a size the dialog would then refuse.
   return (
     <div className="grid grid-cols-2 gap-3">
-      <DraftNumberInput inputRef={widthInputRef} label="W" min={1} max={16384} onCommit={onWidthChange} value={width} />
-      <DraftNumberInput label="H" min={1} max={16384} onCommit={onHeightChange} value={height} />
+      <DraftNumberInput aria-label="Width in pixels" inputRef={widthInputRef} label="W" min={1} max={16384} onCommit={onWidthChange} value={width} />
+      <DraftNumberInput aria-label="Height in pixels" label="H" min={1} max={16384} onCommit={onHeightChange} value={height} />
     </div>
   );
 }
