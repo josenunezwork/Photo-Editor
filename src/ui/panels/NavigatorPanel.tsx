@@ -359,6 +359,7 @@ export function NavigatorPanel() {
             className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded border border-border bg-canvas"
             onKeyDown={handleKeyDown}
             onPointerDown={(event) => {
+              if (!event.isPrimary || event.button !== 0) return;
               // Recenter first so a click still works even if pointer capture is
               // unavailable; capture only enables the optional drag-to-pan.
               recenter(event);
