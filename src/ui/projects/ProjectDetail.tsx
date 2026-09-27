@@ -282,7 +282,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
 
   const [titleDraft, setTitleDraft] = useState(project.name);
   const titleEditGenerationRef = useRef(0);
-  const shownTitleProjectIdRef = useRef<string | null>(null);
+  const shownProjectIdRef = useRef<string | null>(null);
   const suppressTitleBlurRef = useRef(false);
   const notesSession = useSyncExternalStore(
     useCallback((listener) => subscribeProjectNotesDraft(project.id, listener), [project.id]),
@@ -330,10 +330,13 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const ingestAbortRef = useRef<AbortController | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
+  const archiveBuildAttemptRef = useRef(0);
   const [archiveExportResult, setArchiveExportResult] = useState<{
     bytes: Uint8Array;
     excluded: ArchiveResultItem[];
     includedCount: number;
+    projectId: string;
+    requestStatus: 'ready' | 'requested' | 'failed';
   } | null>(null);
   // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
   // (no File System Access picker), routing plain File objects to the snapshot path.
@@ -397,11 +400,12 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   };
 
   useLayoutEffect(() => {
-    shownTitleProjectIdRef.current = project.id;
+    shownProjectIdRef.current = project.id;
     titleEditGenerationRef.current += 1;
     return () => {
-      shownTitleProjectIdRef.current = null;
+      shownProjectIdRef.current = null;
       titleEditGenerationRef.current += 1;
+      archiveBuildAttemptRef.current += 1;
     };
   }, [project.id]);
 
@@ -507,12 +511,12 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       return;
     }
     void renameProject(projectId, next).catch((error) => {
-      if (shownTitleProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
+      if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
       actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
       // A refused current submission can reset to the latest stored name, but
       // an older response cannot replace a subsequent edit or project title.
       setTitleDraft((current) => {
-        if (shownTitleProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
+        if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
         return useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current;
       });
     });
@@ -906,6 +910,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     if (exportBusy || project.documents.length === 0) {
       return;
     }
+    const attempt = ++archiveBuildAttemptRef.current;
     setExportBusy(true);
     try {
       const { buildProjectArchiveWithManifest } = await import('@/lib/project/projectArchive');
@@ -919,34 +924,44 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
           return granted ? ref.source.handle.getFile() : null;
         },
       });
+      if (shownProjectIdRef.current !== project.id || archiveBuildAttemptRef.current !== attempt) return;
       if (manifest.documents.length === 0 || manifest.excluded.length > 0) {
         setArchiveExportResult({
           bytes,
           excluded: manifest.excluded,
           includedCount: manifest.documents.length,
+          projectId: project.id,
+          requestStatus: 'ready',
         });
         return;
       }
       downloadBlob(new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'application/x-gimpshop-project' }), `${sanitizeProjectFileName(project.name)}.gimpshoproj`);
-      actions?.showToast(`Exported “${project.name}”.`, 'success');
+      actions?.showToast(PROJECT_DETAIL_COPY.archiveDownloadRequested(project.name), 'info');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+      if (shownProjectIdRef.current === project.id && archiveBuildAttemptRef.current === attempt) {
+        actions?.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+      }
     } finally {
-      setExportBusy(false);
+      if (archiveBuildAttemptRef.current === attempt) setExportBusy(false);
     }
   }, [actions, exportBusy, project]);
 
   const downloadPartialArchive = useCallback(() => {
-    if (!archiveExportResult) {
-      return;
+    if (!archiveExportResult || archiveExportResult.projectId !== project.id) return;
+    try {
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(archiveExportResult.bytes)], { type: 'application/x-gimpshop-project' }),
+        `${sanitizeProjectFileName(project.name)}.gimpshoproj`,
+      );
+      setArchiveExportResult((current) => current === archiveExportResult
+        ? { ...current, requestStatus: 'requested' }
+        : current);
+    } catch {
+      setArchiveExportResult((current) => current === archiveExportResult
+        ? { ...current, requestStatus: 'failed' }
+        : current);
     }
-    downloadBlob(
-      new Blob([uint8ArrayToArrayBuffer(archiveExportResult.bytes)], { type: 'application/x-gimpshop-project' }),
-      `${sanitizeProjectFileName(project.name)}.gimpshoproj`,
-    );
-    setArchiveExportResult(null);
-    actions?.showToast(`Downloaded partial archive for “${project.name}”.`, 'info');
-  }, [actions, archiveExportResult, project.name]);
+  }, [archiveExportResult, project.id, project.name]);
 
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
@@ -1967,9 +1982,13 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         title="Remove Rejects"
       />
 
-      {archiveExportResult ? (
-      <ProjectArchiveResultDialog
-          actionLabel="Download Partial Archive"
+      {archiveExportResult?.projectId === project.id ? (
+        <ProjectArchiveResultDialog
+          actionLabel={archiveExportResult.requestStatus === 'ready'
+            ? PROJECT_DETAIL_COPY.archiveDownloadAction
+            : archiveExportResult.requestStatus === 'failed'
+              ? PROJECT_DETAIL_COPY.archiveDownloadRetry
+              : PROJECT_DETAIL_COPY.archiveDownloadAgain}
           excluded={archiveExportResult.excluded}
           includedCount={archiveExportResult.includedCount}
           onAction={downloadPartialArchive}
@@ -1979,6 +1998,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
             }
           }}
           open
+          requestStatus={archiveExportResult.requestStatus}
           title={archiveExportResult.includedCount === 0 ? 'Archive Not Downloaded' : 'Partial Archive'}
         />
       ) : null}

@@ -4,6 +4,7 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
 interface ProjectArchiveResultDialogProps {
   actionLabel: string;
@@ -13,6 +14,7 @@ interface ProjectArchiveResultDialogProps {
   onAction: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  requestStatus: 'ready' | 'requested' | 'failed';
   title: string;
 }
 
@@ -25,6 +27,7 @@ export function ProjectArchiveResultDialog({
   onAction,
   onOpenChange,
   open,
+  requestStatus,
   title,
 }: ProjectArchiveResultDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -39,6 +42,7 @@ export function ProjectArchiveResultDialog({
           : `This archive includes ${archiveCountLabel(includedCount, 'document')} and excludes ${archiveCountLabel(excluded.length, 'document')}.`
       }
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+      dismissable={requestStatus === 'ready'}
       initialFocusRef={cancelRef}
       onOpenChange={onOpenChange}
       open={open}
@@ -73,6 +77,16 @@ export function ProjectArchiveResultDialog({
           </ul>
         </section>
       ) : null}
+      {requestStatus !== 'ready' ? (
+        <p
+          className={`mt-3 rounded border px-3 py-2 text-[11px] leading-4 text-primary ${requestStatus === 'failed' ? 'border-danger bg-danger-surface' : 'border-accent bg-accent-surface'}`}
+          role={requestStatus === 'failed' ? 'alert' : 'status'}
+        >
+          {requestStatus === 'failed'
+            ? PROJECT_DETAIL_COPY.archivePartialFailed
+            : PROJECT_DETAIL_COPY.archivePartialRequested}
+        </p>
+      ) : null}
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         <button
           className={DIALOG_CANCEL_BUTTON_CLASS}
@@ -80,7 +94,7 @@ export function ProjectArchiveResultDialog({
           ref={cancelRef}
           type="button"
         >
-          {isEmpty ? 'Close' : 'Cancel'}
+          {isEmpty || requestStatus !== 'ready' ? 'Close' : 'Cancel'}
         </button>
         {!isEmpty ? (
           <button
