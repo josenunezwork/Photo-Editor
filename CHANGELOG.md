@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — deliberate targets and review focus (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Channels visibility and selection controls have larger touch targets while keeping their separate actions.
+- The Before/After divider responds only to its active primary pointer and ignores unrelated releases.
+- Delete and Merge Down confirmations close when their reviewed document or layer targets change, and recheck the target before acting.
+- Withdrawn rollback and checkpoint confirmations move keyboard focus to the refusal reason when they owned focus.
+- Closing Cull during a rating or flag save waits for the result and retains recovery after failure. Close Now remains available while waiting and explains that the save continues.
+- Successful procedure imports hand keyboard focus to the V2/V3 review heading when their removed intake control owned focus and no newer interaction superseded it.
+
 ### UX15 continued — current readings and distinct saved versions (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first sixteen implementation passes are integrated and committed. The record
+The first seventeen implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -1738,8 +1738,107 @@ and Cloud boundaries. No push or deployment is authorized.
 - LayersPanel Delete/Merge Down confirmations only: bind each destructive
   confirmation to its opening document and reviewed targets, withdraw stale
   context and recheck live identity before invoking existing mutations.
-- ReviewedProcedureWorkspace, ReviewedProcedureWorkspaceV3 and a focused local
-  focus helper if needed: carry an initiating intake control's focus into the
-  successfully admitted V2/V3 heading only when replacement leaves focus
-  unclaimed and no later user interaction supersedes that intent. Preserve V1
+- ReviewedProcedureWorkspace, ReviewedProcedureWorkspaceV3,
+  ProcedureSkillLibraryPanel and a focused local focus helper if needed: carry
+  an initiating intake control's focus into the successfully admitted V2/V3
+  heading only when replacement leaves focus unclaimed and no later user
+  interaction supersedes that intent. Preserve V1
   handoff, admission generations, skill provenance and authority boundaries.
+  The library may expose an optional focus-intent callback before its await so
+  a late result cannot mistake newer focus for the original Load action.
+
+### Seventeenth-pass review and deferred qualification
+
+Six reused GPT-6 Sol agents implemented accepted changes in their isolated
+worktrees. Three GPT-6 Astra reviewers inspected source before serial
+integration. Navigation and dialogs remained idle. No tests or executable
+checks ran, and no test files were edited.
+
+- Channels visibility buttons become 44 by 44 px on coarse pointers and
+  selection rows gain a 44 px minimum height. Fine-pointer sizes stay intact.
+  Sibling buttons retain separate visibility and paint-target callbacks,
+  accessible names, pressed/current states and keyboard focus styling.
+- The comparison divider admits one primary button-0 pointer. Move/up requires
+  its exact ID and capture; cancel/lost capture clears matching ownership.
+  Rejected contacts cannot take over the drag, and stale ownership from a
+  remounted divider expires when the new element lacks capture. Pointer events
+  remain local; keyboard controls, double-click reset and comparison display
+  calculations remain unchanged. No document/history mutation is introduced.
+- Delete and Merge Down confirmations capture the live document object, active
+  layer, edit-target fields and ordered selected IDs after activation. Store
+  subscription invalidation covers transient A-to-B-to-A changes; render gates
+  hide stale summaries and Confirm independently checks the live state before
+  the unchanged action. Document identity also binds the reviewed descendants
+  and merge neighbor. Any document replacement withdraws the confirmation.
+  Direct-merge fallback and mask mutations keep their existing paths.
+- Rollback and checkpoint confirmation withdrawal focuses the refusal only
+  when a disappearing confirmation control owned focus. Source review caught
+  that React retains Rollback's outer section and removes its children before
+  detaching that section's changed ref. The corrected ref belongs to the
+  removed button-group subtree; checkpoint's replaced outer subtree already
+  detaches in time. A layout effect consumes ownership before passive phase
+  withdrawal. Cancel/execute transitions clear the flag; no deferred focus
+  callback survives unmount. Refusal copy, checked execution and outcome paths
+  remain unchanged.
+- Cull queues Close/Escape for the exact pending rating/flag mutation and
+  current request, document and selection epoch. Fulfillment closes before
+  auto-advance; rejection clears the queued close and retains the exact
+  Retry/Continue action, focusing Retry. Close Now remains available during the
+  wait and explains that the started write continues. Review added a live store
+  request check so a promise settling before React unmount cannot lose its
+  failure toast or advance a departing/replacement view. Busy semantics now
+  apply to rating, flag, navigation and filmstrip groups, leaving closing status
+  and recovery outside those busy regions. Copy makes closure conditional on
+  save success. Empty-document closure and external request/unmount behavior
+  remain; a started store write still cannot be canceled. Store methods and
+  their existing resolved-no-op limits are unchanged.
+- Steps records the initiating Review button, the file input after picker
+  selection and before file reading, or the library Load button before async
+  instantiation. Intent is tied to the admission attempt and canceled by later
+  focus, pointer, keyboard, wheel or window-blur activity, newer admission,
+  failure, disallowed replacement, V1 admission, Clear or unmount. Successful
+  V2/V3 admission focuses the new heading only when the trigger disconnected,
+  the document has focus and no connected control owns it. A retained library
+  button keeps focus. Optional heading refs and a before-load callback carry
+  only presentation intent; V1 handoff, admission checks, skill provenance,
+  payloads and authority remain unchanged. Native file-picker timing remains
+  unqualified; focus intent begins at change rather than before opening it.
+
+Deferred assertions include coarse-pointer dimensions and narrow Channels
+layout; visibility versus paint-target taps; comparison right-button, pen,
+multi-touch, implicit capture, interrupted drag and remount behavior; layer
+confirmation withdrawal after document, active layer, mask target or selection
+changes, transient switch-back, stale Confirm, valid undo and modal focus;
+rollback/checkpoint Confirm/Cancel focus on withdrawal, external focus, cancel
+and execution transitions, unmount and screen-reader output; Cull queued close
+success/failure, retry, explicit Close Now immediately before settlement, stalled
+writes, request replacement, empty lists, announcements and focus restoration;
+Steps typed/file/library intake, delayed reads with later user input, retained
+library controls, rejected/stale attempts, native picker and heading speech.
+
+The existing CullMode.persistence test expects Escape during a pending write
+to close immediately and later report failure by toast. When testing is
+authorized, update that expectation for queued failure recovery and separately
+cover explicit Close Now. Busy-state assertions must follow the affected
+control groups rather than the root dialog. Pointer fixtures must provide
+primary-pointer identity to exercise the divider's admitted path. No test
+files were edited. All previous deferred expectations remain open. Native
+input, React timing, undo behavior, storage, accessibility, type safety, bundles
+and repository gates remain unverified. No real provider or Cloud operation
+was performed.
+
+### Seventeenth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Channels touch targets | `5925fa2e` |
+| Comparison divider pointer ownership | `2beb5c4a` |
+| Run undo withdrawal focus and ref-order correction | `6639f7f6`, `5a5899dc` |
+| Delete/Merge Down confirmation identity | `af58f187` |
+| V2/V3 procedure admission focus | `dc48da0f` |
+| Cull pending close, live ownership and clear copy | `e6c1da49`, `3dd781a2`, `8bfcf637` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No test files,
+dependencies, budgets, consent/provider/Stop grants or Cloud policies changed.
+No push or deployment occurred; the improvement loop remains active.

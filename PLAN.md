@@ -1230,7 +1230,7 @@ The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-**First sixteen passes committed; loop active.** Navigation, panels, dialogs,
+**First seventeen passes committed; loop active.** Navigation, panels, dialogs,
 project discovery, Agent Run review and outcomes, canvas overlays, color
 controls, and tool preset previews are integrated on `main`. GPT-6 subagents
 contributed discovery, isolated implementation, and independent
@@ -1382,6 +1382,17 @@ identified repeating slider gesture keys across control remounts; the accepted
 correction keeps separate gestures in separate undo entries. The specification
 records exact commits and deferred async ordering, native input, undo, locale,
 layout and accessibility assertions.
+
+The seventeenth pass enlarges Channels touch targets, confines comparison
+divider drags to their admitted pointer, and binds destructive layer dialogs
+to their reviewed document and selection. Withdrawn run undo confirmations
+retain keyboard focus on their refusal. Cull can wait for a pending save before
+closing while offering an explicit early exit, and procedure admission gains
+a guarded focus handoff to V2/V3 review. Six Sol lanes and three Astra reviewers
+handled source inspection and implementation. Review corrected the rollback
+ref-detachment order, Cull's live request guard and busy-region announcements;
+the specification records exact commits, remaining storage/lifecycle limits,
+and deferred input, focus and persistence assertions.
 
 **Verification is deferred by owner instruction.** No tests, build, lint,
 typecheck, browser checks, or repository gates are run for this round. Source
