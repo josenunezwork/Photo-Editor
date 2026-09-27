@@ -53,6 +53,7 @@ import {
   AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY,
   agentStoredJournalSummary,
 } from './agentStoredJournalCopy';
+import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
 
 import { Suspense, lazy } from 'react';
 
@@ -755,8 +756,9 @@ export function AgentRunHistoryPanel({
           ) : null}
           {view.entries.length === 0 ? (
             <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
-              No stored runs yet. Finished Agent Runs are kept here, on this
-              device, for later review.
+              {view.corruptCount > 0
+                ? AGENT_RUN_HISTORY_EMPTY_COPY.unreadableOnly
+                : AGENT_RUN_HISTORY_EMPTY_COPY.confirmedEmpty}
             </p>
           ) : (
             <>
