@@ -68,7 +68,7 @@ import { retainedCloudCopyState } from './syncModel';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
-import { addFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from './folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, addFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -872,12 +872,17 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
         .filter((item) => item.kind === 'file')
         .map((item) => getHandleFromDataTransferItem(item));
-      void resolveDropSources(files, handlePromises).then(({ sources, truncated }) => {
-        if (truncated) {
-          actions?.showToast(folderScanLimitNotice('ingest'), 'info');
-        }
-        return runIngest(sources);
-      });
+      void resolveDropSources(files, handlePromises).then(
+        ({ sources, truncated }) => {
+          if (truncated) {
+            actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+          }
+          void runIngest(sources);
+        },
+        () => {
+          actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+        },
+      );
     },
     [actions, runIngest],
   );

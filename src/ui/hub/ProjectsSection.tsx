@@ -23,7 +23,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
-import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -263,7 +263,11 @@ export function ProjectsSection() {
           const entries = await listOpenableFilesInDirectory(handle, isIngestableFileName, {
             maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
             maxFiles: DIRECTORY_SCAN_MAX_FILES,
-          });
+          }).catch(() => null);
+          if (entries === null) {
+            actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+            return;
+          }
           // The walk stops at the cap without enumerating what is past it, so
           // the ingest summary cannot report those files even as skipped.
           if (folderScanWasTruncated(entries.length)) {

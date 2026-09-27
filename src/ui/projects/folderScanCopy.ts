@@ -7,6 +7,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
  */
 export type FolderScanKind = 'ingest' | 'tabs';
 
+export const DROP_SOURCE_READ_FAILED = 'Could not read the dropped files or folder. Try dropping them again.';
+
 /**
  * Whether a directory scan stopped at its cap rather than reaching the end of
  * the folder.
