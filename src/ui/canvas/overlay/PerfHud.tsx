@@ -49,11 +49,13 @@ export function PerfHud() {
   const [benchmark, setBenchmark] = useState<(BenchmarkOwner & { result: BenchmarkResult }) | null>(null);
   const [runningOwner, setRunningOwner] = useState<BenchmarkOwner | null>(null);
   const pendingBenchmarkRef = useRef<PendingBenchmark | null>(null);
+  const copyGenerationRef = useRef(0);
 
   useLayoutEffect(() => {
     setBenchmark(null);
     setRunningOwner(null);
     return () => {
+      copyGenerationRef.current += 1;
       const pending = pendingBenchmarkRef.current;
       if (pending && pending.documentId === document?.id && pending.bridge === bridge) {
         window.clearTimeout(pending.timerId);
@@ -136,12 +138,14 @@ export function PerfHud() {
       return;
     }
 
+    const copyGeneration = ++copyGenerationRef.current;
+    const shouldReportCopy = () => copyGenerationRef.current === copyGeneration && isCurrentBenchmarkOwner(owner);
     void copyTextToClipboard(formatBenchmarkSummaryText(currentBenchmark))
       .then(() => {
-        if (isCurrentBenchmarkOwner(owner)) actions?.showToast('Copied performance benchmark summary.', 'success');
+        if (shouldReportCopy()) actions?.showToast('Copied performance benchmark summary.', 'success');
       })
       .catch((error: unknown) => {
-        if (isCurrentBenchmarkOwner(owner)) {
+        if (shouldReportCopy()) {
           actions?.showToast(clipboardErrorMessage(error, 'Could not copy performance benchmark summary.'), 'error');
         }
       });
