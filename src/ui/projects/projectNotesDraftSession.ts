@@ -1,5 +1,6 @@
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { useLibraryStore } from '@/state/libraryStore';
+import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 
 export type ProjectNotesDraft = Readonly<{
   notes: string;
@@ -55,7 +56,7 @@ function startSave(projectId: string, entry: Entry): void {
       const persisted = useLibraryStore.getState().projects.find((project) => project.id === projectId);
       if (!persisted || (persisted.notes ?? '') !== submitted.notes) {
         failed = true;
-        failure = new Error('Could not confirm the project notes were saved.');
+        failure = new Error(PROJECT_DETAIL_COPY.notesSaveUnconfirmed);
       }
     } catch (error) {
       failed = true;
