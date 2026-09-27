@@ -14,6 +14,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 qualification repairs (2026-09-26)
+
+Testing is now authorized for the seventeen UX15 passes below; their original
+testing-deferral notes describe the state when each pass was committed.
+
+- Project Hub search keeps Enter and Escape within an active input-method composition.
+- Procedure review waits for its heading to mount before completing the keyboard focus handoff.
+- History returns focus to a surviving snapshot control after a rename target disappears, while respecting a newer user interaction.
+- Project notes Retry uses the configured field border, and Inspector adjustment explanations use readable contrast on raised panels.
+
 ### UX15 continued — deliberate targets and review focus (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.
