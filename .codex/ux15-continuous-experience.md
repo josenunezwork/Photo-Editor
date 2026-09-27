@@ -1719,3 +1719,27 @@ documentation and integrates serially after independent GPT-6 source review.
 No tests, test edits, builds, lint, typechecking, browser checks, benchmarks,
 gates or hooks run. Preserve data, undo, accessibility, consent, Stop, provider
 and Cloud boundaries. No push or deployment is authorized.
+
+### Seventeenth-pass accepted ownership
+
+- CullMode and cullPersistenceCopy only: hold Close/Escape during a pending
+  rating/flag save, close on current success and retain exact recovery on
+  failure. Provide explicit Close Now while waiting, with copy that the save
+  continues, so a stalled write cannot trap the user. Scope closure to the
+  current request; preserve existing persistence and external-unmount behavior.
+- RunRollbackControl and RunCheckpointList only: recover focus to an existing
+  refusal explanation when an open confirmation becomes unavailable, only if
+  that confirmation owned focus. Preserve refusal, plan and execution guards.
+- CanvasView comparison divider only: accept primary left-button drags from
+  one admitted pointer; release ownership on interruption. Preserve keyboard,
+  reset and comparison behavior and isolate rejected events from canvas tools.
+- ChannelsPanel only: enlarge visibility and selection targets to the existing
+  44 px minimum on coarse pointers. Keep their distinct callbacks and targets.
+- LayersPanel Delete/Merge Down confirmations only: bind each destructive
+  confirmation to its opening document and reviewed targets, withdraw stale
+  context and recheck live identity before invoking existing mutations.
+- ReviewedProcedureWorkspace, ReviewedProcedureWorkspaceV3 and a focused local
+  focus helper if needed: carry an initiating intake control's focus into the
+  successfully admitted V2/V3 heading only when replacement leaves focus
+  unclaimed and no later user interaction supersedes that intent. Preserve V1
+  handoff, admission generations, skill provenance and authority boundaries.
