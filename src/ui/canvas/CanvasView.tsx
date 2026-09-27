@@ -22,7 +22,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Check, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
+import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
@@ -356,11 +356,11 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
+import { CropActionStrip } from './overlay/CropActionStrip';
 import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
-  CropGeometryInput,
   layerRect,
   rectHasArea,
   transformCorners,
@@ -9230,20 +9230,6 @@ export function CanvasView() {
         return rectHasArea(rect) ? { rect } : null;
       })()
     : null;
-  const cropActionPosition = cropPreview
-    ? (() => {
-        const rect = cropPreview.rect;
-        const boxWidth = 420;
-        const boxHeight = 38;
-        const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
-        const bottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
-
-        return {
-          x: clampNumber(right - boxWidth, 6, Math.max(6, canvasSize.width - boxWidth - 6)),
-          y: clampNumber(bottom + 10, 6, Math.max(6, canvasSize.height - boxHeight - 6)),
-        };
-      })()
-    : null;
   const inlineTextActionsPosition = inlineTextScreenBounds
     ? (() => {
         const actionWidth = inlineTextActionsSize.width;
@@ -9706,67 +9692,17 @@ export function CanvasView() {
           </div>
         ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
-      {cropPreview && cropActionPosition ? (
-        <div
-          className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
-          onClick={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-          onWheel={(event) => event.stopPropagation()}
-          style={{ left: cropActionPosition.x, top: cropActionPosition.y }}
-        >
-          <div className="flex items-center gap-2 border-r border-border pr-2">
-            <CropGeometryInput
-              label="X"
-              max={Math.max(0, (document?.width ?? 0) - cropPreview.rect.w)}
-              onValue={(x) => updateCropPreviewRect({ ...cropPreview.rect, x })}
-              value={Math.round(cropPreview.rect.x)}
-            />
-            <CropGeometryInput
-              label="Y"
-              max={Math.max(0, (document?.height ?? 0) - cropPreview.rect.h)}
-              onValue={(y) => updateCropPreviewRect({ ...cropPreview.rect, y })}
-              value={Math.round(cropPreview.rect.y)}
-            />
-            <CropGeometryInput
-              label="W"
-              max={document?.width ?? 0}
-              onValue={(w) => updateCropPreviewRect({ ...cropPreview.rect, w }, 'width')}
-              value={Math.round(cropPreview.rect.w)}
-            />
-            <CropGeometryInput
-              label="H"
-              max={document?.height ?? 0}
-              onValue={(h) => updateCropPreviewRect({ ...cropPreview.rect, h }, 'height')}
-              value={Math.round(cropPreview.rect.h)}
-            />
-          </div>
-          {/*
-            Enter commits and Escape cancels; on a touch device neither key
-            exists, so these two are the whole exit from a crop. They take the
-            product's 44 px coarse-pointer floor and keep 28 px under a mouse.
-          */}
-          <Tooltip content="Apply crop (Enter)" side="top">
-            <IconButton
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label="Apply crop"
-              onClick={() => commitCrop(cropPreview.rect)}
-              size="sm"
-            >
-              <Check aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip content="Cancel crop (Esc)" side="top">
-            <IconButton
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label="Cancel crop"
-              onClick={() => setInteraction(null)}
-              size="sm"
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-        </div>
+      {cropPreview && document ? (
+        <CropActionStrip
+          bottomControlsInsetPx={transientCanvasMarksBottomInsetPx}
+          canvasSize={canvasSize}
+          documentSize={document}
+          onApply={commitCrop}
+          onCancel={() => setInteraction(null)}
+          onRectChange={updateCropPreviewRect}
+          rect={cropPreview.rect}
+          viewport={viewport}
+        />
       ) : null}
       <input
         accept={OPEN_FILE_INPUT_ACCEPT}
