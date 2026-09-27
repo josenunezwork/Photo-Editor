@@ -57,6 +57,8 @@ import {
 } from './agentBriefOutcomeChoiceCopy';
 
 const EMPTY_ATTACHMENTS: readonly AgentBriefAttachmentV1[] = Object.freeze([]);
+const HISTORY_UNAVAILABLE_MESSAGE =
+  'Run History is unavailable, so no worked examples were loaded.';
 
 interface HistoryOutcomeChoice {
   readonly id: string;
@@ -196,6 +198,8 @@ export function AgentBriefAttachmentStrip({
   const [status, setStatus] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const documentIdRef = useRef(documentId);
+  const historyStoreRef = useRef(historyStore);
+  const historyRequestRef = useRef(0);
   const readOnlyRef = useRef(readOnly);
   const admissionQueueRef = useRef<Promise<void>>(Promise.resolve());
   const nextReservationIdRef = useRef(0);
@@ -211,23 +215,33 @@ export function AgentBriefAttachmentStrip({
   );
 
   documentIdRef.current = documentId;
+  historyStoreRef.current = historyStore;
   readOnlyRef.current = readOnly;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      historyRequestRef.current += 1;
     };
   }, []);
 
   useEffect(() => {
+    historyRequestRef.current += 1;
     bindAgentBriefAttachmentsToDocumentV1(documentId);
     pendingReservationsRef.current.clear();
     setPendingAdmissions(0);
     setHistoryOpen(false);
+    setHistoryLoadState('idle');
     setLibraryOpen(false);
     setStatus(null);
   }, [documentId]);
+
+  useEffect(() => {
+    historyRequestRef.current += 1;
+    setHistoryOpen(false);
+    setHistoryLoadState('idle');
+  }, [historyStore]);
 
   useEffect(() => {
     setAgentBriefGoalSnapshotV1(goal);
@@ -416,13 +430,22 @@ export function AgentBriefAttachmentStrip({
   };
 
   const loadHistoryChoices = (): void => {
+    const request = ++historyRequestRef.current;
+    const requestedDocumentId = documentIdRef.current;
+    const requestedStore = historyStore;
+    const requestIsCurrent = () =>
+      mountedRef.current &&
+      historyRequestRef.current === request &&
+      documentIdRef.current === requestedDocumentId &&
+      historyStoreRef.current === requestedStore;
     setHistoryLoadState('loading');
-    void historyStore.list().then(
+    setStatus((current) => current === HISTORY_UNAVAILABLE_MESSAGE ? null : current);
+    void requestedStore.list().then(
       (result) => {
-        if (!mountedRef.current) return;
+        if (!requestIsCurrent()) return;
         if (result.status === 'unavailable') {
           setHistoryLoadState('unavailable');
-          setStatus('Run History is unavailable, so no worked examples were loaded.');
+          setStatus(HISTORY_UNAVAILABLE_MESSAGE);
           return;
         }
         setHistoryChoices(
@@ -442,9 +465,9 @@ export function AgentBriefAttachmentStrip({
         setHistoryLoadState('loaded');
       },
       () => {
-        if (!mountedRef.current) return;
+        if (!requestIsCurrent()) return;
         setHistoryLoadState('unavailable');
-        setStatus('Run History is unavailable, so no worked examples were loaded.');
+        setStatus(HISTORY_UNAVAILABLE_MESSAGE);
       },
     );
   };
@@ -452,7 +475,11 @@ export function AgentBriefAttachmentStrip({
   const toggleHistoryChoices = (): void => {
     const nextOpen = !historyOpen;
     setHistoryOpen(nextOpen);
-    if (nextOpen && historyLoadState === 'idle') loadHistoryChoices();
+    if (nextOpen) loadHistoryChoices();
+    else {
+      historyRequestRef.current += 1;
+      setHistoryLoadState('idle');
+    }
   };
 
   const fileInputChanged = (event: ChangeEvent<HTMLInputElement>): void => {
