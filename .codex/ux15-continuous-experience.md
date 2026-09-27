@@ -1019,3 +1019,24 @@ implementation. No tests, test edits, builds, lint, typechecking, browser checks
 benchmarks, gates or hooks are authorized. Preserve document data, undo,
 accessibility, consent, Stop, provider and Cloud boundaries. No push or
 deployment is authorized.
+
+### Eleventh-pass accepted ownership
+
+- ShortcutsDialog only: return focus to the persistent search input when either
+  clear-search control removes itself. Preserve filtering and modal dismissal.
+- NavigatorPanel only: refresh and guard the cached thumbnail by document ID
+  as well as revision and resource bridge. Preserve existing capture, pan and zoom.
+- ProjectDetail only: await the existing Remove Document operation so rejection
+  retains the exact confirmation target and inline retry. Reset errors on dismissal.
+- TextLayerDialog only: enlarge Bold and Italic targets for coarse pointers while
+  preserving desktop size, pressed state and text creation behavior.
+- AgentRunHistoryPanel only: allow only the latest History read to publish,
+  preserving Refresh, stored records, comparison and replay behavior.
+- GoalComposer's helper disclosure only: refresh recent goals when deliberately
+  opened, with obsolete-read guards and initial-only first-run auto-open behavior.
+  Preserve the draft, choice ordering and sharing/consent boundaries.
+- TransientCanvasMarksOverlay only: retire interrupted press-audition state
+  without changing normal first-tap audition, review or activation authority.
+- ColorPanel's SavedColorGrid only: restore focus after removal from its focused
+  action to a surviving adjacent control or the existing palette Undo action.
+  Preserve saved colors, undo receipts and deliberate focus elsewhere.
