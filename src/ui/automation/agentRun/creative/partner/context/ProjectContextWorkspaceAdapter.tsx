@@ -164,11 +164,11 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       onSave={payload => { void controller.saveDirection(payload); }} onCancel={controller.cancelDirection} />}
     {note && <SaveUnresolvedChoicePanel payload={note} availability={available} pending={state.busy} feedback={feedback}
       onTextChange={text => setNote({ ...note, text })} onSave={payload => { void controller.save(payload).then(saved => { if (saved) setNote(null); }); }} onCancel={() => setNote(null)} />}
-    {choice && <SavePreferencePanel payload={choice} scope={choiceScope} onScopeChange={setChoiceScope}
+    {choice && <SavePreferencePanel payload={choice} scope={choiceScope} onScopeChange={scope => { setChoiceFailure(false); setChoiceScope(scope); }}
       availability={canUseChoice ? available : { enabled: false, reason: 'unsupported' }} projectAvailability={available}
       pending={state.busy} feedback={<>{feedback}{!canUseChoice && <p className="text-[12px] text-secondary">{COPY.thisEditUnavailable}</p>}
         {choiceFailure && <p role="status" className="text-[12px] text-secondary">{COPY.stale}</p>}</>}
-      onWrittenTextChange={text => { setChoice({ ...choice, text }); }}
+      onWrittenTextChange={text => { setChoiceFailure(false); setChoice({ ...choice, text }); }}
       onUseForEdit={() => { if (onUseWrittenIntentionForEdit?.(choice.text) === true) setChoice(null); else setChoiceFailure(true); }}
       onSaveProject={payload => { void controller.save(payload).then(saved => { if (saved) setChoice(null); }); }} onCancel={() => setChoice(null)} />}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
