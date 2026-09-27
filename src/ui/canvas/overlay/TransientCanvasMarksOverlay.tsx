@@ -77,6 +77,7 @@ export function TransientCanvasMarksOverlay({
   */
   const pressRef = useRef<string | null>(null);
   const pressAuditionRef = useRef<string | null>(null);
+  const ignoredPointerClickRef = useRef<string | null>(null);
   if (marks.length === 0) return null;
   /*
     §11.28. Two findings in one 3 x 3 cell share an anchor, so without this
@@ -87,6 +88,12 @@ export function TransientCanvasMarksOverlay({
   */
   const points = transientCanvasMarkFannedScreenPointsV1(marks, viewport, canvasSize, bottomInsetPx);
   const stop = (event: ReactPointerEvent<HTMLButtonElement>) => event.stopPropagation();
+  const retirePress = (markId: string) => {
+    if (pressRef.current !== markId) return;
+    pressRef.current = null;
+    pressAuditionRef.current = null;
+    ignoredPointerClickRef.current = markId;
+  };
   return (
     <div
       aria-label={regionLabel}
@@ -140,10 +147,13 @@ export function TransientCanvasMarksOverlay({
             }}
             onClick={(event) => {
               event.stopPropagation();
+              // A captured pointer may click its down target after releasing outside; detail 0 keeps keyboard activation available.
+              const interruptedPointerClick = event.detail > 0 && ignoredPointerClickRef.current === mark.id;
+              ignoredPointerClickRef.current = null;
               const bornOfThisPress = pressAuditionRef.current === mark.id;
               pressAuditionRef.current = null;
               pressRef.current = null;
-              if (!transientCanvasMarkPressActivatesV1(bornOfThisPress)) return;
+              if (interruptedPointerClick || !transientCanvasMarkPressActivatesV1(bornOfThisPress)) return;
               onActivate(mark.id);
             }}
             onFocus={() => {
@@ -162,10 +172,17 @@ export function TransientCanvasMarksOverlay({
             }}
             onPointerDown={(event) => {
               stop(event);
+              pressAuditionRef.current = null;
+              ignoredPointerClickRef.current = null;
               pressRef.current = mark.id;
+            }}
+            onPointerCancel={(event) => {
+              stop(event);
+              retirePress(mark.id);
             }}
             onPointerLeave={(event) => {
               if (askedRef.current === mark.id) askedRef.current = null;
+              if (event.buttons !== 0) retirePress(mark.id);
               if (event.pointerType === 'touch') return;
               onAudition?.(null);
             }}
@@ -175,7 +192,14 @@ export function TransientCanvasMarksOverlay({
               askedRef.current = mark.id;
               onAudition?.(mark.id);
             }}
-            onPointerUp={stop}
+            onPointerUp={(event) => {
+              stop(event);
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (event.clientX < bounds.left || event.clientX > bounds.right
+                || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+                retirePress(mark.id);
+              }
+            }}
             style={{
               height: TRANSIENT_CANVAS_MARK_PIN_SIZE_PX,
               left: point.x,
