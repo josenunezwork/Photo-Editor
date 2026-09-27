@@ -103,6 +103,16 @@ import {
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
+//   2. History panel orchestration — Timeline navigation, thumbnail requests, bookmarks, and dialogs share one document-scoped lifecycle.
+//   3. Snapshot and action controls — Toast helpers and supporting controls present bookmark, action, and memory state.
+//   4. Timeline rows and visuals — Roving focus, preview, thumbnail, and phase rendering stay with each history row.
+// Search for "── N." to jump. Readers that parse this file as text: ../automation/shared/qr1ExhaustiveDeps.behavior.test.ts, panelDialogActionTargets.contract.test.ts, historyPanelCopy.policy.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Panel contracts and annotations ───────────────────────────────────────
+
 /** Shared by the enabled button and the refused span so the accessible name cannot drift. */
 const RECIPE_RECORDER_LABEL = 'Save These Steps as a Recipe…';
 // A `<span role="button">` is inline: `h-7 w-full` names a box an inline box does not take, so the
@@ -196,6 +206,8 @@ function historyRowAnnotation(command: Command | null): HistoryRowAnnotationV1 |
     return null;
   }
 }
+
+// ── 2. History panel orchestration ───────────────────────────────────────────
 
 export function HistoryPanel() {
   const history = useEditorStore((state) => state.history);
@@ -916,6 +928,8 @@ export function HistoryPanel() {
   );
 }
 
+// ── 3. Snapshot and action controls ──────────────────────────────────────────
+
 // ---------------------------------------------------------------------------
 // Snapshot toasts
 //
@@ -1283,6 +1297,8 @@ function historyMemoryBarClass(percent: number): string {
 
   return 'bg-accent';
 }
+
+// ── 4. Timeline rows and visuals ─────────────────────────────────────────────
 
 interface HistoryRowProps {
   /** Supplied by the installed slot as data; `null` is the shipped default. */
