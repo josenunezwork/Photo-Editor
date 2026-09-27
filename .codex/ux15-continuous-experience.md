@@ -568,7 +568,9 @@ is included.
 - ProjectContextWorkspaceAdapter only: clear a prior written-intention refusal
   when its draft or explicit scope changes, preserving all save/use dispatch.
 - ActivityPanel, dedicated copy and its two callers: distinguish checking,
-  unavailable and partial saved activity from a confirmed empty result.
+  unavailable and partial saved activity from a confirmed empty result. The
+  adjacent host status and its copy may distinguish a partial read with no
+  cards, so it does not claim that reviews are shown.
 - MenuBar only: bind handoff clipboard completion to the latest request and
   invalidate it on dismissal, so an old result cannot reopen the dialog.
 - ColorRangeDialogHost and ColorRangeDialog: keep settings after failed
