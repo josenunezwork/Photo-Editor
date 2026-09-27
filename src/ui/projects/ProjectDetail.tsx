@@ -51,7 +51,7 @@ import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsC
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
-import { INGEST_STOP_LABEL, INGEST_STOP_TOOLTIP } from './ProjectCard';
+import { INGEST_STOP_LABEL } from './ProjectCard';
 
 import { addCurrentDocument } from './addCurrentDocument';
 import {
@@ -69,7 +69,18 @@ import { retainedCloudCopyState } from './syncModel';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
-import { DROP_SOURCE_READ_FAILED, addFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from './folderScanCopy';
+import {
+  DROP_SOURCE_READ_FAILED,
+  PROJECT_INGEST_BUSY,
+  PROJECT_INGEST_PREPARING,
+  PROJECT_INGEST_PREPARING_STOP_TOOLTIP,
+  PROJECT_INGEST_STOPPED_BEFORE_ADDING,
+  PROJECT_INGEST_STOP_TOOLTIP,
+  PROJECT_INGEST_STOPPING,
+  addFolderTooltip,
+  folderScanLimitNotice,
+  folderScanWasTruncated,
+} from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -251,6 +262,12 @@ interface AddCurrentRequest {
   revision: number;
 }
 
+interface DetailIngestOwner {
+  controller: AbortController;
+  phase: 'preparing' | 'adding';
+  projectId: string;
+}
+
 /**
  * `ProjectDetail` — the interior of the Projects hub section shown when a project
  * is selected (`hubProjectId`). Free in both editions. It renders the project
@@ -331,14 +348,13 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
-  // Non-null while a drop/pick/folder ingest is in flight, driving the
-  // `data-ingest-progress` "Adding K of N…" line. `dragActive` shows the dashed
-  // drop affordance; `exportBusy` disables Export project… during a build.
+  // The owner reserves picker/scan/drop preparation before its first await.
+  // Only that owner may start or clear the later file-boundary ingest.
+  const ingestOwnerRef = useRef<DetailIngestOwner | null>(null);
+  const [ingestPhase, setIngestPhase] = useState<'preparing' | 'adding' | 'stopping' | null>(null);
   const [ingestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
-  // Every ingest entry point early-returns while one is in flight, so without a
-  // Stop the user had only the tab close button — and closing the tab left a
-  // partly populated project with no summary of what landed.
-  const ingestAbortRef = useRef<AbortController | null>(null);
+  // Stop aborts a prepared batch at file boundaries and discards unfinished
+  // source preparation before it can begin writing.
   const [dragActive, setDragActive] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const archiveBuildAttemptRef = useRef(0);
@@ -420,6 +436,8 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     titleEditGenerationRef.current += 1;
     setRemoveTarget(null);
     setFlattenedAddPending(null);
+    setIngestPhase(null);
+    setIngestProgress(null);
     if (addCurrentRequestRef.current?.phase === 'assessing' && addCurrentRequestRef.current.projectId !== project.id) {
       addCurrentRequestRef.current = null;
       setWorking(false);
@@ -428,6 +446,11 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       shownProjectIdRef.current = null;
       titleEditGenerationRef.current += 1;
       archiveBuildAttemptRef.current += 1;
+      const owner = ingestOwnerRef.current;
+      if (owner?.projectId === project.id) {
+        owner.controller.abort();
+        ingestOwnerRef.current = null;
+      }
     };
   }, [project.id]);
 
@@ -459,9 +482,6 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     setDragActive(false);
     setExportBusy(false);
     setArchiveExportResult(null);
-    setIngestProgress(null);
-    // A batch must not keep writing into a project the user has left.
-    ingestAbortRef.current?.abort();
     return () => {
       flushProjectNotesDraft(project.id);
     };
@@ -837,77 +857,122 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   };
 
   // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
-  // Every entry point (pick, folder, drop, hidden-input fallback) funnels here so
-  // the progress line + "Added N · Skipped M" toast are rendered in one place, and
-  // the heavy `bulkIngest` module stays behind a dynamic import (own lazy chunk).
-  const runIngest = useCallback(
-    async (sources: IngestSource[]) => {
-      if (sources.length === 0 || ingestProgress !== null) {
-        return;
-      }
+  const isCurrentIngest = useCallback((owner: DetailIngestOwner) => (
+    ingestOwnerRef.current === owner && shownProjectIdRef.current === owner.projectId
+  ), []);
+
+  const releaseIngest = useCallback((owner: DetailIngestOwner) => {
+    if (ingestOwnerRef.current !== owner) return;
+    ingestOwnerRef.current = null;
+    if (shownProjectIdRef.current === owner.projectId) {
+      setIngestPhase(null);
+      setIngestProgress(null);
+    }
+  }, []);
+
+  const beginIngest = useCallback((): DetailIngestOwner | null => {
+    if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id) return null;
+    const owner: DetailIngestOwner = {
+      controller: new AbortController(),
+      phase: 'preparing',
+      projectId: project.id,
+    };
+    ingestOwnerRef.current = owner;
+    setIngestPhase('preparing');
+    setIngestProgress(null);
+    return owner;
+  }, [project.id]);
+
+  const stopIngest = () => {
+    const owner = ingestOwnerRef.current;
+    if (!owner || owner.controller.signal.aborted) return;
+    owner.controller.abort();
+    if (owner.phase === 'preparing') {
+      releaseIngest(owner);
+      actions?.showToast(PROJECT_INGEST_STOPPED_BEFORE_ADDING, 'info');
+    } else {
+      setIngestPhase('stopping');
+    }
+  };
+
+  // Every entry point hands its reserved owner here after resolving sources.
+  // The heavy ingest module remains lazy and Stop retains file-boundary writes.
+  const runIngest = useCallback(async (owner: DetailIngestOwner, sources: IngestSource[]) => {
+    if (!isCurrentIngest(owner) || owner.controller.signal.aborted || sources.length === 0) {
+      releaseIngest(owner);
+      return;
+    }
+    try {
+      const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
+      if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+      owner.phase = 'adding';
+      setIngestPhase('adding');
       setIngestProgress({ done: 0, total: sources.length });
-      const controller = new AbortController();
-      ingestAbortRef.current = controller;
-      try {
-        const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
-        const summary = await ingestFilesToProject(
-          sources,
-          project.id,
-          { addDocumentToProject },
-          {
-            onProgress: (done, total) => setIngestProgress({ done, total }),
-            signal: controller.signal,
+      const summary = await ingestFilesToProject(
+        sources,
+        owner.projectId,
+        { addDocumentToProject },
+        {
+          onProgress: (done, total) => {
+            if (isCurrentIngest(owner)) setIngestProgress({ done, total });
           },
-        );
+          signal: owner.controller.signal,
+        },
+      );
+      if (isCurrentIngest(owner)) {
         actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info');
-      } catch (error) {
-        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
-      } finally {
-        ingestAbortRef.current = null;
-        setIngestProgress(null);
       }
-    },
-    [actions, addDocumentToProject, ingestProgress, project.id],
-  );
+    } catch (error) {
+      if (isCurrentIngest(owner)) {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+      }
+    } finally {
+      releaseIngest(owner);
+    }
+  }, [actions, addDocumentToProject, isCurrentIngest, releaseIngest]);
 
   // "Add files…": the File System Access multi-file picker (capturing a handle per
   // file so Chromium stores cheap handle refs) with the hidden <input multiple>
   // fallback for Safari/Firefox (snapshot path).
   const handleAddFiles = useCallback(async () => {
-    if (ingestProgress !== null) {
-      return;
-    }
+    if (ingestOwnerRef.current) return;
     if (supportsFileSystemAccess()) {
+      const owner = beginIngest();
+      if (!owner) return;
       try {
         const picked = await pickOpenFiles();
-        if (picked && picked.length > 0) {
-          await runIngest(picked.map((entry) => ({ file: entry.file, handle: entry.handle })));
+        if (picked && picked.length > 0 && isCurrentIngest(owner) && !owner.controller.signal.aborted) {
+          await runIngest(owner, picked.map((entry) => ({ file: entry.file, handle: entry.handle })));
         }
       } catch (error) {
-        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+        if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
+          actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+        }
+      } finally {
+        releaseIngest(owner);
       }
       return;
     }
     fileInputRef.current?.click();
-  }, [actions, ingestProgress, runIngest]);
+  }, [actions, beginIngest, isCurrentIngest, releaseIngest, runIngest]);
 
   // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
   // elsewhere). Enumerates the picked directory with the ingest-name predicate,
   // capped at depth 2 / 200 files, capturing each file's re-grantable handle.
   const handleAddFolder = useCallback(async () => {
-    if (ingestProgress !== null || !supportsDirectoryPicker()) {
-      return;
-    }
+    if (!supportsDirectoryPicker()) return;
+    const owner = beginIngest();
+    if (!owner) return;
     try {
       const directory = await pickDirectory();
-      if (!directory) {
-        return;
-      }
+      if (!directory || !isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+      if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
         maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
         maxFiles: DIRECTORY_SCAN_MAX_FILES,
       });
+      if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       if (entries.length === 0) {
         actions?.showToast('No supported images found in that folder.', 'info');
         return;
@@ -917,11 +982,15 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       if (folderScanWasTruncated(entries.length)) {
         actions?.showToast(folderScanLimitNotice('ingest'), 'info');
       }
-      await runIngest(entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
+      await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error');
+      if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error');
+      }
+    } finally {
+      releaseIngest(owner);
     }
-  }, [actions, ingestProgress, runIngest]);
+  }, [actions, beginIngest, isCurrentIngest, releaseIngest, runIngest]);
 
   // Whole-pane drop: resolve a re-grantable handle per item synchronously (the
   // DataTransfer is neutered once the handler returns), then ingest handle sources
@@ -937,19 +1006,28 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
         .filter((item) => item.kind === 'file')
         .map((item) => getHandleFromDataTransferItem(item));
+      const owner = beginIngest();
+      if (!owner) {
+        actions?.showToast(PROJECT_INGEST_BUSY, 'info');
+        return;
+      }
       void resolveDropSources(files, handlePromises).then(
         ({ sources, truncated }) => {
+          if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
           if (truncated) {
             actions?.showToast(folderScanLimitNotice('ingest'), 'info');
           }
-          void runIngest(sources);
+          void runIngest(owner, sources);
         },
         () => {
-          actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+          if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
+            actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+          }
+          releaseIngest(owner);
         },
       );
     },
-    [actions, runIngest],
+    [actions, beginIngest, isCurrentIngest, releaseIngest, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -958,7 +1036,12 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (files.length > 0) {
-      void runIngest(files.map((file) => ({ file })));
+      const owner = beginIngest();
+      if (owner) {
+        void runIngest(owner, files.map((file) => ({ file })));
+      } else {
+        actions?.showToast(PROJECT_INGEST_BUSY, 'info');
+      }
     }
   };
 
@@ -1030,7 +1113,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = cullFilter !== 'all';
   const canPickFolder = supportsDirectoryPicker();
-  const ingestBusy = ingestProgress !== null;
+  const ingestBusy = ingestPhase !== null;
 
   return (
     <div
@@ -1044,7 +1127,9 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       }}
       onDragOver={(event) => {
         event.preventDefault();
-        if (!dragActive) {
+        if (ingestOwnerRef.current) {
+          setDragActive(false);
+        } else if (!dragActive) {
           setDragActive(true);
         }
       }}
@@ -1313,8 +1398,8 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         </Suspense></div>}
       </section>
 
-      {/* Ingest progress — one line while a drop/pick/folder batch is in flight. */}
-      {ingestProgress ? (
+      {/* One import owner carries preparation, adding and file-boundary Stop. */}
+      {ingestPhase ? (
         <div className="mt-2 flex items-center gap-2">
           <p
             className="flex items-center gap-1.5 text-[11px] text-secondary"
@@ -1322,13 +1407,20 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
             role="status"
           >
             <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-            Adding {ingestProgress.done.toString()} of {ingestProgress.total.toString()}…
+            {ingestPhase === 'preparing'
+              ? PROJECT_INGEST_PREPARING
+              : ingestPhase === 'stopping'
+                ? PROJECT_INGEST_STOPPING
+                : ingestProgress
+                  ? `Adding ${ingestProgress.done.toString()} of ${ingestProgress.total.toString()}…`
+                  : PROJECT_INGEST_PREPARING}
           </p>
           <button
-            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-50`}
             data-ingest-stop="true"
-            onClick={() => ingestAbortRef.current?.abort()}
-            title={INGEST_STOP_TOOLTIP}
+            disabled={ingestPhase === 'stopping'}
+            onClick={stopIngest}
+            title={ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP}
             type="button"
           >
             {INGEST_STOP_LABEL}

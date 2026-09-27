@@ -8,6 +8,12 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export type FolderScanKind = 'ingest' | 'tabs';
 
 export const DROP_SOURCE_READ_FAILED = 'Could not read the dropped files or folder. Try dropping them again.';
+export const PROJECT_INGEST_PREPARING = 'Preparing import…';
+export const PROJECT_INGEST_STOPPING = 'Stopping import…';
+export const PROJECT_INGEST_STOPPED_BEFORE_ADDING = 'Stopped before adding files.';
+export const PROJECT_INGEST_BUSY = 'Finish the current import before adding more files.';
+export const PROJECT_INGEST_PREPARING_STOP_TOOLTIP = 'Stop before files are added';
+export const PROJECT_INGEST_STOP_TOOLTIP = 'Stop after any file already being added finishes';
 
 /**
  * Whether a directory scan stopped at its cap rather than reaching the end of
@@ -16,8 +22,8 @@ export const DROP_SOURCE_READ_FAILED = 'Could not read the dropped files or fold
  * `listOpenableFilesInDirectory` returns a plain array, so a caller cannot tell
  * a complete scan from a truncated one; the files past the cap are never
  * enumerated, so they are not even counted as "skipped" in the ingest summary.
- * Hitting the cap exactly is the one case a length test cannot distinguish, and
- * the notice is worded ("the first N") so it stays true there too.
+ * Hitting the cap exactly is the one case a length test cannot distinguish, so
+ * the notice states the reached limit without claiming that more files exist.
  */
 export function folderScanWasTruncated(
   collected: number,
@@ -36,7 +42,7 @@ export function folderScanLimitNotice(
 ): string {
   const count = countNoun(cap, 'image');
   return kind === 'ingest'
-    ? `Added the first ${count} from that folder. Add the rest in another pass.`
+    ? `The folder scan reached the limit of ${count}. Add more in another pass if needed.`
     : `Opened the first ${count} from that folder.`;
 }
 
