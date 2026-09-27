@@ -2176,10 +2176,7 @@ export function LayersPanel() {
                   activateLayerForAction(layer.id);
                   setActiveEditTarget({ kind: 'mask', layerId: layer.id });
                 }}
-                onToggleMaskEnabled={() => {
-                  activateLayerForAction(layer.id);
-                  toggleLayerMaskEnabled(layer.id);
-                }}
+                onToggleMaskEnabled={() => toggleLayerMaskEnabled(layer.id)}
                 onToggleCollapse={() => toggleGroupCollapsed(layer.id)}
                 maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
                 pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
