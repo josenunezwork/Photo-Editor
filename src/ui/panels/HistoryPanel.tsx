@@ -687,9 +687,9 @@ export function HistoryPanel() {
         placeholder="Search history or kind"
         value={historySearch}
       />
-      {hasDocument && hasHistoryCommands ? (
+      {hasDocument && (hasHistoryCommands || filtering) ? (
         <div className="flex flex-wrap items-center gap-1">
-          <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
+          {hasHistoryCommands ? <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
             {HISTORY_KIND_FILTERS.map((filter) => {
               const active = historyKindFilter === filter.icon;
               const Icon = iconComponentForHistoryIcon(filter.icon);
@@ -728,7 +728,7 @@ export function HistoryPanel() {
                 </Tooltip>
               );
             })}
-          </div>
+          </div> : null}
           {filtering ? (
             <Tooltip content="Clear history filters" side="bottom">
               <button
