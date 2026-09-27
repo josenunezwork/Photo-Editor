@@ -1587,3 +1587,18 @@ All commits are local on `main`, with hooks disabled. No tests, builds, lint,
 typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
 budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
 changed. No push or deployment occurred; the improvement loop remains active.
+
+## Sixteenth pass — focused workflow review (2026-09-26)
+
+The 21:39 PDT heartbeat starts from clean `main` at `b9d9c958`. All eight
+attached worktrees are clean and previous accepted changes are integrated.
+Six reused GPT-6 Sol lanes inspect independent surfaces from fresh
+`codex/ux15-pass16-<lane>` branches; navigation and dialogs remain idle.
+The reference resource-policy proposal remains deferred. Each discovery lane
+may return one source-supported issue or none, with no obligation to edit.
+
+The root records accepted file ownership before implementation, owns shared
+documentation and integrates serially after independent GPT-6 source review.
+No tests, test edits, builds, lint, typechecking, browser checks, benchmarks,
+gates or hooks run. Preserve data, undo, accessibility, consent, Stop, provider
+and Cloud boundaries. No push or deployment is authorized.
