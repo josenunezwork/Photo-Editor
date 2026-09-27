@@ -1251,3 +1251,22 @@ and integrates serially after independent GPT-6 source review. Tests, test edits
 builds, lint, typechecking, browser checks, benchmarks, gates and hooks remain
 deferred. Preserve data, undo, accessibility, consent, Stop, provider and Cloud
 boundaries. No push or deployment is authorized.
+
+### Thirteenth-pass accepted ownership
+
+- NavigatorPanel minimap pointer start only: require a primary pointer and
+  primary button before recentering or capture, preserving viewport math.
+- ProjectDetail Add Current only: reserve the request before capacity assessment,
+  prevent duplicate saves, and discard obsolete preflight/fallback results while
+  preserving existing snapshot persistence and explicit flattened consent.
+- Canvas image-paste listener only: respect already-handled paste, editable
+  targets and automation targets using existing helpers. Preserve normal image I/O.
+- LayersPanel and MenuBar Fit Layer handlers only: use existing transformed
+  document-space bounds, matching Navigator's framing path.
+- ProcedureSkillLibraryPanel only: preserve newer version/input intent while
+  an earlier Save New Version finishes. Keep durable writes and reviewed admission.
+- AutomationCurrentRun and sibling copy only: identify a cached job as last known
+  state when refresh fails, preserving status values, controls and job storage.
+
+The navigation lane closes without edits after source review found no further
+issue strong enough to justify a change. The dialog lane remains idle.
