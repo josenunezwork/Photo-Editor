@@ -1,4 +1,4 @@
-import { Suspense, forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, forwardRef, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -281,6 +281,9 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const hosted = useHostedAccess();
 
   const [titleDraft, setTitleDraft] = useState(project.name);
+  const titleEditGenerationRef = useRef(0);
+  const shownTitleProjectIdRef = useRef<string | null>(null);
+  const suppressTitleBlurRef = useRef(false);
   const notesSession = useSyncExternalStore(
     useCallback((listener) => subscribeProjectNotesDraft(project.id, listener), [project.id]),
     useCallback(() => getProjectNotesDraft(project.id), [project.id]),
@@ -393,6 +396,15 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     editProjectNotesDraft(project.id, clamped, setProjectNotes, reportNotesFailure);
   };
 
+  useLayoutEffect(() => {
+    shownTitleProjectIdRef.current = project.id;
+    titleEditGenerationRef.current += 1;
+    return () => {
+      shownTitleProjectIdRef.current = null;
+      titleEditGenerationRef.current += 1;
+    };
+  }, [project.id]);
+
   // Re-seed disclosure state for the shown project. Notes text comes directly
   // from the project-keyed session; cleanup flushes only the outgoing project.
   useEffect(() => {
@@ -483,17 +495,26 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   );
 
   const commitTitle = () => {
+    if (suppressTitleBlurRef.current) {
+      suppressTitleBlurRef.current = false;
+      return;
+    }
+    const generation = ++titleEditGenerationRef.current;
+    const projectId = project.id;
     const next = titleDraft.trim();
     if (next.length === 0 || next === project.name) {
       setTitleDraft(project.name);
       return;
     }
-    void renameProject(project.id, next).catch((error) => {
+    void renameProject(projectId, next).catch((error) => {
+      if (shownTitleProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
       actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
-      // The re-seed effect is keyed on `[project.id]` and cannot re-run here, so
-      // without this the field keeps showing the name that was NOT stored. Same
-      // revert the Escape branch already performs.
-      setTitleDraft(project.name);
+      // A refused current submission can reset to the latest stored name, but
+      // an older response cannot replace a subsequent edit or project title.
+      setTitleDraft((current) => {
+        if (shownTitleProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
+        return useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current;
+      });
     });
   };
 
@@ -993,15 +1014,24 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
           className="focus-ring h-8 min-w-0 flex-1 rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input"
           data-project-detail-title="true"
           onBlur={commitTitle}
-          onChange={(event) => setTitleDraft(event.currentTarget.value)}
+          onChange={(event) => {
+            titleEditGenerationRef.current += 1;
+            setTitleDraft(event.currentTarget.value);
+          }}
+          onFocus={() => {
+            suppressTitleBlurRef.current = false;
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
               event.currentTarget.blur();
             } else if (event.key === 'Escape') {
               // Revert and swallow so the hub's Esc handler does not also fire
-              // (which would drop back out of the detail view to the grid).
+              // and the following blur cannot submit the cancelled draft.
+              event.preventDefault();
               event.stopPropagation();
+              titleEditGenerationRef.current += 1;
+              suppressTitleBlurRef.current = true;
               setTitleDraft(project.name);
               event.currentTarget.blur();
             }
