@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/encode';
@@ -13,6 +13,7 @@ import {
 
 /** Live-preview debounce; a full-document by-colour scan is CPU work. */
 const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
+const COLOR_RANGE_SAMPLE_ERROR = 'Color Range needs a rendered document to sample.';
 
 /**
  * Store-owned Select ▸ Color Range lifecycle. MenuBar mounts this component
@@ -30,6 +31,7 @@ export function ColorRangeDialogHost() {
   const setOpen = useColorRangeDialogStore((state) => state.setOpen);
   const setPreviewBounds = useColorRangeDialogStore((state) => state.setPreviewBounds);
   const updateSettings = useColorRangeDialogStore((state) => state.updateSettings);
+  const [submitError, setSubmitError] = useState<{ message: string; session: number } | null>(null);
   // One composite readback per dialog session; parameter tweaks reuse it.
   const pixelsRef = useRef<PixelBuffer | null>(null);
   const hostActiveRef = useRef(false);
@@ -52,6 +54,18 @@ export function ColorRangeDialogHost() {
   useEffect(() => {
     pixelsRef.current = null;
   }, [open, session]);
+
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) {
+      setSubmitError(null);
+    }
+    setOpen(nextOpen);
+  }, [setOpen]);
+
+  const handleSettingsChange = useCallback((patch: Partial<ColorRangeSettings>) => {
+    setSubmitError(null);
+    updateSettings(patch);
+  }, [updateSettings]);
 
   // Presentation-only canvas preview. document.selection and History move
   // exactly once, when the operator submits.
@@ -90,27 +104,30 @@ export function ColorRangeDialogHost() {
   }, []);
 
   const submit = useCallback(() => {
+    setSubmitError(null);
     const selection = computeSelection(settings);
 
     if (selection) {
       useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
-    } else {
-      actions?.showToast('Color Range needs a rendered document to sample.', 'error');
+      closeDialog();
+      return;
     }
 
-    closeDialog();
-  }, [actions, closeDialog, computeSelection, settings]);
+    setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
+    actions?.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
+  }, [actions, closeDialog, computeSelection, session, settings]);
 
   return (
     <ColorRangeDialog
       documentHeight={documentHeight}
       documentWidth={documentWidth}
-      onOpenChange={setOpen}
-      onSettingsChange={updateSettings}
+      onOpenChange={handleOpenChange}
+      onSettingsChange={handleSettingsChange}
       onSubmit={submit}
       open={open}
       previewBounds={previewBounds}
       settings={settings}
+      submitError={open && submitError?.session === session ? submitError.message : null}
     />
   );
 }

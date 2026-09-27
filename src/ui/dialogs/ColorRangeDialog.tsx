@@ -23,6 +23,7 @@ export function ColorRangeDialog({
   open,
   previewBounds,
   settings,
+  submitError = null,
 }: {
   documentHeight: number | null;
   documentWidth: number | null;
@@ -32,6 +33,7 @@ export function ColorRangeDialog({
   open: boolean;
   previewBounds: SelectionBounds | null;
   settings: ColorRangeSettings;
+  submitError?: string | null;
 }) {
   const summary = colorRangeSummary({ documentHeight, documentWidth, previewBounds, settings });
   const thresholdInputRef = useRef<HTMLInputElement>(null);
@@ -122,6 +124,11 @@ export function ColorRangeDialog({
           <div className="text-muted">Color range result guide</div>
           <div className="numeric break-words text-primary" data-color-range-summary="">{summary}</div>
         </div>
+        {submitError ? (
+          <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-5 text-primary" role="alert">
+            {submitError}
+          </div>
+        ) : null}
         <DialogButtons actionLabel="Select" disabled={documentWidth === null} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
