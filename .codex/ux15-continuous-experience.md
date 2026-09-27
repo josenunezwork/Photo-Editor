@@ -336,3 +336,21 @@ No test, build, lint, typecheck, browser, repository gate, or commit-hook check
 ran during this pass. No dependencies, budgets, execution grants, undo/data
 semantics or Cloud policies were changed. No push or deployment occurred.
 The loop remains active; the next slice begins from the integrated tree.
+
+## Fifth pass — recoverable input and feedback (2026-09-26)
+
+The 17:59 PDT heartbeat starts from clean `main` at `50a91f34`. The eight
+attached worktrees are clean, their previous work is integrated, and fresh
+`codex/ux15-pass5-<lane>` branches preserve the older branches. Historical
+unattached worktrees and stale Git registrations are left untouched.
+
+Eight existing GPT-6 Sol agents reassess project-notes recovery, inline session
+recovery feedback, menu/tool controls, History snapshots, text input, canvas
+overlays, reviewed Steps intake and Agent Run outcomes. Each discovery lane
+may return no candidate. Findings need concrete source evidence before an
+implementation assignment. CanvasView is reserved for the recovery-dialog
+lane; the canvas lane is limited to independent overlay files.
+
+The root retains shared docs and serial integration. All executable checks,
+test edits, publication and deployment remain deferred. Independent source
+review remains available; no runtime qualification is implied.
