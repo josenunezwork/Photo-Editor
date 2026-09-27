@@ -1230,7 +1230,7 @@ The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-**First five passes committed; loop active.** Navigation, panels, dialogs,
+**First six passes committed; loop active.** Navigation, panels, dialogs,
 project discovery, Agent Run review and outcomes, canvas overlays, color
 controls, and tool preset previews are integrated on `main`. GPT-6 subagents
 contributed discovery, isolated implementation, and independent
@@ -1268,6 +1268,17 @@ MenuBar paging honors reduced motion, and the collapsed suggestion control
 has a larger touch target. Eight Sol lanes and three Astra reviewers completed
 source review. Notes autosave source assertions and all runtime qualification
 remain deferred in the specification.
+
+The sixth pass buffers Gradient Map numeric edits and resets local effect
+drafts when their document/layer/effect owner changes. Invalid HEX drafts stay
+available for correction; zoom-field Escape no longer cancels placement.
+Dimensions have complete accessible names, Preferences color controls gain
+larger touch targets, and rejected version restores retain their confirmation.
+Worked-example choices show local run identity without changing attachment
+payloads; receipt-copy feedback stays tied to its selected run and action.
+Eight Sol lanes and three Astra reviewers completed source review. The spec
+records the restore API's existing no-op/missing-result limit, changed
+dimension-label expectations and all deferred qualification.
 
 **Verification is deferred by owner instruction.** No tests, build, lint,
 typecheck, browser checks, or repository gates are run for this round. Source

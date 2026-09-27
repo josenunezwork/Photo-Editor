@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — editable values and accurate feedback (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Gradient Map stop position and opacity keep typed drafts until blur or Enter; Escape cancels them. Switching the owning document, layer or effect clears the previous editor's draft.
+- Invalid HEX text stays available for correction after blur, and Enter keeps focus on the error. Escape in the zoom field cancels that field edit without canceling canvas placement.
+- Document dimension inputs expose Width in pixels and Height in pixels to assistive technology. Preferences color pickers have larger coarse-pointer targets.
+- Restore Version waits for its save promise and keeps the selected version in the confirmation when the write rejects, with inline error feedback for retry.
+- Worked-example choices show the earlier local goal and completion time so finished runs can be identified. The attachment still excludes earlier goals and receipts.
+- Delayed receipt-copy feedback appears only for the run and action that requested it; navigation and newer actions suppress obsolete results.
+
 ### UX15 continued — retained drafts and recovery feedback (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

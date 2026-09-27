@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first five implementation passes are integrated and committed. The record
+The first six implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -461,7 +461,10 @@ hooks remain deferred. No publication or deployment is authorized.
 - Effect input: GradientRampWidget and its ParamControl call site. Buffer stop
   position/opacity through the existing DraftNumberInput; settle one bounded
   edit on blur/Enter and cancel with Escape instead of previewing empty text
-  as zero. Keep normalization, stop IDs and undo semantics.
+  as zero. Keep normalization, stop IDs and undo semantics. Source review also
+  permits the NodeEditor mount key in PropertiesPanel: document, layer and
+  effect IDs together reset local drafts when their owner changes. Layer
+  duplication retains effect IDs, so effect ID alone is insufficient.
 - Dimension labels: SizeOnlyDialog only. Give the shared compact W/H inputs
   explicit accessible names including their pixel unit.
 - Preferences: PreferencesDialog only. Expand the native accent and color
@@ -476,3 +479,63 @@ hooks remain deferred. No publication or deployment is authorized.
 - Receipts: AgentRunHistoryPanel only. Bind asynchronous copy feedback to the
   selected run and current action, suppressing obsolete completions after
   navigation or a newer receipt action.
+
+### Sixth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented the accepted slices. Three GPT-6
+Astra reviewers inspected source and corrections before serial integration.
+The accepted scope is clear by source review; runtime remains unverified.
+
+- Gradient position and opacity drafts use the existing finite-value resolver,
+  0–1 bounds and discrete effect mutation path. Typed edits settle on blur or
+  Enter; Escape and an empty/invalid draft publish no change. The widget's
+  unused preview/begin/commit props were removed from its sole caller.
+- Source review found that an unkeyed effect editor could retain a numeric
+  draft after its owner changed. The final key includes document, layer and
+  effect IDs: cloned layers retain effect IDs. Stop row keys remain stable
+  during reordering. No unmount rollback was added; existing live preview
+  settlement during programmatic owner changes remains unqualified.
+- Version restore now exposes rejected writes through ConfirmDialog's existing
+  inline error and pending behavior, retaining the selected version. Existing
+  API limit: the store returns `Promise<void>` for changed, no-op and missing
+  results, so resolution alone does not prove that a restore occurred. This
+  pass does not change that store contract.
+- Nonempty invalid HEX text survives blur, and invalid Enter keeps focus.
+  Existing valid commit, empty restore, Escape and target/color-reset paths
+  remain in place. Zoom-field Escape stops before the separate global
+  annotation/provenance cancellation listener.
+- Local worked-example choices display the retained goal and completion time,
+  with wrapping and an empty-goal fallback. Source comparison confirms the
+  attachment candidate is unchanged: earlier goals and receipts remain
+  excluded from attachment facts and provider payloads.
+- Receipt copy success/error requires the current action generation and exact
+  selected run. Navigation, refresh, newer receipt actions, confirmations,
+  removal and unmount invalidate older feedback. Clipboard bytes are unchanged.
+- The explicit dimension names affect `dialogNameInputs.test.tsx` and the
+  dialog helper in `tests/e2e/rf2-geometry.editor-canary.spec.ts`, whose source
+  currently looks up exact W/H names. Their expectations need an intentional
+  update when testing resumes. The W/H crop locators and direct NumberInput
+  primitive tests are separate and remain applicable.
+- Gradient typing/undo/owner switching, invalid HEX recovery, native color
+  pickers, restore rejection timing, delayed clipboard attribution, goal-list
+  layout and assistive-technology behavior remain unverified. Types, bundles
+  and every repository gate remain deferred. No test files were changed;
+  earlier-pass deferred expectations remain open.
+
+### Sixth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Dimension input names | `70f173f3` |
+| Zoom Escape isolation | `af4cd7f3` |
+| Invalid HEX draft retention | `1d27e3da` |
+| Version restore rejection recovery | `5fa739fb` |
+| Preferences color touch targets | `76687aa9` |
+| Identifiable local outcome choices | `662c267f` |
+| Receipt copy feedback attribution | `30609db5` |
+| Gradient numeric drafts and effect ownership | `1e7022b2`, `e266b89c` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks or repository gates ran. No dependencies, budgets,
+editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.
