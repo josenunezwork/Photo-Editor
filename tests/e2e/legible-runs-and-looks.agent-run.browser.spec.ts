@@ -3622,13 +3622,12 @@ test('approving the Look that is showing lands exactly one undoable edit and clo
  * ports doubled, that mistake is invisible.
  *
  * ## The fixture, and why it is what it is
- * One flat opaque `#f0f0f0` raster: 240/255 is bright enough that a subtle
- * brighten pushes every pixel past the 253/255 clip threshold, and far enough
- * below it that the committed document clips nothing at all. So the before
- * half measures 0 bp of clipped highlights and the after half measures the
- * whole image, which makes the finding deterministic instead of dependent on
- * the content of a photograph. Any flat colour in that band would do; the
- * point is the asymmetry, not the number.
+ * Three opaque grayscale bands give the subtle brighten a real tone spread:
+ * the middle band dominates the median, and the narrow bright band begins
+ * below the 253/255 clip threshold. The full-strength frame can introduce
+ * measurable highlight clipping while the neutral frame remains unclipped.
+ * The spread also lets the checked edit improve contrast instead of being
+ * reverted for a flat source.
  *
  * "Make it a little brighter." routes through cr2's word table to the shipped
  * `brighten-subtle` preset, so this lands on the plan seat — the same seat
@@ -3650,9 +3649,13 @@ async function openCriticFixtureEditor(page: Page, name: string): Promise<void> 
     source.height = 96;
     const context = source.getContext('2d');
     if (!context) throw new Error('No 2D context for the critic fixture.');
-    // Bright, opaque, and deliberately BELOW the clip threshold.
+    // The narrow bright tail clips after the edit; the larger bands retain contrast.
+    context.fillStyle = '#808080';
+    context.fillRect(0, 0, 96, 24);
+    context.fillStyle = '#b0b0b0';
+    context.fillRect(0, 24, 96, 70);
     context.fillStyle = '#f0f0f0';
-    context.fillRect(0, 0, 96, 96);
+    context.fillRect(0, 94, 96, 2);
     await api.openImageDataUrl({ dataUrl: source.toDataURL('image/png'), name: fileName });
   }, `${name}.png`);
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
@@ -3736,6 +3739,7 @@ test('speaks a measured clipping reading about the displayed frame, and re-deriv
   await thumb.press('Escape');
   await card.getByRole('button', { name: 'Approve Plan' }).click();
   await approvePendingAgentProposal(page, workspace);
+  await expect(workspace.locator('[data-agent-outcome-verdict="pass"]')).toBeVisible();
   await expect
     .poll(async () => (await editorMutationState(page)).revision)
     .toBe((before.revision ?? 0) + 1);
