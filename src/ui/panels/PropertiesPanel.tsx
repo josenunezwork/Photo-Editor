@@ -2523,13 +2523,14 @@ function TextEditorSection({
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <NumberInput
+        <DraftNumberInput
+          key={JSON.stringify([currentDocument?.id, layer.id])}
           label="Size"
           max={400}
           min={6}
-          onChange={(event) => update({ fontSize: event.currentTarget.valueAsNumber })}
+          onCommit={(fontSize) => update({ fontSize })}
           step={1}
-          value={Math.round(text.fontSize)}
+          value={text.fontSize}
         />
         <NumberInput
           label="Line"
