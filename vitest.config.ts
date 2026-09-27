@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { resolveCiReporters } from './tests/runner/ci-reporters';
 import { withIsolatedSerialProjects } from './tests/runner/isolated-projects';
 
@@ -29,9 +30,11 @@ export default defineConfig(withIsolatedSerialProjects({
     __AGENTIC_PROVIDERS__: JSON.stringify(true),
   },
   resolve: {
-    alias: {
-      '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
-    },
+    alias: [
+      AG_PSD_SOURCE_ALIAS,
+      PAKO_CODEC_ALIAS,
+      { find: '@', replacement: decodeURIComponent(new URL('./src', import.meta.url).pathname) },
+    ],
   },
   test: {
     environment: 'node',

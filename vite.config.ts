@@ -28,6 +28,7 @@ import {
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
+import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -268,6 +269,9 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // ag-psd source imports this encoder while its retained Pako inflater lives
+  // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
+  { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
   // Core Library maintenance remains install-precached for first-use offline
   // save/delete/reconciliation. Its async boundary defers parsing on empty Hub
   // boot; this is not an on-demand network family or a precache byte eviction.
@@ -1046,9 +1050,11 @@ export default defineConfig(({ command }) => {
   },
   plugins: [react(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
-    alias: {
-      '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
-    },
+    alias: [
+      AG_PSD_SOURCE_ALIAS,
+      PAKO_CODEC_ALIAS,
+      { find: '@', replacement: decodeURIComponent(new URL('./src', import.meta.url).pathname) },
+    ],
   },
   };
 });

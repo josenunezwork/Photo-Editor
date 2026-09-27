@@ -133,6 +133,14 @@ const HUB_RECIPE_SOURCES = [
 ] as const;
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('keeps the PSD encoder adapter in the existing install-precached vendor chunk', () => {
+    expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapter.ts'))
+      .toBe('photoshop-vendor');
+    expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapterExtra.ts'))
+      .toBeUndefined();
+    expect(emittedChunkFileName('photoshop-vendor')).toBe('assets/[name]-[hash].js');
+  });
+
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
     // The set was extracted from the Node 24.20 RF1 baseline's
     // agentRunReplay source map. It is an explicit baseline, not a directory
