@@ -461,6 +461,10 @@ export function AgentRunHistoryPanel({
   // closes the dialog without touching the panel's existing handlers.
   const [replayEntryId, setReplayEntryId] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  // Only the current store's latest read may replace History after a Refresh.
+  const loadGenerationRef = useRef(0);
+  const currentStoreRef = useRef(store);
+  currentStoreRef.current = store;
   // A late clipboard result may describe only the detail action that started it.
   // Navigation, refresh, and newer actions invalidate that result before it can
   // appear under another stored run.
@@ -478,25 +482,34 @@ export function AgentRunHistoryPanel({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      loadGenerationRef.current += 1;
       receiptActionGenerationRef.current += 1;
     };
   }, []);
 
   const load = useCallback(async () => {
+    const generation = ++loadGenerationRef.current;
+    const isCurrentLoad = () => mountedRef.current && loadGenerationRef.current === generation
+      && currentStoreRef.current === store;
     receiptActionGenerationRef.current += 1;
     setFeedback(null);
     setView({ kind: 'loading' });
-    const result = await store.list();
-    if (!mountedRef.current) return;
-    if (result.status !== 'listed') {
+    try {
+      const result = await store.list();
+      if (!isCurrentLoad()) return;
+      if (result.status !== 'listed') {
+        setView({ kind: 'unavailable' });
+        return;
+      }
+      setView({
+        kind: 'ready',
+        entries: result.entries,
+        corruptCount: result.corruptCount,
+      });
+    } catch {
+      if (!isCurrentLoad()) return;
       setView({ kind: 'unavailable' });
-      return;
     }
-    setView({
-      kind: 'ready',
-      entries: result.entries,
-      corruptCount: result.corruptCount,
-    });
   }, [store]);
 
   useEffect(() => {
