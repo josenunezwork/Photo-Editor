@@ -1,12 +1,91 @@
 // @vitest-environment jsdom
 
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRef } from 'react';
 
 import { InlineTextEditor } from './InlineTextEditor';
 
+afterEach(cleanup);
+
+function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'pointermove' | 'pointerup', x: number, pointerId = 7, isPrimary = true) {
+  const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 5 });
+  Object.defineProperties(event, {
+    isPrimary: { value: isPrimary },
+    pointerId: { value: pointerId },
+  });
+  fireEvent(editor, event);
+}
+
 describe('InlineTextEditor deferred mount', () => {
+  it('drags across shaped caret stops through the host source-point mapping', () => {
+    const inputRef = createRef<HTMLTextAreaElement>();
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const pointerToSource = vi.fn(({ x, y }: { x: number; y: number }) => ({ x: x - 100, y }));
+    render(
+      <InlineTextEditor
+        ariaLabel="Edit text"
+        fallbackHeight={24}
+        inputRef={inputRef}
+        onCancel={vi.fn()}
+        onChange={vi.fn()}
+        onCommit={vi.fn()}
+        pointerToSource={pointerToSource}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }}
+        value="Hello"
+        zoom={1}
+      />,
+    );
+    const editor = screen.getByRole('textbox', { name: 'Edit text' }).closest('[data-inline-text-editor="true"]') as HTMLElement;
+    const input = inputRef.current!;
+    let captured: number | null = null;
+    Object.defineProperties(editor, {
+      hasPointerCapture: { configurable: true, value: (id: number) => captured === id },
+      releasePointerCapture: { configurable: true, value: () => { captured = null; } },
+      setPointerCapture: { configurable: true, value: (id: number) => { captured = id; } },
+    });
+
+    pointer(editor, 'pointerdown', 100);
+    pointer(editor, 'pointermove', 132);
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(3);
+    pointer(editor, 'pointermove', 154, 8, false);
+    expect(input.selectionEnd).toBe(3);
+    pointer(editor, 'pointerup', 132);
+    expect(captured).toBeNull();
+    expect(pointerToSource).toHaveBeenCalledWith({ x: 132, y: 5 });
+    getContext.mockRestore();
+  });
+
+  it('does not replace an IME selection with a pointer selection during composition', () => {
+    const inputRef = createRef<HTMLTextAreaElement>();
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    render(
+      <InlineTextEditor
+        ariaLabel="Edit text"
+        fallbackHeight={24}
+        inputRef={inputRef}
+        onCancel={vi.fn()}
+        onChange={vi.fn()}
+        onCommit={vi.fn()}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }}
+        value="Hello"
+        zoom={1}
+      />,
+    );
+    const input = inputRef.current!;
+    const editor = input.closest('[data-inline-text-editor="true"]') as HTMLElement;
+    const capture = vi.fn();
+    Object.defineProperty(editor, 'setPointerCapture', { configurable: true, value: capture });
+    fireEvent.compositionStart(input);
+    pointer(editor, 'pointerdown', 0);
+
+    expect(capture).not.toHaveBeenCalled();
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(5);
+    getContext.mockRestore();
+  });
+
   it('focuses its textarea as it mounts so the first typed character is not lost', () => {
     const inputRef = createRef<HTMLTextAreaElement>();
     const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');

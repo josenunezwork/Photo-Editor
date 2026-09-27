@@ -22,10 +22,11 @@ import { viewportActualSizeButtonLabel } from '@/lib/shell/viewportZoom';
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 /**
  * The view bar moved to its own component on 2026-09-15 (ADR 0068 §4), so the
- * describe below reads that file. The crop and guide describes keep reading
- * CanvasView, where those surfaces still render.
+ * describe below reads that file. Crop reads its strip satellite and CanvasView
+ * wiring; guide behavior remains in CanvasView.
  */
 const CANVAS_VIEW_BAR = readFileSync(fileURLToPath(new URL('./overlay/CanvasViewBar.tsx', import.meta.url)), 'utf8');
+const CROP_ACTION_STRIP = readFileSync(fileURLToPath(new URL('./overlay/CropActionStrip.tsx', import.meta.url)), 'utf8');
 
 function bottomControlsBar(): string {
   const start = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
@@ -145,12 +146,11 @@ describe('canvas bottom-right view bar', () => {
 });
 
 function cropActionStrip(): string {
-  const start = CANVAS_VIEW.indexOf('{cropPreview && cropActionPosition ? (');
-  expect(start).toBeGreaterThan(-1);
-  const end = CANVAS_VIEW.indexOf('\n      ) : null}', start);
-  expect(end).toBeGreaterThan(start);
-
-  return CANVAS_VIEW.slice(start, end);
+  expect(CANVAS_VIEW).toContain('{cropPreview && document ? (');
+  expect(CANVAS_VIEW).toContain('<CropActionStrip');
+  expect(CANVAS_VIEW).toContain('onApply={commitCrop}');
+  expect(CANVAS_VIEW).toContain('onCancel={() => setInteraction(null)}');
+  return CROP_ACTION_STRIP;
 }
 
 /**
@@ -176,9 +176,10 @@ describe('crop commit controls', () => {
     // `sm` is the shipped 28 px step; the coarse-pointer classes override only
     // inside the media query, so a mouse user sees the density round 3 set.
     expect(strip.match(/size="sm"/gu) ?? []).toHaveLength(2);
-    // The wider pair must scroll rather than push the geometry fields off canvas.
+    // Geometry scrolls while the crop exits remain outside that scroller.
     expect(strip).toContain('max-w-[calc(100%-12px)]');
     expect(strip).toContain('overflow-x-auto');
+    expect(strip).toContain('data-crop-geometry-scroll="true"');
     expect(strip).toContain('onWheel={(event) => event.stopPropagation()}');
   });
 });

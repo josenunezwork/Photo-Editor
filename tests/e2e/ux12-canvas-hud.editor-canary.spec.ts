@@ -90,6 +90,63 @@ test('an all-zero selection remains visible until its recovery action changes on
   errors.assertClean();
 });
 
+test('the comparison divider changes only for its own primary drag', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const raster = state.document?.layers.find((layer) => layer.type === 'raster' && !layer.locked);
+    if (!raster) throw new Error('Comparison fixture needs an editable raster layer.');
+    state.setActiveLayer(raster.id);
+    state.addEffectToActiveLayer('brightness-contrast');
+    state.setCompareEffectsEnabled(true);
+    if (!editor.useEditorStore.getState().compareEffectsEnabled) throw new Error('Comparison fixture could not enable Compare.');
+  });
+
+  const divider = page.locator('[data-effect-comparison-divider]');
+  await expect(divider).toBeVisible();
+  const before = await getStatus(page);
+  const initialSplit = await divider.getAttribute('aria-valuenow');
+  await divider.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    node.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, button: 0, clientX: box.right + 80, clientY: box.top + box.height / 2,
+      isPrimary: true, pointerId: 51, pointerType: 'touch',
+    }));
+    node.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, button: 0, clientX: box.right + 80, clientY: box.top + box.height / 2,
+      isPrimary: false, pointerId: 52, pointerType: 'touch',
+    }));
+    node.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true, button: 0, clientX: box.right + 80, clientY: box.top + box.height / 2,
+      isPrimary: false, pointerId: 52, pointerType: 'touch',
+    }));
+  });
+  await expect(divider).toHaveAttribute('aria-valuenow', initialSplit!);
+
+  const box = await divider.boundingBox();
+  if (!box) throw new Error('Comparison divider has no drag target.');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await divider.getAttribute('aria-valuenow'))).toBeGreaterThan(Number(initialSplit));
+
+  const movedSplit = await divider.getAttribute('aria-valuenow');
+  const movedBox = await divider.boundingBox();
+  if (!movedBox) throw new Error('Comparison divider disappeared after the drag.');
+  await page.mouse.click(movedBox.x + movedBox.width / 2, movedBox.y + movedBox.height / 2, { button: 'right' });
+  await expect(divider).toHaveAttribute('aria-valuenow', movedSplit!);
+  const after = await getStatus(page);
+  expect(after.document?.revision).toBe(before.document?.revision);
+  expect(after.history.undoCount).toBe(before.history.undoCount);
+  errors.assertClean();
+});
+
 test.describe('at 390 x 844 with a coarse pointer', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { height: 844, width: 390 } });
 
@@ -137,12 +194,15 @@ test.describe('at 390 x 844 with a coarse pointer', () => {
     await page.mouse.up();
     const apply = page.getByRole('button', { name: 'Apply crop' });
     await expect(apply).toBeVisible();
-    const cropStrip = apply.locator('xpath=..');
+    const cancel = page.getByRole('button', { name: 'Cancel crop' });
+    const cropGeometry = page.locator('[data-crop-geometry-scroll="true"]');
     const before = await getStatus(page);
-    await cropStrip.evaluate((node) => { node.scrollLeft = 0; });
-    await cropStrip.hover();
+    await cropGeometry.evaluate((node) => { node.scrollLeft = 0; });
+    await cropGeometry.hover();
     await page.mouse.wheel(300, 0);
-    await expect.poll(async () => cropStrip.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await expect.poll(async () => cropGeometry.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await expect(apply).toBeVisible();
+    await expect(cancel).toBeVisible();
     await expectStableAcrossFrames(page, async () => (await getStatus(page)).viewport, {
       message: 'Scrolling the crop strip must not reach the canvas zoom handler.',
     });

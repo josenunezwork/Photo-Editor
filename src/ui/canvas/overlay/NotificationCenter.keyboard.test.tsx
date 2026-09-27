@@ -46,6 +46,38 @@ function center(history: readonly EditorNotification[]) {
 }
 
 describe('Notification Center keyboard access and export', () => {
+  it('leaves Escape to a recovery dialog after its action moves focus outside history', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        {center([notification()])}
+        <button type="button">Recovery dialog control</button>
+      </>,
+    );
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
+    await user.click(bell);
+    const outside = screen.getByRole('button', { name: 'Recovery dialog control' });
+    outside.focus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('region', { name: 'Recent notifications' })).toBeTruthy();
+    expect(bell.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('respects an Escape already handled inside notification history', async () => {
+    const user = userEvent.setup();
+    render(center([notification()]));
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
+    await user.click(bell);
+    const exportButton = screen.getByRole('button', { name: 'Export diagnostics' });
+    exportButton.addEventListener('keydown', (event) => event.preventDefault(), { capture: true, once: true });
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('region', { name: 'Recent notifications' })).toBeTruthy();
+    expect(bell.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('enters the panel on Enter, reaches recovery with forward Tab, and restores the bell on Escape', async () => {
     const user = userEvent.setup();
     const retry = vi.fn();

@@ -9,7 +9,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function mountKeyboard(): CanvasKeyboardInteractionPorts {
+function mountKeyboard(overrides: Partial<CanvasKeyboardInteractionPorts> = {}): CanvasKeyboardInteractionPorts {
   const ports: CanvasKeyboardInteractionPorts = {
     isAutomationWorkspaceTarget: () => false,
     isEditableTarget: () => false,
@@ -21,9 +21,19 @@ function mountKeyboard(): CanvasKeyboardInteractionPorts {
     setSpacePanning: vi.fn(),
     openImage: vi.fn(async () => {}),
     showError: vi.fn(),
+    ...overrides,
   };
   renderHook(() => useCanvasKeyboardInteraction(ports));
   return ports;
+}
+
+function pasteImage(target: Element, alreadyHandled = false): ClipboardEvent {
+  const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+  const file = new File(['pixels'], 'fixture.png', { type: 'image/png' });
+  Object.defineProperty(event, 'clipboardData', { value: { files: [file], items: [] } });
+  if (alreadyHandled) event.preventDefault();
+  target.dispatchEvent(event);
+  return event;
 }
 
 function pressSpace(target: Element): KeyboardEvent {
@@ -67,5 +77,41 @@ describe('canvas Space ownership', () => {
     canvas.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true }));
     expect(ports.setSpacePanning).toHaveBeenLastCalledWith(false);
     expect(ports.spacePressedRef.current).toBe(false);
+  });
+});
+
+describe('canvas image paste ownership', () => {
+  it('does not steal an already-handled, editable, or automation-workspace paste', () => {
+    const editable = document.createElement('textarea');
+    const automation = document.createElement('div');
+    const handled = document.createElement('div');
+    document.body.append(editable, automation, handled);
+    const ports = mountKeyboard({
+      isAutomationWorkspaceTarget: (target) => target === automation,
+      isEditableTarget: (target) => target === editable,
+    });
+
+    expect(pasteImage(editable).defaultPrevented).toBe(false);
+    expect(pasteImage(automation).defaultPrevented).toBe(false);
+    expect(pasteImage(handled, true).defaultPrevented).toBe(true);
+    expect(ports.openImage).not.toHaveBeenCalled();
+  });
+
+  it('still places an image pasted on canvas and opens one when no document exists', () => {
+    let hasDocument = true;
+    const ports = mountKeyboard({
+      getViewState: () => ({
+        compareEffectsEnabled: false, compareEffectsPeek: false,
+        effectSoloTarget: null, document: hasDocument ? {} : null,
+      }),
+    });
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+
+    expect(pasteImage(canvas).defaultPrevented).toBe(true);
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'fixture.png' }), 'place');
+    hasDocument = false;
+    expect(pasteImage(canvas).defaultPrevented).toBe(true);
+    expect(ports.openImage).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'fixture.png' }), 'open');
   });
 });
