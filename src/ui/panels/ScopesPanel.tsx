@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Copy } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   buildLumaWaveform,
   buildRgbParade,
@@ -50,11 +50,31 @@ function buildScope(mode: ScopeMode, sample: { width: number; height: number; da
 export function ScopesPanel() {
   const actions = useCanvasActions();
   const bridge = useEditorStore((state) => state.resourceBridge);
+  const documentId = useEditorStore((state) => state.document?.id ?? null);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
-  const hasDocument = useEditorStore((state) => state.document !== null);
+  const hasDocument = documentId !== null;
   const [mode, setMode] = useState<ScopeMode>('waveform');
-  const [sampleMeta, setSampleMeta] = useState<ScopeSampleMeta | null>(null);
+  const [sample, setSample] = useState<{
+    documentId: string;
+    bridge: LayerResourceBridge;
+    mode: ScopeMode;
+    meta: ScopeSampleMeta;
+  } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasOwnerRef = useRef({ documentId, bridge });
+  const sampleMeta = sample?.documentId === documentId && sample.bridge === bridge && sample.mode === mode
+    ? sample.meta
+    : null;
+
+  useLayoutEffect(() => {
+    const previousOwner = canvasOwnerRef.current;
+    if (previousOwner.documentId === documentId && previousOwner.bridge === bridge) return;
+
+    canvasOwnerRef.current = { documentId, bridge };
+    setSample(null);
+    const canvas = canvasRef.current;
+    canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+  }, [bridge, documentId]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -65,27 +85,32 @@ export function ScopesPanel() {
 
     const context = canvas.getContext('2d');
 
-    if (!context || !bridge || !hasDocument) {
-      setSampleMeta(null);
+    if (!context || !bridge || !documentId) {
+      setSample(null);
       return undefined;
     }
 
     let cancelled = false;
+    const ownerIsCurrent = () => {
+      const current = useEditorStore.getState();
+      return current.document?.id === documentId && current.resourceBridge === bridge;
+    };
     // Coalesce bursts of revision bumps (slider drags) into one readback per frame.
     const frame = window.requestAnimationFrame(() => {
-      if (cancelled) {
+      if (cancelled || !ownerIsCurrent()) {
         return;
       }
 
       const sample = bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
+      if (cancelled || !ownerIsCurrent()) return;
 
       if (!sample || sample.width === 0 || sample.height === 0) {
-        setSampleMeta(null);
+        setSample(null);
+        context.clearRect(0, 0, canvas.width, canvas.height);
         return;
       }
 
       const image = buildScope(mode, sample);
-      setSampleMeta(scopeSampleMeta(mode, sample.width, sample.height, image.width, image.height));
 
       if (canvas.width !== image.width || canvas.height !== image.height) {
         canvas.width = image.width;
@@ -95,23 +120,39 @@ export function ScopesPanel() {
       const imageData = context.createImageData(image.width, image.height);
       imageData.data.set(image.data);
       context.putImageData(imageData, 0, 0);
+      setSample({
+        documentId,
+        bridge,
+        mode,
+        meta: scopeSampleMeta(mode, sample.width, sample.height, image.width, image.height),
+      });
     });
 
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [bridge, revision, mode, hasDocument]);
+  }, [bridge, documentId, revision, mode]);
 
   const copyScopeSampleSummary = () => {
     if (!sampleMeta) {
       return;
     }
 
+    const ownerIsCurrent = () => {
+      const current = useEditorStore.getState();
+      return current.document?.id === documentId && current.resourceBridge === bridge;
+    };
+    if (!ownerIsCurrent()) return;
+
     void copyTextToClipboard(sampleMeta.summaryText)
-      .then(() => actions?.showToast('Copied scope sample summary.', 'success'))
+      .then(() => {
+        if (ownerIsCurrent()) actions?.showToast('Copied scope sample summary.', 'success');
+      })
       .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy scope sample summary.'), 'error');
+        if (ownerIsCurrent()) {
+          actions?.showToast(clipboardErrorMessage(error, 'Could not copy scope sample summary.'), 'error');
+        }
       });
   };
 
