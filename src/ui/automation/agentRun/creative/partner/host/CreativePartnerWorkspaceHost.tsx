@@ -492,7 +492,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,
         activity: <>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.reviewSeries}</button>
-          <ActivityPanel cards={[...(view.brief ? [projectAssignmentActivity(view, {
+          <ActivityPanel savedReadState={savedSeriesStatus} cards={[...(view.brief ? [projectAssignmentActivity(view, {
             title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
           })] : []), ...savedSeries.map(entry => entry.card)]} onOpenReview={target => {
             if (target.kind === 'series') { setSavedSeriesId(target.id); setBody('series'); return; }

@@ -49,7 +49,7 @@ export function SeriesWorkspace({ controller, onReturn }: {
   const liveSnapshots = [snapshot, ...view.otherSeries];
   const liveIds = new Set(liveSnapshots.map(entry => entry.preparation?.scope.seriesId));
   if (view.phase === 'activity') return <div className="grid min-w-0 gap-3">
-    <ActivityPanel cards={[...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
+    <ActivityPanel savedReadState={view.savedStatus} cards={[...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
       { title: COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: entry.journal?.updatedAt ?? 0 }, view.presentations,
       entry.journal ? { journal: entry.journal, live: true, putBackJournals: entry.putBackJournals } : undefined,
       { live: true, busy: entry.busy, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)]}

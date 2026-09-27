@@ -1,8 +1,13 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
+export type ActivitySavedReadState = 'idle' | 'loading' | 'ready' | 'partial' | 'unavailable';
+
 export const ACTIVITY_COPY = {
   restoreMetadata: 'Saved Version Restore', restoreOnly: 'Only this restore record is available; the original series outcomes are unavailable.',
   title: 'Activity', empty: 'No assignments or saved jobs to review.',
+  emptyChecking: 'Checking saved activity on this device…',
+  emptyPartial: 'Some saved activity could not be read. No reviewable items are shown.',
+  emptyUnavailable: 'Saved activity could not be read on this device.',
   history: 'Activity records assignment and Library results. Native document Undo and History remain in the editor.',
   attention: 'Needs Attention', current: 'Current Work', parked: 'Parked Work', completed: 'Completed Results',
   openReview: 'Open Review', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
@@ -16,6 +21,12 @@ export const ACTIVITY_COPY = {
   savedSeries: (id: string) => `Saved Series ${id}`,
   savedAt: (time: string) => `Saved activity updated ${time}`,
 } as const;
+export function activityEmptyCopy(savedReadState: ActivitySavedReadState): string {
+  if (savedReadState === 'idle' || savedReadState === 'loading') return ACTIVITY_COPY.emptyChecking;
+  if (savedReadState === 'partial') return ACTIVITY_COPY.emptyPartial;
+  if (savedReadState === 'unavailable') return ACTIVITY_COPY.emptyUnavailable;
+  return ACTIVITY_COPY.empty;
+}
 export function activityProgressCopy(completed: number, total: number): string {
   return `${completed} of ${countNoun(total, 'target')} settled`;
 }
