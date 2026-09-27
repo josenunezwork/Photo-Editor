@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
@@ -23,7 +23,11 @@ import {
   cullPhotoIdentity,
 } from './cullModeCopy';
 import {
+  CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION,
+  CULL_PERSISTENCE_CLOSE_NOW_LABEL,
   CULL_PERSISTENCE_CONTINUE_LABEL,
+  cullPersistenceCloseNowLabel,
+  cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
   cullPersistenceFailure,
   cullPersistenceRetryLabel,
@@ -191,6 +195,7 @@ export function CullMode() {
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
+  const retrySaveRef = useRef<HTMLButtonElement>(null);
   // The element focused when cull opened (the `data-cull-open` trigger), captured
   // once so focus can be restored to it on close/unmount.
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -223,13 +228,17 @@ export function CullMode() {
   cullRequestRef.current = cullRequest;
   const mountedRef = useRef(true);
   const persistencePendingRef = useRef(false);
+  const pendingMutationRef = useRef<{ mutation: CullPersistenceMutation; selectionEpoch: number } | null>(null);
   const persistenceFailureRef = useRef<CullPersistenceMutation | null>(null);
+  const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
+  const focusQueuedFailureRef = useRef(false);
 
   const [previewPixels, setPreviewPixels] = useState<PixelBuffer | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [handleError, setHandleError] = useState<string | null>(null);
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
+  const [queuedClose, setQueuedClose] = useState<CullPersistenceMutation | null>(null);
   const [completedDocumentId, setCompletedDocumentId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState('');
   const [liveStatusGeneration, setLiveStatusGeneration] = useState(0);
@@ -238,17 +247,48 @@ export function CullMode() {
   const rating = current ? documentRating(current) : null;
   const flag = current ? documentFlag(current) : null;
   const isComplete = completedDocumentId === current?.id;
+  const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
   const interactionBlocked = persistencePending !== null || persistenceFailure !== null || isComplete;
 
-  // `continueWithoutSaving` settles the held action before Escape or Close can
-  // leave; a blocked close moves focus to that explicit choice.
+  // A pending close waits for its exact write; a failed write keeps the existing
+  // Retry/Continue choice, while Close Now is the explicit way to leave early.
   const onClose = useCallback(() => {
     if (persistenceFailureRef.current && count > 0) {
       continueWithoutSavingRef.current?.focus();
       return;
     }
+    const pending = pendingMutationRef.current;
+    if (
+      pending
+      && count > 0
+      && pending.mutation.request === cullRequestRef.current
+      && pending.mutation.documentId === currentIdRef.current
+      && pending.selectionEpoch === selectionEpochRef.current
+    ) {
+      queuedCloseRef.current = pending.mutation;
+      setQueuedClose(pending.mutation);
+      return;
+    }
     closeCull();
   }, [closeCull, count]);
+
+  const closeNow = useCallback(() => {
+    const pending = pendingMutationRef.current;
+    if (!pending || pending.mutation.request !== cullRequestRef.current) {
+      onClose();
+      return;
+    }
+    queuedCloseRef.current = null;
+    setQueuedClose(null);
+    closeCull();
+  }, [closeCull, onClose]);
+
+  useLayoutEffect(() => {
+    if (persistenceFailure && focusQueuedFailureRef.current) {
+      focusQueuedFailureRef.current = false;
+      retrySaveRef.current?.focus();
+    }
+  }, [persistenceFailure]);
 
   useEffect(() => {
     // React StrictMode intentionally runs setup → cleanup → setup in development.
@@ -262,6 +302,8 @@ export function CullMode() {
         previewCache.current = null;
         mountedRef.current = false;
       }
+      queuedCloseRef.current = null;
+      focusQueuedFailureRef.current = false;
       cache.dispose();
     };
   }, []);
@@ -280,6 +322,9 @@ export function CullMode() {
     // previous request's failed write.
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
+    queuedCloseRef.current = null;
+    setQueuedClose(null);
+    focusQueuedFailureRef.current = false;
   }, [cullRequest]);
 
   const navigate = useCallback(
@@ -430,6 +475,7 @@ export function CullMode() {
     const request = mutation.request;
     const selectionEpoch = selectionEpochRef.current;
     persistencePendingRef.current = true;
+    pendingMutationRef.current = { mutation, selectionEpoch };
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     setPersistencePending(mutation);
@@ -439,13 +485,17 @@ export function CullMode() {
       } else {
         await setDocumentFlag(request.projectId, mutation.documentId, mutation.value);
       }
-      if (
-        mutation.advance
-        && mountedRef.current
+      const currentMutation = mountedRef.current
         && cullRequestRef.current === request
         && currentIdRef.current === mutation.documentId
-        && selectionEpochRef.current === selectionEpoch
-      ) {
+        && selectionEpochRef.current === selectionEpoch;
+      if (queuedCloseRef.current === mutation && currentMutation) {
+        queuedCloseRef.current = null;
+        setQueuedClose(null);
+        closeCull();
+        return;
+      }
+      if (mutation.advance && currentMutation) {
         if (documentsRef.current.at(-1)?.id === mutation.documentId) {
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
@@ -455,24 +505,35 @@ export function CullMode() {
         }
       }
     } catch {
+      const queuedCloseForMutation = queuedCloseRef.current === mutation;
+      if (queuedCloseForMutation) {
+        queuedCloseRef.current = null;
+        setQueuedClose(null);
+      }
       if (
         mountedRef.current
         && cullRequestRef.current === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
+        focusQueuedFailureRef.current = queuedCloseForMutation;
         persistenceFailureRef.current = mutation;
         setPersistenceFailure(mutation);
       } else {
         actions?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
       }
     } finally {
+      if (pendingMutationRef.current?.mutation === mutation) pendingMutationRef.current = null;
+      if (queuedCloseRef.current === mutation) {
+        queuedCloseRef.current = null;
+        setQueuedClose(null);
+      }
       persistencePendingRef.current = false;
       if (mountedRef.current && cullRequestRef.current === request) {
         setPersistencePending(null);
       }
     }
-  }, [actions, navigate, setDocumentFlag, setDocumentRating]);
+  }, [actions, closeCull, navigate, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     const request = cullRequestRef.current;
@@ -719,7 +780,7 @@ export function CullMode() {
       tabIndex={-1}
     >
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
-      <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 sm:py-0 ${persistenceFailure ? 'sm:flex-wrap' : 'sm:h-12 sm:flex-nowrap'}`}>
+      <header className={`flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:px-4 ${persistenceFailure || currentPending ? 'sm:flex-wrap sm:py-2' : 'sm:h-12 sm:flex-nowrap sm:py-0'}`}>
         <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
           {project ? <span className="shrink-0 truncate text-[13px] font-semibold text-primary">{project.name}</span> : null}
           <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
@@ -735,7 +796,7 @@ export function CullMode() {
         {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
             idiom): keyboard-first hint, hidden below sm so it never crowds the
             controls on narrow widths. */}
-        {persistenceFailure ? null : (
+        {persistenceFailure || currentPending ? null : (
           <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
             ← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close
           </span>
@@ -804,10 +865,30 @@ export function CullMode() {
           </button>
         </div>
 
-        {persistencePending ? (
-          <span aria-live="off" className="text-[11px] text-secondary" data-cull-persistence-saving="true">
-            {cullPersistenceSaving(persistencePending.action, persistencePending.documentTitle)}
-          </span>
+        {currentPending ? (
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 max-[479px]:w-full" data-cull-persistence-saving="true">
+            <span
+              aria-live={queuedClose === currentPending ? 'polite' : 'off'}
+              className="min-w-0 break-words text-[11px] leading-4 text-secondary"
+              role={queuedClose === currentPending ? 'status' : undefined}
+            >
+              {queuedClose === currentPending
+                ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
+                : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
+            </span>
+            <button
+              aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
+              className="focus-ring rounded border border-border bg-panel-raised px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+              data-cull-close-now="true"
+              onClick={closeNow}
+              type="button"
+            >
+              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
+            </button>
+            <span className="min-w-0 break-words text-[10px] leading-4 text-muted">
+              {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
+            </span>
+          </div>
         ) : null}
 
         {persistenceFailure ? (
@@ -817,6 +898,7 @@ export function CullMode() {
               aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
               className="focus-ring rounded border border-danger px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={() => void persistMutation(persistenceFailure)}
+              ref={retrySaveRef}
               type="button"
             >
               Retry

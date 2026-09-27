@@ -3,6 +3,9 @@
 export type CullPersistenceAction = 'rating' | 'flag';
 
 export const CULL_PERSISTENCE_CONTINUE_LABEL = 'Continue Without Saving';
+export const CULL_PERSISTENCE_CLOSE_NOW_LABEL = 'Close Now';
+export const CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION =
+  'The save continues after Cull closes. A failed save will appear as an error toast.';
 
 export function cullPersistenceFailure(action: CullPersistenceAction, title: string): string {
   return `Could not save the ${action} for “${title}”.`;
@@ -18,4 +21,12 @@ export function cullPersistenceContinueLabel(action: CullPersistenceAction, titl
 
 export function cullPersistenceSaving(action: CullPersistenceAction, title: string): string {
   return `Saving the ${action} for “${title}”…`;
+}
+
+export function cullPersistenceClosingAfterSave(action: CullPersistenceAction, title: string): string {
+  return `Saving the ${action} for “${title}”… Cull will close when it finishes.`;
+}
+
+export function cullPersistenceCloseNowLabel(action: CullPersistenceAction, title: string): string {
+  return `Close Cull now while saving the ${action} for “${title}”`;
 }
