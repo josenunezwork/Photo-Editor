@@ -786,3 +786,27 @@ and integrates serially after independent source review. All tests, test edits,
 builds, lint, typechecking, browser sessions, gates and hooks remain deferred.
 Data, undo, accessibility, consent, Stop, provider and Cloud boundaries stay
 in place. No push or deployment is authorized.
+
+### Ninth-pass accepted ownership
+
+- Project card and Project Detail folder-drop entrypoints, plus folderScanCopy:
+  report rejected source resolution/scans before ingest begins. Preserve
+  successful ingest, existing partial-import policy, data and permissions.
+- DemonstrationHistoryPanel only: reserve the no-edit instruction for an
+  empty History without a refusal. Keep recovery/refusal routing and decisions.
+- ProcedureSkillLibraryPanel only: bind asynchronous Load for Review results
+  to their current version/parameter choice; invalidate obsolete attempts and
+  feedback without changing instantiation, admission or execution gates.
+- EditorHandoffFallbackDialog only: stack and wrap its footer at narrow widths
+  so the file summary and all existing actions stay reachable.
+- ProjectHub and its CanvasView activation callback only: close Continue
+  editing after the exact requested tab is active. Guard superseded requests
+  and dismissal/reopen, preserving tab-switch refusal and document boundaries.
+- ToolOptionsBar Position X/Y only: buffer typed layer offsets until blur/Enter
+  with Escape cancellation and document/layer ownership. Retain setLayerOffset.
+- AnnotationOverlay only: separate a moved pin gesture from its following click
+  so dragging does not open its editor. Preserve tap/keyboard opening, saved
+  coordinates, onMove and history.
+- PropertiesPanel font Size only: use an exact numeric draft keyed by document
+  and layer; preserve advertised bounds and the existing text update callback.
+  Keep the enclosing text-content draft lifecycle intact.
