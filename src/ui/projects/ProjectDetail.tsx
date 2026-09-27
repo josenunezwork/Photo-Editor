@@ -30,7 +30,6 @@ import {
   editsSinceAdded,
   formatMegapixels,
   formatProjectBytes,
-  formatProjectRelativeTime,
   projectRollup,
 } from '@/lib/library/projectStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -87,7 +86,7 @@ import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDi
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
 import {
   discardProjectNotesDraft,
   editProjectNotesDraft,
@@ -372,9 +371,13 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   const filePickerProjectEpochRef = useRef(0);
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
-  // The version pending a Restore confirmation ({ref, version}), or null. Kept
-  // outside the popover so the ConfirmDialog survives the popover's own close.
-  const [restoreTarget, setRestoreTarget] = useState<{ ref: LibraryDocumentRef; version: LibraryDocumentVersion } | null>(null);
+  // Keep the selected version and its displayed list identity together while
+  // the confirmation survives the popover's close and later list changes.
+  const [restoreTarget, setRestoreTarget] = useState<{
+    ref: LibraryDocumentRef;
+    version: LibraryDocumentVersion;
+    description: string;
+  } | null>(null);
   const [flattenedAddPending, setFlattenedAddPending] = useState<{
     document: EditorDocument;
     documentId: string;
@@ -1771,7 +1774,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
                         <Popover.Portal>
                           <Popover.Content
                             align="end"
-                            className="z-50 w-[248px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                            className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
                             data-doc-versions-popover={ref.id}
                             onPointerDown={(event) => event.stopPropagation()}
                             sideOffset={6}
@@ -1789,49 +1792,52 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
                               </p>
                             ) : (
                               <ul className="flex flex-col gap-1">
-                                {versions.map((version) => (
-                                  <li
-                                    className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1.5"
-                                    data-doc-version={version.id}
-                                    key={version.id}
-                                  >
-                                    <span className="flex min-w-0 flex-1 flex-col">
-                                      <span className="truncate text-[11px] text-primary">
-                                        {formatProjectRelativeTime(version.savedAt)}
+                                {versions.map((version, index) => {
+                                  const description = projectVersionDescription(version, index + 1, versions.length);
+                                  return (
+                                    <li
+                                      className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1.5"
+                                      data-doc-version={version.id}
+                                      key={version.id}
+                                    >
+                                      <span className="flex min-w-0 flex-1 flex-col">
+                                        <span className="break-words text-[11px] leading-4 text-primary">
+                                          {description}
+                                        </span>
+                                        <span className="numeric text-[10px] text-muted">
+                                          {formatProjectBytes(version.estimatedBytes)}
+                                        </span>
+                                        <span className="text-[9px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'}>
+                                          {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
+                                        </span>
                                       </span>
-                                      <span className="numeric text-[10px] text-muted">
-                                        {formatProjectBytes(version.estimatedBytes)}
-                                      </span>
-                                      <span className="text-[9px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'}>
-                                        {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
-                                      </span>
-                                    </span>
-                                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
-                                      <button
-                                        aria-label={refusedProjectControlName(`Open a copy of the ${formatProjectRelativeTime(version.savedAt)} version`, working ? PROJECT_BUSY_REFUSAL : null)}
-                                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                                        data-doc-version-open={version.id}
-                                        disabled={working}
-                                        onClick={() => void handleOpenVersionCopy(ref, version)}
-                                        type="button"
-                                      >
-                                        <Copy aria-hidden="true" className="h-3 w-3" />
-                                      </button>
-                                    </Tooltip>
-                                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
-                                      <button
-                                        aria-label={refusedProjectControlName(`Restore the ${formatProjectRelativeTime(version.savedAt)} version`, working ? PROJECT_BUSY_REFUSAL : null)}
-                                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                                        data-doc-version-restore={version.id}
-                                        disabled={working}
-                                        onClick={() => setRestoreTarget({ ref, version })}
-                                        type="button"
-                                      >
-                                        <RotateCcw aria-hidden="true" className="h-3 w-3" />
-                                      </button>
-                                    </Tooltip>
-                                  </li>
-                                ))}
+                                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
+                                        <button
+                                          aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
+                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                          data-doc-version-open={version.id}
+                                          disabled={working}
+                                          onClick={() => void handleOpenVersionCopy(ref, version)}
+                                          type="button"
+                                        >
+                                          <Copy aria-hidden="true" className="h-3 w-3" />
+                                        </button>
+                                      </Tooltip>
+                                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
+                                        <button
+                                          aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
+                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                          data-doc-version-restore={version.id}
+                                          disabled={working}
+                                          onClick={() => setRestoreTarget({ ref, version, description })}
+                                          type="button"
+                                        >
+                                          <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                                        </button>
+                                      </Tooltip>
+                                    </li>
+                                  );
+                                })}
                               </ul>
                             )}
                             <p className="mt-1.5 px-0.5 text-[10px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
@@ -2120,15 +2126,9 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       ) : null}
 
       <ConfirmDialog
-        body={
-          restoreTarget
-            ? 'Restore the ' +
-              formatProjectRelativeTime(restoreTarget.version.savedAt) +
-              ' version of “' +
-              restoreTarget.ref.title +
-              '”? Current version becomes a saved version.'
-            : ''
-        }
+        body={restoreTarget
+          ? PROJECT_DETAIL_COPY.restoreVersionBody(restoreTarget.description, restoreTarget.ref.title)
+          : ''}
         confirmLabel="Restore Version"
         onConfirm={confirmRestoreVersion}
         onOpenChange={(open) => {

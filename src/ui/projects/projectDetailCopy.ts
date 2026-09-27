@@ -1,3 +1,5 @@
+import type { LibraryDocumentVersion } from '@/lib/library/types';
+
 /** Copy owned by Project Detail for capture identity, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   addCurrentLabel: (title: string): string => `Add “${title}”`,
@@ -16,4 +18,30 @@ export const PROJECT_DETAIL_COPY = {
   archiveDownloadAction: 'Download Partial Archive',
   archiveDownloadAgain: 'Download Again',
   archiveDownloadRetry: 'Retry Download',
+  openVersionCopy: (description: string): string => `Open a copy of ${description}`,
+  restoreVersion: (description: string): string => `Restore ${description}`,
+  restoreVersionBody: (description: string, currentTitle: string): string =>
+    `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
 } as const;
+
+const versionSavedAtFormatter = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+export function projectVersionDescription(
+  version: Pick<LibraryDocumentVersion, 'savedAt' | 'title'>,
+  position: number,
+  total: number,
+): string {
+  const date = new Date(version.savedAt);
+  const savedAt = Number.isFinite(date.getTime())
+    ? versionSavedAtFormatter.format(date)
+    : 'Save time unavailable';
+  const title = version.title?.trim();
+  return `Version ${position.toString()} of ${total.toString()}${title ? ` · “${title}”` : ''} · ${savedAt}`;
+}
