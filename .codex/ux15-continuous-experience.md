@@ -1358,3 +1358,21 @@ serially after independent GPT-6 source review. No tests, test edits, builds,
 lint, typechecking, browser checks, benchmarks, gates or hooks are authorized.
 Data, undo, accessibility, consent, Stop, provider and Cloud boundaries remain.
 No push or deployment is authorized.
+
+### Fourteenth-pass accepted ownership
+
+- AgentRunHistoryPanel only: expose the existing confirmed Clear All Stored
+  Runs action when the ready list contains unreadable records but no readable
+  entries. Preserve its existing confirmation, deletion path and empty-list state.
+- ColorPanel only: bind delayed Pick/Paste results to the initiating target and
+  input intent; discard obsolete completion after newer target/input/color
+  changes. Preserve current completion, normalization and color history paths.
+- CropActionStrip only: make the advertised Enter/ Escape crop actions work
+  from its geometry fields through existing callbacks, respecting composition,
+  prior handling and invalid numeric input. Preserve geometry and history logic.
+- HistoryPanel only: retain access to Clear filters when history commands are
+  removed but the remaining baseline row still matches an active filter.
+- ProjectDetail and folderScanCopy only: reserve a single import owner before
+  asynchronous picker/scan preparation, expose preparing status and Stop, and
+  discard obsolete results after cancellation or project change. Preserve scan
+  limits, file permissions, persistence and existing file-boundary cancellation.
