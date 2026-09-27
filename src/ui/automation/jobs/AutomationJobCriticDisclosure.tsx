@@ -44,9 +44,9 @@ export interface AutomationJobCriticDisclosureProps {
 
 type LoadState =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly digest: AutomationJobCriticDigestV1 | null }
-  | { readonly kind: 'failed' };
+  | { readonly kind: 'loading'; readonly key: string }
+  | { readonly kind: 'ready'; readonly key: string; readonly digest: AutomationJobCriticDigestV1 | null }
+  | { readonly kind: 'failed'; readonly key: string };
 
 const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -139,53 +139,95 @@ export default function AutomationJobCriticDisclosure({
   const [open, setOpen] = useState(false);
   const loadedKeyRef = useRef<string | null>(null);
   const notifiedKeyRef = useRef<string | null>(null);
+  const pendingKeyRef = useRef<string | null>(null);
+  const loadGenerationRef = useRef(0);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
   const cacheKey = automationJobCriticDigestCacheKey(job);
   const terminal = TERMINAL_STATUSES.has(job.status);
+  const readKey = `${cacheKey}:${terminal ? 'terminal' : 'active'}`;
+  const currentReadKeyRef = useRef(readKey);
+  currentReadKeyRef.current = readKey;
+  const eligible = job.plan.kind === 'project-batch-v1' && (job.batchSummary?.processed ?? 0) > 0;
+
+  useEffect(() => () => {
+    loadGenerationRef.current += 1;
+    if (pendingKeyRef.current !== null) loadedKeyRef.current = null;
+    pendingKeyRef.current = null;
+  }, []);
 
   const read = useCallback(async (): Promise<void> => {
-    const key = cacheKey;
+    const key = readKey;
+    const generation = ++loadGenerationRef.current;
+    const isCurrent = () =>
+      loadGenerationRef.current === generation &&
+      currentReadKeyRef.current === key &&
+      detailsRef.current?.open === true;
     loadedKeyRef.current = key;
-    setState({ kind: 'loading' });
+    pendingKeyRef.current = key;
+    setState({ kind: 'loading', key });
     try {
       const [result, thresholdBpByCriticId] = await Promise.all([
         (listItems ?? automationJobsDatabase.listItems.bind(automationJobsDatabase))(job.id),
         loadAutomationJobCriticThresholdsV1(),
       ]);
+      if (!isCurrent()) return;
       const digest = automationJobCriticDigestV1({
         items: result.items,
         corruptRecords: result.corruptCount,
         terminal,
         ...(thresholdBpByCriticId === null ? {} : { thresholdBpByCriticId }),
       });
-      setState({ kind: 'ready', digest });
+      pendingKeyRef.current = null;
+      setState({ kind: 'ready', key, digest });
       if (digest && !digest.clear && notifiedKeyRef.current !== key) {
         notifiedKeyRef.current = key;
         onDigestLoaded?.(digest);
       }
     } catch {
+      if (!isCurrent()) return;
       loadedKeyRef.current = null;
-      setState({ kind: 'failed' });
+      pendingKeyRef.current = null;
+      setState({ kind: 'failed', key });
     }
-  }, [cacheKey, job.id, listItems, onDigestLoaded, terminal]);
+  }, [job.id, listItems, onDigestLoaded, readKey, terminal]);
 
   useEffect(() => {
-    // Invalidate on either half of the cache key: a job written to since the
-    // read is re-read while the disclosure is open, and otherwise on re-open.
-    if (open && loadedKeyRef.current !== cacheKey) void read();
-  }, [cacheKey, open, read]);
+    if (eligible) return;
+    loadGenerationRef.current += 1;
+    loadedKeyRef.current = null;
+    pendingKeyRef.current = null;
+    setState({ kind: 'idle' });
+    setOpen(false);
+  }, [eligible]);
+
+  useEffect(() => {
+    // A changed job version or terminal projection is re-read while open;
+    // reopening the same successful version reuses its completed read.
+    if (eligible && open && detailsRef.current?.open && loadedKeyRef.current !== readKey) void read();
+  }, [eligible, open, read, readKey]);
 
   // No processed target means there is nothing measured to disclose, and the
   // card already knows that from its durable summary — so no ledger is read
   // to discover it.
-  if (job.plan.kind !== 'project-batch-v1' || (job.batchSummary?.processed ?? 0) === 0) return null;
+  if (!eligible) return null;
 
-  const digest = state.kind === 'ready' ? state.digest : null;
+  const visibleState = state.kind !== 'idle' && state.key === readKey
+    ? state
+    : { kind: 'loading' as const };
+  const digest = visibleState.kind === 'ready' ? visibleState.digest : null;
 
   return (
     <details
       className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary"
+      ref={detailsRef}
       onToggle={(event) => {
-        setOpen(event.currentTarget.open);
+        const nextOpen = event.currentTarget.open;
+        if (!nextOpen) {
+          loadGenerationRef.current += 1;
+          if (pendingKeyRef.current !== null) loadedKeyRef.current = null;
+          pendingKeyRef.current = null;
+        }
+        setOpen(nextOpen);
       }}
     >
       <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
@@ -195,13 +237,13 @@ export default function AutomationJobCriticDisclosure({
         />
         {AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.summaryLabel}
       </summary>
-      {state.kind === 'loading' ? (
+      {visibleState.kind === 'loading' ? (
         <p className="mt-1 leading-4 text-secondary">{AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.loading}</p>
       ) : null}
-      {state.kind === 'failed' ? (
+      {visibleState.kind === 'failed' ? (
         <p className="mt-1 leading-4 text-secondary">{AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.failed}</p>
       ) : null}
-      {state.kind === 'ready' && !digest ? (
+      {visibleState.kind === 'ready' && !digest ? (
         <p className="mt-1 leading-4 text-secondary">{AUTOMATION_JOB_CRITIC_DISCLOSURE_COPY.empty}</p>
       ) : null}
       {digest ? (
