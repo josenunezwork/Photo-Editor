@@ -3,7 +3,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
 import { DialogButtons, Dialog, NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { textLayerSetupSummary } from '@/lib/text/textOptions';
-import { buildFontCatalog } from '@/lib/shell/fontCatalog';
+import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
 
@@ -62,10 +62,15 @@ export function TextLayerDialog({
   const canCreate = name.trim().length > 0 && content.trim().length > 0;
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
-  const fontOptions = useMemo(
-    () => buildFontCatalog([], fontFamily).map(({ label, value }) => ({ label, value })),
-    [fontFamily],
-  );
+  const fontOptions = useMemo(() => {
+    const options = buildFontCatalog([], fontFamily).map(({ label, value }) => ({ label, value }));
+
+    if (fontFamily.trim() && !options.some((option) => option.value === fontFamily)) {
+      options.unshift({ label: primaryFontFamily(fontFamily), value: fontFamily });
+    }
+
+    return options;
+  }, [fontFamily]);
   const setupSummary = textLayerSetupSummary({
     align,
     bold,
