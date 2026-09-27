@@ -1,4 +1,6 @@
 import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
+import { quadTransform } from '@/lib/layer/layerQuad';
+import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
@@ -238,6 +240,18 @@ export function statusBarTargetMeta(
 export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null {
   if (!layer) {
     return null;
+  }
+
+  if (layer.type === 'raster' && quadTransform(layer)) {
+    const bounds = layerDocumentBounds(layer);
+    const position = 'x ' + rounded(bounds.x) + ', y ' + rounded(bounds.y);
+    const size = dimensionText(rounded(bounds.w), rounded(bounds.h));
+
+    return {
+      ariaLabel: 'Perspective bounds for ' + layer.name + ': ' + position + ', ' + size,
+      label: 'Perspective bounds · ' + position + ' · ' + size,
+      tooltip: 'Perspective bounds for ' + layer.name + ' - ' + position + ' - ' + size,
+    };
   }
 
   const rotationDegrees = layer.rotation * RAD_TO_DEG;
