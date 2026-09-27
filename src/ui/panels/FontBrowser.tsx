@@ -63,6 +63,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
   const groupIdPrefix = useId();
   const requestIdRef = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [localFaces, setLocalFaces] = useState<LocalFontFaceMetadata[]>([]);
@@ -137,6 +138,36 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       ?.focus();
   };
 
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.target !== searchInputRef.current
+      || event.nativeEvent.isComposing
+      || event.keyCode === 229
+      || event.altKey
+      || event.ctrlKey
+      || event.metaKey
+      || event.shiftKey
+    ) {
+      return;
+    }
+
+    const optionId = event.key === 'ArrowDown'
+      ? optionIds[0]
+      : event.key === 'ArrowUp'
+        ? optionIds[optionIds.length - 1]
+        : null;
+
+    if (!optionId) {
+      return;
+    }
+
+    event.preventDefault();
+    setActiveOptionId(optionId);
+    listRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-font-option-id="${optionId}"]`)
+      ?.focus();
+  };
+
   return (
     <Popover.Root onOpenChange={handleOpenChange} open={open}>
       <Popover.Trigger asChild>
@@ -159,17 +190,20 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
           data-gimpshop-focus-layer="true"
           sideOffset={6}
         >
-          <SearchInput
-            className="h-8"
-            clearLabel="Clear font search"
-            countLabel={filteredCatalog.length.toString() + '/' + catalog.length.toString()}
-            countTooltip={filteredCatalog.length.toString() + ' of ' + countNoun(catalog.length, 'font family', 'font families') + ' visible'}
-            label="Search font families"
-            onChange={setQuery}
-            onClear={() => setQuery('')}
-            placeholder="Search fonts, styles, or groups…"
-            value={query}
-          />
+          <div onKeyDown={handleSearchKeyDown}>
+            <SearchInput
+              className="h-8"
+              clearLabel="Clear font search"
+              countLabel={filteredCatalog.length.toString() + '/' + catalog.length.toString()}
+              countTooltip={filteredCatalog.length.toString() + ' of ' + countNoun(catalog.length, 'font family', 'font families') + ' visible'}
+              inputRef={searchInputRef}
+              label="Search font families"
+              onChange={setQuery}
+              onClear={() => setQuery('')}
+              placeholder="Search fonts, styles, or groups…"
+              value={query}
+            />
+          </div>
 
           <div className="mt-2 flex min-h-9 items-center gap-2 rounded border border-border bg-input px-2 py-1.5">
             {discovery.status === 'loading' ? (
