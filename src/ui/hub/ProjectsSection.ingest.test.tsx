@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LibraryProject } from '@/lib/library/types';
+import type { IngestSummary } from '@/lib/library/bulkIngest';
+import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
+import { useLibraryStore } from '@/state/libraryStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+import { projectCardProgressCopy, projectCardStopLabel } from '@/ui/projects/projectCardCopy';
+
+vi.mock('@/ui/projects/SyncControls', () => ({
+  BrowserRefreshButton: () => null,
+  RemoteProjectActions: () => null,
+  ProjectCardSyncBadge: () => null,
+}));
+
+vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/library/storageUsage')>()),
+  browserStoragePersisted: vi.fn(async () => false),
+}));
+
+vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/platform/fsAccess')>()),
+  getHandleFromDataTransferItem: vi.fn(),
+}));
+
+vi.mock('@/lib/library/bulkIngest', () => ({
+  ingestFilesToProject: vi.fn(),
+  ingestSummaryToast: vi.fn(() => 'Added files.'),
+}));
+
+import { ingestFilesToProject } from '@/lib/library/bulkIngest';
+import { ProjectsSection } from './ProjectsSection';
+
+const getHandle = vi.mocked(getHandleFromDataTransferItem);
+const ingest = vi.mocked(ingestFilesToProject);
+const originalLibrary = useLibraryStore.getState();
+
+function project(id: string, name: string): LibraryProject {
+  return { id, name, createdAt: 1, updatedAt: 1, documents: [] };
+}
+
+function deferredHandle() {
+  let resolve!: (handle: FileSystemFileHandle | FileSystemDirectoryHandle | null) => void;
+  const promise = new Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>((settle) => { resolve = settle; });
+  return { promise, resolve };
+}
+
+function deferredIngest() {
+  let resolve!: (summary: IngestSummary) => void;
+  const promise = new Promise<IngestSummary>((settle) => { resolve = settle; });
+  return { promise, resolve };
+}
+
+function summary(stopped = false): IngestSummary {
+  return { added: 1, skipped: [], total: 1, stopped };
+}
+
+function dropFile(projectId: string, name: string, withHandle = true): void {
+  const card = document.querySelector(`[data-project-card-wrap="${projectId}"]`);
+  expect(card).not.toBeNull();
+  fireEvent.drop(card as Element, {
+    dataTransfer: {
+      files: [new File(['pixels'], name, { type: 'image/png' })],
+      items: withHandle ? [{ kind: 'file' }] : [],
+      types: ['Files'],
+    },
+  });
+}
+
+function renderProjects(): void {
+  render(
+    <CanvasActionsProvider>
+      <TooltipProvider><ProjectsSection /></TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+}
+
+beforeEach(() => {
+  getHandle.mockReset();
+  ingest.mockReset();
+  useLibraryStore.setState({
+    hydrated: true,
+    hydrationStatus: 'ready',
+    hydrationFailure: null,
+    hubProjectId: null,
+    projects: [project('first', 'First project'), project('second', 'Second project')],
+    remoteProjects: [],
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useLibraryStore.setState(originalLibrary);
+});
+
+describe('Project card import ownership', () => {
+  it('reserves one card before handle resolution and Stop discards its late selection', async () => {
+    const pending = deferredHandle();
+    getHandle.mockReturnValue(pending.promise);
+    renderProjects();
+
+    dropFile('first', 'one.png');
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('preparing');
+    expect(screen.getByRole('button', { name: projectCardStopLabel('First project', 'preparing') })).toBeTruthy();
+    dropFile('first', 'duplicate.png');
+    expect(getHandle).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('First project', 'preparing') }));
+    await act(async () => pending.resolve(null));
+    expect(ingest).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();
+  });
+
+  it('invalidates pending source preparation when its project is removed', async () => {
+    const pending = deferredHandle();
+    getHandle.mockReturnValue(pending.promise);
+    renderProjects();
+
+    dropFile('first', 'one.png');
+    act(() => {
+      useLibraryStore.setState({ projects: [project('second', 'Second project')] });
+    });
+    await act(async () => pending.resolve(null));
+
+    expect(ingest).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-project-card-wrap="first"]')).toBeNull();
+  });
+
+  it('keeps different cards independent while both source resolutions wait', async () => {
+    const first = deferredHandle();
+    const second = deferredHandle();
+    getHandle.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderProjects();
+
+    dropFile('first', 'one.png');
+    dropFile('second', 'two.png');
+    expect(getHandle).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('preparing');
+    expect(document.querySelector('[data-project-card-wrap="second"]')?.getAttribute('data-ingest-phase')).toBe('preparing');
+
+    fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('First project', 'preparing') }));
+    fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('Second project', 'preparing') }));
+    await act(async () => { first.resolve(null); second.resolve(null); });
+    expect(ingest).not.toHaveBeenCalled();
+  });
+
+  it('admits a replacement after Stop without letting the old preparation clear its progress', async () => {
+    const oldHandle = deferredHandle();
+    const newHandle = deferredHandle();
+    const replacementWrite = deferredIngest();
+    getHandle.mockReturnValueOnce(oldHandle.promise).mockReturnValueOnce(newHandle.promise);
+    ingest.mockReturnValueOnce(replacementWrite.promise);
+    renderProjects();
+
+    dropFile('first', 'old.png');
+    fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('First project', 'preparing') }));
+    dropFile('first', 'new.png');
+    await act(async () => oldHandle.resolve(null));
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('preparing');
+    expect(ingest).not.toHaveBeenCalled();
+
+    await act(async () => newHandle.resolve(null));
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[1]).toBe('first');
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('adding');
+    await act(async () => replacementWrite.resolve(summary()));
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();
+  });
+
+  it('publishes known progress while a successful file add is pending', async () => {
+    const write = deferredIngest();
+    ingest.mockReturnValueOnce(write.promise);
+    renderProjects();
+
+    dropFile('first', 'one.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    const progress = screen.getByRole('progressbar', { name: projectCardProgressCopy('First project', 0, 1).label });
+    expect(progress.getAttribute('aria-valuenow')).toBe('0');
+    const options = ingest.mock.calls[0]?.[3];
+    expect(options?.signal?.aborted).toBe(false);
+
+    act(() => options?.onProgress?.(1, 1));
+    expect(progress.getAttribute('aria-valuenow')).toBe('1');
+    expect(progress.getAttribute('aria-valuetext')).toBe(projectCardProgressCopy('First project', 1, 1).text);
+    await act(async () => write.resolve(summary()));
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();
+  });
+
+  it('stops only the chosen card while another card completes its own write', async () => {
+    const firstWrite = deferredIngest();
+    const secondWrite = deferredIngest();
+    ingest.mockImplementation((_sources, projectId) => projectId === 'first' ? firstWrite.promise : secondWrite.promise);
+    renderProjects();
+
+    dropFile('first', 'one.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    dropFile('second', 'two.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+    const firstOptions = ingest.mock.calls.find((call) => call[1] === 'first')?.[3];
+    const secondOptions = ingest.mock.calls.find((call) => call[1] === 'second')?.[3];
+    expect(firstOptions?.signal?.aborted).toBe(false);
+    expect(secondOptions?.signal?.aborted).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('First project', 'adding') }));
+    expect(firstOptions?.signal?.aborted).toBe(true);
+    expect(secondOptions?.signal?.aborted).toBe(false);
+    await act(async () => secondWrite.resolve(summary()));
+    expect(document.querySelector('[data-project-card-wrap="second"]')?.getAttribute('data-ingest-phase')).toBeNull();
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('stopping');
+
+    await act(async () => firstWrite.resolve(summary(true)));
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();
+  });
+
+  it('holds the card in stopping state until the started file-boundary write settles', async () => {
+    const write = deferredIngest();
+    ingest.mockReturnValueOnce(write.promise);
+    renderProjects();
+
+    dropFile('first', 'one.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    const options = ingest.mock.calls[0]?.[3];
+    expect(options?.signal?.aborted).toBe(false);
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('adding');
+
+    fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('First project', 'adding') }));
+    expect(options?.signal?.aborted).toBe(true);
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('stopping');
+    expect(screen.getByRole('button', { name: projectCardStopLabel('First project', 'stopping') }).hasAttribute('disabled')).toBe(true);
+
+    await act(async () => write.resolve(summary(true)));
+    expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();
+  });
+});

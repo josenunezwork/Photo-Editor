@@ -15,6 +15,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { ProjectCard } from './ProjectCard';
+import { PROJECT_CARD_COPY } from './projectCardCopy';
 
 const originalDuplicateProject = useLibraryStore.getState().duplicateProject;
 
@@ -43,8 +44,10 @@ describe('ProjectCard ingest progress', () => {
     expect(progress.getAttribute('aria-valuemax')).toBe('5');
     expect(progress.getAttribute('aria-valuenow')).toBe('2');
     expect(progress.getAttribute('aria-valuetext')).toBe('Processed 2 of 5 files');
-    expect(progress.textContent).toContain('Processed 2 of 5 files');
-    expect(progress.textContent).not.toContain('Added');
+    const visibleProgress = progress.nextElementSibling;
+    expect(visibleProgress?.textContent).toContain('Processed 2 of 5 files');
+    expect(visibleProgress?.textContent).not.toContain('Added');
+    expect(progress.querySelector('button')).toBeNull();
   });
 
   it('uses singular grammar for one processed file', () => {
@@ -56,6 +59,36 @@ describe('ProjectCard ingest progress', () => {
       </CanvasActionsProvider>,
     );
     expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('Processed 1 of 1 file');
+  });
+
+  it('shows an indeterminate preparing status and an available Stop before file count is known', () => {
+    const onStopIngest = vi.fn();
+    render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard ingestPhase="preparing" onOpen={() => undefined} onStopIngest={onStopIngest} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(PROJECT_CARD_COPY.importPreparing);
+    const stop = screen.getByRole('button', { name: 'Stop preparing files for Summer campaign' });
+    expect(stop.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps a stopped import visible but blocks duplicate Stop while its current file settles', () => {
+    render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard ingestPhase="stopping" ingestProgress={{ done: 2, total: 5 }} onOpen={() => undefined} onStopIngest={() => undefined} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
+    expect(screen.getByRole('status').textContent).toBe(PROJECT_CARD_COPY.importStopping);
+    expect(screen.getByRole('button', { name: 'Stopping import for Summer campaign' }).hasAttribute('disabled')).toBe(true);
   });
 });
 

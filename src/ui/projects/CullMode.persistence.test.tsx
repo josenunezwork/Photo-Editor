@@ -5,6 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import {
+  CULL_PERSISTENCE_CLOSE_NOW_LABEL,
+  cullPersistenceCloseNowLabel,
+  cullPersistenceClosingAfterSave,
+  cullPersistenceContinueLabel,
+  cullPersistenceRetryLabel,
+} from './cullPersistenceCopy';
 
 const canvasActions = vi.hoisted(() => ({ current: null as { showToast: ReturnType<typeof vi.fn> } | null }));
 
@@ -150,18 +157,73 @@ describe('CullMode persistence', () => {
     expect(document.activeElement).toBe(filmstripButton);
   });
 
-  it('reports a rejected write through the global notification after Close', async () => {
+  it('queues Escape for the exact pending write and closes on success without advancing', async () => {
     const pending = deferred<void>();
-    const showToast = vi.fn();
-    canvasActions.current = { showToast };
-    const view = open(vi.fn(() => pending.promise));
+    open(vi.fn(() => pending.promise));
 
     fireEvent.keyDown(window, { key: '5' });
     fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    expect(currentId()).toBe('first');
+    const closingStatus = document.querySelector('[data-cull-persistence-saving] [role="status"]');
+    expect(closingStatus?.textContent).toContain(cullPersistenceClosingAfterSave('rating', 'First photo'));
+    expect(closingStatus?.closest('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Cull mode' }).getAttribute('aria-busy')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Rate this document' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('listbox', { name: 'Documents to cull' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }).textContent).toBe(CULL_PERSISTENCE_CLOSE_NOW_LABEL);
+
+    await act(async () => pending.resolve());
     expect(useLibraryStore.getState().cullRequest).toBeNull();
-    view.unmount();
+    expect(currentId()).toBeNull();
+  });
+
+  it('keeps failed queued Close in Cull with the original Retry action and a focused recovery choice', async () => {
+    const pending = deferred<void>();
+    const retry = deferred<void>();
+    const setDocumentRating = vi.fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockReturnValueOnce(retry.promise);
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    open(setDocumentRating);
+
+    fireEvent.keyDown(window, { key: '5' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
     await act(async () => pending.reject(new Error('offline')));
 
+    expect(currentId()).toBe('first');
+    expect(screen.getByRole('alert').textContent).toContain('First photo');
+    const retryButton = screen.getByRole('button', { name: cullPersistenceRetryLabel('rating', 'First photo') });
+    expect(document.activeElement).toBe(retryButton);
+    expect(screen.getByRole('button', { name: cullPersistenceContinueLabel('rating', 'First photo') })).toBeTruthy();
+    expect(showToast).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+
+    fireEvent.click(retryButton);
+    expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'first', 5);
+    await act(async () => retry.resolve());
+    expect(currentId()).toBe('second');
+  });
+
+  it('reports a rejected write through the global notification after explicit Close Now', async () => {
+    const pending = deferred<void>();
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    open(vi.fn(() => pending.promise));
+
+    fireEvent.keyDown(window, { key: '5' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }));
+      pending.reject(new Error('offline'));
+      await Promise.resolve();
+    });
+
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(showToast).toHaveBeenCalledWith('Could not save the rating for “First photo”.', 'error');
   });
 

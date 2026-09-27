@@ -18,6 +18,7 @@ import {
   PROJECT_BRIEF_LOAD_FAILURE_COPY,
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
+import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
 
 const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
@@ -187,7 +188,8 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   it('names the exact current tab before it starts a Library capture', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null');
     expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName)');
-    expect(PROJECT_DETAIL_SOURCE).toContain('await addCurrentDocument({ projectId: project.id, document: activeDocument, actions, addDocumentToProject, fidelity });');
+    expect(PROJECT_DETAIL_SOURCE).toContain('await addCurrentDocument({ projectId, document, actions: canvasActions, addDocumentToProject, fidelity });');
+    expect(PROJECT_DETAIL_SOURCE).toContain('await captureCurrentSnapshot(\'editable\', request.document, request.projectId, project.name, actions);');
   });
 
   it('reports a rejected color write with the affected project name', () => {
@@ -242,40 +244,51 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });
 
-  it('offers Stop at the coarse-pointer floor while an ingest is in flight, and nowhere else', () => {
-    // Sliced from the progress branch: a Stop that renders when no batch is
-    // running would be a control with nothing to end. The window is far shorter
-    // than the distance to the next `{ingestProgress ? (` occurrence.
+  it('offers Stop at the coarse-pointer floor while an import owner is preparing or adding', () => {
     const branch = PROJECT_DETAIL_SOURCE.slice(
-      PROJECT_DETAIL_SOURCE.indexOf('{ingestProgress ? ('),
+      PROJECT_DETAIL_SOURCE.indexOf('{ingestPhase ? ('),
     ).slice(0, 1_200);
     expect(branch).toContain('data-ingest-stop="true"');
-    expect(branch).toContain('ingestAbortRef.current?.abort()');
+    expect(branch).toContain('onClick={stopIngest}');
+    expect(PROJECT_DETAIL_SOURCE).toContain('owner.controller.abort()');
     // The BACKTICK is the assertion, not the `${…}` text. A `${…}` inside a
     // double-quoted className ships those literal characters to the DOM and
     // still type-checks clean, so pinning the interpolation alone would stay
     // green on exactly the mutant it exists to catch.
     expect(branch).toContain('className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS}');
-    expect(PROJECT_DETAIL_SOURCE).toContain('signal: controller.signal');
+    expect(PROJECT_DETAIL_SOURCE).toContain('signal: owner.controller.signal');
   });
 
-  it('reports a rejected notes autosave instead of dropping it into the diagnostics log', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain(
-      'void setProjectNotes(pending.projectId, pending.notes).catch((error) => {',
-    );
-    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/void setProjectNotes\([^)]*\);\s*$/mu);
+  it('routes notes edits and failure feedback through the retained draft session', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain('editProjectNotesDraft(project.id, clamped, setProjectNotes, reportNotesFailure);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('flushProjectNotesDraft(project.id)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('actions?.showToast(error instanceof Error ? error.message : PROJECT_DETAIL_COPY.notesSaveFailedToast, \'error\');');
   });
 
-  it('puts the stored name back in the field when a rename is refused', () => {
-    // Sliced from the refusal toast, not from `commitTitle` and not whole-file:
-    // `setTitleDraft(project.name);` ALSO appears in commitTitle's own
-    // empty/unchanged-name early return and again in the Escape branch ~500
-    // lines later, so both wider spellings would stay green with the revert
-    // deleted and could never falsify this change.
+  it('distinguishes saved versions with captured position and title even when their times coincide', () => {
+    const savedAt = Date.UTC(2026, 8, 26, 12, 30, 15);
+    const first = projectVersionDescription({ savedAt, title: 'Before retouch' }, 1, 2);
+    const second = projectVersionDescription({ savedAt, title: 'After retouch' }, 2, 2);
+    expect(first).toContain('Version 1 of 2 · “Before retouch”');
+    expect(second).toContain('Version 2 of 2 · “After retouch”');
+    expect(first).not.toBe(second);
+    expect(PROJECT_DETAIL_COPY.restoreVersionBody(first, 'Portrait')).toContain(first);
+    expect(projectVersionDescription({ savedAt: Number.NaN, title: '' }, 1, 1)).toBe('Version 1 of 1 · Save time unavailable');
+
+    expect(PROJECT_DETAIL_SOURCE).toContain('setRestoreTarget({ ref, version, description })');
+    expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.restoreVersionBody(restoreTarget.description, restoreTarget.ref.title)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('await restoreDocumentVersion(projectId, target.ref.id, target.version.id);');
+  });
+
+  it('reverts only the current refused rename to its live stored name', () => {
     const refusal = "'Could not rename the project.', 'error');";
     const index = PROJECT_DETAIL_SOURCE.indexOf(refusal);
     expect(index).toBeGreaterThan(-1);
-    expect(PROJECT_DETAIL_SOURCE.slice(index, index + 500)).toContain('setTitleDraft(project.name);');
+    const refusalBranch = PROJECT_DETAIL_SOURCE.slice(index - 250, index + 650);
+    expect(refusalBranch).toContain('shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation');
+    expect(refusalBranch).toContain('setTitleDraft((current) => {');
+    expect(refusalBranch).toContain('useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current');
   });
 
   it('shares the typed-first account-bound cloud deletion retry projection', () => {

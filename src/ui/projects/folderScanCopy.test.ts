@@ -24,15 +24,15 @@ describe('folderScanWasTruncated', () => {
 });
 
 describe('folderScanLimitNotice', () => {
-  it('says what happened to the files it did take, per scan kind', () => {
+  it('does not claim an ingest completed before the scanned files are added', () => {
     expect(folderScanLimitNotice('ingest')).toBe(
-      'Added the first 200 images from that folder. Add the rest in another pass.',
+      'The folder scan reached the limit of 200 images. Add more in another pass if needed.',
     );
     expect(folderScanLimitNotice('tabs')).toBe('Opened the first 200 images from that folder.');
   });
 
   it('states the bound it was actually given', () => {
-    expect(folderScanLimitNotice('ingest', 50)).toContain('the first 50 images');
+    expect(folderScanLimitNotice('ingest', 50)).toContain('limit of 50 images');
     expect(folderScanLimitNotice('tabs', 50)).toContain('the first 50 images');
   });
 
@@ -42,8 +42,9 @@ describe('folderScanLimitNotice', () => {
     }
   });
 
-  it('claims only "the first N", which stays true when the folder held exactly N', () => {
-    expect(folderScanLimitNotice('ingest')).not.toContain('every');
+  it('does not assert unscanned files exist when the folder held exactly the cap', () => {
+    expect(folderScanLimitNotice('ingest')).not.toContain('Added');
+    expect(folderScanLimitNotice('ingest')).not.toContain('the rest');
     expect(folderScanLimitNotice('tabs')).not.toContain('every');
   });
 });

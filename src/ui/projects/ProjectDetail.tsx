@@ -2007,7 +2007,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
                 </span>
                 {notesSession.status === 'failed' ? (
                   <button
-                    className="focus-ring min-h-7 rounded border border-border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                    className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
                     onClick={() => {
                       notesInputRef.current?.focus();
                       retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
