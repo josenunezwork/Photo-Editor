@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first six implementation passes are integrated and committed. The record
+The first ten implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -906,7 +906,7 @@ deployment is authorized.
   Preserve activation and all document state.
 - ProjectDetail, ProjectArchiveResultDialog and projectDetailCopy: describe
   complete and partial archive downloads as requests. Retain prepared partial
-  archive results until explicit Close, with in-dialog request status and a
+  archive results until intentional dismissal, with in-dialog request status and a
   deliberate retry action. Preserve archive bytes, filenames and download calls.
 - AgentRunHistoryPanel and dedicated compare copy: distinguish comparison
   checkboxes by current list position and bounded goal/outcome context as well
@@ -919,9 +919,88 @@ deployment is authorized.
 - PropertiesPanel effect deletion only: restore focus from the focused Delete
   button to a surviving effect or existing Add control after removal, guarded
   by document/layer identity and intervening focus intent. Keep deletion/undo.
-- AgentBriefAttachmentStrip only: refresh finished outcomes on deliberate
-  chooser opening and ignore obsolete reads. Preserve attachment facts and
-  existing goal/receipt sharing exclusions.
+- AgentBriefAttachmentStrip and its existing outcome-choice copy module:
+  refresh finished outcomes on deliberate chooser opening and ignore obsolete
+  reads. Preserve attachment facts and existing goal/receipt sharing exclusions.
 - PerfHud only: scope benchmark results and pending timer publication to the
   current document and resource bridge. Preserve measurement implementation
   and expose no new execution authority.
+
+### Tenth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented the accepted slices. Three GPT-6
+Astra reviewers inspected source and corrections before serial integration.
+No executable qualification ran, and no tests were edited.
+
+- CanvasView supplies its subscribed active tab ID to ProjectHub. The existing
+  Continue strip can now mark the exact current document visually and with
+  aria-current. Tab activation and document state are unchanged.
+- Complete project archive feedback reports a browser download request.
+  Partial archives retain the exact prepared bytes after a request, show
+  inline status, and offer Download Again. A synchronous request failure
+  offers Retry Download. Close, Escape, outside dismissal and project changes
+  release the retained result. Project and attempt identity prevent an older
+  build from reopening a dialog or clearing a newer build's busy state.
+  Review caught a required-prop mismatch in the shared import-result caller
+  and an unnecessary Escape restriction. The status prop now defaults to
+  ready, and ordinary dialog dismissal remains available. Archive construction,
+  exclusions, filename rules and download transport remain unchanged. Browser
+  APIs still cannot confirm a save; an explicit retry may create a duplicate.
+- Stored-run comparison checkboxes include their position within the rendered
+  list, status, bounded goal preview and relative completion time. This keeps
+  names distinct when runs share the same time bucket. Selection stays keyed
+  by stored ID, with the existing two-run limit and comparison evidence.
+- Photo Action Reset uses the shared action height, and its explanation can
+  wrap above the control. Reset and Apply retain their values and History path.
+- Brush-tip decode completion requires the latest selection intent and the
+  same stored custom-tip record. New choices, delete intent, tool changes and
+  unmount invalidate pending activation. Requested imports may still finish
+  saving to the local library, but only the latest intent selects the imported
+  tip. Existing bitmap cleanup and library persistence are unchanged.
+- Deleting an effect from its focused Delete button restores focus to an
+  adjacent surviving Select control, or Add when none remain. Restoration
+  requires the same document/layer and confirmed removal, and yields when
+  another control takes focus. Store selection reconciliation and undo remain
+  unchanged; the focused adjacent row can differ from the selected survivor.
+- Browse Finished Outcomes starts a fresh local History read each time it
+  opens. Closing, reopening, document/store changes and unmount invalidate
+  stale results. Loading and unavailable states remain distinct from empty
+  History. The unchanged unavailable sentence lives in the existing copy
+  module. Worked-example payloads still exclude earlier goals and receipts.
+- Performance HUD results and pending measurement timers belong to the exact
+  document and resource bridge. Owner changes clear results and cancel pending
+  timers; a delayed callback checks ownership before measuring and publishing.
+  Copy checks the same owner. Review found that an A→B→A switch or HUD reopen
+  could admit old clipboard feedback, so a local lifecycle/copy generation now
+  suppresses it. Measurement implementation and the 16ms deferral are unchanged.
+  No benchmark was run. A result remains the last measurement within the same
+  document session; later edits do not automatically trigger another benchmark.
+- Deferred expectation: `AgentRunHistoryPanel.compare.test.tsx` still asserts
+  the earlier time-only checkbox names. Update those exact-label expectations
+  when testing is authorized. Earlier-pass deferred expectations remain open.
+- Deferred coverage includes the Current badge and accessibility state, shared
+  archive import/export callers, failed/repeated download requests and dismissal,
+  project-switch build races, duplicate comparison times, phone/zoom Reset
+  layout, delayed tip decode/import/delete ordering, keyboard/pointer effect
+  deletion and owner changes, reopened History after a finished run, and HUD
+  timer/copy cancellation across owner changes or reopen. Native focus, touch,
+  clipboard and file APIs, type safety, bundles and all repository gates remain
+  unverified. No provider or Cloud operation was performed.
+
+### Tenth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Hub current document | `7889fbb8` |
+| Touch-friendly filter Reset | `b2a0e543` |
+| Distinct stored-run comparison names | `a65c3a63` |
+| Refreshed finished outcomes and copy ownership | `5058990e`, `c4e7f8ed` |
+| Current brush-tip choice | `aab0688e` |
+| Effect deletion focus | `72fd1f09` |
+| Performance HUD ownership and copy correction | `e53a35bf`, `9278de0d` |
+| Retained partial archive and shared-dialog corrections | `926cf00e`, `548f3bf9` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
+budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.

@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — current choices and recoverable downloads (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Continue editing marks the current document in the Hub visually and for assistive technology.
+- Project archives report a browser download request. Partial archives remain available in the dialog with Download Again or Retry Download until dismissed.
+- Stored-run comparison checkboxes have distinct accessible names, including list position, outcome and a short goal preview.
+- Photo Action Reset has a larger touch target, and its explanation wraps on narrow screens.
+- Delayed custom brush-tip decoding cannot replace a newer choice or restore a deleted tip. Imported tips still save to the library without overriding a newer selection.
+- Deleting an effect with keyboard focus moves focus to a surviving effect, or Add when the stack is empty.
+- Browse Finished Outcomes reloads local History each time it opens and ignores obsolete reads.
+- Performance HUD measurements stay with their document and renderer. Pending work and obsolete copy feedback are discarded when that context changes or the HUD closes.
+
 ### UX15 continued — reliable destinations and settled edits (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.
