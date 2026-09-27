@@ -58,10 +58,12 @@ interface DragSession {
   annotation: Annotation;
   clientX: number;
   clientY: number;
+  moved: boolean;
   pointerId: number;
 }
 
 const ANNOTATION_EDITOR_INSET = 8;
+const ANNOTATION_DRAG_CLICK_THRESHOLD_PX = 4;
 
 function AnnotationEditor({
   annotation,
@@ -176,12 +178,16 @@ export function AnnotationOverlay({
   viewport,
 }: AnnotationOverlayProps) {
   const dragRef = useRef<DragSession | null>(null);
+  const suppressClickRef = useRef<string | null>(null);
 
   const beginDrag = (event: PointerEvent<HTMLButtonElement>, annotation: Annotation) => {
     event.stopPropagation();
+    if (dragRef.current) return;
+    suppressClickRef.current = null;
+    if (!event.isPrimary || event.button !== 0) return;
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { annotation, clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId };
+    dragRef.current = { annotation, clientX: event.clientX, clientY: event.clientY, moved: false, pointerId: event.pointerId };
   };
 
   const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
@@ -192,19 +198,26 @@ export function AnnotationOverlay({
     }
 
     event.stopPropagation();
+    const deltaX = event.clientX - drag.clientX;
+    const deltaY = event.clientY - drag.clientY;
+    if (deltaX * deltaX + deltaY * deltaY >= ANNOTATION_DRAG_CLICK_THRESHOLD_PX ** 2) {
+      drag.moved = true;
+    }
     onMove(
       drag.annotation.id,
-      drag.annotation.x + (event.clientX - drag.clientX) / viewport.zoom,
-      drag.annotation.y + (event.clientY - drag.clientY) / viewport.zoom,
+      drag.annotation.x + deltaX / viewport.zoom,
+      drag.annotation.y + deltaY / viewport.zoom,
     );
   };
 
-  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
-    if (dragRef.current?.pointerId !== event.pointerId) {
+  const endDrag = (event: PointerEvent<HTMLButtonElement>, cancelled: boolean) => {
+    const drag = dragRef.current;
+    if (drag?.pointerId !== event.pointerId) {
       return;
     }
 
     event.stopPropagation();
+    suppressClickRef.current = !cancelled && drag.moved ? drag.annotation.id : null;
     dragRef.current = null;
 
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -236,6 +249,9 @@ export function AnnotationOverlay({
               className="focus-ring flex min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border border-accent-muted bg-panel-raised text-accent-hover shadow-sm shadow-black/20 transition-[background-color,border-color,box-shadow] duration-150 ease-pro hover:border-accent hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent-hover"
               onClick={(event) => {
                 event.stopPropagation();
+                const suppress = event.detail > 0 && suppressClickRef.current === annotation.id;
+                suppressClickRef.current = null;
+                if (suppress) return;
                 onOpen(annotation.id);
               }}
               onKeyDown={(event) => {
@@ -266,10 +282,16 @@ export function AnnotationOverlay({
                   onClose();
                 }
               }}
-              onPointerCancel={endDrag}
+              onLostPointerCapture={(event) => {
+                if (dragRef.current?.pointerId === event.pointerId) {
+                  dragRef.current = null;
+                  suppressClickRef.current = null;
+                }
+              }}
+              onPointerCancel={(event) => endDrag(event, true)}
               onPointerDown={(event) => beginDrag(event, annotation)}
               onPointerMove={moveDrag}
-              onPointerUp={endDrag}
+              onPointerUp={(event) => endDrag(event, false)}
               title={annotationAccessibleLabel(annotation)}
               type="button"
             >
