@@ -92,7 +92,7 @@ export function useHorizontalOverflow(viewportRef: RefObject<HTMLElement | null>
     }
 
     viewport.scrollBy({
-      behavior: 'smooth',
+      behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       left: (direction === 'next' ? 1 : -1) * Math.max(MINIMUM_PAGE_PX, Math.floor(viewport.clientWidth * PAGE_FRACTION)),
     });
   }, [viewportRef]);
