@@ -83,6 +83,25 @@ export function CropActionStrip({
       <div
         className="min-w-0 flex-1 overflow-x-auto"
         data-crop-geometry-scroll="true"
+        onKeyDown={(event) => {
+          const input = event.target;
+          if (!(input instanceof HTMLInputElement) || input.type !== 'number'
+            || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+            || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+            || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          if (event.key === 'Escape') {
+            onCancel();
+            return;
+          }
+
+          // Finite entries already pass through preview clamping; an unfinished number must stay editable.
+          if (input.value.trim() === '' || input.validity.badInput || !Number.isFinite(input.valueAsNumber)) return;
+          onApply(rect);
+        }}
         onTouchCancel={() => { touchStartRef.current = null; }}
         onTouchEnd={() => { touchStartRef.current = null; }}
         onTouchMove={(event) => {
