@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -78,8 +78,17 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
 }));
 
 vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost', () => ({
-  CreativePartnerWorkspaceHost: () => <div data-testid="creative-partner-workspace" />,
+  CreativePartnerWorkspaceHost: () => {
+    const [ready, setReady] = useState(askComposerInitiallyReady.value);
+    revealAskComposer.current = () => setReady(true);
+    return <div data-testid="creative-partner-workspace">
+      {ready ? <textarea aria-label="Mock Ask composer" data-creative-session-composer="true" /> : null}
+    </div>;
+  },
 }));
+
+const askComposerInitiallyReady = { value: true };
+const revealAskComposer: { current: (() => void) | null } = { current: null };
 
 /** Flipped by a test before rendering to simulate "a proposal wants the canvas". */
 const peekOwnerActive = { value: false };
@@ -127,6 +136,8 @@ vi.stubGlobal(
 afterEach(() => {
   cleanup();
   peekOwnerActive.value = false;
+  askComposerInitiallyReady.value = true;
+  revealAskComposer.current = null;
   canvasReplyOwnerAbsent.value = false;
   canvasReplyOwnerControl.current = null;
   runHistoryOwnerActive.value = false;
@@ -216,6 +227,95 @@ function headerControls(): readonly string[] {
     button => button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '',
   );
 }
+
+function controlAnimationFrames() {
+  const scheduled = new Map<number, FrameRequestCallback>();
+  let sequence = 0;
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    const id = ++sequence;
+    scheduled.set(id, callback);
+    return id;
+  });
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => {
+    scheduled.delete(id);
+  });
+  return {
+    flush(count: number) {
+      for (let index = 0; index < count; index += 1) {
+        const callbacks = [...scheduled.values()];
+        scheduled.clear();
+        act(() => callbacks.forEach(callback => callback(performance.now())));
+      }
+    },
+    restore() { request.mockRestore(); cancel.mockRestore(); },
+  };
+}
+
+describe('AgentWorkspaceShell opening focus', () => {
+  it('focuses the Ask composer when its session mounts after the initial frame window', async () => {
+    askComposerInitiallyReady.value = false;
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const frames = controlAnimationFrames();
+    try {
+      renderShell();
+      frames.flush(35);
+      expect(screen.queryByRole('textbox', { name: 'Mock Ask composer' })).toBeNull();
+      act(() => revealAskComposer.current?.());
+      const composer = screen.getByRole('textbox', { name: 'Mock Ask composer' });
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+    } finally {
+      frames.restore();
+      opener.remove();
+    }
+  });
+
+  it('does not steal focus after an interaction that leaves the opener focused', async () => {
+    askComposerInitiallyReady.value = false;
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const frames = controlAnimationFrames();
+    try {
+      renderShell();
+      fireEvent.pointerDown(document.body);
+      frames.flush(35);
+      act(() => revealAskComposer.current?.());
+      await screen.findByRole('textbox', { name: 'Mock Ask composer' });
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      frames.restore();
+      opener.remove();
+    }
+  });
+
+  it('drops a pending focus handoff when the preserved workspace becomes inactive', async () => {
+    askComposerInitiallyReady.value = false;
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const frames = controlAnimationFrames();
+    try {
+      const rendered = render(<TooltipProvider>
+        <AgentWorkspaceShell active onClose={vi.fn()} presentation="column" />
+      </TooltipProvider>);
+      rendered.rerender(<TooltipProvider>
+        <AgentWorkspaceShell active={false} onClose={vi.fn()} presentation="column" />
+      </TooltipProvider>);
+      act(() => revealAskComposer.current?.());
+      await screen.findByRole('textbox', { name: 'Mock Ask composer' });
+      frames.flush(35);
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      frames.restore();
+      opener.remove();
+    }
+  });
+});
 
 describe('AgentWorkspaceShell header seat', () => {
   /*

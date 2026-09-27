@@ -92,14 +92,6 @@ const AGENT_RUN_FOCUS_SELECTOR =
 const AGENT_RUN_SHEET_FOCUS_SELECTOR =
   '[data-agent-run-sheet-focus-target="true"], ' + AGENT_RUN_FOCUS_SELECTOR;
 
-/**
- * Focus retries across a few frames: `AgentRunWorkspace` mounts several of its
- * surfaces behind their own `Suspense`, so the goal field can appear one or
- * two frames after the column does. Bounded, and it yields the moment the
- * person moves focus themselves.
- */
-const FOCUS_MAX_FRAMES = 30;
-
 function useAgentWorkspaceOpeningFocus(
   bodyRef: RefObject<HTMLDivElement>,
   rootRef: RefObject<HTMLDivElement>,
@@ -109,62 +101,73 @@ function useAgentWorkspaceOpeningFocus(
 ): void {
   useEffect(() => {
     if (!enabled) return;
+    const body = bodyRef.current;
+    const root = rootRef.current;
+    if (!body || !root) return;
+    const openingActive = document.activeElement;
+    if (
+      openingActive instanceof Element &&
+      ((root.contains(openingActive) && openingActive !== root) ||
+        isInsideOpenGimpshopFocusLayer(openingActive) ||
+        isActiveRadixFocusGuard(openingActive))
+    ) return;
 
     let frame = 0;
-    let attempt = 0;
-    const openingActive =
-      typeof document === 'undefined' ? null : document.activeElement;
+    let pending = true;
+    const observer = new MutationObserver(() => claimFocus());
+    const stop = () => {
+      if (!pending) return;
+      pending = false;
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('pointerdown', stop, true);
+      document.removeEventListener('keydown', stop, true);
+      document.removeEventListener('wheel', stop, true);
+      window.removeEventListener('blur', stop);
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== openingActive) stop();
+    };
 
     const claimFocus = () => {
-      const body = bodyRef.current;
-      const root = rootRef.current;
-      const target = body ? agentWorkspacePreferredTarget(body, focusSelector) : null;
-      const active = typeof document === 'undefined' ? null : document.activeElement;
-
-      // Crossing sheet -> column, leaving Zen/Hub, or resolving a nested
-      // decision must preserve the exact internal control the person already
-      // owns. Opening focus is for a genuinely new surface/focus request, not
-      // a presentation change around the same live subtree.
+      if (!pending) return;
+      const active = document.activeElement;
       if (
         active instanceof Element &&
-        ((root?.contains(active) && active !== root) ||
+        ((root.contains(active) && active !== root) ||
           isInsideOpenGimpshopFocusLayer(active) ||
           isActiveRadixFocusGuard(active))
       ) {
+        stop();
         return;
       }
-
-      if (target) {
-        // The opener is expected to retain focus until this lazy surface
-        // settles. If focus changes to a different outside element while we
-        // wait, the retry yields to that deliberate move.
-        if (
-          active === null ||
-          active === document.body ||
-          active === openingActive
-        ) {
-          target.focus({ preventScroll: true });
-        }
-        return;
-      }
-
       if (
         active !== null &&
         active !== document.body &&
-        active !== openingActive &&
-        !body?.contains(active)
+        active !== document.documentElement &&
+        active !== openingActive
       ) {
+        stop();
         return;
       }
-
-      attempt += 1;
-      if (attempt < FOCUS_MAX_FRAMES && typeof window !== 'undefined') {
-        frame = window.requestAnimationFrame(claimFocus);
-      }
+      const target = agentWorkspacePreferredTarget(body, focusSelector);
+      if (!target) return;
+      stop();
+      target.focus({ preventScroll: true });
     };
 
+    // Async Ask session creation and nested Suspense reveal their focus target
+    // by changing this subtree. Observation ends on readiness or lost intent.
+    observer.observe(body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['hidden', 'inert', 'aria-hidden', 'disabled', 'readonly'] });
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('pointerdown', stop, true);
+    document.addEventListener('keydown', stop, true);
+    document.addEventListener('wheel', stop, true);
+    window.addEventListener('blur', stop);
     frame = window.requestAnimationFrame(claimFocus);
-    return () => window.cancelAnimationFrame(frame);
+    return stop;
   }, [bodyRef, enabled, focusRequest, focusSelector, rootRef]);
 }
 
