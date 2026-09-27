@@ -16,8 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### UX15 qualification repairs (2026-09-26)
 
-Testing is now authorized for the seventeen UX15 passes below; their original
-testing-deferral notes describe the state when each pass was committed.
+The seventeen UX15 passes below passed the complete landing gate on
+2026-09-27. Their testing-deferral notes describe the original commit state.
 
 - Project Hub search keeps Enter and Escape within an active input-method composition.
 - Procedure review waits for its heading to mount before completing the keyboard focus handoff.

@@ -1224,13 +1224,13 @@ retry regression, modal Escape fixture correction and unexplained native
 Clone timeout that did not recur. A final live browser check confirms tool
 reveal and canvas focus. This round is local; no push is requested.
 
-## UX15 — Continuous experience improvements (2026-09-26) 🔵
+## UX15 — Continuous experience improvements (2026-09-26) ✅
 
 The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-**First seventeen passes committed; loop active.** Navigation, panels, dialogs,
+**Seventeen passes qualified on 2026-09-27; loop paused.** Navigation, panels, dialogs,
 project discovery, Agent Run review and outcomes, canvas overlays, color
 controls, and tool preset previews are integrated on `main`. GPT-6 subagents
 contributed discovery, isolated implementation, and independent
@@ -1394,9 +1394,20 @@ ref-detachment order, Cull's live request guard and busy-region announcements;
 the specification records exact commits, remaining storage/lifecycle limits,
 and deferred input, focus and persistence assertions.
 
-**Qualification in progress by owner instruction.** After pass 17, the owner
-requested testing and a push to `main`. New slices are stopped and the heartbeat
-is paused. The previous no-testing period is recorded in the specification;
-its commits are not yet qualified. Isolated GPT-6 lanes handle focused repairs
-and regression coverage before one frozen Node 24.20.0 landing gate and direct
-publication. No gate, budget or authority assertion may be weakened.
+**Qualification complete on 2026-09-27.** The owner requested testing and a
+push to `main` after pass 17. Eight isolated GPT-6 lanes added regression
+coverage and repaired IME handling, focus handoffs, two UI token issues, and
+PSD packaging. No assertions, timeouts, budgets or authority rules were relaxed.
+A sleep-interrupted browser run was preserved and independently correlated
+with the macOS power log before rerunning the unchanged source.
+
+The complete Node 24.20.0 gate on `625188f6` is green in 18m24s: 19,541 unit
+tests with 32 existing skips, 200 default and 266 Agent Run browser cases,
+all five UI census contexts, and every bundle/shape/WASM/precache fence.
+Install precache is 1,123.41/1,126 kB gzip. Color-panel clipping improved on
+tablet and phone. The existing census does not reach Hub Ask at phone and
+short-window sizes; separate Ask breakpoint/zoom cases passed. The
+specification records exact repairs, failed attempts, preserved evidence,
+and remaining native-device/live-service coverage limits. The development
+server booted and served HTTP 200, all lane work is integrated, and the
+heartbeat remains paused for the authorized direct-main publication.

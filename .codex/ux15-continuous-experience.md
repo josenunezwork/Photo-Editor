@@ -4,24 +4,22 @@ Read `AGENTS.md`, `PLAN.md`, and `docs/agents/spec-authoring.md` first.
 
 ## Owner instruction and baseline
 
-**Current instruction:** after pass 17, the owner requested testing and a push
-to `main`. New UX slices are stopped and the improvement heartbeat is paused.
-The previous testing deferral below is historical. Qualification now covers
-the combined tree from `aa5af5b1`, with focused repairs, meaningful regression
-coverage, a frozen Node 24.20.0 landing gate and direct publication after it
-passes. Root owns integration and the full gate; isolated GPT-6 lanes own
-non-overlapping test and repair scopes. No budgets or guards may be weakened.
+**Current status (2026-09-27):** all seventeen implementation passes and their
+qualification repairs are complete. The complete Node 24.20.0 landing gate is
+green on `625188f6a9e5eb24474ccf5f4faaba40a44c4483`. The owner requested testing
+and a push to `main` after pass 17. New UX slices are stopped and the improvement
+heartbeat remains paused. The testing-deferral notes below describe the state
+when each implementation pass was committed; the final qualification supersedes
+those notes. Root owns the documentation closeout and direct publication.
 
-The original 2026-09-26 instruction requested autonomous UX improvements in repeated rounds,
-using only GPT-6 subagents, with local commits and no testing until the owner
-asks. This explicitly overrides the usual per-commit and landing verification
-sequence for this work. Do not run tests, builds, lint, typechecking, browser
-checks, or repository gates. Source inspection and independent code review
-remain available. Commits are unverified; no green qualification is claimed.
+The original 2026-09-26 instruction requested autonomous UX improvements in
+repeated rounds using only GPT-6 subagents, with local commits and testing
+deferred until requested. During that phase, source inspection and independent
+code review were used, and no executable qualification was claimed.
 
-The main checkout is `/Users/josenunez/Projects/Photo Editor`, clean on `main`
-at `a40305be6a69398b5bc2e9c5b99aecc908116a3e` before this round. UX14 is the
-preceding implementation baseline. No push or deployment is requested.
+The main checkout is `/Users/josenunez/Projects/Photo Editor`. It was clean on
+`main` at `a40305be6a69398b5bc2e9c5b99aecc908116a3e` before this round. UX14 is
+the preceding implementation and published baseline.
 
 ## Work organization
 
@@ -90,7 +88,7 @@ automation capabilities, dependencies, or storage policy are introduced.
 
 The first seventeen implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and checks deferred at the time.
-The improvement loop is paused for qualification and publication.
+The improvement loop remains paused after qualification.
 
 ## Second pass
 
@@ -2050,3 +2048,50 @@ stability check. Relevant pin geometry, inset measurement and the scenario
 are unchanged from `a40305be`; source review found no supported product repair.
 No source, assertion or timeout was changed for this unreproduced failure.
 The complete combined gate will decide release qualification.
+
+
+## Final qualification — 2026-09-27
+
+The fourth gate on `625188f6` passed verification, all 19,541 unit tests
+(32 existing skips) and all 200 default browser cases, then suffered an
+environmental interruption in Agent Run: 243 passed and 23 failed in 41m29s.
+macOS recorded clamshell sleep at 00:15:43 PDT followed by repeated maintenance
+sleep and DarkWake cycles. Independent review correlated every failed test
+interval with recorded sleep. Unrelated `newPage`, `goto`, `evaluate` and click
+operations resumed together after the same 415-second and 353-second sleep
+intervals. All 23 final failures were timeout-related. The run remains red;
+its traces are preserved in `/private/tmp/ux15-gate-4-agent-failures`.
+
+The fifth gate reran the unchanged source with a process-scoped
+`caffeinate -dimsu npm run gate` wrapper on Node 24.20.0 and zlib
+`1.3.2.1-motley-42c2f19`. No timeout, assertion, budget or test selection changed.
+The power log records entry into DarkWake at 01:35:42, but no subsequent deep
+sleep/resume interval during the run. The wake hold ended with the command.
+
+| Gate step | Result | Wall time |
+|---|---|---|
+| Verification | App/scripts types, lint, imports, docs, UI contracts, automation, hosted readiness, production build and comment checks passed. | 0m54s |
+| Complete unit corpus | 1,542 files; 19,541 passed, 32 existing skips. | 3m12s |
+| Default browser suite | 200 passed, none skipped. | 3m27s |
+| Agent Run browser suite | 266 passed, none skipped, including the previously stalled phone provenance case. | 8m15s |
+| UI census | All five contexts passed the existing baseline; Color-panel clipping remains improved from 8 to 0 on tablet and 14 to 11 on phone. | 2m35s |
+| Bundle, shape, WASM and install precache | All unchanged fences passed. | 0m01s |
+| **Complete gate** | **`GATE_RESULT=GREEN`** | **18m24s** |
+
+Final gzip sizes are entry 214.51 kB, boot 551.36 kB, install precache
+1,123.41 kB, Agent on demand 638.46 kB and non-Agent on demand 349.74 kB.
+Install precache is 2.59 kB inside its unchanged 1,126 kB limit. WASM remains
+18,702.12 kB raw / 5,697.77 kB gzip across the two approved artifacts. The shape
+and path/hash guards and all 96 install-precache URLs passed.
+
+The final development server started in 96 ms and served its entry at HTTP
+200; it was stopped afterward. All eight managed lane worktrees are clean and
+have no patches missing from `main`. The heartbeat stays paused, and no manual
+deployment or live provider/Cloud operation was performed.
+
+Evidence is preserved at `/private/tmp/ux15-qualification-625188f6/` as
+`gate-green.log`, `power-events.log` and `ui-census-report.json`. The earlier
+failed runs remain separately documented. The standing phone/short-window
+Hub Ask census gap described above remains a coverage limit; passing emulated
+browser input also does not establish native assistive-technology or physical
+phone behavior. This documentation closeout changes no qualified product source.
