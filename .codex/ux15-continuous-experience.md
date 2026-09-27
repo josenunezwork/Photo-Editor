@@ -245,3 +245,38 @@ The next loop should start from the current integrated `main`, reuse the free
 attached checkouts, and reassess deferred candidates before assigning them.
 No test expectations, gate budgets, dependencies, storage policy, or execution
 grants were changed. No push or deployment occurred.
+
+## Fourth pass — editing and recovery (2026-09-26)
+
+The 17:04 PDT heartbeat starts from clean `main` at `6a899065`. All eight
+attached worktrees are clean and their previous slices are integrated. Fresh
+`codex/ux15-pass4-<lane>` branches start at that same tree, preserving the
+previous branches. Existing GPT-6 Sol agents inspect crop controls, offline
+font choice, keyboard search, layer interactions, recovery, Cull, Ask input,
+and provider configuration. Only concrete, bounded findings will be accepted.
+
+The root owns this record, source review decisions, serial integration and
+changelog updates. Executable verification, test edits, publication and
+deployment remain outside this pass under the owner's current instruction.
+
+### Fourth-pass accepted ownership
+
+- Navigation: protect command-search composition and normalize full shortcut
+  names/glyphs in shortcut-guide queries.
+- Layers: protect inline rename composition and explain selected layers outside
+  the filtered view without changing selection or operation targets.
+- Dialogs: keep recent filenames readable at phone widths.
+- Projects: retain a failed Cull write until Retry or explicit continuation
+  without saving, preserving exact-target and request-epoch guards.
+- Canvas: extract a crop action strip with eight closure props, measured
+  placement, a scrolling field region and persistent Apply/Cancel controls.
+- Text: reuse the existing offline font catalog in the text-layer dialog only.
+- Ask: clear obsolete refusal feedback after accepted dispatch and preserve
+  keyboard focus intent through session-start Retry.
+- Provider: explain existing key requirements and distinguish checking or
+  unreadable key metadata from a confirmed empty list.
+
+All eight writers work in separate prepared checkouts. Recovery-dialog failure
+feedback and project-notes autosave recovery remain candidates for a later
+slice. CanvasView has one writer; no storage, execution or consent policies
+are expanded. Source reviewers inspect completed diffs before integration.
