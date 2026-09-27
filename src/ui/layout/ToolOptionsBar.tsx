@@ -74,7 +74,7 @@ import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange,
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -1386,13 +1386,13 @@ function GradientRampEditor({
                   type="range"
                   value={Math.round(stop.offset * 100)}
                 />
-                <input
+                <DraftNumberInput
                   aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
-                  className="focus-ring numeric h-6 rounded border border-border bg-input px-1 text-right text-[10px] text-primary"
+                  className="!h-6 !border-border !px-1 !text-[10px]"
+                  label=""
                   max={100}
                   min={0}
-                  onChange={(event) => updateStop(stop.id, { opacity: Number(event.currentTarget.value) / 100 })}
-                  type="number"
+                  onCommit={(opacity) => updateStop(stop.id, { opacity: opacity / 100 })}
                   value={Math.round(stop.opacity * 100)}
                 />
                 <button
