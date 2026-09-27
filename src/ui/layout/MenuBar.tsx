@@ -3423,8 +3423,8 @@ export function MenuBar() {
       {
         label: 'Help',
         items: [
-          { label: 'Keyboard Shortcuts', shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
-          { label: 'About GIMPshop Web', onSelect: () => setAboutDialogOpen(true) },
+          { label: 'Keyboard Shortcuts', opensDialog: true, shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
+          { label: 'About GIMPshop Web', opensDialog: true, onSelect: () => setAboutDialogOpen(true) },
         ],
       },
     ];
