@@ -114,7 +114,7 @@ export function documentSaveStatusText(
 
   if (!savedProjectName) return 'No unsaved changes';
   if (savedProjectDestination === 'on-disk') return 'Saved to disk';
-  if (savedProjectDestination === 'downloaded') return 'Downloaded copy';
+  if (savedProjectDestination === 'downloaded') return 'Download requested';
   return 'Saved project';
 }
 
@@ -204,7 +204,7 @@ export function documentSaveStatusMeta(
     ? savedProjectDestination === 'on-disk'
       ? 'Saved to ' + savedProjectName + ' on disk'
       : savedProjectDestination === 'downloaded'
-        ? 'Sent ' + savedProjectName + ' to downloads; the browser owns the copy'
+        ? 'Asked the browser to download ' + savedProjectName + '; check that it arrived'
         : 'Project file ' + savedProjectName
     : 'No project file saved yet';
 
