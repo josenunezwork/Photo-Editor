@@ -17,7 +17,7 @@
  * "near-duplicates"; that was a wrong measurement, and a merge would collapse
  * two separately-reviewed authority paths into one.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { Play, Square, Undo2 } from 'lucide-react';
 
 import type {
@@ -102,6 +102,7 @@ interface ExecutionLease {
 }
 
 export interface ReviewedProcedureWorkspaceV3Props {
+  readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly procedure: AgentProcedureV3;
   readonly audit: AgentProcedureWorkspaceAuditV3;
   readonly executionAvailable: boolean;
@@ -393,6 +394,7 @@ export async function deriveAgentProcedureReviewPlanForWorkspaceV3(
 // ── 4. V3 Workspace Closure ───────────────────────────────────────────────────
 
 export function ReviewedProcedureWorkspaceV3({
+  headingRef,
   procedure,
   audit,
   executionAvailable,
@@ -2186,7 +2188,7 @@ export function ReviewedProcedureWorkspaceV3({
       data-agent-procedure-v3-final-review={finalReviewRequired ? 'required' : 'none'}
     >
       <div>
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+        <h3 ref={headingRef} tabIndex={-1} className="focus-ring scroll-mt-2 rounded text-sm font-semibold text-[var(--text-primary)]">
           Reviewed Procedure V3
         </h3>
         <p className="text-xs text-[var(--text-secondary)]">

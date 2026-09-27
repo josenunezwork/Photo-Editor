@@ -26,7 +26,7 @@
  * If you are here to reduce size: the duplication worth removing is *inside*
  * this file, not between the files.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 
 import { Play, Square } from 'lucide-react';
 
@@ -191,6 +191,12 @@ export interface ReviewedProcedureWorkspaceProps {
   ) => void;
 }
 
+type AdmissionFocusIntent = {
+  attempt: number | null;
+  trigger: HTMLElement;
+  ready: 'v2' | 'v3' | null;
+};
+
 /**
  * The versioned admission report for a Steps host. V1/V2 remain fully
  * executable in reviewed mode, while only V3 has the terminal-proof contract
@@ -345,6 +351,9 @@ export function ReviewedProcedureWorkspace({
   const procedureGenerationRef = useRef(0);
   /** Fences asynchronous import reads and policy admission to their initiating intent. */
   const admissionGenerationRef = useRef(0);
+  const admissionFocusIntentRef = useRef<AdmissionFocusIntent | null>(null);
+  const v2HeadingRef = useRef<HTMLHeadingElement>(null);
+  const v3HeadingRef = useRef<HTMLHeadingElement>(null);
   const runGenerationRef = useRef(0);
   const activeRunRef = useRef<ProcedureRun | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -406,10 +415,48 @@ export function ReviewedProcedureWorkspace({
     if (run) releaseRun(run);
   }, [releaseRun]);
 
-  const beginAdmissionAttempt = useCallback(
-    () => ++admissionGenerationRef.current,
-    [],
-  );
+  const beginAdmissionAttempt = useCallback((retainFocusIntent = false) => {
+    const attempt = ++admissionGenerationRef.current;
+    if (retainFocusIntent && admissionFocusIntentRef.current)
+      admissionFocusIntentRef.current.attempt = attempt;
+    else admissionFocusIntentRef.current = null;
+    return attempt;
+  }, []);
+
+  const captureAdmissionFocus = useCallback((trigger: HTMLElement, attempt: number | null) => {
+    admissionFocusIntentRef.current = { trigger, attempt, ready: null };
+  }, []);
+
+  useEffect(() => {
+    const abandon = () => { admissionFocusIntentRef.current = null; };
+    const onFocusIn = (event: FocusEvent) => {
+      if (admissionFocusIntentRef.current && event.target !== admissionFocusIntentRef.current.trigger)
+        abandon();
+    };
+    globalThis.document.addEventListener('focusin', onFocusIn, true);
+    globalThis.document.addEventListener('pointerdown', abandon, true);
+    globalThis.document.addEventListener('keydown', abandon, true);
+    globalThis.document.addEventListener('wheel', abandon, true);
+    globalThis.window.addEventListener('blur', abandon);
+    return () => {
+      globalThis.document.removeEventListener('focusin', onFocusIn, true);
+      globalThis.document.removeEventListener('pointerdown', abandon, true);
+      globalThis.document.removeEventListener('keydown', abandon, true);
+      globalThis.document.removeEventListener('wheel', abandon, true);
+      globalThis.window.removeEventListener('blur', abandon);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const intent = admissionFocusIntentRef.current;
+    if (!intent?.ready) return;
+    admissionFocusIntentRef.current = null;
+    const target = intent.ready === 'v2' ? v2HeadingRef.current : v3HeadingRef.current;
+    const active = globalThis.document.activeElement;
+    if (!target || intent.trigger.isConnected || !globalThis.document.hasFocus()) return;
+    if (active && active !== globalThis.document.body && active !== globalThis.document.documentElement && active.isConnected) return;
+    target.focus({ preventScroll: true });
+  }, [v2Admission, v3Admission]);
 
   const isCurrentAdmissionAttempt = useCallback(
     (attempt: number) => admissionGenerationRef.current === attempt,
@@ -419,6 +466,7 @@ export function ReviewedProcedureWorkspace({
   const failAdmission = useCallback(
     (attempt: number, copy: string) => {
       if (!isCurrentAdmissionAttempt(attempt)) return;
+      if (admissionFocusIntentRef.current?.attempt === attempt) admissionFocusIntentRef.current = null;
       setState('failed');
       setMessage(copy);
     },
@@ -441,6 +489,7 @@ export function ReviewedProcedureWorkspace({
   useEffect(
     () => () => {
       admissionGenerationRef.current += 1;
+      admissionFocusIntentRef.current = null;
       releaseCurrentRun();
     },
     [releaseCurrentRun],
@@ -568,6 +617,7 @@ export function ReviewedProcedureWorkspace({
         );
         if (!isCurrentAdmissionAttempt(attempt)) return;
         if (admitted.status !== 'admitted') {
+          if (admissionFocusIntentRef.current?.attempt === attempt) admissionFocusIntentRef.current = null;
           setState('failed');
           setAudit(null);
           procedureRef.current = null;
@@ -579,6 +629,7 @@ export function ReviewedProcedureWorkspace({
           checkedLocalTaskActive,
           admitted.version,
         )) {
+          if (admissionFocusIntentRef.current?.attempt === attempt) admissionFocusIntentRef.current = null;
           setMessage(
             'This paused checked-local task remains bound to its admitted Procedure V3. Stop this task before replacing its steps with Procedure V1 or V2.',
           );
@@ -588,6 +639,7 @@ export function ReviewedProcedureWorkspace({
         setRawJson('');
         procedureGenerationRef.current += 1;
         if (admitted.version === AGENT_PROCEDURE_V2_VERSION) {
+          if (admissionFocusIntentRef.current?.attempt === attempt) admissionFocusIntentRef.current.ready = 'v2';
           releaseCurrentRun();
           procedureRef.current = null;
           setAudit(null);
@@ -607,6 +659,7 @@ export function ReviewedProcedureWorkspace({
           return;
         }
         if (admitted.version === AGENT_PROCEDURE_V3_VERSION) {
+          if (admissionFocusIntentRef.current?.attempt === attempt) admissionFocusIntentRef.current.ready = 'v3';
           releaseCurrentRun();
           procedureRef.current = null;
           setAudit(null);
@@ -628,6 +681,7 @@ export function ReviewedProcedureWorkspace({
         }
         setV2Admission(null);
         setV3Admission(null);
+        if (admissionFocusIntentRef.current?.attempt === attempt) admissionFocusIntentRef.current = null;
         procedureSkillLineageRef.current = null;
         procedureRef.current = admitted.procedure;
         setAudit(admitted.audit);
@@ -1234,6 +1288,7 @@ export function ReviewedProcedureWorkspace({
   const clearProcedure = useCallback(() => {
     procedureGenerationRef.current += 1;
     admissionGenerationRef.current += 1;
+    admissionFocusIntentRef.current = null;
     previewGenerationRef.current += 1;
     captureAttemptRef.current = null;
     captureBusyRef.current = false;
@@ -1259,9 +1314,13 @@ export function ReviewedProcedureWorkspace({
 
   const loadProcedureSkillForReview = useCallback((source: string) => {
     setRawJson(source);
-    const attempt = beginAdmissionAttempt();
+    const attempt = beginAdmissionAttempt(true);
     void admit(source, attempt);
   }, [admit, beginAdmissionAttempt]);
+
+  const beginProcedureSkillLoad = useCallback((trigger: HTMLButtonElement) => {
+    captureAdmissionFocus(trigger, null);
+  }, [captureAdmissionFocus]);
 
   const recordProcedureSkillOutcome = useCallback((
     proof: AgentProcedureTerminalOutcomeProofV3,
@@ -1282,6 +1341,7 @@ export function ReviewedProcedureWorkspace({
   if (v2Admission) {
     return <>
       <ReviewedProcedureWorkspaceV2
+        headingRef={v2HeadingRef}
         procedure={v2Admission.procedure}
         procedureDigest={v2Admission.digest}
         actions={actions}
@@ -1289,7 +1349,7 @@ export function ReviewedProcedureWorkspace({
         acquireExecutionLease={acquireExecutionLease}
         onClear={clearProcedure}
       />
-      <ProcedureSkillLibraryPanel onLoadForReview={loadProcedureSkillForReview} />
+      <ProcedureSkillLibraryPanel onBeginLoadForReview={beginProcedureSkillLoad} onLoadForReview={loadProcedureSkillForReview} />
     </>;
   }
 
@@ -1297,6 +1357,7 @@ export function ReviewedProcedureWorkspace({
     const admittedSkillLineage = procedureSkillLineageRef.current;
     return <>
       <ReviewedProcedureWorkspaceV3
+        headingRef={v3HeadingRef}
         key={v3Admission.audit.executionDigest}
         procedure={v3Admission.procedure}
         audit={v3Admission.audit}
@@ -1312,7 +1373,7 @@ export function ReviewedProcedureWorkspace({
         }}
         declaredProvenanceManifest={v3Admission.declaredProvenanceManifest}
       />
-      <ProcedureSkillLibraryPanel procedure={v3Admission.procedure} onLoadForReview={loadProcedureSkillForReview} />
+      <ProcedureSkillLibraryPanel procedure={v3Admission.procedure} onBeginLoadForReview={beginProcedureSkillLoad} onLoadForReview={loadProcedureSkillForReview} />
     </>;
   }
 
@@ -1385,6 +1446,7 @@ export function ReviewedProcedureWorkspace({
                 const file = event.target.files?.[0];
                 if (!file) return;
                 const attempt = beginAdmissionAttempt();
+                captureAdmissionFocus(event.currentTarget, attempt);
                 if (file.size > MAX_IMPORT_BYTES) {
                   failAdmission(
                     attempt,
@@ -1410,8 +1472,9 @@ export function ReviewedProcedureWorkspace({
             type="button"
             className="focus-ring min-h-11 rounded bg-action px-3 text-[14px] font-semibold text-white ring-1 ring-inset ring-action-border transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!rawJson.trim()}
-            onClick={() => {
+            onClick={(event) => {
               const attempt = beginAdmissionAttempt();
+              captureAdmissionFocus(event.currentTarget, attempt);
               void admit(rawJson, attempt);
             }}
           >
@@ -1592,7 +1655,7 @@ export function ReviewedProcedureWorkspace({
           Web to revert them.
         </p>
       )}
-      <ProcedureSkillLibraryPanel onLoadForReview={loadProcedureSkillForReview} />
+      <ProcedureSkillLibraryPanel onBeginLoadForReview={beginProcedureSkillLoad} onLoadForReview={loadProcedureSkillForReview} />
     </section>
   );
 }
@@ -1922,6 +1985,7 @@ function ReviewedProcedureWorkspaceV3Audit({
 // ── 5. V2 Preview Workspace ───────────────────────────────────────────────────
 
 type ReviewedProcedureWorkspaceV2Props = Readonly<{
+  headingRef?: Ref<HTMLHeadingElement>;
   procedure: AgentProcedureV2;
   procedureDigest: string;
   actions: ReturnType<typeof useCanvasActions>;
@@ -1971,6 +2035,7 @@ async function reviewedProcedurePreviewDigest(
 
 /** V2 remains local: its only executable authority lives in the private role bridge. */
 function ReviewedProcedureWorkspaceV2({
+  headingRef,
   procedure,
   procedureDigest,
   actions,
@@ -2641,7 +2706,7 @@ function ReviewedProcedureWorkspaceV2({
       }
     >
       <div>
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+        <h3 ref={headingRef} tabIndex={-1} className="focus-ring scroll-mt-2 rounded text-sm font-semibold text-[var(--text-primary)]">
           Reviewed Procedure
         </h3>
         <p className="text-xs text-[var(--text-secondary)]">

@@ -28,6 +28,7 @@ import {
 export interface ProcedureSkillLibraryPanelProps {
   /** An admitted V3 source may be saved, never execution authority. */
   readonly procedure?: AgentProcedureV3 | null;
+  readonly onBeginLoadForReview?: (trigger: HTMLButtonElement) => void;
   readonly onLoadForReview: (source: string) => void;
   readonly memoryStore?: UseBoundStore<StoreApi<AutomationMemoryState>>;
 }
@@ -96,6 +97,7 @@ function scalarInput(
  */
 export function ProcedureSkillLibraryPanel({
   procedure = null,
+  onBeginLoadForReview,
   onLoadForReview,
   memoryStore = useAutomationMemoryStore,
 }: ProcedureSkillLibraryPanelProps) {
@@ -369,7 +371,10 @@ export function ProcedureSkillLibraryPanel({
             );
           })}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-sm" onClick={() => void load()}>Load for Review</button>
+            <button type="button" className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-sm" onClick={(event) => {
+              onBeginLoadForReview?.(event.currentTarget);
+              void load();
+            }}>Load for Review</button>
             <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => exportSkill(selected)}>Export Source</button>
             <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void exportWithProvenance(selected)}>Export with Provenance</button>
             <button type="button" className="focus-ring min-h-11 rounded border border-[var(--danger)] px-3 text-sm text-[var(--danger)]" onClick={() => {
