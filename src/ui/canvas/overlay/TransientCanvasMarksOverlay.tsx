@@ -187,6 +187,13 @@ export function TransientCanvasMarksOverlay({
               onAudition?.(null);
             }}
             onPointerMove={(event) => {
+              if (pressRef.current === mark.id && event.buttons !== 0) {
+                const bounds = event.currentTarget.getBoundingClientRect();
+                if (event.clientX < bounds.left || event.clientX > bounds.right
+                  || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+                  retirePress(mark.id);
+                }
+              }
               if (askedRef.current === mark.id) return;
               if (!transientCanvasMarkHoverAuditionsV1(event.pointerType, event.buttons)) return;
               askedRef.current = mark.id;
