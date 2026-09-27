@@ -645,3 +645,19 @@ All commits are local on `main`, with hooks disabled. No tests, builds, lint,
 typechecking, browser checks or repository gates ran. No dependencies, budgets,
 editor mutation contracts, consent/provider/Stop grants or Cloud policies
 changed. No push or deployment occurred; the improvement loop remains active.
+
+## Eighth pass — focused interaction and recovery review (2026-09-26)
+
+The 18:59 PDT heartbeat starts from clean `main` at `f3ba4c5b`. All eight
+attached worktrees are clean, with their prior product changes integrated.
+Fresh `codex/ux15-pass8-<lane>` branches reuse those worktrees. GPT-6 Sol
+agents inspect independent surfaces for one concrete, worthwhile finding each;
+no finding is required when the remaining ideas would be speculative churn.
+
+Discovery covers shell navigation, panel editing, secondary dialogs, Library
+management, Agent intake and result controls, canvas interaction and color
+tools. Implementation requires bounded ownership recorded here first. The root
+owns shared documentation and serial integration. Source review is allowed;
+tests, test edits, builds, lint, typechecking, browser sessions, gates and hooks
+remain deferred. Data, undo, consent, Stop, provider and Cloud boundaries stay
+in place. No push or deployment is authorized.
