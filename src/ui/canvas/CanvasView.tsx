@@ -1818,6 +1818,7 @@ export function CanvasView() {
     };
   }, [tabOperationBusyRef]);
   const [recoverySessions, setRecoverySessions] = useState<StoredSession[]>([]);
+  const [recoveryRestoreError, setRecoveryRestoreError] = useState<string | null>(null);
   const [recoveryDiscardError, setRecoveryDiscardError] = useState<string | null>(null);
   const [recoveryDiscardPending, setRecoveryDiscardPending] = useState(false);
   const recoveryDiscardPendingRef = useRef(false);
@@ -5239,6 +5240,8 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[]) => {
     setRecoverySessions([]);
+    setRecoveryRestoreError(null);
+    setRecoveryDiscardError(null);
     const failedSessions: StoredSession[] = [];
     let restored = 0;
 
@@ -5279,6 +5282,7 @@ export function CanvasView() {
     // the exact checkpoint witness and refuses a newer autosave.
     setRecoverySessions(failedSessions);
     const outcome = recoveryRestoreOutcome(restored, sessions.length);
+    setRecoveryRestoreError(restored === 0 ? outcome.message : null);
     showToast(outcome.message, outcome.tone);
   }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
@@ -5289,6 +5293,7 @@ export function CanvasView() {
 
     recoveryDiscardPendingRef.current = true;
     setRecoveryDiscardPending(true);
+    setRecoveryRestoreError(null);
     setRecoveryDiscardError(null);
 
     try {
@@ -9851,6 +9856,8 @@ export function CanvasView() {
           onOpenChange={(next) => {
             if (!next && !recoveryDiscardPendingRef.current) {
               setRecoverySessions([]);
+              setRecoveryRestoreError(null);
+              setRecoveryDiscardError(null);
             }
           }}
           open
@@ -9869,6 +9876,11 @@ export function CanvasView() {
                 ))}
               </ul>
             </div>
+            {recoveryRestoreError ? (
+              <p className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary" role="alert">
+                {recoveryRestoreError}
+              </p>
+            ) : null}
             {/*
               Closing is the one action in this prompt with no label, and it is
               the one users reach for when they are not ready to decide. Say
