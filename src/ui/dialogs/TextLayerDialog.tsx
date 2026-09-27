@@ -1,8 +1,9 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
 import { DialogButtons, Dialog, NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { TEXT_FONT_OPTIONS, textLayerSetupSummary } from '@/lib/text/textOptions';
+import { textLayerSetupSummary } from '@/lib/text/textOptions';
+import { buildFontCatalog } from '@/lib/shell/fontCatalog';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
 
@@ -61,6 +62,10 @@ export function TextLayerDialog({
   const canCreate = name.trim().length > 0 && content.trim().length > 0;
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
+  const fontOptions = useMemo(
+    () => buildFontCatalog([], fontFamily).map(({ label, value }) => ({ label, value })),
+    [fontFamily],
+  );
   const setupSummary = textLayerSetupSummary({
     align,
     bold,
@@ -109,7 +114,7 @@ export function TextLayerDialog({
           <Select
             label="Text font"
             onChange={onFontFamilyChange}
-            options={TEXT_FONT_OPTIONS}
+            options={fontOptions}
             value={fontFamily}
           />
         </div>
