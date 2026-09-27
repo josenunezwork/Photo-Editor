@@ -130,9 +130,21 @@ export function effectStackToggleMeta(layerName: string, effectCount: number, en
   };
 }
 
-export function effectPresetSaveMeta(effectCount: number, supportedCount: number = effectCount): EffectPresetSaveMeta {
+export function effectPresetSaveMeta(
+  effectCount: number,
+  supportedCount: number = effectCount,
+  groupLayer = false,
+): EffectPresetSaveMeta {
   const total = Math.max(0, Math.floor(effectCount));
   const supported = Math.max(0, Math.min(total, Math.floor(supportedCount)));
+
+  if (groupLayer) {
+    return {
+      ariaLabel: 'Group effects cannot be saved as a look preset',
+      disabled: true,
+      tooltip: 'Group effects cannot be saved as a reusable look preset',
+    };
+  }
 
   if (total === 0) {
     return {

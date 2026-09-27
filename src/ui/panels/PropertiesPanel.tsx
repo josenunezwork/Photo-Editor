@@ -410,11 +410,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   useEffect(() => {
     if (!saveLookDialogOpen) return;
     const owner = saveLookOwnerRef.current;
-    if (!owner || owner.documentId !== document?.id || owner.layerId !== activeLayer?.id) {
+    if (!owner || owner.documentId !== document?.id || owner.layerId !== activeLayer?.id || activeLayer?.type === 'group') {
       saveLookOwnerRef.current = null;
       setSaveLookDialogOpen(false);
     }
-  }, [activeLayer?.id, document?.id, saveLookDialogOpen]);
+  }, [activeLayer?.id, activeLayer?.type, document?.id, saveLookDialogOpen]);
   const [deletePresetId, setDeletePresetId] = useState<string | null>(null);
   const filteredCategories = useMemo(() => filterOpCategories(categories, opSearch), [categories, opSearch]);
   const visibleOpCount = countOps(filteredCategories);
@@ -758,7 +758,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     setActiveOpType((currentType) => adjacentOp(filteredCategories, currentType, direction)?.type ?? null);
   };
   const openSaveLookDialog = () => {
-    if (!document || !activeLayer.effects.some(isSupportedOpPresetNode)) {
+    if (!document || activeLayer.type === 'group' || !activeLayer.effects.some(isSupportedOpPresetNode)) {
       return;
     }
 
@@ -778,7 +778,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       closeSaveLookDialog();
       return;
     }
-    if (currentLayer.type === 'group' || !currentLayer.effects.some(isSupportedOpPresetNode)) return;
+    if (currentLayer.type === 'group') {
+      closeSaveLookDialog();
+      return;
+    }
+    if (!currentLayer.effects.some(isSupportedOpPresetNode)) return;
     saveCurrentLayerAsPreset(saveLookName);
     closeSaveLookDialog();
   };
@@ -799,13 +803,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const allEffectsUnavailable = effectCount > 0 && activeLayer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled);
   const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
-  const saveLookMeta = effectPresetSaveMeta(effectCount, supportedLookEffectCount);
+  const saveLookMeta = effectPresetSaveMeta(effectCount, supportedLookEffectCount, activeLayer.type === 'group');
   const saveLookOwner = saveLookOwnerRef.current;
   const saveLookDialogForOwner = Boolean(
     saveLookDialogOpen
     && saveLookOwner
     && saveLookOwner.documentId === document?.id
-    && saveLookOwner.layerId === activeLayer.id,
+    && saveLookOwner.layerId === activeLayer.id
+    && activeLayer.type !== 'group',
   );
   const EffectStackIcon = effectStackToggle.nextEnabled ? Eye : EyeOff;
   const effectSoloActive = Boolean(
