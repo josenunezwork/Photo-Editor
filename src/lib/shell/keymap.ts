@@ -342,17 +342,58 @@ export function countShortcutRows(sections: ShortcutHelpSection[]): number {
   return sections.reduce((sum, section) => sum + section.rows.length, 0);
 }
 
-// A reader types the key's name; the sheet prints its chord abbreviation. The
-// whole query is aliased, not a substring, so 'escape' finds the Esc rows while
-// every other search keeps matching exactly what it did before.
+// Whole-query aliases let a key's spoken name find its printed abbreviation
+// without broadening an ordinary action or section search.
 const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   escape: 'esc',
   option: 'alt',
 };
 
+const SHORTCUT_SEARCH_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|meta|cmd|ctrl|alt)/i;
+const SHORTCUT_SEARCH_MODIFIER_NAMES: Record<string, string> = {
+  '⌘': 'meta', command: 'meta', cmd: 'meta', meta: 'meta',
+  '⌃': 'control', control: 'control', ctrl: 'control',
+  '⌥': 'alt', option: 'alt', alt: 'alt',
+  '⇧': 'shift', shift: 'shift',
+};
+
+/** Only complete chords normalize modifier names and glyphs, so plain key queries keep text search. */
+function shortcutSearchChord(value: string): string | null {
+  let remaining = value.trim();
+  const modifiers = new Set<string>();
+
+  while (true) {
+    const match = SHORTCUT_SEARCH_MODIFIER.exec(remaining);
+    if (!match) break;
+
+    const token = match[0];
+    const afterToken = remaining.slice(token.length);
+    if (/^[a-z]/i.test(token) && afterToken.length > 0 && !/^[\s+⌘⌃⌥⇧]/.test(afterToken)) {
+      return null;
+    }
+
+    const modifier = SHORTCUT_SEARCH_MODIFIER_NAMES[token.toLowerCase()];
+    if (modifiers.has(modifier)) return null;
+    modifiers.add(modifier);
+
+    remaining = afterToken.trimStart();
+    if (remaining.startsWith('+') && (remaining.length > 1 || /^[a-z]/i.test(token))) {
+      remaining = remaining.slice(1).trimStart();
+    }
+  }
+
+  if (modifiers.size === 0) return null;
+
+  const key = remaining.trim().toLowerCase();
+  if (!/^(?:[a-z0-9]+|[^\s\w])$/u.test(key)) return null;
+
+  return `${[...modifiers].sort().join('+')}:${key}`;
+}
+
 export function filterShortcutSections(sections: ShortcutHelpSection[], query: string): ShortcutHelpSection[] {
   const typedQuery = query.trim().toLowerCase();
   const normalizedQuery = SHORTCUT_SEARCH_ALIASES[typedQuery] ?? typedQuery;
+  const queryChord = shortcutSearchChord(typedQuery);
 
   if (!normalizedQuery) {
     return sections.map((section) => ({ ...section, rows: [...section.rows] }));
@@ -363,7 +404,8 @@ export function filterShortcutSections(sections: ShortcutHelpSection[], query: s
       const sectionMatches = section.title.toLowerCase().includes(normalizedQuery);
       const rows = sectionMatches
         ? section.rows
-        : section.rows.filter((row) => shortcutRowMatches(row, normalizedQuery));
+        : section.rows.filter((row) => shortcutRowMatches(row, normalizedQuery)
+          || (queryChord !== null && row.shortcut.split(/\s+\/\s+/).some((chord) => shortcutSearchChord(chord) === queryChord)));
 
       return { ...section, rows: [...rows] };
     })

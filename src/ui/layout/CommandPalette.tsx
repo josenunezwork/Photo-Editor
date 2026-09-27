@@ -143,6 +143,7 @@ export function CommandPalette({
   const [favoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const composingRef = useRef(false);
   const managedFocusOnCloseRef = useRef(false);
   const preserveActiveIndexOnPageChangeRef = useRef(false);
 
@@ -242,6 +243,7 @@ export function CommandPalette({
 
   useEffect(() => {
     if (open) {
+      composingRef.current = false;
       managedFocusOnCloseRef.current = false;
       setQuery('');
       setGroupFilter(null);
@@ -357,6 +359,10 @@ export function CommandPalette({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || composingRef.current || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
     const target = event.target;
 
     if (target instanceof HTMLElement && target.closest('button')) {
@@ -410,6 +416,11 @@ export function CommandPalette({
           aria-label={ASK_ENTRY_COPY.searchTitle}
           className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           data-gimpshop-focus-layer="true"
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing || composingRef.current || event.keyCode === 229) {
+              event.preventDefault();
+            }
+          }}
           onCloseAutoFocus={(event) => {
             const managesFocusOnClose = managedFocusOnCloseRef.current;
             managedFocusOnCloseRef.current = false;
@@ -454,6 +465,8 @@ export function CommandPalette({
                 setGroupFilter(null);
                 setResultPage(0);
               }}
+              onCompositionEnd={() => { composingRef.current = false; }}
+              onCompositionStart={() => { composingRef.current = true; }}
               placeholder={ASK_ENTRY_COPY.searchPlaceholder}
               ref={inputRef}
               role="combobox"
