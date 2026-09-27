@@ -14,6 +14,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — precise editing and direct navigation (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Perspective layers show their actual document-space bounds in the status readout.
+- New Guide displays refusal messages inside its dialog and clears them when its inputs change.
+- An older rename failure cannot replace a newer project title draft. Escape cancels the title edit without submitting it on blur.
+- Vector angle, stroke width and dash fields retain incomplete typing until blur or Enter; Escape cancels. Fractional values remain visible, and width/dash commits honor the displayed 0–512 bounds.
+- Custom gradient opacity keeps typed drafts until commit. The first Escape cancels an active draft before closing the gradient editor.
+- Typing or pasting a newer procedure JSON draft invalidates an earlier pending import.
+- Review inbox job buttons open the exact named job through the existing Jobs review path.
+- On-canvas text supports pointer drag selection using the same caret mapping as clicks and keyboard navigation.
+
 ### UX15 continued — saved choices and recovery controls (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

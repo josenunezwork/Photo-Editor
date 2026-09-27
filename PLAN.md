@@ -1230,7 +1230,7 @@ The owner requested repeating UX work with GPT-6 subagents, autonomous design
 decisions, and local commits without testing until explicitly requested.
 [The specification](.codex/ux15-continuous-experience.md) records the source
 findings, eight exclusive implementation worktrees, and deferred qualification.
-**First seven passes committed; loop active.** Navigation, panels, dialogs,
+**First eight passes committed; loop active.** Navigation, panels, dialogs,
 project discovery, Agent Run review and outcomes, canvas overlays, color
 controls, and tool preset previews are integrated on `main`. GPT-6 subagents
 contributed discovery, isolated implementation, and independent
@@ -1291,7 +1291,17 @@ review, including corrections for stale confirmation errors and unreadable
 Series records. The spec records exact commits and deferred status-copy,
 mask-target, Cloud-dialog and hosted-selector expectations.
 
+The eighth pass shows perspective bounds accurately, surfaces New Guide
+refusals inside the modal, protects newer project-title and procedure-JSON
+drafts from stale asynchronous results, and opens the exact job named in Review.
+Vector numeric fields and custom gradient opacity settle typed edits on blur
+or Enter; fractional values remain visible and the gradient popover reserves
+the first Escape for its active draft. On-canvas text gains pointer drag
+selection through its existing shaped caret mapping. Eight Sol lanes and three
+Astra reviewers handled source review. The specification records corrections,
+unchanged persistence limitations and deferred interaction/type/test coverage.
+
 **Verification is deferred by owner instruction.** No tests, build, lint,
 typecheck, browser checks, or repository gates are run for this round. Source
-review is distinct from runtime qualification. The repeating chat heartbeat
-continues every 30 minutes; no push or deployment is requested.
+review is distinct from runtime qualification. The scheduled chat heartbeat
+continues the improvement loop; no push or deployment is requested.

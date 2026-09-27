@@ -668,12 +668,13 @@ in place. No push or deployment is authorized.
   layer bounds to label a perspective layer's actual bounds in its status
   readout. Preserve affine fallback, empty handling and editor transforms.
 - NewGuideDialog, its dedicated copy and MenuBar's New Guide lifecycle only:
-  show the existing duplicate-guide refusal inside the retained modal, clearing
-  it when its inputs change or the dialog starts a new attempt. Preserve guide
+  show existing guide refusals inside the retained modal, clearing
+  them when its inputs change or the dialog starts a new attempt. Preserve guide
   creation, history and the existing duplicate check.
 - ProjectDetail title lifecycle only: bind asynchronous rename-failure feedback
   to its submitted project and current edit generation, preserving newer drafts
-  and new project titles. Keep the existing store API and persistence ordering.
+  and new project titles. Suppress the blur caused by Escape cancellation.
+  Keep the existing store API and persistence ordering.
 - VectorSection numeric style fields and its PropertiesPanel mount key:
   buffer angle, width and dash typing until blur/Enter, cancel with Escape,
   and reset drafts when the document/layer owner changes. Preserve the existing
@@ -692,3 +693,82 @@ in place. No push or deployment is authorized.
 - ReviewedProcedureWorkspace JSON editing only: invalidate pending file/read
   admission attempts when the user types or pastes a newer draft. Keep explicit
   review, versioned admission, leases, grants and execution unchanged.
+
+### Eighth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented the accepted slices. Three GPT-6
+Astra reviewers inspected source and the resulting corrections. No executable
+qualification ran, and no test file was edited.
+
+- Perspective status requires a raster layer with a usable invertible quad.
+  The established document-space bounds helper supplies an axis-aligned box
+  explicitly labeled as perspective bounds. Absent or invalid quads retain
+  the affine readout; geometry, rendering and undo are unchanged.
+- New Guide returns its existing bounds, duplicate and failed-add refusal
+  messages to an inline alert. Input events clear the error before numeric
+  settlement; commits, orientation changes and dismissal also clear it.
+  The same checked addGuide path, history and toasts remain.
+- Project rename rejection requires the submitted project and edit generation
+  still to be current before showing feedback or restoring the stored name.
+  Typing, new submits, Escape, project switching and unmount invalidate old
+  responses. Escape suppresses its immediate blur submission. Store write
+  ordering is unchanged: an earlier successful rename can still settle after
+  a later local cancel; this slice does not serialize or cancel persistence.
+- Vector angle, stroke width and dash drafts settle through existing mutation
+  callbacks. Document/layer keys reset drafts when their owner changes. Angle
+  retains modulo-360 normalization without input bounds; width and dash now
+  enforce their previously advertised 0–512 bounds on typed commits. Review
+  found that rounded value props falsely suppressed edits to fractional model
+  values, so all three fields now receive and display exact model values.
+- Custom gradient opacity preserves stop IDs and the same tool-options update
+  path. Typed preview updates occur at commit. Source review found Radix's
+  capture-phase dismissal could preempt draft Escape, so the popover now uses
+  the shared active-draft Escape guard. Its value is the exact percentage,
+  avoiding the same rounded equality issue. Arbitrary stored fractions may
+  display additional decimals; native spinner behavior remains unqualified.
+- Editing procedure JSON synchronously advances the existing admission
+  generation. Pending file reads, envelope/policy admission and failure
+  reporting retain their existing current-attempt checks. Only stale local
+  failed-state feedback is cleared; leases, grants and execution are unchanged.
+- Review attention rows carry the exact job ID through a distinct opener to
+  the existing verified Jobs handoff. The host retains request source with
+  its nonce, so resolving an attention request does not consume a critic
+  notification. Existing missing/unverified recovery and focus return remain.
+- Inline text pointer drags reuse shaped caret hit testing and the host's
+  source-coordinate mapping. A single primary left pointer owns capture;
+  move/up update native and visual selection, including backward direction.
+  Matching up/cancel/lost capture ends the drag. Composition guards and parent
+  event isolation retain text-input and canvas boundaries. Text mutations,
+  history and keyboard callbacks are unchanged.
+- Deferred expectations: `PropertiesPanel.vectorAnchors.test.tsx` expects
+  immediate change rather than blur/Enter; `ProjectDetail.test.ts` source
+  assertions expect the old unguarded rename refusal reset. The attention
+  fixtures in `agentReviewInboxChannel.test.ts`, `agentReviewInbox.test.ts`,
+  `AgentReviewInboxPanel.test.tsx` and `agentReviewInboxNavigation.test.ts`
+  omit the now-required job ID, and the panel's event assertion expects the
+  old generic opener. Update these intentionally when testing resumes.
+- New coverage remains deferred for usable/invalid quad status, fractional
+  numeric commits and owner changes, Escape-before-popover dismissal, New
+  Guide refusal announcements, delayed rename/import races, exact attention
+  navigation and critic-notice isolation, and forward/backward/outside/cancel
+  pointer text selection. Touch, IME, native focus, rendered geometry, type
+  safety, emitted bundles and repository gates remain unverified. Earlier-pass
+  deferred expectations remain open.
+
+### Eighth-pass integration
+
+| Slice | Integrated commits |
+|---|---|
+| Perspective status bounds | `cb56c134` |
+| New Guide inline refusals | `16d94fc0` |
+| Project title draft protection | `3e546fe0` |
+| Procedure JSON draft protection | `e2867a4b` |
+| Exact Review attention job | `54298680` |
+| Vector numeric drafts and exact values | `71a82a5e`, `601a997a` |
+| Custom gradient opacity drafts and corrections | `ea495413`, `289576a7`, `53d92e00` |
+| Inline text pointer selection | `ff71e295` |
+
+All commits are local on `main`, with hooks disabled. No tests, builds, lint,
+typechecking, browser checks or repository gates ran. No dependencies, budgets,
+editor mutation contracts, consent/provider/Stop grants or Cloud policies
+changed. No push or deployment occurred; the improvement loop remains active.
