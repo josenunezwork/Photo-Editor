@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
+import { VECTOR_ANCHOR_NAVIGATION_HELP } from './vectorSectionCopy';
 
 vi.stubGlobal('Path2D', class {
   moveTo() {}
@@ -173,7 +174,7 @@ describe('VectorSection accessible tree', () => {
     expect(vectorSection).not.toBeNull();
     expect(accessibleTreeProjection(vectorSection!)).toBe(
       [
-        'text "Shape layer1 shape · 4 anchorsFillOnStrokeOn#FF0000#00FF00GradientOffLinearWidthStroke widthCenterRoundRoundDashStroke dashAnchor4 anchors · none selectedChoose an anchor, then use the arrow controls to nudge it.Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"',
+        `text "Shape layer1 shape · 4 anchorsFillOnStrokeOn#FF0000#00FF00GradientOffLinearWidthStroke widthCenterRoundRoundDashStroke dashAnchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"`,
         'button "Fill enabled" [aria-pressed=true]',
         'button "Stroke enabled" [aria-pressed=true]',
         'button "Gradient disabled" [aria-pressed=false]',

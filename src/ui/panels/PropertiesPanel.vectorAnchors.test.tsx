@@ -266,7 +266,11 @@ describe('Inspector vector gradient and stroke properties', () => {
     renderInspectorWithShapeLayer();
     fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
 
-    fireEvent.change(screen.getByLabelText('Gradient angle'), { target: { value: '135' } });
+    const angle = screen.getByLabelText('Gradient angle');
+    fireEvent.change(angle, { target: { value: '495' } });
+    const pendingGradient = primaryShape()?.fill.gradient;
+    expect(pendingGradient?.kind === 'linear' ? pendingGradient.angleDeg : null).toBe(0);
+    fireEvent.blur(angle);
     const gradient = primaryShape()?.fill.gradient;
 
     expect(gradient?.kind === 'linear' ? gradient.angleDeg : null).toBe(135);
@@ -284,10 +288,14 @@ describe('Inspector vector gradient and stroke properties', () => {
   it('writes an even dash pair and clears it back to a solid stroke at zero', () => {
     renderInspectorWithShapeLayer();
 
-    fireEvent.change(screen.getByLabelText('Stroke dash'), { target: { value: '9' } });
+    const dash = screen.getByLabelText('Stroke dash');
+    fireEvent.change(dash, { target: { value: '9' } });
+    expect(primaryShape()?.stroke.dash).toBeUndefined();
+    fireEvent.blur(dash);
     expect(primaryShape()?.stroke.dash).toEqual({ pattern: [9, 9], offset: 0 });
 
     fireEvent.change(screen.getByLabelText('Stroke dash'), { target: { value: '0' } });
+    fireEvent.blur(screen.getByLabelText('Stroke dash'));
     // Not an all-zero pattern, which the parser refuses: the field removes the
     // dash outright, which is what "solid" actually is in the model.
     expect(primaryShape()?.stroke.dash).toBeUndefined();
