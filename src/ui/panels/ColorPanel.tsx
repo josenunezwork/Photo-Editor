@@ -1099,6 +1099,7 @@ function ColorSpectrumControl({
   };
 
   const beginSaturationValueDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     if (drag.current) return;
     drag.current = { current: { ...hsv }, pointerId: event.pointerId, startColor: activeColor, target };
@@ -1107,6 +1108,7 @@ function ColorSpectrumControl({
   };
 
   const beginHueDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     if (drag.current) return;
     drag.current = { current: { ...hsv }, pointerId: event.pointerId, startColor: activeColor, target };
