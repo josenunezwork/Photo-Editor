@@ -1313,6 +1313,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         )}
       </div>
 
+      {/* A duplicated layer retains effect IDs, so the document and layer
+          identify which owner holds each editor-local numeric draft. */}
       {selectedNode ? (
         selectedNode.disabledReason === 'missing-lut-asset' ? (
           <div className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] text-primary">
@@ -1323,6 +1325,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           cancelEffectParamChange={cancelEffectParamChange}
           commitEffectParamChange={commitEffectParamChange}
           histogram={histogram}
+          key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
           layerId={activeLayer.id}
           node={selectedNode}
           previewEffectOpacity={previewEffectOpacity}
