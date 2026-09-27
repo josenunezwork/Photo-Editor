@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first four implementation passes are integrated and committed. The record
+The first five implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -381,3 +381,61 @@ review remains available; no runtime qualification is implied.
   the submitted notes before a matching draft is cleared. Deletion discards
   entries with identity fences so late completions cannot revive them. This
   is tab-session memory, with no durable storage or Cloud policy change.
+
+### Fifth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented these slices; three GPT-6 Astra
+reviewers inspected the designs, completed source and corrections. The root
+reviewed the final notes-copy correction. The accepted scope is source-clear.
+
+- Notes retains at most one latest 10,000-character draft per project, with a
+  600 ms debounce and one in-flight save. Older completions cannot clear newer
+  revisions. Failed drafts require Retry or a new text edit before another
+  write; blur, pane cleanup and remount do not restart them. Empty-string
+  drafts survive navigation, and confirmed deletion removes retained state
+  with identity checks on late responses. The store's resolved-but-missing
+  project case is treated as an unconfirmed save, preserving the draft.
+- Notes copy explicitly limits retention to the open tab. No reload or durable
+  draft guarantee is made. The new save-confirmation error lives in the copy
+  module; save exceptions continue to reach the existing toast route.
+- Font navigation uses fixed-selector lookup and exact dataset comparison.
+  Source review found that interpolating a current font stack containing quotes
+  into a CSS selector could throw in both the old and new keyboard paths.
+- History rename handles a vanished target on submit, leaving active typing
+  alone until then. Its existing dialog focus restoration respects the
+  surviving-snapshot or New-button handoff.
+- Skill Retry uses the existing hydrate operation. Keyboard focus intent is
+  cancelled by capture-phase input events; success does not select, admit or
+  load a procedure for review.
+- Recovery reuses the actual zero-success message inside the dialog. Agent Run
+  History uses the existing corrupt count to distinguish unreadable-only data
+  from a confirmed empty list. Neither changes stored records.
+- `ProjectDetail.test.ts` has a source-text assertion for the former inline
+  autosave call. Review its new helper/wiring scope when testing resumes,
+  preserving the rejection-handling assertion. The corrupt-only Agent Run
+  History case has no existing focused coverage identified by source reading.
+- Project-note races and persistence failures, remount/deletion behavior,
+  History/skill/font focus, IME handling, reduced-motion behavior, touch target
+  geometry and screen-reader feedback remain unverified at runtime. Types,
+  bundle output and all repository gates are also deferred. Prior-pass test
+  expectations remain open; no tests or assertions were changed.
+
+### Fifth-pass integration
+
+The root integrated reviewed slices serially on `main` with hooks disabled.
+
+| Slice | Integrated commits |
+|---|---|
+| Reduced-motion MenuBar paging | `8039e17d` |
+| Collapsed suggestion-bar touch target | `5b14f261` |
+| Inline recovery failure | `a9df7b2c` |
+| Unreadable-only Agent Run History | `ceff4ca0` |
+| Local skill loading retry and focus | `e5a70ced` |
+| Missing History rename target | `d7f5d448` |
+| Font search keyboard handoff and safe lookup | `bde9ff18`, `78a8a871` |
+| Retained project-note drafts and accurate copy | `ba6d950a`, `8b3fc3ca` |
+
+No tests, builds, lint, typechecking, browser checks, repository gates or
+commit-hook checks ran. No dependencies, budgets, editor mutation contracts,
+provider/Stop grants or Cloud policies changed. No push or deployment occurred.
+The loop remains active from the integrated tree.

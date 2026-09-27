@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — retained drafts and recovery feedback (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Project notes retain unsaved drafts across navigation while the tab stays open. Save failures show inline status and Retry Save; newer edits remain intact while earlier saves finish.
+- When no session restores, the recovery dialog shows the outcome inside the modal. Agent Run History distinguishes unreadable stored records from an empty history.
+- The local skill library offers Retry Loading Skills after a read failure, with keyboard focus returning to the relevant control.
+- Renaming a History snapshot that is no longer retained gives an accurate unavailable message and returns focus to a surviving control.
+- Arrow keys from font search reach the filtered results without selecting a font. Font focus lookup handles quoted custom family names.
+- MenuBar paging honors reduced-motion preferences. The collapsed suggestion bar has a 44px reopen target for coarse pointers.
+
 ### UX15 continued — editing controls and recovery (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.
