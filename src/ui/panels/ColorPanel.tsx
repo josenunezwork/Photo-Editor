@@ -123,6 +123,9 @@ function ColorPanelBody() {
   const [clearPinnedReadoutsOpen, setClearPinnedReadoutsOpen] = useState(false);
   const [hexDraft, setHexDraft] = useState('');
   const suppressNextColorBlur = useRef(false);
+  // Async Pick/Paste belongs to its starting target and yields to newer color or draft input.
+  const selectedColorTargetRef = useRef<ColorTarget>('foreground');
+  const colorInputIntentRef = useRef(0);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const hasDocument = useEditorStore((state) => state.document !== null);
@@ -184,8 +187,32 @@ function ColorPanelBody() {
   const toneSwatches = useMemo(() => colorToneSwatches(activeColor), [activeColor]);
 
   useEffect(() => {
+    const unsubscribe = useEditorStore.subscribe((next, previous) => {
+      if (next.foregroundColor !== previous.foregroundColor || next.backgroundColor !== previous.backgroundColor) {
+        colorInputIntentRef.current += 1;
+      }
+    });
+
+    return () => {
+      colorInputIntentRef.current += 1;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
     setHexDraft(activeColor);
   }, [activeColor, activeColorTarget]);
+
+  const selectColorTarget = (target: ColorTarget) => {
+    if (selectedColorTargetRef.current !== target) {
+      selectedColorTargetRef.current = target;
+      colorInputIntentRef.current += 1;
+    }
+    setActiveColorTarget(target);
+  };
+  const isCurrentColorInput = (target: ColorTarget, intent: number) => (
+    selectedColorTargetRef.current === target && colorInputIntentRef.current === intent
+  );
 
   const commitHexDraft = () => {
     if (suppressNextColorBlur.current) {
@@ -211,28 +238,31 @@ function ColorPanelBody() {
   const pickHexLabel = 'Pick ' + activeColorTarget + ' color from screen';
 
   const pickActiveColorFromScreen = async () => {
+    const target = selectedColorTargetRef.current;
+    const intent = ++colorInputIntentRef.current;
     try {
       const picked = await pickScreenColor();
 
-      if (!picked) {
+      if (!picked || !isCurrentColorInput(target, intent)) {
         return;
       }
 
       const hex = normalizeHexColor(picked);
 
       if (hex) {
-        setActiveColor(hex);
+        setColorForTarget(target, hex, true);
         setHexDraft(hex);
         actions?.showToast('Picked ' + hex, 'success');
       }
     } catch (error) {
-      if (!isEyeDropperAbort(error)) {
+      if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
         actions?.showToast('Could not pick a screen color.', 'error');
       }
     }
   };
 
   const updateHexDraft = (value: string) => {
+    colorInputIntentRef.current += 1;
     suppressNextColorBlur.current = false;
     setHexDraft(value);
   };
@@ -286,13 +316,20 @@ function ColorPanelBody() {
   };
 
   const pasteActiveHex = async () => {
+    const target = selectedColorTargetRef.current;
+    const intent = ++colorInputIntentRef.current;
     try {
       const pasted = await readHexColorFromClipboard();
-      setActiveColor(pasted);
+      if (!isCurrentColorInput(target, intent)) {
+        return;
+      }
+      setColorForTarget(target, pasted, true);
       setHexDraft(pasted);
-      actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + activeColorName.toLowerCase(), 'success');
+      actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + target, 'success');
     } catch (error) {
-      actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
+      if (isCurrentColorInput(target, intent)) {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
+      }
     }
   };
 
@@ -432,7 +469,7 @@ function ColorPanelBody() {
                 'focus-ring absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
                 activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
               )}
-              onClick={() => setActiveColorTarget('background')}
+              onClick={() => selectColorTarget('background')}
               style={{ backgroundColor }}
             >
               <input
@@ -451,7 +488,7 @@ function ColorPanelBody() {
                 'focus-ring absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
                 activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
               )}
-              onClick={() => setActiveColorTarget('foreground')}
+              onClick={() => selectColorTarget('foreground')}
               style={{ backgroundColor: foregroundColor }}
             >
               <input
@@ -480,7 +517,7 @@ function ColorPanelBody() {
             ariaLabel={toolbarColorTargetAriaLabel('foreground', foregroundColor)}
             color={foregroundColor}
             label="FG"
-            onClick={() => setActiveColorTarget('foreground')}
+            onClick={() => selectColorTarget('foreground')}
             tooltip={toolbarColorTargetTooltip('foreground', foregroundColor, activeColorTarget === 'foreground')}
           />
           <ColorTargetButton
@@ -488,7 +525,7 @@ function ColorPanelBody() {
             ariaLabel={toolbarColorTargetAriaLabel('background', backgroundColor)}
             color={backgroundColor}
             label="BG"
-            onClick={() => setActiveColorTarget('background')}
+            onClick={() => selectColorTarget('background')}
             tooltip={toolbarColorTargetTooltip('background', backgroundColor, activeColorTarget === 'background')}
           />
         </div>
@@ -560,6 +597,7 @@ function ColorPanelBody() {
               }
 
               if (event.key === 'Escape') {
+                colorInputIntentRef.current += 1;
                 setHexDraft(activeColor);
                 suppressNextColorBlur.current = true;
                 event.preventDefault();
