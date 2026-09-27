@@ -6,6 +6,7 @@ import {
   photoActionHistoryLabel,
 } from '@/lib/wholeLayerFilterParams';
 import { Dialog, DialogButtons, Select, Slider, ToggleGroup } from '@/ui/primitives';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 /**
  * The one dialog for every parameterised photo action (IMP32).
@@ -188,12 +189,12 @@ export function PhotoActionDialog({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] leading-4 text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 flex-1 basis-48 text-[11px] leading-4 text-muted">
             This bakes pixels into the layer. Undo from History is the way back.
           </p>
           <button
-            className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={atDefaults}
             onClick={() => onValuesChange({ ...table.defaults })}
             title={atDefaults ? 'Already at defaults' : 'Restore this filter’s shipped values'}
