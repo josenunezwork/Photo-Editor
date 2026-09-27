@@ -51,6 +51,8 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       }
     };
     const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)
+        || ports.isEditableTarget(event.target)) return;
       const clipboard = event.clipboardData;
       if (!clipboard) return;
       const file = Array.from(clipboard.files).find((candidate) => candidate.type.startsWith('image/'))
