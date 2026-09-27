@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Copy, X } from 'lucide-react';
 
@@ -13,7 +13,7 @@ import {
   type BenchmarkResult,
   type PerfStats,
 } from '@/lib/platform/perfStats';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipIconButton } from '@/ui/primitives';
 
@@ -24,6 +24,14 @@ function StatRow({ label, value }: { label: string; value: string }) {
       <span className="numeric text-secondary">{value}</span>
     </div>
   );
+}
+
+type BenchmarkOwner = { documentId: string; bridge: LayerResourceBridge };
+type PendingBenchmark = BenchmarkOwner & { timerId: number };
+
+function isCurrentBenchmarkOwner(owner: BenchmarkOwner): boolean {
+  const state = useEditorStore.getState();
+  return state.showPerfHud && state.document?.id === owner.documentId && state.resourceBridge === owner.bridge;
 }
 
 /**
@@ -38,8 +46,21 @@ export function PerfHud() {
   const document = useEditorStore((state) => state.document);
   const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
   const [stats, setStats] = useState<PerfStats | null>(null);
-  const [benchmark, setBenchmark] = useState<BenchmarkResult | null>(null);
-  const [running, setRunning] = useState(false);
+  const [benchmark, setBenchmark] = useState<(BenchmarkOwner & { result: BenchmarkResult }) | null>(null);
+  const [runningOwner, setRunningOwner] = useState<BenchmarkOwner | null>(null);
+  const pendingBenchmarkRef = useRef<PendingBenchmark | null>(null);
+
+  useLayoutEffect(() => {
+    setBenchmark(null);
+    setRunningOwner(null);
+    return () => {
+      const pending = pendingBenchmarkRef.current;
+      if (pending && pending.documentId === document?.id && pending.bridge === bridge) {
+        window.clearTimeout(pending.timerId);
+        pendingBenchmarkRef.current = null;
+      }
+    };
+  }, [document?.id, bridge]);
 
   useEffect(() => {
     if (!show || !bridge) {
@@ -58,29 +79,71 @@ export function PerfHud() {
 
   const layerCount = document?.layers.length ?? 0;
   const hasStats = stats !== null && stats.samples > 0;
+  const pendingBenchmark = pendingBenchmarkRef.current;
+  const running = runningOwner !== null
+    && document !== null
+    && pendingBenchmark !== null
+    && runningOwner.documentId === document.id
+    && runningOwner.bridge === bridge
+    && pendingBenchmark.documentId === document.id
+    && pendingBenchmark.bridge === bridge;
+  const currentBenchmark = benchmark !== null && document !== null
+    && benchmark.documentId === document.id && benchmark.bridge === bridge
+    ? benchmark.result
+    : null;
 
   const runBenchmark = () => {
     if (!bridge || !document || running) {
       return;
     }
 
-    setRunning(true);
-    // Defer so the "Running…" label paints before the synchronous benchmark loop.
-    window.setTimeout(() => {
-      setBenchmark(bridge.runBenchmark(60));
-      setRunning(false);
-    }, 16);
-  };
-
-  const copyBenchmarkSummary = () => {
-    if (!benchmark) {
+    const owner: BenchmarkOwner = { documentId: document.id, bridge };
+    if (!isCurrentBenchmarkOwner(owner)) {
       return;
     }
 
-    void copyTextToClipboard(formatBenchmarkSummaryText(benchmark))
-      .then(() => actions?.showToast('Copied performance benchmark summary.', 'success'))
+    if (pendingBenchmarkRef.current) {
+      window.clearTimeout(pendingBenchmarkRef.current.timerId);
+    }
+    setRunningOwner(owner);
+    // Defer so the "Running…" label paints before the synchronous benchmark loop.
+    const timerId = window.setTimeout(() => {
+      if (pendingBenchmarkRef.current?.timerId !== timerId) {
+        return;
+      }
+      pendingBenchmarkRef.current = null;
+      if (!isCurrentBenchmarkOwner(owner)) {
+        setRunningOwner(null);
+        return;
+      }
+
+      const result = bridge.runBenchmark(60);
+      if (isCurrentBenchmarkOwner(owner)) {
+        setBenchmark(result ? { ...owner, result } : null);
+      }
+      setRunningOwner(null);
+    }, 16);
+    pendingBenchmarkRef.current = { ...owner, timerId };
+  };
+
+  const copyBenchmarkSummary = () => {
+    if (!currentBenchmark || !document || !bridge) {
+      return;
+    }
+
+    const owner: BenchmarkOwner = { documentId: document.id, bridge };
+    if (!isCurrentBenchmarkOwner(owner)) {
+      return;
+    }
+
+    void copyTextToClipboard(formatBenchmarkSummaryText(currentBenchmark))
+      .then(() => {
+        if (isCurrentBenchmarkOwner(owner)) actions?.showToast('Copied performance benchmark summary.', 'success');
+      })
       .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy performance benchmark summary.'), 'error');
+        if (isCurrentBenchmarkOwner(owner)) {
+          actions?.showToast(clipboardErrorMessage(error, 'Could not copy performance benchmark summary.'), 'error');
+        }
       });
   };
 
@@ -119,11 +182,11 @@ export function PerfHud() {
       >
         {running ? 'Running…' : 'Run benchmark (60×)'}
       </button>
-      {benchmark ? (
+      {currentBenchmark ? (
         <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
           <div className="numeric min-w-0 leading-snug text-muted">
-            <p>{formatBenchmark(benchmark)}</p>
-            <p className="text-[10px]">{formatBenchmarkDetail(benchmark)}</p>
+            <p>{formatBenchmark(currentBenchmark)}</p>
+            <p className="text-[10px]">{formatBenchmarkDetail(currentBenchmark)}</p>
           </div>
           <TooltipIconButton
             className="mt-0.5 h-6 w-6"
