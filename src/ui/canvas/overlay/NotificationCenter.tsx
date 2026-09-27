@@ -133,11 +133,14 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
     // forward Tab reaches the history's actions, including recovery actions.
     panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
 
+    const ownsHistoryFocus = (target: EventTarget | null) => target instanceof Node
+      && (panelRef.current?.contains(target) === true || triggerRef.current?.contains(target) === true);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closePanel();
-      }
+      // A recovery action may open a dialog while this nonmodal panel stays mounted.
+      if (event.key !== 'Escape' || event.defaultPrevented
+        || (!ownsHistoryFocus(event.target) && !ownsHistoryFocus(document.activeElement))) return;
+      event.preventDefault();
+      closePanel();
     };
     const onPointerDown = (event: globalThis.PointerEvent) => {
       const target = event.target;
