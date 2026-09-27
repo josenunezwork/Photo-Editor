@@ -111,7 +111,7 @@ function ChannelRowItem({
         <button
           aria-label={row.visibilityLabel}
           aria-pressed={row.visible}
-          className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           onClick={onToggleVisible}
           type="button"
         >
@@ -122,7 +122,7 @@ function ChannelRowItem({
         aria-current={row.targeted ? 'true' : undefined}
         aria-label={row.selectLabel}
         className={clsx(
-          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded border px-2 text-left text-[12px] transition-colors duration-150 ease-pro',
+          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded border px-2 text-left text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
           row.targeted
             ? 'border-accent bg-panel-raised text-primary'
             : 'border-transparent text-secondary hover:bg-hover',
