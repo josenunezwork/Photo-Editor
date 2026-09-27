@@ -258,7 +258,11 @@ export function HistoryPanel() {
   const [bookmarkDraftName, setBookmarkDraftName] = useState('');
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
   const [bookmarkStorageState, setBookmarkStorageState] = useState<HistoryBookmarkStorageState>('persistent');
-  const bookmarkFocusRequestRef = useRef<{ bookmarkId: string | null; documentId: string } | null>(null);
+  const bookmarkFocusRequestRef = useRef<{
+    bookmarkId: string | null;
+    documentId: string;
+    afterDialogClose?: boolean;
+  } | null>(null);
   const activeBookmarks = useMemo(
     () => (documentId !== null && bookmarkState.documentId === documentId ? bookmarkState.bookmarks : []),
     [bookmarkState, documentId],
@@ -507,7 +511,31 @@ export function HistoryPanel() {
       ? [...globalThis.document.querySelectorAll<HTMLButtonElement>('[data-history-snapshot-id]')]
         .find((candidate) => candidate.dataset.historySnapshotId === request.bookmarkId)
       : globalThis.document.querySelector<HTMLButtonElement>('[data-history-snapshot-create]');
-    target?.focus();
+    if (!target) return;
+    if (!request.afterDialogClose) {
+      target.focus();
+      return;
+    }
+
+    // The dialog may restore to the generic canvas fallback first; a later user gesture owns focus.
+    let interrupted = false;
+    const cancelHandoff = () => { interrupted = true; };
+    window.addEventListener('pointerdown', cancelHandoff, true);
+    window.addEventListener('keydown', cancelHandoff, true);
+    window.requestAnimationFrame(() => {
+      window.removeEventListener('pointerdown', cancelHandoff, true);
+      window.removeEventListener('keydown', cancelHandoff, true);
+      if (interrupted) return;
+      if (useEditorStore.getState().document?.id !== request.documentId || !target.isConnected) return;
+      const active = globalThis.document.activeElement;
+      const canvasFallback = globalThis.document.getElementById('canvas-workspace');
+      if (active instanceof HTMLElement
+        && active !== globalThis.document.body
+        && active !== globalThis.document.documentElement
+        && active !== canvasFallback
+        && active.closest('[role="dialog"][data-state="closed"]') === null) return;
+      target.focus({ preventScroll: true });
+    });
   }, [activeBookmarks, bookmarkDialog, documentId]);
 
   const openCreateBookmarkDialog = () => {
@@ -553,6 +581,7 @@ export function HistoryPanel() {
       bookmarkFocusRequestRef.current = {
         bookmarkId: resolvedBookmarks[resolvedBookmarks.length - 1]?.id ?? null,
         documentId,
+        afterDialogClose: true,
       };
       setBookmarkDialog(null);
       setBookmarkNotice(HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE);

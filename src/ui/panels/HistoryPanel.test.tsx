@@ -14,7 +14,11 @@ import {
   historySnapshotRenamedToast,
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
-import { HISTORY_SNAPSHOT_CREATE_LABEL, HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE } from './historyPanelCopy';
+import {
+  HISTORY_SNAPSHOT_CREATE_LABEL,
+  HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
+  HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
+} from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
@@ -44,6 +48,36 @@ afterEach(() => {
   useEditorStore.getState().setDocument(null);
   vi.restoreAllMocks();
 });
+
+function stubTimelineGeometry() {
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
+    if (this.getAttribute('aria-label') === 'History timeline') {
+      return { bottom: 120, height: 120, left: 0, right: 200, top: 0, width: 200, x: 0, y: 0, toJSON: () => ({}) };
+    }
+
+    const index = this.getAttribute('data-history-index');
+    if (index !== null) {
+      const timeline = this.closest('[aria-label="History timeline"]') as HTMLElement | null;
+      const top = (Number(index) + 1) * 40 - (timeline?.scrollTop ?? 0);
+      return { bottom: top + 40, height: 40, left: 0, right: 200, top, width: 200, x: 0, y: top, toJSON: () => ({}) };
+    }
+
+    return original.call(this);
+  });
+}
+
+function addHistoryCommands(count: number) {
+  act(() => {
+    for (let index = 0; index < count; index += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Paint ' + index.toString(),
+        () => undefined,
+        () => undefined,
+      );
+    }
+  });
+}
 
 describe('HistoryRow visual scrub interaction', () => {
   it('previews on hover without activating from focus alone', () => {
@@ -220,6 +254,22 @@ describe('HistoryRow visual scrub interaction', () => {
     expect(screen.queryByRole('listbox', { name: 'History timeline' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.getByRole('listbox', { name: 'History timeline' })).toBeDefined();
+  });
+
+  it('keeps Clear filters available when clearing history leaves a matching baseline', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Filtered baseline'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    const user = userEvent.setup();
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search history' }), 'Opened document');
+    await user.click(screen.getByRole('button', { name: 'Clear 1 history state from history' }));
+    await user.click(screen.getByRole('button', { name: 'Clear History' }));
+
+    expect(screen.getByText('Opened document')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear history filters' }));
+    expect(screen.getByText('Opened document')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear history filters' })).toBeNull();
   });
 
   it('resets the roving tab stop to the current state when the document changes', () => {
@@ -400,6 +450,40 @@ describe('HistoryRow visual scrub interaction', () => {
     });
     expect(previewHistorySnapshot).toHaveBeenNthCalledWith(2, null);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(119);
+  });
+});
+
+describe('History timeline follow intent', () => {
+  it('reveals the current row until a deliberate scroll leaves it out of view', () => {
+    stubTimelineGeometry();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Long history'));
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' }) as HTMLDivElement;
+
+    addHistoryCommands(7);
+    expect(timeline.scrollTop).toBe(200);
+
+    timeline.scrollTop = 0;
+    fireEvent.scroll(timeline);
+    addHistoryCommands(1);
+    expect(timeline.scrollTop).toBe(0);
+  });
+
+  it('resumes following after a filter is cleared if the user did not scroll away', async () => {
+    stubTimelineGeometry();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Filtered long history'));
+    const user = userEvent.setup();
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' }) as HTMLDivElement;
+
+    addHistoryCommands(7);
+    expect(timeline.scrollTop).toBe(200);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search history' }), { target: { value: 'Paint' } });
+    addHistoryCommands(1);
+    expect(timeline.scrollTop).toBe(200);
+
+    await user.click(screen.getByRole('button', { name: 'Clear history filters' }));
+    expect(timeline.scrollTop).toBe(240);
   });
 });
 
@@ -736,6 +820,68 @@ describe('HistoryPanel snapshot and action continuity', () => {
         name: 'Current snapshot: First snapshot, State 2 · Paint stroke',
       }));
     });
+  });
+
+  it('keeps a rename draft until submit, then explains a snapshot lost to a new history branch', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot branch'));
+    useEditorStore.getState().commitCompletedResourceCommand('Original edit', () => undefined, () => undefined);
+    render(<>
+      <section id="canvas-workspace" tabIndex={-1} />
+      <CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>
+    </>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'Original snapshot');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.click(screen.getByRole('button', { name: 'Rename snapshot Original snapshot' }));
+    const nameField = screen.getByLabelText('History snapshot name') as HTMLInputElement;
+    await user.clear(nameField);
+    await user.type(nameField, 'Draft rename');
+
+    act(() => {
+      useEditorStore.getState().undo();
+      useEditorStore.getState().commitCompletedResourceCommand('Different edit', () => undefined, () => undefined);
+    });
+    expect(nameField.value).toBe('Draft rename');
+    await user.click(screen.getByRole('button', { name: 'Save Name' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Rename History Snapshot' })).toBeNull();
+    expect(screen.getByText(HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE)).not.toBeNull();
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL)));
+  });
+
+  it('does not reclaim focus after a stale rename if another live control takes it', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Claimed focus branch'));
+    useEditorStore.getState().commitCompletedResourceCommand('Original edit', () => undefined, () => undefined);
+    render(<>
+      <section id="canvas-workspace" tabIndex={-1} />
+      <CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>
+    </>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.click(screen.getByRole('button', { name: /Rename snapshot/ }));
+    act(() => {
+      useEditorStore.getState().undo();
+      useEditorStore.getState().commitCompletedResourceCommand('Different edit', () => undefined, () => undefined);
+    });
+
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
+    const copy = screen.getByRole('button', { name: 'Copy history summary' });
+    act(() => frames.shift()?.(0));
+    copy.focus();
+    expect(globalThis.document.activeElement).toBe(copy);
+    act(() => { for (const frame of frames) frame(0); });
+
+    expect(globalThis.document.activeElement).toBe(copy);
   });
 
   it('retains snapshot changes through a panel remount and says when storage is unavailable', async () => {

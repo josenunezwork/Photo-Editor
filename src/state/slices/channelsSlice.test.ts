@@ -49,9 +49,25 @@ describe('channels slice', () => {
     slice.selectChannelRow('red');
     slice.selectChannelRow('alpha');
 
-    expect(state().channelView).toEqual({ alpha: true, blue: false, green: false, red: false });
+    expect(state().channelView).toEqual({ alpha: true, blue: false, green: false, red: true });
     // Looking at coverage must not silently change what a stroke writes.
     expect(state().channelTarget).toEqual({ alpha: false, blue: false, green: false, red: true });
+  });
+
+  it('restores the previous RGB subset after alpha inspection', () => {
+    const { slice, state } = harness();
+    slice.selectChannelRow('blue');
+    slice.setChannelVisible('red', true);
+    const previousView = state().channelView;
+    const previousTarget = state().channelTarget;
+
+    slice.selectChannelRow('alpha');
+    expect(state().channelView).toEqual({ ...previousView, alpha: true });
+    expect(state().channelTarget).toEqual(previousTarget);
+
+    slice.setChannelVisible('alpha', false);
+    expect(state().channelView).toEqual(previousView);
+    expect(state().channelTarget).toEqual(previousTarget);
   });
 
   it('lets alpha and the colour channels exclude each other', () => {

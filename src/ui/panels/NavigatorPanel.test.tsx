@@ -68,6 +68,19 @@ import type { LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
 import { NavigatorPanel } from './NavigatorPanel';
 
+class PointerEventPolyfill extends MouseEvent {
+  readonly isPrimary: boolean;
+  readonly pointerId: number;
+  readonly pointerType: string;
+
+  constructor(type: string, init: MouseEventInit & { isPrimary?: boolean; pointerId?: number; pointerType?: string } = {}) {
+    super(type, init);
+    this.isPrimary = init.isPrimary ?? true;
+    this.pointerId = init.pointerId ?? 1;
+    this.pointerType = init.pointerType ?? 'mouse';
+  }
+}
+
 const compositeSample = {
   data: new Uint8Array([
     255, 0, 0, 255,
@@ -90,6 +103,7 @@ let canvasContext: {
 };
 
 beforeEach(() => {
+  vi.stubGlobal('PointerEvent', PointerEventPolyfill);
   canvasContext = {
     clearRect: vi.fn(),
     createImageData: vi.fn((width: number, height: number) => ({
@@ -274,10 +288,7 @@ describe('NavigatorPanel', () => {
       y: 0,
     });
 
-    fireEvent(
-      minimap,
-      new MouseEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 75 }),
-    );
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 120, clientY: 75, isPrimary: true, pointerId: 1 });
     expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
 
     act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
@@ -293,6 +304,36 @@ describe('NavigatorPanel', () => {
     expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
   });
 
+  it('admits only one primary pointer and stops panning when that pointer ends', () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    render(<NavigatorPanel />);
+    const minimap = screen.getByRole('application') as HTMLCanvasElement;
+    vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue({
+      bottom: 150, height: 150, left: 0, right: 240, toJSON: () => ({}), top: 0, width: 240, x: 0, y: 0,
+    });
+    minimap.setPointerCapture = vi.fn();
+    // A rejected touch may still have implicit browser capture; only an admitted ID may pan.
+    minimap.hasPointerCapture = vi.fn(() => true);
+
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 120, clientY: 75, isPrimary: false, pointerId: 2, pointerType: 'touch' });
+    fireEvent.pointerMove(minimap, { clientX: 140, clientY: 75, pointerId: 2, pointerType: 'touch' });
+    fireEvent.pointerDown(minimap, { button: 2, clientX: 120, clientY: 75, isPrimary: true, pointerId: 3, pointerType: 'pen' });
+    fireEvent.pointerMove(minimap, { clientX: 140, clientY: 75, pointerId: 3, pointerType: 'pen' });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 0, panY: 0, zoom: 1 });
+    expect(minimap.setPointerCapture).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 120, clientY: 75, isPrimary: true, pointerId: 7, pointerType: 'touch' });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+    fireEvent.pointerMove(minimap, { clientX: 140, clientY: 75, pointerId: 8, pointerType: 'touch' });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+    fireEvent.pointerMove(minimap, { clientX: 140, clientY: 75, pointerId: 7, pointerType: 'touch' });
+    expect(useEditorStore.getState().viewport.panX).not.toBe(-250);
+    const panned = useEditorStore.getState().viewport;
+    fireEvent.pointerUp(minimap, { pointerId: 7, pointerType: 'touch' });
+    fireEvent.pointerMove(minimap, { clientX: 160, clientY: 75, pointerId: 7, pointerType: 'touch' });
+    expect(useEditorStore.getState().viewport).toEqual(panned);
+  });
+
   it('stays fluid so a dock at its 240 px minimum cannot clip it, and maps clicks at the rendered size', () => {
     installDocument({
       canvasHeight: 500,
@@ -305,6 +346,8 @@ describe('NavigatorPanel', () => {
     });
     render(<NavigatorPanel />);
     const minimap = screen.getByRole('application') as HTMLCanvasElement;
+    minimap.setPointerCapture = vi.fn();
+    minimap.hasPointerCapture = vi.fn(() => false);
 
     // No fixed inline box: the panel's own padding would otherwise overflow a 240 px dock.
     expect(minimap.style.width).toBe('');
@@ -327,11 +370,11 @@ describe('NavigatorPanel', () => {
       y: 0,
     });
 
-    fireEvent(minimap, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 62.5 }));
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 100, clientY: 62.5, isPrimary: true, pointerId: 1 });
     expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
 
     act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
-    fireEvent(minimap, new MouseEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 25 }));
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 150, clientY: 25, isPrimary: true, pointerId: 2 });
     expect(useEditorStore.getState().viewport).toEqual({ panX: -650, panY: 50, zoom: 1 });
   });
 

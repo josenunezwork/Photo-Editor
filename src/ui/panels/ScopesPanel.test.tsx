@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +87,7 @@ const sample = {
 
 let createImageData: ReturnType<typeof vi.fn>;
 let putImageData: ReturnType<typeof vi.fn>;
+let clearRect: ReturnType<typeof vi.fn>;
 
 function byteDigest(data: Uint8ClampedArray): string {
   let hash = 2166136261;
@@ -111,7 +112,9 @@ beforeEach(() => {
     width,
   }));
   putImageData = vi.fn();
+  clearRect = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
+    clearRect,
     createImageData,
     putImageData,
   }) as unknown as CanvasRenderingContext2D);
@@ -209,6 +212,86 @@ describe('ScopesPanel', () => {
       'Could not copy scope sample summary.',
       'error',
     ));
+  });
+
+  it('replaces the displayed sample when a same-revision document becomes active', () => {
+    const replacementSample = { data: sample.data.slice(0, 16), height: 2, width: 2 };
+    let currentSample = sample;
+    const capture = installSampleBridge(vi.fn(() => currentSample));
+    render(<ScopesPanel />);
+    expect(screen.getByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+
+    currentSample = replacementSample;
+    const nextDocument = createBlankDocument(2, 2, 'Second scope document');
+    expect(nextDocument.revision).toBe(useEditorStore.getState().document?.revision);
+    act(() => useEditorStore.setState({ document: nextDocument }));
+
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(clearRect).toHaveBeenCalled();
+    expect(screen.queryByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).toBeNull();
+    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+  });
+
+  it('drops an old queued sample after a document change, including a switch during readback', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    }));
+    const oldDocument = createBlankDocument(4, 2, 'First scope document');
+    const nextDocument = createBlankDocument(2, 2, 'Second scope document');
+    const capture = vi.fn(() => sample);
+    useEditorStore.setState({
+      document: oldDocument,
+      resourceBridge: { captureCompositeSample: capture } as unknown as LayerResourceBridge,
+    });
+    render(<ScopesPanel />);
+    const obsoleteFrame = frames.shift();
+    expect(obsoleteFrame).toBeDefined();
+
+    act(() => useEditorStore.setState({ document: nextDocument }));
+    expect(screen.queryByRole('button', { name: 'Copy scope sample summary' })).toBeNull();
+    act(() => obsoleteFrame?.(0));
+    expect(capture).not.toHaveBeenCalled();
+    expect(putImageData).not.toHaveBeenCalled();
+
+    capture.mockImplementationOnce(() => {
+      useEditorStore.setState({ document: oldDocument });
+      return sample;
+    });
+    const interruptedFrame = frames.shift();
+    act(() => interruptedFrame?.(0));
+    expect(capture).toHaveBeenCalledOnce();
+    expect(putImageData).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Copy scope sample summary' })).toBeNull();
+  });
+
+  it('clears the old bridge sample and suppresses feedback from a copy started for it', async () => {
+    installSampleBridge();
+    let finishCopy: (() => void) | null = null;
+    mocks.copyText.mockImplementationOnce(() => new Promise<void>((resolve) => { finishCopy = resolve; }));
+    render(<ScopesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy scope sample summary' }));
+    expect(mocks.copyText).toHaveBeenCalledOnce();
+
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    }));
+    const replacementSample = { data: sample.data.slice(0, 16), height: 2, width: 2 };
+    const replacementCapture = vi.fn(() => replacementSample);
+    act(() => useEditorStore.setState({
+      resourceBridge: { captureCompositeSample: replacementCapture } as unknown as LayerResourceBridge,
+    }));
+    expect(clearRect).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Copy scope sample summary' })).toBeNull();
+
+    await act(async () => { finishCopy?.(); });
+    expect(mocks.actions.current?.showToast).not.toHaveBeenCalled();
+    act(() => frames.shift()?.(0));
+    expect(replacementCapture).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
   });
 });
 
