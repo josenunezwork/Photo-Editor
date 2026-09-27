@@ -169,27 +169,27 @@ export function RecentFilesDialog({
 
               return (
                 <div
-                  className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2 last:border-b-0"
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 last:border-b-0 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-3"
                   data-recent-entry={entry.kind}
                   key={`${entry.kind}-${entry.name}-${entry.timestamp}`}
                 >
-                  <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded border border-border bg-panel">
+                  <div className="row-span-2 grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded border border-border bg-panel sm:row-span-1">
                     {thumbnail ? (
                       <img alt="" aria-hidden="true" className="h-full w-full object-cover" src={thumbnail} />
                     ) : (
                       <Box aria-hidden="true" className="h-4 w-4 text-muted" />
                     )}
                   </div>
-                  <div className="min-w-0">
+                  <div className="col-start-2 row-start-1 min-w-0 sm:col-auto sm:row-auto">
                     <div className="truncate text-[12px] text-primary">{entry.name}</div>
                     <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentFileKindLabel(entry.kind)}</div>
                   </div>
-                  <div className="numeric text-right text-[11px] text-muted">{formatRecentTime(entry.timestamp)}</div>
+                  <div className="numeric col-start-2 row-start-2 min-w-0 truncate text-[11px] text-muted sm:col-auto sm:row-auto sm:text-right">{formatRecentTime(entry.timestamp)}</div>
                   {handle ? (
                     <Tooltip content={`Reopen ${entry.name} without re-picking it.`} side="left">
                       <button
                         aria-label={`Reopen ${entry.name}`}
-                        className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:col-auto sm:row-auto sm:row-span-1"
                         data-recent-action="reopen"
                         onClick={() => void reopenFromHandle(handle)}
                         type="button"
@@ -202,7 +202,7 @@ export function RecentFilesDialog({
                     <Tooltip content={pickMeta.tooltip} side="left">
                       <button
                         aria-label={pickMeta.ariaLabel}
-                        className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:col-auto sm:row-auto sm:row-span-1"
                         data-recent-action="pick"
                         onClick={onPickFile}
                         type="button"
