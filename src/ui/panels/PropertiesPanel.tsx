@@ -3229,6 +3229,8 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
   // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
   // answer for exactly this shape.
   const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
+  const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
 
   const write = useCallback((next: number) => {
@@ -3241,13 +3243,13 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
 
       gestureId.current += 1;
       gesture.current = {
-        key: layerStyleParamCoalesceKey(styleId, spec.name, gestureId.current),
+        key: layerStyleParamCoalesceKey(styleId, spec.name, gestureId.current) + ':' + gestureInstanceId,
         undoDocument: document,
       };
     }
 
     onSet(next, { coalesceKey: gesture.current.key, undoDocument: gesture.current.undoDocument });
-  }, [onSet, spec.name, styleId]);
+  }, [gestureInstanceId, onSet, spec.name, styleId]);
 
   // The ref IS the open gesture, so clearing it ends one. A new scrub must also close anything
   // a cancelled pointer left open, which is why `begin` and `commit` are the same act here.
