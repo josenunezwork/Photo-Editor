@@ -181,6 +181,7 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
 
               if (event.key === 'Escape') {
                 event.preventDefault();
+                event.stopPropagation();
                 skipZoomCommitRef.current = true;
                 setZoomDraft(null);
                 event.currentTarget.blur();
