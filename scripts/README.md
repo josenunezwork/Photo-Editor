@@ -54,6 +54,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `docs-screenshot-manifest.ts` | *(imported)* | The canonical screenshot list and which manual chapter each one belongs to. |
 | `check-bundle-budget.ts` | *(no npm alias; `npx vite-node scripts/check-bundle-budget.ts`, run by `verify:full` and CI)* | Bundle budgets: entry, boot, install-precache, on-demand, plus the shape guard. Method: `docs/agents/bundle-audit.md`. |
 | `chunk-policy.ts` | *(imported by `vite.config.ts`)* | Reachability-aware `manualChunks` routing. |
+| `psd-package-aliases.ts` | *(imported by `vite.config.ts` and `vitest.config.ts`)* | Shares exact PSD package aliases so builds and tests use the shipped ESM source and the bounded compression adapter. |
 | `check-command-palette-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the Agent Run goal-preflight graph out of the install precache. |
 | `check-project-mission-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps Project Mission code out of the eager graph. |
 | `check-segmentation-lazy-boundary.ts` | *(imported by `check-bundle-budget.ts`; also runnable directly)* | Keeps the local-segmentation model lazy. |

@@ -1959,3 +1959,30 @@ to 1,129.92 kB, with 73 PSD tests passing. Its published `dist-es` entry is
 CommonJS. A separate Pako ESM alias was byte-neutral because the build already
 used that entry. The remaining reduction is under qualification; no green
 bundle or final gate is claimed by these intermediate results.
+
+
+### Bundle recovery before the final gate
+
+Integrated `4e2af4f7` shares exact package aliases between Vite and Vitest. The
+PSD entry uses ag-psd's shipped ESM source, preserving reader/writer registration
+side effects. Its sole bare Pako consumer now uses the existing fflate encoder
+for the admitted synchronous byte-array call while retaining Pako's original
+inflater and checksum validation. Unexpected encoder argument shapes are
+refused. Compressed output bytes can differ; decoded layer and mask bytes are
+the compatibility requirement. The adapter stays in the existing Photoshop
+vendor chunk, with no new package, chunk family, offline exclusion or budget.
+
+The final lane build measured 1,123.49 kB install precache: 15.81 kB below the
+failing combined build and 2.51 kB inside the unchanged limit. Entry was
+214.51 kB, boot 551.37 kB, Agent on demand 638.48 kB and non-Agent on demand
+349.65 kB; all byte and shape fences passed. Source maps retain PSD reader,
+writer, image-resource and additional-info registrations and Pako's inflater;
+unused ABR/CSH and Pako encoder modules are absent. The emitted static graph
+has no Photoshop/adapter cycle. Two independent Astra reviews found no
+remaining source or artifact issue in this scope.
+
+The lane passed 199 focused tests in seven files, script typechecking and
+targeted lint on Node 24.20.0. Coverage includes compressed PSD layer/mask
+round trips, an input larger than 32 KiB, subarrays, unchanged input bytes,
+encoder interoperability, original decoder identity and corrupt checksum
+rejection. These focused results do not replace the final combined gate.

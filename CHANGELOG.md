@@ -23,6 +23,7 @@ testing-deferral notes describe the state when each pass was committed.
 - Procedure review waits for its heading to mount before completing the keyboard focus handoff.
 - History returns focus to a surviving snapshot control after a rename target disappears, while respecting a newer user interaction.
 - Project notes Retry uses the configured field border, and Inspector adjustment explanations use readable contrast on raised panels.
+- PSD packaging shares the existing compression encoder, reducing the offline installation size while retaining the original decoder and its integrity checks.
 
 ### UX15 continued — deliberate targets and review focus (2026-09-26)
 
