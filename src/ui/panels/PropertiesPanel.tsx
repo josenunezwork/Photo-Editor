@@ -1654,7 +1654,7 @@ function SaveLayerStylePresetDialog({
   open: boolean;
   styleCount: number;
 }) {
-  const canSave = name.trim().length > 0;
+  const canSave = name.trim().length > 0 && styleCount > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Save Layer Styles Preset">
@@ -3304,6 +3304,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
 }
 
 function LayerStylesSection({ layer }: { layer: Layer }) {
+  const documentId = useEditorStore((state) => state.document?.id ?? null);
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
   const toggleLayerStyle = useEditorStore((state) => state.toggleLayerStyle);
@@ -3322,6 +3323,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   );
   const [saveStyleDialogOpen, setSaveStyleDialogOpen] = useState(false);
   const [saveStyleName, setSaveStyleName] = useState('Layer FX');
+  const saveStyleOwnerRef = useRef<{ documentId: string; layerId: string } | null>(null);
   const [deleteStylePresetId, setDeleteStylePresetId] = useState<string | null>(null);
   const [styleAddPopoverOpen, setStyleAddPopoverOpen] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
@@ -3331,6 +3333,14 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const activeStyleButtonRef = useRef<HTMLButtonElement | null>(null);
   const styles = layer.styles ?? [];
   const styleCount = styles.length;
+  useEffect(() => {
+    if (!saveStyleDialogOpen) return;
+    const owner = saveStyleOwnerRef.current;
+    if (!owner || owner.documentId !== documentId || owner.layerId !== layer.id || layer.type !== 'raster') {
+      saveStyleOwnerRef.current = null;
+      setSaveStyleDialogOpen(false);
+    }
+  }, [documentId, layer.id, layer.type, saveStyleDialogOpen]);
   const saveStyleMeta = layerStylePresetSaveMeta(styleCount);
   const enabledStyleCount = styles.filter((style) => style.enabled).length;
   const layerStylesToggle = layerStyleStackToggleMeta(layer.name, styleCount, enabledStyleCount);
@@ -3409,17 +3419,37 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
     setActiveStyleType((currentType) => adjacentLayerStyleOption(filteredStyleOptions, currentType, direction)?.type ?? null);
   };
   const openSaveStyleDialog = () => {
-    if (styleCount === 0) {
-      return;
-    }
+    const current = useEditorStore.getState();
+    const currentLayer = findLayerById(current.document?.layers, current.activeLayerId);
+    if (!current.document || !currentLayer || currentLayer.id !== layer.id || currentLayer.type !== 'raster' || !currentLayer.styles?.length) return;
 
-    setSaveStyleName(layer.name.trim() ? layer.name.trim() + ' FX' : 'Layer FX');
+    saveStyleOwnerRef.current = { documentId: current.document.id, layerId: currentLayer.id };
+    setSaveStyleName(currentLayer.name.trim() ? currentLayer.name.trim() + ' FX' : 'Layer FX');
     setSaveStyleDialogOpen(true);
   };
-  const submitSaveStylePreset = () => {
-    saveCurrentLayerStylesAsPreset(saveStyleName);
+  const closeSaveStyleDialog = () => {
+    saveStyleOwnerRef.current = null;
     setSaveStyleDialogOpen(false);
   };
+  const submitSaveStylePreset = () => {
+    const owner = saveStyleOwnerRef.current;
+    const current = useEditorStore.getState();
+    const currentLayer = findLayerById(current.document?.layers, current.activeLayerId);
+    if (!owner || !currentLayer || owner.documentId !== current.document?.id || owner.layerId !== currentLayer.id || currentLayer.type !== 'raster') {
+      closeSaveStyleDialog();
+      return;
+    }
+    if (!currentLayer.styles?.length) return;
+    saveCurrentLayerStylesAsPreset(saveStyleName);
+    closeSaveStyleDialog();
+  };
+  const saveStyleOwner = saveStyleOwnerRef.current;
+  const saveStyleDialogForOwner = Boolean(
+    saveStyleDialogOpen && saveStyleOwner
+    && saveStyleOwner.documentId === documentId
+    && saveStyleOwner.layerId === layer.id
+    && layer.type === 'raster',
+  );
   const confirmDeleteStylePreset = () => {
     if (deleteStylePresetId) {
       deleteCustomLayerStylePreset(deleteStylePresetId);
@@ -3859,9 +3889,9 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
       <SaveLayerStylePresetDialog
         name={saveStyleName}
         onNameChange={setSaveStyleName}
-        onOpenChange={setSaveStyleDialogOpen}
+        onOpenChange={(open) => { if (!open) closeSaveStyleDialog(); }}
         onSubmit={submitSaveStylePreset}
-        open={saveStyleDialogOpen}
+        open={saveStyleDialogForOwner}
         styleCount={styleCount}
       />
       <ConfirmDialog
