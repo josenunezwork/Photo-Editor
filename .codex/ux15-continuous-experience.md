@@ -1705,3 +1705,17 @@ All commits are local on `main`, with hooks disabled. No tests, builds, lint,
 typechecking, browser checks, benchmarks or repository gates ran. No test files,
 dependencies, budgets, consent/provider/Stop grants or Cloud policies changed.
 No push or deployment occurred; the improvement loop remains active.
+
+## Seventeenth pass — focused workflow review (2026-09-26)
+
+The 21:59 PDT heartbeat starts from clean `main` at `780df0c8`. All eight
+attached worktrees are clean and accepted prior work is integrated. Six reused
+GPT-6 Sol lanes inspect independent surfaces from fresh pass17 branches.
+Navigation and dialogs remain idle. Each lane may return one concrete,
+source-supported issue or none; speculative changes are excluded.
+
+The root records accepted file ownership before implementation, owns shared
+documentation and integrates serially after independent GPT-6 source review.
+No tests, test edits, builds, lint, typechecking, browser checks, benchmarks,
+gates or hooks run. Preserve data, undo, accessibility, consent, Stop, provider
+and Cloud boundaries. No push or deployment is authorized.
