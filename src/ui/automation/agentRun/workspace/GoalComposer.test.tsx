@@ -601,26 +601,64 @@ describe('Goal composer — recent goals', () => {
     ).toBe('stopped');
   });
 
-  // IMP30 lane B: `goalPrefix` already elides at 80 characters, so the CSS
-  // `truncate` that used to sit on the same span clipped the goal a second
-  // time — invisibly, and at whatever width the dock happened to be. The
-  // prefix wraps now, and the untruncated goal is on the button's title.
-  it('elides the goal exactly once, and offers the whole goal on hover', async () => {
+  it('shows the complete stored goal before selection, including unbroken text', async () => {
     const long = `Improve the tone ${'and color '.repeat(20)}everywhere.`;
-    render(<Harness historyStore={listingStore([entry({ goalText: long })])} />);
+    const unbroken = `https://example.test/${'long-segment'.repeat(30)}`;
+    render(<Harness historyStore={listingStore([entry({ goalText: `${long} ${unbroken}` })])} />);
     const recent = await screen.findByRole('button', { name: /Improve the tone/u });
     expect(recent.className).not.toContain('truncate');
     expect(recent.querySelector('span')?.className).not.toContain('truncate');
-    expect(recent.getAttribute('title')).toBe(long);
+    expect(recent.querySelector('span')?.className).toContain('[overflow-wrap:anywhere]');
+    expect(recent.querySelector('span')?.textContent).toBe(`${long} ${unbroken}`);
+    expect(recent.getAttribute('title')).toBeNull();
   });
 
-  it('recalls the full stored goal text, not the truncated prefix', async () => {
+  it('recalls the full stored goal text', async () => {
     const long = `Improve the tone ${'and color '.repeat(20)}everywhere.`;
     render(<Harness historyStore={listingStore([entry({ goalText: long })])} />);
     const recent = await screen.findByRole('button', { name: /Improve the tone/u });
-    expect(recent.textContent).toContain('…');
+    expect(recent.querySelector('span')?.textContent).toBe(long);
     await userEvent.click(recent);
     expect(goalInput().value).toBe(long);
+  });
+
+  it('refreshes on reopening and ignores a closed disclosure’s late read without changing the draft', async () => {
+    const pending: Array<(entries: readonly AgentRunHistoryEntryV1[]) => void> = [];
+    const store: GoalComposerHistoryStore = {
+      list: () => new Promise((resolve) => {
+        pending.push((entries) => resolve({ corruptCount: 0, entries, status: 'listed' }));
+      }),
+    };
+    const changed = vi.fn();
+    render(<Harness historyStore={store} initialValue="Keep my unfinished draft." onChangeSpy={changed} />);
+    await act(async () => { pending[0]!([entry({ goalText: 'First saved goal.' })]); });
+    const summary = screen.getByLabelText('Goal starters and recent goals');
+    await userEvent.click(summary);
+    await userEvent.click(summary);
+    await userEvent.click(summary);
+    expect(pending).toHaveLength(3);
+
+    await act(async () => { pending[1]!([entry({ goalText: 'Closed stale goal.' })]); });
+    expect(screen.queryByText('Closed stale goal.')).toBeNull();
+    await act(async () => { pending[2]!([entry({ goalText: 'Fresh reopened goal.' })]); });
+    expect(screen.getByText('Fresh reopened goal.')).toBeTruthy();
+    expect(goalInput().value).toBe('Keep my unfinished draft.');
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('does not publish a read from a replaced history store', async () => {
+    let finishOld!: (entries: readonly AgentRunHistoryEntryV1[]) => void;
+    const oldStore: GoalComposerHistoryStore = {
+      list: () => new Promise((resolve) => {
+        finishOld = (entries) => resolve({ corruptCount: 0, entries, status: 'listed' });
+      }),
+    };
+    const { rerender } = render(<Harness historyStore={oldStore} initialValue="Keep this draft." />);
+    rerender(<Harness historyStore={listingStore([entry({ goalText: 'Current store goal.' })])} initialValue="Keep this draft." />);
+    expect(await screen.findByText('Current store goal.')).toBeTruthy();
+    await act(async () => { finishOld([entry({ goalText: 'Replaced store goal.' })]); });
+    expect(screen.queryByText('Replaced store goal.')).toBeNull();
+    expect(goalInput().value).toBe('Keep this draft.');
   });
 
   it('points at Run History for deletion instead of adding a second delete path', async () => {

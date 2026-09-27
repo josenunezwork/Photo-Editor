@@ -114,6 +114,70 @@ afterEach(() => {
 });
 
 describe('Reviewed Procedure V3 terminal outcome proof', () => {
+  it('keeps a constructor-named role unbound until the person chooses a layer', async () => {
+    const source = {
+      ...procedure,
+      roles: [{ key: 'constructor', label: 'Constructor', accepts: ['raster'] }],
+      body: [{ ...procedure.body[0], target: { kind: 'role', role: 'constructor' } }],
+    } as const;
+    const admission = await admitAgentProcedureWorkspacePolicyV3(source);
+    if (admission.status !== 'admitted') throw new Error(`Expected admission, got ${admission.code}`);
+    const user = userEvent.setup();
+    useEditorStore.setState({ document: createBlankDocument(32, 24, 'Constructor role'), dirty: false });
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={{} as CanvasActions}>
+          <ReviewedProcedureWorkspaceV3
+            procedure={admission.procedure}
+            audit={admission.audit}
+            executionAvailable={false}
+            acquireExecutionLease={() => null}
+            onClear={vi.fn()}
+          />
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+    const select = await screen.findByLabelText('Bind Constructor') as HTMLSelectElement;
+    await waitFor(() => expect(select.options).toHaveLength(2));
+    expect(select.value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Bind Roles' }));
+    expect(screen.queryByText(/Roles bound to exact local layers/u)).toBeNull();
+    await user.selectOptions(select, select.options[1]!.value);
+    await user.click(screen.getByRole('button', { name: 'Bind Roles' }));
+    expect(await screen.findByText(/Roles bound to exact local layers/u)).toBeTruthy();
+  });
+
+  it('distinguishes same-name role candidates before an explicit binding', async () => {
+    const admission = await admitted();
+    const user = userEvent.setup();
+    const document = createBlankDocument(32, 24, 'Duplicate layer names');
+    const original = document.layers[0]!;
+    document.layers = [original, { ...original, id: 'second-background' }];
+    useEditorStore.setState({ document, dirty: false });
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={{} as CanvasActions}>
+          <ReviewedProcedureWorkspaceV3
+            procedure={admission.procedure}
+            audit={admission.audit}
+            executionAvailable={false}
+            acquireExecutionLease={() => null}
+            onClear={vi.fn()}
+          />
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+
+    const select = await screen.findByLabelText('Bind Subject') as HTMLSelectElement;
+    await waitFor(() => expect(select.options).toHaveLength(3));
+    expect(select.options[1]?.textContent).toMatch(/Background.*Root \/ Background.*candidate 1/u);
+    expect(select.options[2]?.textContent).toMatch(/Background.*Root \/ Background.*candidate 2/u);
+    await user.selectOptions(select, select.options[2]!.value);
+    expect(select.value).toBe('candidate-2');
+    await user.click(screen.getByRole('button', { name: 'Bind Roles' }));
+    expect(await screen.findByText(/Roles bound to exact local layers/u)).toBeTruthy();
+  });
+
   it('emits the fixed parameter-free proof exactly once after final human acceptance', async () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });

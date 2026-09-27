@@ -57,6 +57,17 @@ describe('ProcedureRoleBindingsV2', () => {
     expect(html).not.toMatch(/layerId|handle|digest|bindingDigest|documentId|projectId/i);
   });
 
+  it('treats an unset constructor role as missing despite Object prototype fields', () => {
+    const html = renderToStaticMarkup(createElement(ProcedureRoleBindingsV2, {
+      ...props,
+      roles: [{ ...props.roles[0]!, roleKey: 'constructor' }],
+      selections: {},
+    }));
+    expect(html).toContain('0 of 1 role bound. Choose a layer for every role before confirming.');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Confirm Role Bindings<\/button>/);
+    expect(html).not.toContain('Selected layer:');
+  });
+
   it('renders stale status persistently, keeps layer choices operable, and offers recovery whether or not bindings were confirmed', () => {
     const html = renderToStaticMarkup(createElement(ProcedureRoleBindingsV2, {
       ...props,

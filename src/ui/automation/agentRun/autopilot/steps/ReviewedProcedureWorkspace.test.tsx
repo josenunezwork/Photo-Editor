@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
@@ -29,6 +29,7 @@ import {
 } from '@/automationRuntime/procedureSkillHandoff';
 import { AutomationMemoryDatabase } from '@/lib/automation/project/memory';
 import { suggestProcedureSkillParameterSlotsV1 } from '@/lib/automation/project/memory/procedureSkillInstantiation';
+import { STEPS_INTAKE_FIXTURE_V2 } from './stepsIntakeFixtures';
 
 const companionTurn = vi.hoisted(() => vi.fn());
 const localToolExecution = vi.hoisted(() => vi.fn());
@@ -196,6 +197,7 @@ async function admitWithPaste(user: ReturnType<typeof userEvent.setup>, procedur
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   companionTurn.mockReset();
   localToolExecution.mockReset();
   delete window.gimpshopAutomation;
@@ -206,6 +208,53 @@ afterEach(() => {
 });
 
 describe('Reviewed Procedure boundaries', () => {
+  it.each([
+    ['V2', STEPS_INTAKE_FIXTURE_V2, 'Reviewed Procedure'],
+    ['V3', JSON.stringify(v3Procedure), 'Reviewed Procedure V3'],
+  ])('hands focus from the typed import action to the %s review heading', async (_version, source, headingName) => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const user = userEvent.setup();
+    renderWorkspace({ executionAvailable: false });
+    fireEvent.change(screen.getByLabelText('Reviewed procedure JSON'), { target: { value: source } });
+    await user.click(screen.getByRole('button', { name: 'Review Imported Procedure' }));
+    const heading = await screen.findByRole('heading', { name: headingName, exact: true });
+    expect(document.activeElement).toBe(heading);
+    expect((screen.getByRole('button', { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('ignores a selected file after the person revises the JSON draft', async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    let finishRead!: (text: string) => void;
+    const file = new File(['deferred'], 'reviewed.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: () => new Promise<string>((resolve) => { finishRead = resolve; }) });
+    await user.upload(screen.getByLabelText('Choose Reviewed Procedure JSON File…'), file);
+    const textarea = screen.getByLabelText('Reviewed procedure JSON') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '{"my": "new draft"}' } });
+    await act(async () => { finishRead(JSON.stringify(v3Procedure)); });
+    expect(textarea.value).toBe('{"my": "new draft"}');
+    expect(screen.queryByRole('heading', { name: 'Reviewed Procedure V3' })).toBeNull();
+    expect(companionTurn).not.toHaveBeenCalled();
+  });
+
+  it('does not restore admission focus after the person focuses elsewhere while a file is read', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const user = userEvent.setup();
+    renderWorkspace();
+    let finishRead!: (text: string) => void;
+    const file = new File(['deferred'], 'reviewed.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: () => new Promise<string>((resolve) => { finishRead = resolve; }) });
+    await user.upload(screen.getByLabelText('Choose Reviewed Procedure JSON File…'), file);
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    outside.remove();
+    await act(async () => { finishRead(JSON.stringify(v3Procedure)); });
+    const heading = await screen.findByRole('heading', { name: 'Reviewed Procedure V3' });
+    expect(document.activeElement).not.toBe(heading);
+    expect((screen.getByRole('button', { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('reports whether the admitted version can settle a checked-local task', async () => {
     const user = userEvent.setup();
     const onAdmissionChange = vi.fn();

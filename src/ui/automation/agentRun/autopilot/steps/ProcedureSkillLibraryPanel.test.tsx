@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -71,6 +71,26 @@ describe('ProcedureSkillLibraryPanel', () => {
     expect(onLoadForReview.mock.calls[0]?.[0]).toContain('"visible":false');
     await user.click(screen.getByText('Advanced artifact details'));
     expect(screen.getAllByText(/Internal slot/)).toHaveLength(2);
+  });
+
+  it('keeps a newer slug draft and selection intent while an earlier save settles', async () => {
+    const user = userEvent.setup();
+    const { store, onLoadForReview } = renderPanel();
+    const saveNextSkill = store.getState().saveNextSkill;
+    let releaseSave!: () => void;
+    const pending = new Promise<void>((resolve) => { releaseSave = resolve; });
+    store.setState({ saveNextSkill: async (...args) => { await pending; return saveNextSkill(...args); } });
+
+    const slug = screen.getByLabelText('Procedure skill slug') as HTMLInputElement;
+    await user.type(slug, 'portrait-polish');
+    await user.click(screen.getByRole('button', { name: 'Save New Version' }));
+    await user.clear(slug);
+    await user.type(slug, 'newer-choice');
+    await act(async () => { releaseSave(); });
+    await waitFor(() => expect(store.getState().skills).toHaveLength(1));
+    expect(slug.value).toBe('newer-choice');
+    expect((screen.getByLabelText('Saved procedure skill version') as HTMLSelectElement).value).toBe('');
+    expect(onLoadForReview).not.toHaveBeenCalled();
   });
 
   it('keeps export/delete local and discloses the source-label boundary', async () => {

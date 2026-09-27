@@ -331,6 +331,28 @@ describe('mounted context adapter with real persistence', () => {
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
   });
 
+  it('clears a refused written intention message when text or scope changes, and reports a new refusal', async () => {
+    const useForEdit = vi.fn(() => false);
+    await setup({ onUseWrittenIntentionForEdit: useForEdit });
+    fireEvent.click(screen.getByRole('button', { name: COPY.writeVeto }));
+    const text = screen.getByRole('textbox', { name: COPY.writtenIntention }) as HTMLTextAreaElement;
+    fireEvent.change(text, { target: { value: 'Keep skin natural' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.useForEdit }));
+    expect(screen.getByText(COPY.stale)).toBeTruthy();
+
+    fireEvent.change(text, { target: { value: 'Keep skin natural and bright' } });
+    expect(screen.queryByText(COPY.stale)).toBeNull();
+    expect(text.value).toBe('Keep skin natural and bright');
+    fireEvent.click(screen.getByRole('button', { name: COPY.useForEdit }));
+    expect(screen.getByText(COPY.stale)).toBeTruthy();
+    expect(useForEdit).toHaveBeenLastCalledWith('Keep skin natural and bright');
+
+    fireEvent.click(screen.getByRole('radio', { name: COPY.thisProject }));
+    expect(screen.queryByText(COPY.stale)).toBeNull();
+    expect(text.value).toBe('Keep skin natural and bright');
+    expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
+  });
+
   it('cannot save a compared choice without actual stored comparison provenance', async () => {
     const input = await setup();
     await act(async () => { await input.owner.prepareDirection(); input.owner.setDirectionName('Soft amber'); await input.owner.saveDirection(input.owner.getSnapshot().direction!); });

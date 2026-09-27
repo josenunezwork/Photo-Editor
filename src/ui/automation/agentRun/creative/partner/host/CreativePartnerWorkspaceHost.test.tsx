@@ -1,6 +1,7 @@
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -146,6 +147,38 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
   };
   return { session, dispatch, adoptAnchor, current: () => view };
 }
+
+describe('Ask session Retry focus', () => {
+  it('returns keyboard focus to the composer after a successful retry without submitting its draft', async () => {
+    const { dispatch } = sessionFixture();
+    actions.createCreativePartnerSession.mockRejectedValueOnce(new Error('first start unavailable'));
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const retry = await screen.findByRole('button', { name: HOST_COPY.retry });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    await waitFor(() => expect(document.activeElement).toBe(composer));
+    expect(dispatch).not.toHaveBeenCalled();
+    expect((composer as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('does not redirect focus when a retry settles after the person moves away', async () => {
+    const { session, dispatch } = sessionFixture();
+    let finishRetry!: (session: CreativePartnerCanvasSessionV1) => void;
+    actions.createCreativePartnerSession.mockRejectedValueOnce(new Error('first start unavailable'));
+    actions.createCreativePartnerSession.mockImplementationOnce(() => new Promise(resolve => { finishRetry = resolve; }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const retry = await screen.findByRole('button', { name: HOST_COPY.retry });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    const laterFocus = screen.getByRole('button', { name: HOST_COPY.legacy });
+    laterFocus.focus();
+    await act(async () => { finishRetry(session); });
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(document.activeElement).not.toBe(composer);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});
 
 describe('Follow This Edit host rebinding', () => {
   const context = (sourceDigest: string): CreativeAssignmentInputContextV1 =>

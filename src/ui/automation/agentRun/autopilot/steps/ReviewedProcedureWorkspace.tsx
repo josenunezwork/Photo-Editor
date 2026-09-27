@@ -352,8 +352,8 @@ export function ReviewedProcedureWorkspace({
   /** Fences asynchronous import reads and policy admission to their initiating intent. */
   const admissionGenerationRef = useRef(0);
   const admissionFocusIntentRef = useRef<AdmissionFocusIntent | null>(null);
-  const v2HeadingRef = useRef<HTMLHeadingElement>(null);
-  const v3HeadingRef = useRef<HTMLHeadingElement>(null);
+  const v2HeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const v3HeadingRef = useRef<HTMLHeadingElement | null>(null);
   const runGenerationRef = useRef(0);
   const activeRunRef = useRef<ProcedureRun | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -447,16 +447,22 @@ export function ReviewedProcedureWorkspace({
     };
   }, []);
 
-  useLayoutEffect(() => {
+  // V2 mounts a tracker placeholder before its heading; keep the ticket until that heading exists.
+  const completeAdmissionFocus = useCallback((version?: 'v2' | 'v3') => {
     const intent = admissionFocusIntentRef.current;
-    if (!intent?.ready) return;
-    admissionFocusIntentRef.current = null;
+    if (!intent?.ready || (version && intent.ready !== version)) return;
     const target = intent.ready === 'v2' ? v2HeadingRef.current : v3HeadingRef.current;
+    if (!target) return;
+    admissionFocusIntentRef.current = null;
     const active = globalThis.document.activeElement;
-    if (!target || intent.trigger.isConnected || !globalThis.document.hasFocus()) return;
+    if (intent.trigger.isConnected || !globalThis.document.hasFocus()) return;
     if (active && active !== globalThis.document.body && active !== globalThis.document.documentElement && active.isConnected) return;
     target.focus({ preventScroll: true });
-  }, [v2Admission, v3Admission]);
+  }, []);
+
+  useLayoutEffect(() => {
+    completeAdmissionFocus();
+  }, [completeAdmissionFocus, v2Admission, v3Admission]);
 
   const isCurrentAdmissionAttempt = useCallback(
     (attempt: number) => admissionGenerationRef.current === attempt,
@@ -1341,7 +1347,7 @@ export function ReviewedProcedureWorkspace({
   if (v2Admission) {
     return <>
       <ReviewedProcedureWorkspaceV2
-        headingRef={v2HeadingRef}
+        headingRef={(node) => { v2HeadingRef.current = node; if (node) completeAdmissionFocus('v2'); }}
         procedure={v2Admission.procedure}
         procedureDigest={v2Admission.digest}
         actions={actions}
@@ -1357,7 +1363,7 @@ export function ReviewedProcedureWorkspace({
     const admittedSkillLineage = procedureSkillLineageRef.current;
     return <>
       <ReviewedProcedureWorkspaceV3
-        headingRef={v3HeadingRef}
+        headingRef={(node) => { v3HeadingRef.current = node; if (node) completeAdmissionFocus('v3'); }}
         key={v3Admission.audit.executionDigest}
         procedure={v3Admission.procedure}
         audit={v3Admission.audit}

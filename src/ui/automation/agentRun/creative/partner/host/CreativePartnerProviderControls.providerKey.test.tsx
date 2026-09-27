@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { getProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 import type { CreativePartnerProviderControlsV1, CreativePartnerProviderViewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { PROVIDER_KEY_CONTROL_COPY } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 
@@ -87,7 +88,7 @@ describe('Ask provider keys: what a failed Forget is allowed to look like', () =
     expect(screen.queryByTestId('creative-partner-provider-key-unreadable-failed')).toBeNull();
     expect(screen.getByRole('alert').textContent).toContain('may still be stored on this device');
     expect(openaiState()).toBe('Key stored');
-    expect(summary()).toBe('1 stored');
+    expect(summary()).toBe(PROVIDER_KEY_CONTROL_COPY.storedCount(1));
     // Retrying stays possible: the affordance is not withdrawn by its own failure.
     expect(screen.queryByTestId('agent-browser-provider-forget-openai-browser')).not.toBeNull();
 
@@ -111,17 +112,15 @@ describe('Ask provider keys: what a failed Forget is allowed to look like', () =
 });
 
 describe('Ask provider keys: an unreadable store is not an empty one', () => {
-  it('qualifies "No key stored" when the listing could not be read at all', async () => {
+  it('names key status as unavailable when the listing could not be read at all', async () => {
     await setProviderKey('openai', KEY);
     vi.stubGlobal('indexedDB', UNREACHABLE_IDB);
 
     renderControls();
     await screen.findByTestId('creative-partner-provider-key-unreadable-failed');
 
-    // The picker can only say what it was told, and it was told nothing — so the
-    // adjacent alert is the whole guarantee that this is not read as "forgotten".
-    expect(summary()).toBe('No key stored');
-    expect(openaiState()).toBe('No key');
+    expect(summary()).toBe(PROVIDER_KEY_CONTROL_COPY.summaryUnavailable);
+    expect(openaiState()).toBe(PROVIDER_KEY_CONTROL_COPY.rowUnavailable);
     expect(screen.getByRole('alert').textContent).toContain('could not be read');
     // A read failure is never dressed up as a delete failure either.
     expect(screen.queryByTestId('creative-partner-provider-key-forget-failed')).toBeNull();
