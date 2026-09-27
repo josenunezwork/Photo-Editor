@@ -1357,7 +1357,15 @@ export function ReviewedProcedureWorkspace({
           <textarea
             aria-label="Reviewed procedure JSON"
             value={rawJson}
-            onChange={(event) => setRawJson(event.target.value)}
+            onChange={(event) => {
+              // A changed draft invalidates any pending file read or admission before it can replace this text.
+              beginAdmissionAttempt();
+              setRawJson(event.currentTarget.value);
+              if (state === 'failed') {
+                setState('idle');
+                setMessage('');
+              }
+            }}
             className="min-h-28 w-full rounded border border-[var(--border)] bg-[var(--bg-input)] p-2 font-mono text-xs"
             placeholder="Paste reviewed procedure JSON"
           />
