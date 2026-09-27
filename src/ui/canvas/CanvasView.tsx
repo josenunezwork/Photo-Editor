@@ -8980,6 +8980,9 @@ export function CanvasView() {
       const y = (event.clientY - bounds.top - viewport.panY) / viewport.zoom;
       event.preventDefault();
       event.stopPropagation();
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= document.width || y >= document.height) {
+        return;
+      }
       setPixelProvenancePlacementActive(false);
       inspectPixelProvenanceAt(document, x, y);
       return;
