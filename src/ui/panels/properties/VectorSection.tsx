@@ -287,7 +287,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
                   'Edit vector gradient angle',
                 )}
                 step={1}
-                value={Math.round(gradient.kind === 'linear' ? gradient.angleDeg : 0)}
+                value={gradient.angleDeg}
               />
             </div>
           ) : null}
@@ -306,7 +306,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
             'Edit vector stroke width',
           )}
           step={1}
-          value={Math.round(shape?.stroke.width ?? 0)}
+          value={shape?.stroke.width ?? 0}
         />
       </div>
 
@@ -363,7 +363,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
             'Edit vector stroke dash',
           )}
           step={1}
-          value={Math.round(vectorStrokeDashLength(shape?.stroke ?? {}))}
+          value={vectorStrokeDashLength(shape?.stroke ?? {})}
         />
       </div>
 
