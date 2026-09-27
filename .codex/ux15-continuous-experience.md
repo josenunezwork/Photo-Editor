@@ -1120,3 +1120,17 @@ All commits are local on `main`, with hooks disabled. No tests, builds, lint,
 typechecking, browser checks, benchmarks or repository gates ran. No dependencies,
 budgets, editor mutation contracts, consent/provider/Stop grants or Cloud policies
 changed. No push or deployment occurred; the improvement loop remains active.
+
+## Twelfth pass — continued workflow review (2026-09-26)
+
+The 20:19 PDT heartbeat starts from clean `main` at `60f5f125`. All eight
+attached worktrees are clean and their prior product work is integrated.
+Fresh `codex/ux15-pass12-<lane>` branches reuse them. GPT-6 Sol agents inspect
+independent surfaces for at most one source-confirmed issue each, prioritizing
+incorrect behavior or blocked workflows. There is no quota for changes.
+
+The root records accepted scope before editing, owns shared documentation and
+integrates serially after independent GPT-6 source review. Tests, test edits,
+builds, lint, typechecking, browser checks, benchmarks, gates and hooks remain
+deferred. Data, undo, accessibility, consent, Stop, provider and Cloud boundaries
+remain in place. No push or deployment is authorized.
