@@ -941,15 +941,17 @@ export function AgentRunHistoryPanel({
                   );
                 })}
               </ul>
-              <button
-                className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
-                onClick={() => openConfirm({ kind: 'clear' })}
-                type="button"
-              >
-                Clear All Stored Runs
-              </button>
             </>
           )}
+          {view.entries.length > 0 || view.corruptCount > 0 ? (
+            <button
+              className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
+              onClick={() => openConfirm({ kind: 'clear' })}
+              type="button"
+            >
+              Clear All Stored Runs
+            </button>
+          ) : null}
         </>
       ) : null}
 
