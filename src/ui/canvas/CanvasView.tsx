@@ -1280,6 +1280,7 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
             // which would clear the picker and start a tool interaction.
             event.stopPropagation();
           }}
+          onWheel={(event) => event.stopPropagation()}
           side="bottom"
           sideOffset={0}
         >
