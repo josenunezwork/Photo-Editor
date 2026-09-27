@@ -2039,3 +2039,14 @@ artifact directory; the full failure log remains at
 `/private/tmp/ux15-agent-preflight.log`. A focused canvas-lane reproduction will
 capture replacement evidence. This preflight does not establish a green
 Agent Run suite or final release gate.
+
+
+The phone case passed in isolation (1/1, 11.1s total) and in its complete
+11-case touch file using the normal three-worker configuration (11/11,
+40.7s total; the previously failing case took 3.3s). Both runs used Node
+24.20.0 and preserved traces outside the test runner's output directory.
+The original log narrows the stall to Playwright's pre-dispatch element
+stability check. Relevant pin geometry, inset measurement and the scenario
+are unchanged from `a40305be`; source review found no supported product repair.
+No source, assertion or timeout was changed for this unreproduced failure.
+The complete combined gate will decide release qualification.
