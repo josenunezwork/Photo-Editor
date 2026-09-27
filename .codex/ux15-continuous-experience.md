@@ -1880,3 +1880,47 @@ existing isolated worktrees. Three GPT-6 Astra reviewers inspect their diffs.
 Each lane uses a single unit-test worker; browser runs are serialized and the
 root owns the complete frozen-tree landing gate. Gate rules, test assertions
 about authority and data, bundle budgets and UI census floors remain binding.
+
+### Focused qualification and repairs
+
+| Lane | Integrated qualification commits | Focused evidence |
+|---|---|---|
+| Navigation | `c52de6ed` | 252 tests in nine files; 129 related tests in eight files. |
+| Panels | `b5c258d2` | 70 tests in six files. |
+| Dialogs | `a13507ab` | 111 tests in seven files; RF2 geometry 5/5 and hosted project sync 4/4 browser cases. |
+| Projects | `65f20827` | 77 tests in eight files, including adding-phase progress, Stop and independent card ownership. |
+| Agent intake | `f343e0db`, `bc2c7d29` | 176 tests in eight files, then an added V3 role case in a six-test pass; the query-option correction passed 16/16. |
+| Agent outcomes | `d234da05` | 180 tests in twelve files. |
+| Canvas | `780c3f5b`, `80aed1bf` | 46 tests in seven files; UX12 browser canary 5/5; canvas-size fixture correction passed 3/3. |
+| Color/layers | `63480a9a`, `7d8a01de` | 134 tests in five files, then vector follow-up 16/16 in two files. |
+
+These are overlapping focused runs, not an aggregate full-suite total. Initial
+new-test harness errors were corrected before those passing runs. Root app
+typechecking also caught an unsupported Testing Library query option and a
+missing canvas device-pixel-ratio fixture field; both were corrected.
+
+Qualification exposed and repaired these product issues:
+
+- Project Hub search treated IME Enter/Escape as navigation. A new regression
+  failed before the guard and passed afterward. Older source also lacks the
+  guard, but no older-baseline execution was performed, so its introduction
+  date is not established.
+- V2 procedure review consumed its focus intent while the child still rendered
+  a tracker placeholder. It now completes the guarded handoff when the actual
+  review heading mounts.
+- A disappeared History rename target returned focus through the generic
+  canvas fallback. The regression includes the real fallback element; the
+  explicit snapshot handoff now yields to later input and other claimed focus.
+- Project notes Retry used a non-emitting border utility. The Inspector used
+  a text token below the raised-panel prose contrast floor. Both now use
+  established admitted tokens; the combined UI contract check passed.
+
+Independent review caught the V2 callback-ref type, the History canvas
+fallback race, and missing adding-phase import coverage. Their corrections
+were reviewed and exercised before integration. No execution, provider,
+consent, Cloud, storage or undo boundary was broadened.
+
+The first combined gate on `65f20827` passed app and script typechecking, lint
+and import checks, then stopped at the section-map rule for HistoryPanel.
+The rule remained unchanged; an accurate section map was required before
+restarting the complete gate. Later gate evidence supersedes this attempt.
