@@ -9,7 +9,10 @@ const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 tex
 export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Readonly<{ controller: DemonstrationWorkspaceControllerV1; onDirectionReady?: () => void }>) {
   const id = useId();
   const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
+  const historyRefusal = view.refusal;
   const recoveryLocked = view.refusal?.reason === 'recovery-required' || view.review.refusal?.reason === 'recovery-required';
+  const showHistoryRefusal = historyRefusal !== null && (view.review.phase !== 'refused'
+    || view.review.refusal?.origin !== historyRefusal.origin || view.review.refusal?.reason !== historyRefusal.reason);
   if (!view.open) return <button type="button" className={control} onClick={controller.open}>{COPY.open}</button>;
   return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border p-3" data-demonstration-history="true">
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
@@ -20,9 +23,9 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Read
           onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing' || recoveryLocked} />
         <span className="min-w-0 break-words">{COPY.historyStart(row.count, row.label)}</span>
       </label>)}
-    </div> : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
+    </div> : historyRefusal ? null : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
     {view.checking ? <p role="status" className="text-[12px] text-secondary">{COPY.checkingHistory}</p>
-      : view.refusal && view.review.phase !== 'refused' ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_FAILURE_COPY(view.refusal)}</p> : null}
+      : historyRefusal && showHistoryRefusal ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_FAILURE_COPY(historyRefusal)}</p> : null}
     <FollowThisEditReview view={view.review} onExplain={controller.explain} onPropose={reviewId => {
       const before = controller.getView().review;
       if (before.phase !== 'review' || before.reviewId !== reviewId) return;
