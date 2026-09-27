@@ -1394,7 +1394,9 @@ ref-detachment order, Cull's live request guard and busy-region announcements;
 the specification records exact commits, remaining storage/lifecycle limits,
 and deferred input, focus and persistence assertions.
 
-**Verification is deferred by owner instruction.** No tests, build, lint,
-typecheck, browser checks, or repository gates are run for this round. Source
-review is distinct from runtime qualification. The scheduled chat heartbeat
-continues the improvement loop; no push or deployment is requested.
+**Qualification in progress by owner instruction.** After pass 17, the owner
+requested testing and a push to `main`. New slices are stopped and the heartbeat
+is paused. The previous no-testing period is recorded in the specification;
+its commits are not yet qualified. Isolated GPT-6 lanes handle focused repairs
+and regression coverage before one frozen Node 24.20.0 landing gate and direct
+publication. No gate, budget or authority assertion may be weakened.

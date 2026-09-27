@@ -4,7 +4,15 @@ Read `AGENTS.md`, `PLAN.md`, and `docs/agents/spec-authoring.md` first.
 
 ## Owner instruction and baseline
 
-The 2026-09-26 session requests autonomous UX improvements in repeated rounds,
+**Current instruction:** after pass 17, the owner requested testing and a push
+to `main`. New UX slices are stopped and the improvement heartbeat is paused.
+The previous testing deferral below is historical. Qualification now covers
+the combined tree from `aa5af5b1`, with focused repairs, meaningful regression
+coverage, a frozen Node 24.20.0 landing gate and direct publication after it
+passes. Root owns integration and the full gate; isolated GPT-6 lanes own
+non-overlapping test and repair scopes. No budgets or guards may be weakened.
+
+The original 2026-09-26 instruction requested autonomous UX improvements in repeated rounds,
 using only GPT-6 subagents, with local commits and no testing until the owner
 asks. This explicitly overrides the usual per-commit and landing verification
 sequence for this work. Do not run tests, builds, lint, typechecking, browser
@@ -25,9 +33,11 @@ Bounded GPT-6 Sol implementation lanes use separate managed worktrees named
 `/Users/josenunez/.codex/worktrees/<name>/Photo Editor`.
 
 The root owns serial integration, this spec, its index, `PLAN.md`, and
-`CHANGELOG.md`. Each builder receives an exclusive source-file list. Builders
-must not edit shared documentation, test files, budgets, or dependency files.
-Source review uses GPT-6 Sol or Astra and does not execute checks.
+`CHANGELOG.md`. Each builder receives an exclusive source-file list. During
+implementation, builders did not edit tests or run checks. Qualification now
+permits focused tests and repairs within the same isolated ownership. Shared
+documentation, budgets and dependency files remain root-owned. Source review
+uses GPT-6 Sol or Astra.
 
 ## Product constraints
 
@@ -44,7 +54,7 @@ Source review uses GPT-6 Sol or Astra and does not execute checks.
 
 ## Repeating work
 
-The `Improve Photo Editor UX` heartbeat continues this chat every 30 minutes.
+The `Improve Photo Editor UX` heartbeat was scheduled every 20 minutes and is now paused.
 It carries the GPT-6-only, no-input, no-testing, local-commit instructions.
 When the owner asks for testing or end-of-day review, stop starting new slices
 and follow that request with the current combined tree.
@@ -79,8 +89,8 @@ because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
 The first seventeen implementation passes are integrated and committed. The record
-below names source-review corrections, commits, and deferred checks. The
-overall improvement loop remains active.
+below names source-review corrections, commits, and checks deferred at the time.
+The improvement loop is paused for qualification and publication.
 
 ## Second pass
 
@@ -1842,3 +1852,31 @@ All commits are local on `main`, with hooks disabled. No tests, builds, lint,
 typechecking, browser checks, benchmarks or repository gates ran. No test files,
 dependencies, budgets, consent/provider/Stop grants or Cloud policies changed.
 No push or deployment occurred; the improvement loop remains active.
+
+## Qualification after pass 17
+
+The owner requested “start testing and push to main”. The root paused the
+heartbeat and stopped new UX slices. Qualification began at `aa5af5b1` on
+`main`; all eight managed lane checkouts were clean and their implementation
+commits were already integrated. The five surviving UX14 temporary checkouts
+were clean and either ancestors or patch-equivalent to `main`. Fetch found no
+remote-only commits; the tracked remote baseline was `a40305be`.
+
+All commands use Node 24.20.0, matching the prior qualified baseline. The
+initial frozen-tree diagnostic results were:
+
+- `npm run verify`: stopped at app typechecking with four Review Inbox test
+  fixtures missing the required exact `jobId` destination field.
+- `npm run lint`: passed.
+- `npm run test:parallel`: 23 files failed, 1,511 passed; 41 tests failed,
+  19,374 passed and 32 skipped, in 207.66 seconds. Thirty-nine failures were
+  expectations or input fixtures that had been intentionally left unchanged
+  during the testing deferral. Two UI contract failures identified an invalid
+  Project Detail border utility and insufficient contrast for an Inspector
+  explanation.
+
+Eight GPT-6 Sol lanes own focused regression coverage and repairs in their
+existing isolated worktrees. Three GPT-6 Astra reviewers inspect their diffs.
+Each lane uses a single unit-test worker; browser runs are serialized and the
+root owns the complete frozen-tree landing gate. Gate rules, test assertions
+about authority and data, bundle budgets and UI census floors remain binding.
