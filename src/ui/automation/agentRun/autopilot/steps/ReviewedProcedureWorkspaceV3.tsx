@@ -235,6 +235,20 @@ function arrayContains<T>(items: readonly T[], candidate: T): boolean {
   return false;
 }
 
+type RoleCandidate = AgentProcedureRoleCandidateSessionV3['candidates'][number];
+
+function roleCandidateLabel(candidate: RoleCandidate, compatible: boolean): string {
+  const type = candidate.type.slice(0, 1).toUpperCase() + candidate.type.slice(1);
+  const state = !compatible ? 'Incompatible with this role' : candidate.locked ? 'Locked' : 'Available';
+  return `${candidate.name} — ${type}; ${candidate.reviewPath}; candidate ${candidate.ordinal}; ${state}`;
+}
+
+function candidateForToken(candidates: readonly RoleCandidate[], token: string): RoleCandidate | null {
+  for (let index = 0; index < candidates.length; index += 1)
+    if (candidates[index]!.token === token) return candidates[index]!;
+  return null;
+}
+
 function milestoneNodeId(state: AgentProcedureInterpreterStateV3): string {
   return last(state.checkpoint.cursor.frames)?.nodeId ?? 'root';
 }
@@ -2210,13 +2224,15 @@ export function ReviewedProcedureWorkspaceV3({
         <legend className="text-xs font-medium text-[var(--text-primary)]">
           Explicit Role Binding
         </legend>
-        {mapArray(procedure.roles, (role) => (
-          <label key={role.key} className="block min-w-0 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+        {mapArray(procedure.roles, (role) => {
+          const selectedToken = Object.hasOwn(selected, role.key) ? selected[role.key] ?? '' : '';
+          const selectedCandidate = candidateForToken(session?.candidates ?? [], selectedToken);
+          return <label key={role.key} className="block min-w-0 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
             {role.label}
             <select
               aria-label={`Bind ${role.label}`}
-              className="focus-ring mt-2 min-h-11 w-full rounded border border-[var(--border)] bg-[var(--bg-input)] px-3 text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-              value={Object.hasOwn(selected, role.key) ? selected[role.key] : ''}
+              className="focus-ring mt-2 min-h-11 min-w-0 max-w-full w-full rounded border border-[var(--border)] bg-[var(--bg-input)] px-3 text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              value={selectedToken}
               onChange={(event) =>
                 setSelected((value) => ({
                   ...value,
@@ -2225,21 +2241,24 @@ export function ReviewedProcedureWorkspaceV3({
               }
             >
               <option value="">Choose a layer…</option>
-              {mapArray(session?.candidates ?? [], (candidate) => (
-                <option
+              {mapArray(session?.candidates ?? [], (candidate) => {
+                const compatible = arrayContains(role.accepts, candidate.type);
+                return <option
                   key={candidate.token}
                   value={candidate.token}
-                  disabled={
-                    candidate.locked ||
-                    !arrayContains(role.accepts, candidate.type)
-                  }
+                  disabled={candidate.locked || !compatible}
                 >
-                  {candidate.name} · {candidate.type}
-                </option>
-              ))}
+                  {roleCandidateLabel(candidate, compatible)}
+                </option>;
+              })}
             </select>
-          </label>
-        ))}
+            {selectedCandidate && (
+              <span aria-hidden="true" className="mt-1 block min-w-0 text-[11px] [overflow-wrap:anywhere]">
+                {roleCandidateLabel(selectedCandidate, arrayContains(role.accepts, selectedCandidate.type))}
+              </span>
+            )}
+          </label>;
+        })}
       </fieldset>
       <div className="grid gap-2 sm:grid-cols-2">
         <button
