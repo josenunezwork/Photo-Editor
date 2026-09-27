@@ -898,3 +898,30 @@ after independent source review. Tests, test edits, builds, lint, typechecking,
 browser sessions, gates and hooks remain deferred. Data, undo, accessibility,
 consent, Stop, provider and Cloud boundaries remain in place. No push or
 deployment is authorized.
+
+### Tenth-pass accepted ownership
+
+- CanvasView's ProjectHub call only: pass the existing active tab ID so the
+  Continue strip can render its current-document badge and aria-current state.
+  Preserve activation and all document state.
+- ProjectDetail, ProjectArchiveResultDialog and projectDetailCopy: describe
+  complete and partial archive downloads as requests. Retain prepared partial
+  archive results until explicit Close, with in-dialog request status and a
+  deliberate retry action. Preserve archive bytes, filenames and download calls.
+- AgentRunHistoryPanel and dedicated compare copy: distinguish comparison
+  checkboxes by current list position and bounded goal/outcome context as well
+  as relative completion time. Preserve comparison identity and evidence.
+- PhotoActionDialog only: give Reset the shared touch target and wrap its
+  explanatory row at narrow widths; keep reset/apply values and history intact.
+- ToolOptionsBar BrushTipPicker only: guard delayed decode/import activation
+  with the latest selection intent and current custom-tip membership, preventing
+  an obsolete result from selecting or recaching a deleted tip.
+- PropertiesPanel effect deletion only: restore focus from the focused Delete
+  button to a surviving effect or existing Add control after removal, guarded
+  by document/layer identity and intervening focus intent. Keep deletion/undo.
+- AgentBriefAttachmentStrip only: refresh finished outcomes on deliberate
+  chooser opening and ignore obsolete reads. Preserve attachment facts and
+  existing goal/receipt sharing exclusions.
+- PerfHud only: scope benchmark results and pending timer publication to the
+  current document and resource bridge. Preserve measurement implementation
+  and expose no new execution authority.
