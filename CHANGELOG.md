@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### UX15 continued — editing controls and recovery (2026-09-26)
+
+This pass is committed with testing deferred at the owner's request.
+
+- Command search and inline layer renaming respect IME composition. The shortcut guide also matches complete chords written with modifier names or platform symbols.
+- Layers explains when filters hide selected layers that Duplicate and Delete still affect, with Clear Filters beside the notice.
+- Open Recent gives filenames more room on narrow screens by moving the timestamp below the name. Add Text Layer offers the existing offline font catalog and retains the exact current font value.
+- Crop geometry fields scroll independently while Apply and Cancel remain visible. The strip measures its size and keeps clear of the bottom view controls where space permits.
+- Cull retains a failed rating or flag until Retry or Continue Without Saving. Navigation and close actions keep the recovery choice available.
+- Ask restores keyboard focus through session Retry when the user has not interacted elsewhere. Successful requests, including saved intentions, clear obsolete refusal feedback.
+- Provider key setup explains the existing length and character requirements. Checking or unreadable key listings show unknown status, retain known Forget actions, and clear an unreadable warning after a confirmed read.
+
 ### UX15 continued — focused navigation and workflow clarity (2026-09-26)
 
 This pass is committed with testing deferred at the owner's request.

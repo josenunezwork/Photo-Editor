@@ -78,7 +78,7 @@ Tool Options row-height changes and Layers grid-width changes are deferred
 because their layout contracts require a separate slice. No new command IDs,
 automation capabilities, dependencies, or storage policy are introduced.
 
-The first three implementation passes are integrated and committed. The record
+The first four implementation passes are integrated and committed. The record
 below names source-review corrections, commits, and deferred checks. The
 overall improvement loop remains active.
 
@@ -280,3 +280,59 @@ All eight writers work in separate prepared checkouts. Recovery-dialog failure
 feedback and project-notes autosave recovery remain candidates for a later
 slice. CanvasView has one writer; no storage, execution or consent policies
 are expanded. Source reviewers inspect completed diffs before integration.
+
+### Fourth-pass review and deferred qualification
+
+Eight reused GPT-6 Sol agents implemented these slices. Three GPT-6 Astra
+reviewers inspected the source and correction diffs. Review is clear for the
+accepted scope; no executable or browser qualification is claimed.
+
+- The text dialog preserves an exact nonblank current font value when the
+  catalog's trimmed value differs. The catalog receives no local font faces
+  and introduces no font enumeration or permission request.
+- Layers counts selected IDs against the complete filtered rows, which include
+  descendants of collapsed groups. The notice keeps the existing selection
+  and full Duplicate/Delete targets visible in its explanation.
+- Ask retry focus cancellation observes pointer, keyboard and wheel events in
+  capture phase so child propagation guards cannot hide a later interaction.
+  Accepted saved-intention submissions also clear an obsolete host refusal.
+- Provider copy describes trimming before validation and uses the shared count
+  helper. Unknown listings retain known Forget actions and never claim absence.
+- CropActionStrip has eight manually inspected closure props: rect, canvas
+  size, document size, viewport, bottom-controls inset and three callbacks.
+  CanvasView retains the crop mutation and cancellation paths. The satellite
+  measures the strip and bottom view bar; tiny canvases, corner-overlay
+  coexistence and native touch scrolling remain browser review items.
+- `CanvasView.viewChrome.contract.test.ts` reads the former inline crop JSX.
+  Its source-reader scope needs review for the extracted component while
+  preserving parent wiring assertions. The crop-scroll case in
+  `tests/e2e/ux12-canvas-hud.editor-canary.spec.ts` targets Apply's old scrolling
+  parent; its intended scroll target is now `[data-crop-geometry-scroll]`.
+- `CreativePartnerProviderControls.providerKey.test.tsx` expects `1 stored`
+  and absence labels after an unreadable list. Those expectations need an
+  intentional update for counted keys and an unknown listing. The confirmed
+  empty-list expectation still applies.
+- Cull retry/continuation, IME behavior, actual responsive layouts, focus
+  transitions, types, bundle output and all repository gates remain unverified.
+  Prior-pass deferred test expectations remain open. Tests and their assertions
+  were left unchanged under the owner's instruction.
+
+### Fourth-pass integration
+
+The root integrated each reviewed lane serially on `main`, with hooks disabled.
+
+| Slice | Integrated commits |
+|---|---|
+| Recent filenames on narrow screens | `c53ae0ca` |
+| Offline text fonts and exact current value | `1b2b001b`, `3d3a89f9` |
+| Palette composition and shortcut-guide search | `0e3557c6` |
+| Layer rename composition and hidden selection notice | `5ecd8624` |
+| Retained Cull failure and explicit continuation | `a9c5cfc3` |
+| Crop strip sizing, placement and reachable actions | `0a094250`, `51dee0de` |
+| Ask retry focus and settled refusal feedback | `dab491ae`, `731bd7a4` |
+| Provider requirements and truthful listing state | `6aaad7fc`, `b788a310` |
+
+No test, build, lint, typecheck, browser, repository gate, or commit-hook check
+ran during this pass. No dependencies, budgets, execution grants, undo/data
+semantics or Cloud policies were changed. No push or deployment occurred.
+The loop remains active; the next slice begins from the integrated tree.
