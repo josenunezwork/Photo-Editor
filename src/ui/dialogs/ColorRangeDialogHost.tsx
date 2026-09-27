@@ -6,6 +6,7 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
+import { COLOR_RANGE_SAMPLE_ERROR } from './colorRangeDialogCopy';
 import {
   colorRangeSelectionFromPixels,
   useColorRangeDialogStore,
@@ -13,7 +14,6 @@ import {
 
 /** Live-preview debounce; a full-document by-colour scan is CPU work. */
 const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
-const COLOR_RANGE_SAMPLE_ERROR = 'Color Range needs a rendered document to sample.';
 
 /**
  * Store-owned Select ▸ Color Range lifecycle. MenuBar mounts this component
