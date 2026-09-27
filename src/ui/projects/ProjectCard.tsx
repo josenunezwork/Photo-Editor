@@ -11,7 +11,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { pickCoverThumbnail } from './browserModel';
-import { PROJECT_CARD_COPY, projectCardProgressCopy, projectColorOptionLabel } from './projectCardCopy';
+import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel, projectColorOptionLabel } from './projectCardCopy';
 import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 
@@ -26,6 +26,8 @@ export interface CardIngestProgress {
   total: number;
 }
 
+export type CardIngestPhase = 'preparing' | 'adding' | 'stopping';
+
 /** Sentence case, no terminal period — the export-batch Stop idiom (`exportBatchCopy.ts`). */
 export const INGEST_STOP_LABEL = 'Stop';
 export const INGEST_STOP_TOOLTIP = 'Stop after the file being added now';
@@ -38,12 +40,13 @@ interface ProjectCardProps {
    * IMP9 drag-drop ingest — the drop logic (handle/directory resolution +
    * `bulkIngest`) is owned by `ProjectsSection`; the card stays presentational and
    * merely wires the passed drag handlers onto its root and renders the affordance.
-   * `dropActive` shows the dashed-accent drop ring; `ingestProgress` renders the
-   * per-card progress bar (`data-ingest-progress`, same attr contract the detail
-   * pane uses). All four are optional so non-drop callers pass nothing.
+   * `dropActive` shows the dashed-accent drop ring; `ingestPhase` shows the
+   * preparation status before `ingestProgress` can render numeric progress.
+   * Both are optional so non-drop callers pass nothing.
    */
   dropActive?: boolean;
   ingestProgress?: CardIngestProgress | null;
+  ingestPhase?: CardIngestPhase | null;
   /** Ends the in-flight ingest for this card. The Stop control renders only when supplied. */
   onStopIngest?: () => void;
   onCardDragEnter?: (event: DragEvent<HTMLDivElement>) => void;
@@ -65,6 +68,7 @@ export function ProjectCard({
   onOpen,
   dropActive = false,
   ingestProgress = null,
+  ingestPhase = null,
   onStopIngest,
   onCardDragEnter,
   onCardDragOver,
@@ -107,12 +111,14 @@ export function ProjectCard({
   const progressCopy = ingestProgress
     ? projectCardProgressCopy(project.name, ingestProgress.done, ingestProgress.total)
     : null;
+  const shownIngestPhase = ingestPhase ?? (ingestProgress ? 'adding' : null);
 
   return (
     <div
       className="group relative overflow-visible rounded"
       data-project-card-drop={dropActive ? 'true' : undefined}
       data-ingest-progress={ingestProgress ? `${ingestProgress.done}/${ingestProgress.total}` : undefined}
+      data-ingest-phase={shownIngestPhase ?? undefined}
       data-project-card-wrap={project.id}
       onDragEnter={onCardDragEnter}
       onDragLeave={onCardDragLeave}
@@ -241,40 +247,45 @@ export function ProjectCard({
         />
       ) : null}
 
-      {/* Ingest progress bar while bulkIngest streams files onto this project.
-          The wrapper is plain and `pointer-events-none`; the bar keeps role,
-          aria-label, aria-valuenow and aria-valuetext together on one element,
-          and the Stop control is a SIBLING with pointer events restored — a
-          `role="progressbar"` may own no interactive child. */}
-      {ingestProgress ? (
+      {/* Before the total is known, preparation is a status. Once adding starts,
+          the progressbar owns its numeric attributes while Stop stays a sibling. */}
+      {shownIngestPhase ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end gap-2 rounded-b bg-panel-raised p-2">
-          <div
-            aria-busy="true"
-            aria-label={progressCopy?.label}
-            aria-valuemax={ingestProgress.total}
-            aria-valuemin={0}
-            aria-valuenow={ingestProgress.done}
-            aria-valuetext={progressCopy?.text}
-            className="min-w-0 flex-1"
-            role="progressbar"
-          >
-            <div className="h-1 w-full overflow-hidden rounded-full bg-input">
+          {ingestProgress ? (
+            <div className="min-w-0 flex-1">
               <div
-                className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                style={{ width: `${progressPercent}%` }}
-              />
+                aria-busy="true"
+                aria-label={progressCopy?.label}
+                aria-valuemax={ingestProgress.total}
+                aria-valuemin={0}
+                aria-valuenow={ingestProgress.done}
+                aria-valuetext={progressCopy?.text}
+                role="progressbar"
+              >
+                <div className="h-1 w-full overflow-hidden rounded-full bg-input">
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+              <p className="numeric mt-1 text-[10px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
+                {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : `${progressCopy?.text}…`}
+              </p>
             </div>
-            <p className="numeric mt-1 text-[10px] text-secondary">
-              {progressCopy?.text}…
+          ) : (
+            <p className="min-w-0 flex-1 text-[10px] text-secondary" role="status">
+              {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : PROJECT_CARD_COPY.importPreparing}
             </p>
-          </div>
+          )}
           {onStopIngest ? (
             <button
-              aria-label={`Stop adding files to ${project.name}`}
-              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+              aria-label={projectCardStopLabel(project.name, shownIngestPhase)}
+              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-50`}
               data-ingest-stop="true"
+              disabled={shownIngestPhase === 'stopping'}
               onClick={onStopIngest}
-              title={INGEST_STOP_TOOLTIP}
+              title={shownIngestPhase === 'preparing' ? PROJECT_CARD_COPY.stopPreparingTooltip : INGEST_STOP_TOOLTIP}
               type="button"
             >
               {INGEST_STOP_LABEL}

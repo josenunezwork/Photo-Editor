@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type DragEvent } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 
 import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
 
@@ -18,7 +18,8 @@ import type { ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, DialogButtons, Select } from '@/ui/primitives';
-import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestProgress } from '@/ui/projects/ProjectCard';
+import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
@@ -64,6 +65,17 @@ const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'created', label: 'Created' },
   { value: 'size', label: 'Stored Size' },
 ];
+
+interface CardIngestRequest {
+  projectId: string;
+  controller: AbortController;
+  phase: CardIngestPhase;
+}
+
+interface CardIngestState {
+  phase: CardIngestPhase;
+  progress: CardIngestProgress | null;
+}
 
 /**
  * Local mirror of bulkIngest's private `classifyFileName` extension set (and
@@ -145,17 +157,12 @@ export function ProjectsSection() {
   const [, setDetailDialogOpen] = useState(false);
   const [, setCloudDialogOpen] = useState(false);
 
-  // Per-card drag-drop ingest state (IMP9 pillar 1: drag a shoot onto a project
-  // card, no tabs). `dropTargetId` is the single card currently showing the dashed
-  // affordance; `ingestProgress` maps a project id to its live counts while
-  // `bulkIngest` streams. dragenter/dragleave fire once per crossed child, so a
-  // per-card depth counter (ref, no re-render) decides when the affordance clears.
+  // Each card reserves its own request before handle or directory resolution.
+  // Only that request may publish progress or clear the card's Stop control.
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [ingestProgress, setIngestProgress] = useState<Record<string, CardIngestProgress>>({});
+  const [ingestState, setIngestState] = useState<Record<string, CardIngestState>>({});
   const dragDepthRef = useRef<Map<string, number>>(new Map());
-  // One abort controller per project with a live card ingest, so Stop on one card
-  // never ends another card's batch.
-  const ingestAbortRef = useRef<Map<string, AbortController>>(new Map());
+  const ingestOwnersRef = useRef<Map<string, CardIngestRequest>>(new Map());
   // Whether the browser has agreed to keep this origin's storage (`null` = the
   // API is absent, so there is nothing to ask). The Library described itself as
   // "durable" over an origin the app had never once asked the browser to keep —
@@ -169,6 +176,63 @@ export function ProjectsSection() {
   // predictable return target when that card is present in the current filter.
   const returnFocusProjectIdRef = useRef<string | null>(null);
   const returnFocusEmptyActionRef = useRef(false);
+
+  const isCurrentIngest = (request: CardIngestRequest) =>
+    ingestOwnersRef.current.get(request.projectId) === request
+    && useLibraryStore.getState().projects.some((candidate) => candidate.id === request.projectId);
+
+  const releaseIngest = (request: CardIngestRequest) => {
+    if (ingestOwnersRef.current.get(request.projectId) !== request) return;
+    ingestOwnersRef.current.delete(request.projectId);
+    setIngestState((current) => {
+      if (ingestOwnersRef.current.has(request.projectId)) return current;
+      const next = { ...current };
+      delete next[request.projectId];
+      return next;
+    });
+  };
+
+  const stopIngest = (projectId: string) => {
+    const request = ingestOwnersRef.current.get(projectId);
+    if (!request || request.controller.signal.aborted) return;
+    request.controller.abort();
+    if (request.phase === 'preparing') {
+      releaseIngest(request);
+      actions?.showToast(PROJECT_CARD_COPY.importStoppedBeforeAdding, 'info');
+    } else {
+      request.phase = 'stopping';
+      setIngestState((current) => {
+        if (ingestOwnersRef.current.get(projectId) !== request) return current;
+        const existing = current[projectId];
+        return existing ? { ...current, [projectId]: { ...existing, phase: 'stopping' } } : current;
+      });
+    }
+  };
+
+  useLayoutEffect(() => {
+    const presentIds = new Set(projects.map((project) => project.id));
+    const removedIds: string[] = [];
+    for (const [projectId, request] of ingestOwnersRef.current) {
+      if (presentIds.has(projectId)) continue;
+      request.controller.abort();
+      ingestOwnersRef.current.delete(projectId);
+      removedIds.push(projectId);
+    }
+    if (removedIds.length > 0) {
+      setIngestState((current) => {
+        const next = { ...current };
+        for (const projectId of removedIds) {
+          if (!ingestOwnersRef.current.has(projectId)) delete next[projectId];
+        }
+        return next;
+      });
+    }
+  }, [projects]);
+
+  useLayoutEffect(() => () => {
+    for (const request of ingestOwnersRef.current.values()) request.controller.abort();
+    ingestOwnersRef.current.clear();
+  }, []);
 
   const handleCardDragEnter = (projectId: string, event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event)) {
@@ -217,15 +281,32 @@ export function ProjectsSection() {
     // and its items are invalidated the moment this handler returns (CanvasView
     // onDrop discipline).
     const files = Array.from(event.dataTransfer.files ?? []);
-    const handlePromises = Array.from(event.dataTransfer.items ?? [])
-      .filter((item) => item.kind === 'file')
-      .map((item) => getHandleFromDataTransferItem(item));
+    const fileItems = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === 'file');
 
-    if (files.length === 0 && handlePromises.length === 0) {
+    if (files.length === 0 && fileItems.length === 0) {
       return;
     }
 
-    void runIngest(projectId, files, handlePromises);
+    if (ingestOwnersRef.current.has(projectId)) {
+      actions?.showToast(PROJECT_CARD_COPY.importBusy, 'info');
+      return;
+    }
+    const request: CardIngestRequest = {
+      projectId,
+      controller: new AbortController(),
+      phase: 'preparing',
+    };
+    ingestOwnersRef.current.set(projectId, request);
+    setIngestState((current) => ingestOwnersRef.current.get(projectId) === request
+      ? { ...current, [projectId]: { phase: 'preparing', progress: null } }
+      : current);
+    try {
+      const handlePromises = fileItems.map((item) => getHandleFromDataTransferItem(item));
+      void runIngest(request, files, handlePromises);
+    } catch {
+      actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+      releaseIngest(request);
+    }
   };
 
   /**
@@ -238,92 +319,96 @@ export function ProjectsSection() {
    * bulkIngest persists via its snapshot path. One aggregate toast, grid stays put.
    */
   const runIngest = async (
-    projectId: string,
+    request: CardIngestRequest,
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
-
-    if (handlePromises.length > 0) {
-      const handles = await Promise.all(handlePromises);
-      for (const handle of handles) {
-        if (!handle) {
-          continue;
-        }
-        if (handle.kind === 'file') {
-          try {
-            const file = await handle.getFile();
-            sources.push({ file, handle });
-            handledNames.add(handle.name);
-          } catch {
-            // Unreadable handle — the plain-File fallback below may still cover it.
-          }
-        } else if (handle.kind === 'directory') {
-          const entries = await listOpenableFilesInDirectory(handle, isIngestableFileName, {
-            maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
-            maxFiles: DIRECTORY_SCAN_MAX_FILES,
-          }).catch(() => null);
-          if (entries === null) {
-            actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
-            return;
-          }
-          // The walk stops at the cap without enumerating what is past it, so
-          // the ingest summary cannot report those files even as skipped.
-          if (folderScanWasTruncated(entries.length)) {
-            actions?.showToast(folderScanLimitNotice('ingest'), 'info');
-          }
-          for (const entry of entries) {
-            sources.push({ file: entry.file, handle: entry.handle });
-            handledNames.add(entry.file.name);
-          }
-        }
-      }
-    }
-
-    // Safari/Firefox (no handle API) and any file a handle did not already cover.
-    for (const file of files) {
-      if (!handledNames.has(file.name) && isIngestableFileName(file.name)) {
-        sources.push({ file });
-      }
-    }
-
-    if (sources.length === 0) {
-      actions?.showToast(
-        'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
-        'error',
-      );
-      return;
-    }
-
-    setIngestProgress((current) => ({ ...current, [projectId]: { done: 0, total: sources.length } }));
-
-    const controller = new AbortController();
-    ingestAbortRef.current.set(projectId, controller);
-
+    let resolvingSources = true;
     try {
+      if (handlePromises.length > 0) {
+        const handles = await Promise.all(handlePromises);
+        if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+        for (const handle of handles) {
+          if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+          if (!handle) continue;
+          if (handle.kind === 'file') {
+            try {
+              const file = await handle.getFile();
+              if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+              sources.push({ file, handle });
+              handledNames.add(handle.name);
+            } catch {
+              // Unreadable handle — the plain-File fallback below may still cover it.
+            }
+          } else if (handle.kind === 'directory') {
+            const entries = await listOpenableFilesInDirectory(handle, isIngestableFileName, {
+              maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+              maxFiles: DIRECTORY_SCAN_MAX_FILES,
+            }).catch(() => null);
+            if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+            if (entries === null) {
+              actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+              return;
+            }
+            // The walk stops at the cap without enumerating what is past it, so
+            // the ingest summary cannot report those files even as skipped.
+            if (folderScanWasTruncated(entries.length)) {
+              actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+            }
+            for (const entry of entries) {
+              sources.push({ file: entry.file, handle: entry.handle });
+              handledNames.add(entry.file.name);
+            }
+          }
+        }
+      }
+
+      // Safari/Firefox (no handle API) and any file a handle did not already cover.
+      for (const file of files) {
+        if (!handledNames.has(file.name) && isIngestableFileName(file.name)) {
+          sources.push({ file });
+        }
+      }
+
+      if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      if (sources.length === 0) {
+        actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error');
+        return;
+      }
+
+      resolvingSources = false;
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
+      if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      request.phase = 'adding';
+      setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
+        ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
+        : current);
       const summary = await ingestFilesToProject(
         sources,
-        projectId,
+        request.projectId,
         { addDocumentToProject },
         {
-          onProgress: (done, total) =>
-            setIngestProgress((current) => ({ ...current, [projectId]: { done, total } })),
-          signal: controller.signal,
+          onProgress: (done, total) => {
+            if (!isCurrentIngest(request)) return;
+            setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
+              ? { ...current, [request.projectId]: { phase: request.phase, progress: { done, total } } }
+              : current);
+          },
+          signal: request.controller.signal,
         },
       );
 
-      actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'error');
+      if (isCurrentIngest(request)) {
+        actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error');
+      }
     } catch {
-      actions?.showToast('Could not add the dropped files.', 'error');
+      if (isCurrentIngest(request) && !request.controller.signal.aborted) {
+        actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error');
+      }
     } finally {
-      ingestAbortRef.current.delete(projectId);
-      setIngestProgress((current) => {
-        const next = { ...current };
-        delete next[projectId];
-        return next;
-      });
+      releaseIngest(request);
     }
   };
 
@@ -639,7 +724,8 @@ export function ProjectsSection() {
                   {visibleProjects.map((project) => (
                     <ProjectCard
                       dropActive={dropTargetId === project.id}
-                      ingestProgress={ingestProgress[project.id] ?? null}
+                      ingestPhase={ingestState[project.id]?.phase ?? null}
+                      ingestProgress={ingestState[project.id]?.progress ?? null}
                       key={project.id}
                       onCardDragEnter={(event) => handleCardDragEnter(project.id, event)}
                       onCardDragLeave={(event) => handleCardDragLeave(project.id, event)}
@@ -647,8 +733,8 @@ export function ProjectsSection() {
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
                       onOpen={selectHubProject}
                       onStopIngest={
-                        ingestProgress[project.id]
-                          ? () => ingestAbortRef.current.get(project.id)?.abort()
+                        ingestState[project.id]
+                          ? () => stopIngest(project.id)
                           : undefined
                       }
                       project={project}
