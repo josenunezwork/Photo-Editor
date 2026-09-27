@@ -20,7 +20,7 @@ function renderStrip() {
       <div id="canvas-workspace" onKeyDown={onCanvasKeyDown}>
         <CropActionStrip
           bottomControlsInsetPx={0}
-          canvasSize={{ width: 320, height: 240 }}
+          canvasSize={{ width: 320, height: 240, dpr: 1 }}
           documentSize={{ width: 200, height: 160 }}
           onApply={onApply}
           onCancel={onCancel}
