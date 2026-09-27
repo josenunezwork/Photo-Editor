@@ -168,6 +168,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const [peekRequested, setPeekRequested] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const retryFocusPending = useRef(false);
   const [regionReview, setRegionReview] = useState<CreativePartnerRegionReviewV1 | null>(null);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
@@ -183,6 +185,42 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const sourceLabel = useRef(COPY.currentPhoto as string);
   const activityUpdatedAt = useRef(Date.now());
   const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
+
+  useLayoutEffect(() => {
+    if (!retryFocusPending.current) return;
+    if (!active || presentation === 'sheet-peek' || presentation === 'editor-panels') {
+      retryFocusPending.current = false;
+      return;
+    }
+    const focusIsUnclaimed = document.activeElement === document.body
+      || document.activeElement === document.documentElement
+      || document.activeElement === retryButtonRef.current;
+    if (view || failure) {
+      retryFocusPending.current = false;
+      if (focusIsUnclaimed) (view ? composerRef.current : retryButtonRef.current)?.focus({ preventScroll: true });
+    }
+  }, [active, failure, presentation, view]);
+
+  useEffect(() => {
+    if (!retryFocusPending.current) return;
+    const abandon = () => { retryFocusPending.current = false; };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== document.body && event.target !== document.documentElement
+        && event.target !== retryButtonRef.current) abandon();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('pointerdown', abandon);
+    document.addEventListener('keydown', abandon);
+    document.addEventListener('wheel', abandon);
+    window.addEventListener('blur', abandon);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('pointerdown', abandon);
+      document.removeEventListener('keydown', abandon);
+      document.removeEventListener('wheel', abandon);
+      window.removeEventListener('blur', abandon);
+    };
+  }, [failure, retry, view]);
 
   useEffect(() => {
     mounted.current = true;
@@ -280,12 +318,15 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         const rebound = { ...input, context: live.client.getView().inputContext };
         const result = live.client.dispatch(rebound);
         if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
-        else recordSubmission(input);
+        else { setFailure(null); recordSubmission(input); }
       });
       return;
     }
     const result = live.client.dispatch(input);
-    if ((result.code === 'accepted' || result.code === 'queued') && (input.type === 'submit' || input.type === 'steer')) recordSubmission(input);
+    if ((result.code === 'accepted' || result.code === 'queued') && (input.type === 'submit' || input.type === 'steer')) {
+      setFailure(null);
+      recordSubmission(input);
+    }
     if (result.code === 'accepted' && (input.type === 'set-scope' || input.type === 'accept-region')) {
       setDraft(current => ({ ...current, context: live.client.getView().inputContext }));
     }
@@ -382,7 +423,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
     {!view ? <div className="grid gap-3 p-4">
       <p role="status" className="text-[12px] leading-5 text-secondary">{failure ?? COPY.loading}</p>
-      {failure ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setRetry(value => value + 1)}>{COPY.retry}</button> : null}
+      {failure ? <button ref={retryButtonRef} type="button" className={ASK_CONTROL_CLASS} onClick={event => {
+        retryFocusPending.current = event.detail === 0 && document.activeElement === event.currentTarget;
+        setRetry(value => value + 1);
+      }}>{COPY.retry}</button> : null}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={endAndOpenLegacy}>{COPY.legacy}</button>
     </div> : <>
       {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
