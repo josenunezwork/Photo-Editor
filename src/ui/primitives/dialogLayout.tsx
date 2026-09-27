@@ -67,17 +67,19 @@ export const DIALOG_ACTION_HEIGHT_CLASS =
   'min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11';
 
 export const DIALOG_CANCEL_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50`;
 
 export const DIALOG_SUBMIT_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`;
 
 export function DialogButtons({
   actionLabel,
+  cancelDisabled = false,
   disabled = false,
   onCancel,
 }: {
   actionLabel: string;
+  cancelDisabled?: boolean;
   disabled?: boolean;
   onCancel: () => void;
 }) {
@@ -85,6 +87,7 @@ export function DialogButtons({
     <div className={DIALOG_FOOTER_CLASS}>
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
+        disabled={cancelDisabled}
         onClick={onCancel}
         type="button"
       >

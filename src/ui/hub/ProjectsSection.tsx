@@ -729,7 +729,15 @@ export function ProjectsSection() {
         </>
       )}
 
-      <Dialog onOpenChange={setCreateOpen} open={createOpen} title="New Project">
+      <Dialog
+        dismissable={!creatingProject}
+        onOpenChange={(open) => {
+          if (!creatingProject) setCreateOpen(open);
+        }}
+        open={createOpen}
+        showCloseButton={!creatingProject}
+        title="New Project"
+      >
         <form
           className="space-y-4"
           onSubmit={(event) => {
@@ -750,7 +758,12 @@ export function ProjectsSection() {
             />
           </div>
           {createError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] leading-4 text-primary" role="alert">{createError}</p> : null}
-          <DialogButtons actionLabel={creatingProject ? 'Creating…' : 'Create'} disabled={!canCreate || creatingProject} onCancel={() => setCreateOpen(false)} />
+          <DialogButtons
+            actionLabel={creatingProject ? 'Creating…' : 'Create'}
+            cancelDisabled={creatingProject}
+            disabled={!canCreate || creatingProject}
+            onCancel={() => setCreateOpen(false)}
+          />
         </form>
       </Dialog>
     </div>
