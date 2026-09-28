@@ -1433,3 +1433,22 @@ sleep/wake interruption. Execution, consent, undo, provider and Cloud boundaries
 remain intact. Committed locally without push or deployment; the UX heartbeat
 remains paused. See [the FIX2 specification](.codex/fix2-history-census-integrity.md)
 and its retained qualification evidence.
+
+## UX16 — Agent Stop and intake clarity (2026-09-28) 🔵
+
+The first pass of the continuing agent-engine and UX work closes a browser
+provider cancellation race, brings missing-prerequisite guidance next to Make
+It, and keeps first-use starters collapsed until requested. Work is isolated
+from main with separate engine and intake writers, independent review, and one
+combined landing gate. Current implementation and verification evidence live
+in [the UX16 specification](.codex/ux16-agent-engine-and-intake.md).
+
+The engine slice is committed at `42c5d2d6`. Regression tests fail against the
+original source and pass with the cancellation fences. Node 24.20.0 focused
+provider tests pass 58 cases; its per-commit quick check passes 581 cases across
+39 files. Intake commits `f5b0520d` and `c4921062` keep the actionable
+prerequisite beside Make It, remove redundant guidance, and preserve Look and
+explicit starter browsing. Independent engine and UX reviews are clear; both
+focused desktop/phone browser cases pass. The combined quick check passes
+typechecking and lint with no unit files selected for the remaining prose and
+browser-test edits. Full qualification is in progress. Publication remains local.

@@ -1,0 +1,123 @@
+# UX16 — Agent Stop and Intake Clarity
+
+Date: 2026-09-28
+Status: in progress
+Baseline: clean `main` at `90de673ed5db76538ffd3b8fbe1679f6266f71df`
+
+## Read first
+
+Read `AGENTS.md`, `PLAN.md`, `docs/agents/e2e-discipline.md`, and
+`docs/agents/automation-contracts.md`. This is the first bounded pass under the
+owner's request to improve the agentic engine and UX until asked to stop.
+
+## Evidence and accepted scope
+
+1. `resolveAgentBrowserProviderTransportV1` awaits `getProviderKey` in both
+   request methods without rechecking cancellation before consuming a grant.
+   `runAgentBrowserProviderTurnV1` deliberately allows its first dispatch after
+   cancellation. Stop during the key read can therefore reach the responder.
+   Repair pre-dispatch cancellation and prove zero requests and unchanged grant
+   capacity. Retain correct accounting for requests that already started.
+2. At 1280 × 720, the local planner defaults to Don't stop with Make It disabled
+   on the layered sample. The Library restore-point explanation and its existing
+   navigation action follow the primary area inside `AutopilotPanel`.
+   Put the actionable prerequisite alongside Make It, with an accessible
+   description, and keep detailed output/sharing information available.
+3. `GoalComposerHelpers` automatically expands all first-use starters when the
+   goal is blank and recent history is empty. Keep this supporting catalog
+   collapsed until explicitly opened. Preserve starter drafting and focus.
+
+These findings are hypotheses to falsify during implementation. Record any
+deviation here. Do not expand this pass to new agent operations or authority.
+
+## Ownership
+
+- Engine builder: sole writer in the attached `agent-engine-ux` worktree, branch
+  `codex/agent-engine-ux`. Own browser provider transport, counted turn boundary,
+  and their focused cancellation tests.
+- Intake builder: sole writer in the attached `agent-intake-clarity` worktree.
+  Own intake prerequisite placement, Autopilot presentation/copy, GoalComposer
+  disclosure behavior, and focused tests. Keep workspace wiring changes minimal.
+- Root: writes this spec/index before implementation, then yields checkout
+  ownership; later owns serial integration, PLAN/changelog, and final evidence.
+- Independent reviewer and verifier: read-only product review and test execution.
+
+## Constraints
+
+Preserve consent, provider binding, Stop revocation, undo, resource limits,
+closed grammar, all request budgets, and lazy bundle boundaries. No live
+provider requests, publication, dependency upgrades, budget increases, new
+authority, or general UI redesign. Do not weaken fail-closed tests. Replace the
+obsolete already-aborted-dispatch expectation with a stricter no-dispatch
+regression, keeping started-request counting coverage. Use the current copy
+modules and tokens. Preserve keyboard focus, touch targets and explicit
+prerequisite navigation; opening Library must never start a run.
+
+## Verification
+
+Use Node 24.20.0 for comparable checks. Builders run focused behavioral tests
+and `npm run verify:quick` before committing. Prove the added cancellation tests
+fail on the original implementation, including cancellation during deferred
+key lookup and before a first dispatch. Review 1280 × 720 and 390 × 720 intake,
+keyboard disclosure behavior, and starter drafting/focus.
+
+Integrate serially and freeze executable source. Run `npm install` and one
+shared `npm run gate`, then the built standalone privacy inspection and a dev
+boot smoke check. Keep main unchanged until the combined tree qualifies.
+Record failed, unrun, manual, and live-provider limits separately. Preserve
+evidence and distinguish local integration from remote publication.
+
+## Results and next pass
+
+Engine implementation is committed at `42c5d2d6`. Both transport entrypoints
+check cancellation before and after the key read. The lower engine checks
+before reading the key, after resolution, after loading its grammar, and before
+each responder dispatch. Existing closed result codes are preserved; started
+requests retain their factual count.
+
+The new pre-aborted/deferred-key regression cases fail on the original product
+source. Focused provider tests pass 58 cases with the fix on Node 24.20.0;
+`npm run verify:quick` passes 39 files and 581 tests. Independent source review
+found no defects in that committed slice. Cancellation during an IndexedDB key
+read still settles after the read completes; it performs no provider dispatch
+and consumes no grant. Already-admitted cancellation during the later grammar
+load does not refund a consumed grant.
+
+Intake implementation `11ec84c3` is integrated as `f5b0520d`. It moves the single
+prerequisite card to the idle primary-action seat, retains Look and the detailed
+output/sharing information, and removes the first-use starter auto-open.
+Terminal outcomes omit the missing blocker from Make It's description. The
+restoration copy names running without pauses. Focused tests pass 127 cases;
+the intake quick gate passes 79 files and 1,192 tests. Independent source review
+found no remaining material issues.
+
+The strengthened `agent-follow-through.agent-run.browser.spec.ts` still
+collects two cases. Both pass on Node 24.20.0 in 12.4 seconds at 1280 × 720 and
+390 × 720. They prove a disabled Make It, the associated prerequisite, and its
+navigation action share the visible intake; first-use help starts collapsed;
+keyboard starter selection drafts the catalog goal and returns focus; navigation
+preserves the request without execution; and reviewed preview remains reachable.
+Initial screenshots are retained in `/private/tmp/ux16-browser-evidence/`.
+The checked-in test stores future screenshots in Playwright's test output path.
+
+Root visual review found a redundant generic preview prerequisite beneath the
+specific actionable card. A bounded follow-up removes that duplicated guidance
+only while the prerequisite card is at the primary action. That follow-up is
+integrated at `c4921062`; its 31 focused intake tests and 341 quick-gate tests
+pass. Root updated the manual to describe deliberate first-use disclosure.
+
+`npm install --no-audit --no-fund` is unchanged under Node 24.20.0. The combined
+quick check passes application/scripts typechecking and cached lint; no unit
+files are selected for the remaining prose and Playwright-only edits. The full
+frozen-tree landing gate is next. No dependency or budget changes were made.
+
+Follow-up candidates, not part of this pass:
+
+- The ordinary run loop increments its visible turn count and consumes staged
+  feedback before checkpoint capture/pacing finishes. Check whether Stop in
+  that interval should retain the unsent feedback and count zero outbound turns.
+- Small valid selections can miss every document-grid sample and be reported
+  as zero coverage. A repair must distinguish a routing classification from an
+  area measurement and preserve refusal for empty/full selections.
+- Idle Watch/Decide region chrome may be hidden only after exhaustively mapping
+  the actual status, preview, receipt, repair and rollback visibility conditions.

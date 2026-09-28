@@ -579,10 +579,9 @@ A collapsed disclosure titled **Starters & Recent Goals** (summary: "*N* starter
 drafting only"). It sits *after* the primary action deliberately, so the goal field and the button
 you are about to press both fit on the first screen at narrow widths.
 
-On a **true first run** — your local run history is empty and the goal field is blank — the
-disclosure starts expanded, so the person who has never asked for anything sees what can be asked
-for. That auto-open happens once per browser session and is never saved as a preference; its
-placement after the primary action is unchanged.
+The disclosure stays collapsed on first use. Open it when you want an example or a recent goal;
+keyboard users can focus its summary and press Enter or Space. Selecting a starter drafts the
+request, closes the disclosure, and returns focus to the goal field.
 
 - **Starters** insert fixed draft text into the goal field. In the shipped keyless build these are
   the on-device planner's own fifteen bounded edits: Exposure, Brightness and Contrast, Vibrance,

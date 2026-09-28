@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { KEYLESS_LOCAL_PLANNER_STARTERS_V1 } from '@/ui/automation/agentRun/workspace/keylessLocalPlannerPresentation';
 import { AUTOPILOT_COPY, AUTOPILOT_PREREQUISITE_ACTION_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import { AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY } from '@/ui/automation/agentRun/workspace/copy';
@@ -14,8 +15,15 @@ import {
   selectAgentIntakePace,
 } from './helpers';
 
+const WARM_VINTAGE_STARTER = KEYLESS_LOCAL_PLANNER_STARTERS_V1.find(
+  (starter) => starter.id === 'plan-warm-vintage',
+);
+if (WARM_VINTAGE_STARTER === undefined) {
+  throw new Error('The keyless warm-vintage starter is missing from the catalog.');
+}
+
 for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 }]) {
-  test(`prerequisite navigation preserves the request and prepared review is reachable at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+  test(`prerequisite navigation preserves the request and prepared review is reachable at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
     const errors = collectBrowserErrors(page);
     await page.setViewportSize(viewport);
     await openFreshEditor(page);
@@ -24,9 +32,55 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     const workspace = await endAskAndOpenLegacyAgentRun(page);
     await selectAgentIntakePace(workspace, 'dont-stop');
     const goal = workspace.locator('#agent-run-goal');
+    const makeIt = workspace.getByTestId('agent-run-make-it');
+    const starters = workspace.getByTestId('agent-run-goal-help');
+    const summary = starters.locator(
+      "summary[aria-label='Goal starters and recent goals']",
+    );
+    await expect(makeIt).toBeVisible();
+    await expect(makeIt).toBeInViewport();
+    await expect(starters).not.toHaveAttribute('open');
+
     await goal.fill('Set the active layer opacity to 50%.');
-    await expect(workspace.getByText(AUTOPILOT_COPY.localDocumentRequired, { exact: true })).toBeVisible();
-    const openDocument = workspace.getByRole('button', { name: AUTOPILOT_PREREQUISITE_ACTION_COPY.document, exact: true });
+    const intake = workspace.locator('[data-agent-one-intake="true"]');
+    const blocker = intake.getByText(AUTOPILOT_COPY.localDocumentRequired, {
+      exact: true,
+    });
+    const openDocument = intake.getByRole('button', {
+      name: AUTOPILOT_PREREQUISITE_ACTION_COPY.document,
+      exact: true,
+    });
+    await expect(makeIt).toBeVisible();
+    await expect(makeIt).toBeInViewport();
+    await expect(makeIt).toBeDisabled();
+    await expect(blocker).toBeVisible();
+    await expect(blocker).toBeInViewport();
+    await expect(openDocument).toBeVisible();
+    await expect(openDocument).toBeInViewport();
+    await expect(makeIt).toHaveAttribute(
+      'aria-describedby',
+      expect.stringContaining('agent-run-blocker-description'),
+    );
+    await page.screenshot({
+      path: testInfo.outputPath('make-it-blocker.png'),
+    });
+
+    await goal.fill('');
+    await summary.scrollIntoViewIfNeeded();
+    await expect(summary).toBeInViewport();
+    await summary.press('Enter');
+    await expect(starters).toHaveAttribute('open', '');
+    await expect(summary).toBeFocused();
+    const warmVintage = starters.getByRole('button', {
+      name: new RegExp(`^${WARM_VINTAGE_STARTER.title}\\b`),
+    });
+    await expect(warmVintage).toBeVisible();
+    await warmVintage.press('Enter');
+    await expect(goal).toHaveValue(WARM_VINTAGE_STARTER.goal);
+    await expect(goal).toBeFocused();
+    await expect(starters).not.toHaveAttribute('open');
+    await goal.fill('Set the active layer opacity to 50%.');
+
     await expectHitTarget(openDocument);
     await openDocument.click();
     await expect(page.locator('#project-hub')).toBeVisible();

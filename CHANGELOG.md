@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Stop and intake clarity (2026-09-28)
+
+- Stop prevents a browser-provider request from being attempted after cancellation during the local key lookup, without spending the unused turn allowance.
+- Agent Run places a missing prerequisite and its next step beside Make It.
+- Starters & Recent Goals stays collapsed on first use and opens when requested.
+
 ### History and focus repairs (2026-09-27)
 
 - Stored Run History no longer crashes on missing, null, or numeric tool names, and unknown result codes receive neutral summaries.
