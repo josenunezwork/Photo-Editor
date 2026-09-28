@@ -1510,3 +1510,8 @@ The next confirmed engine candidate is prompt cancellation of layer-authoring
 commands queued behind the shared Web Lock. Stop currently prevents the eventual
 mutation but does not settle that queued request until its holder releases;
 the specification records the bounded fix and required regression.
+
+Final visual review also confirms stale provider-waiting text while an exact
+proposal is already awaiting the user's decision. The proposal and plan paths
+need a truthful transient review status without adding rows to the capped
+receipt timeline. The UX18 specification records the evidence and next checks.

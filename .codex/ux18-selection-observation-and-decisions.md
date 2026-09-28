@@ -173,7 +173,7 @@ Durable evidence, including the failed gate, retained focus-failure trace,
 receipt-fixture failure, successful focused logs, final gate/privacy/boot logs,
 and eight final screenshots, is stored in the primary checkout under
 `.artifacts/test-results/ux18-qualification-f13b60d9/`. Final closeout changes
-only Markdown; implementation is qualified for fast-forward to local main.
+only Markdown; implementation was fast-forwarded to local main at `018f333a`.
 Publication remains local and the 20-minute continuation heartbeat stays
 active. Live providers and native screen readers were not exercised.
 
@@ -188,3 +188,19 @@ post-Stop edit. A subsequent bounded pass should forward the signal, preserve
 checked publication once execution starts, and prove queued cancellation
 settles before the holder releases with document/history unchanged. No test or
 timing evidence has been collected for that candidate.
+
+### Deferred review-status candidate
+
+The final phone review screenshot exposes a settled status mismatch: the panel
+heading says the run is waiting for the user, while its body still says the
+provider is proposing an action. Read-only tracing confirms that the ordinary
+proposal path in `AgentRunWorkspace` changes `stage` to `paused` and mounts the
+review without replacing `provider-turn-requested`. `AgentRunStatusPanel`
+derives its heading and body from those separate values. The plan path has the
+same omission in source; only the proposal path was visually confirmed.
+
+A subsequent bounded pass should make the live status describe the pending
+review. Prefer a transient status transition over adding review-arrival rows
+to the capped receipt timeline, and preserve existing policy events. Extend
+the desktop/phone review cases and add focused plan-review coverage. No product
+change or new test for this candidate is included in UX18.
