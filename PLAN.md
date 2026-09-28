@@ -1487,3 +1487,12 @@ the stream-subscription finding, and the separate journal-counter semantics.
 Next bounded candidates are a truthful optional coverage estimate for very
 small selections and omission of a truly empty Decide region. The UX16 spec
 records the exact scope and focus/recovery checks; Watch remains deferred.
+
+## UX18 — Selection observations and relevant decisions (2026-09-28) 🔵
+
+Two isolated writers are checking and repairing misleading zero coverage in
+provider status for tiny selections, and the idle Decide region when it contains
+no decision content. Exact region admission, Watch, review and recovery controls
+remain intact. Independent review and focused verification precede one frozen
+combined landing gate. Main remains on qualified `ea215fe0` until this round
+passes. See [the UX18 specification](.codex/ux18-selection-observation-and-decisions.md).
