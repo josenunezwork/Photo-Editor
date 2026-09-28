@@ -936,11 +936,14 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   }
   await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'cp49-correction-photo.png', mimeType: 'image/png', buffer: PNG.sync.write(picture) });
   await expect.poll(async () => (await agenticStatus(page)).structure.layerCount).toBe(1);
-  const original = await agenticStatus(page);
+  const imported = await agenticStatus(page);
   await agentRunShortcut(page).click();
   const host = page.locator('[data-creative-partner-host="true"]');
   const composer = host.locator('[data-ask-composer="true"]');
   await expect(composer).toBeVisible();
+  await waitForCanvasToFit(page);
+  const original = await agenticStatus(page);
+  expect(original).toEqual({ ...imported, viewport: original.viewport });
   await host.getByText(ASK_COPY.advanced, { exact: true }).click();
   await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();

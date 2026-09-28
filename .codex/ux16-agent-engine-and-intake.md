@@ -177,10 +177,20 @@ and exercise the discard confirmation. The Ask fixture also retains an exact
 before/after assertion for every non-viewport field. Existing provider consent,
 request counts, no-edit, candidate preservation, offline codec, WebGL recovery,
 and undo/redo assertions remain. No assertion, timeout, or budget is relaxed.
-These repairs still require execution.
+  These repairs still require execution.
 
 Gate/privacy/dev logs, desktop and phone screenshots, and the failed agentic
 traces are retained in `/private/tmp/ux16-qualification-953aef31/`. Main remains
 at `90de673e` while the already-reviewed UX17 accounting repair is integrated
 for one combined final qualification and artifact rerun. Native screen-reader
 behavior and live provider calls have not been exercised by this pass.
+
+The combined artifact rerun on `b634ba1e` passes 23 cases in 1.8 minutes,
+including CC5 request accounting/preservation and the offline geometry/WebGL
+recovery case. One separate CP18 correction fixture still captures the viewport
+before opening Ask; it was not using the repaired shared fixture. Its only
+failure is the same legitimate fit change. The test now uses the same post-fit
+baseline plus exact non-viewport import comparison. Original correction,
+sharing, request allowance, Keep and undo assertions remain. This rerun's log
+and failed trace are retained in
+`/private/tmp/ux16-ux17-qualification-b634ba1e/`; the last repair awaits rerun.
