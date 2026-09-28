@@ -271,8 +271,12 @@ const EXPECTATION_LUMINANCE_INCREASE = JSON.stringify({
   ],
 });
 
+type InspectingCanvasActions = CanvasActions & {
+  inspectImage: ReturnType<typeof vi.fn>;
+};
+
 /** Numeric-only inspection stub: before p50=1000, later reads p50=afterP50. */
-function inspectingCanvasActions(afterP50: number): CanvasActions {
+function inspectingCanvasActions(afterP50: number): InspectingCanvasActions {
   const actions = canvasActions() as CanvasActions & {
     inspectImage: ReturnType<typeof vi.fn>;
   };
@@ -1425,6 +1429,15 @@ describe('Agent Run operational authority', () => {
       const details = await screen.findByRole('region', {
         name: 'Exact proposal review details',
       });
+      expect(
+        document
+          .querySelector('[data-agent-run-status-code]')
+          ?.getAttribute('data-agent-run-status-code'),
+      ).toBe('proposal-review-ready');
+      expect(screen.getByText(STATUS_COPY['proposal-review-ready'])).toBeTruthy();
+      const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
+      expect(timeline.textContent).toContain('1 receipt');
+      expect(timeline.textContent).not.toContain(STATUS_COPY['proposal-review-ready']);
       expect(details.textContent).toMatch(title);
       expect(details.textContent).toMatch(target);
       expect(details.textContent).toMatch(value);
@@ -1951,6 +1964,62 @@ describe('Agent Run operational authority', () => {
     },
     15000,
   );
+
+  it('replaces proposal review status while local checks hold an approved action', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    const actions = inspectingCanvasActions(1300);
+    const inspectImmediately = actions.inspectImage.getMockImplementation();
+    if (!inspectImmediately) throw new Error('Expected an inspection stub.');
+    const inspectionRelease: { current: (() => void) | null } = {
+      current: null,
+    };
+    actions.inspectImage.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        inspectionRelease.current = resolve;
+      });
+      return inspectImmediately();
+    });
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(
+          responseFor(request, LAYER_OPACITY_PROPOSAL, {
+            expectation: EXPECTATION_LUMINANCE_INCREASE,
+          }),
+        ),
+    );
+    renderWorkspace(actions);
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(actions.inspectImage).toHaveBeenCalledOnce());
+
+    expect(
+      screen.queryByRole('region', { name: 'Exact proposal review details' }),
+    ).toBeNull();
+    const status = document.querySelector('[data-agent-run-status-code]');
+    expect(status?.getAttribute('data-agent-run-stage')).toBe('executing');
+    expect(status?.getAttribute('data-agent-run-status-code')).toBe(
+      'approved-proposal-preparing',
+    );
+    expect(
+      screen.getByText(STATUS_COPY['approved-proposal-preparing']),
+    ).toBeTruthy();
+
+    if (!inspectionRelease.current)
+      throw new Error('Expected deferred inspection.');
+    inspectionRelease.current();
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
+    expect(
+      document
+        .querySelector('[data-agent-run-status-code]')
+        ?.getAttribute('data-agent-run-status-code'),
+    ).not.toBe('approved-proposal-preparing');
+  });
 
   it('marks an expectation Not verifiable when no local inspection receipt exists', async () => {
     const user = userEvent.setup();
@@ -3840,6 +3909,16 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     expect(
       await screen.findByRole('button', { name: 'Approve' }, { timeout: 8000 }),
     ).toBeTruthy();
+    expect(
+      document
+        .querySelector('[data-agent-run-status-code]')
+        ?.getAttribute('data-agent-run-status-code'),
+    ).toBe('proposal-review-ready');
+    expect(screen.getByText(STATUS_COPY['proposal-review-ready'])).toBeTruthy();
+    const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
+    expect(timeline.textContent).toContain(
+      STATUS_COPY['agent-operation-policy-review-required'],
+    );
     expect(screen.queryByRole('region', { name: 'Milestone review' })).toBeNull();
     expect(localExecution.execute).toHaveBeenCalledTimes(1);
   }, 25000);

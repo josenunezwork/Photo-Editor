@@ -1004,6 +1004,11 @@ describe('Agent Run local planner wiring', () => {
     // The plan card appears for review — not a refusal, and not a silent journalled rejection.
     const planReview = await screen.findByTestId('agent-run-plan-review');
     expect(planReview).toBeTruthy();
+    expect(runStatusCode()).toBe('plan-review-ready');
+    expect(screen.getByText(STATUS_COPY['plan-review-ready'])).toBeTruthy();
+    const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
+    expect(timeline.textContent).toContain('1 receipt');
+    expect(timeline.textContent).not.toContain(STATUS_COPY['plan-review-ready']);
     const decisionRegion = screen.getByRole('region', { name: 'Decide' });
     expect(within(decisionRegion).getByTestId('agent-run-plan-review')).toBe(
       planReview,

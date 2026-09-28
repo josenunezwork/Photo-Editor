@@ -193,6 +193,12 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     'Nothing was sent: the exact preview could not be prepared, so there was nothing to send. Prepare it again.',
   'provider-turn-requested':
     'Waiting for Gemini to propose one bounded next action…',
+  'plan-review-ready':
+    'The plan is ready. Approve it to continue, or decline it.',
+  'proposal-review-ready':
+    'The exact proposal is ready. Approve it to continue, or start over.',
+  'approved-proposal-preparing':
+    'Processing the approved action with local checks.',
   'local-read-complete':
     'Agent Run read the current editor state. The document was not changed.',
   'local-mutation-applied':

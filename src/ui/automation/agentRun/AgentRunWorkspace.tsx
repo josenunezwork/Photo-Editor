@@ -6002,6 +6002,7 @@ export function AgentRunWorkspace({
             continue;
           }
           setStage('paused');
+          setStatusCode('plan-review-ready');
           // ADR 0034: index-aligned shipped-preset displays ride the view so
           // the card shows the concrete values the operator is approving.
           const planView =
@@ -6625,6 +6626,7 @@ export function AgentRunWorkspace({
         // memory; pause here so a redacted, metadata-only recovery checkpoint
         // may be written before any local execution begins.
         let decision: ProposalDecision = 'approve';
+        let proposalReviewAccepted = false;
         // CR3 — snapshot the exact plan transition a plan-bound release will be
         // sealed against, while it is still provably live and approved. The
         // objects are locals of this iteration; by the time the operator lets
@@ -6681,6 +6683,7 @@ export function AgentRunWorkspace({
           !finishCoveredByCompletedPlan
         ) {
           setStage('paused');
+          setStatusCode('proposal-review-ready');
           decision = await awaitProposalReview(
             response.actionId,
             proposalConversation(runGoal, response.proposal, agentIntent),
@@ -6691,6 +6694,7 @@ export function AgentRunWorkspace({
             observedDocument,
             controller.signal,
           );
+          proposalReviewAccepted = decision === 'approve';
         }
         // A staged strength-variant swap is consumed exactly once, by the
         // review it was created for; any non-approve outcome discards it.
@@ -7060,6 +7064,10 @@ export function AgentRunWorkspace({
              the pair describes ITS command rather than assuming the last
              capture belongs to the next mark.
         */
+        if (proposalReviewAccepted) {
+          setStage('executing');
+          setStatusCode('approved-proposal-preparing');
+        }
         const criticGroups = await instantCriticInspectionGroups();
         const captureGroups: readonly AgentImageInspectionMetric[] =
           criticGroups.length === 0
