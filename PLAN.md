@@ -1413,21 +1413,23 @@ server booted and served HTTP 200, all lane work is integrated, and the
 heartbeat remains paused for the authorized direct-main publication.
 
 
-## FIX2 — stored History and UI census integrity (2026-09-27) 🔵
+## FIX2 — stored History and UI census integrity (2026-09-27) ✅
 
-The owner requested repairs for the two confirmed code-quality findings after
-UX15 qualification: malformed persisted journal fields can crash the new
-summary, and missing census measurements can still pass. Two isolated GPT-6
-lanes implemented the repairs, added focused regressions and completed independent
-review. A complete census now measures Hub Ask at all five sizes without raising
-existing limits. The first combined gate passed static/build, unit and default
-browser stages; five Agent Run failures exposed three test-readiness/fixture
-omissions and two focus-ownership defects. Those bounded repairs passed focused
-browser checks. The second combined gate
-passed static/build and 19,573 unit tests, then stopped on one narrow Inspector
-blend-control focus failure (199/200 default browser cases passed). A controlled
-real-Radix regression reproduced focus loss and a stale preview during menu
-exit. The bounded repair passed six unit regressions, quick checks and all
-eight responsive browser cases; the next combined gate follows.
-Execution, consent, undo, provider and Cloud boundaries remain unchanged. See
-[the FIX2 specification](.codex/fix2-history-census-integrity.md).
+Repaired the two confirmed code-quality findings after UX15: malformed scalar
+journal fields no longer crash stored History summaries, and census qualification
+rejects missing or failed measurements. Hub Ask is now measured at all five sizes
+without raising existing baseline limits. Bounded qualification repairs preserve
+focus during Hub/project restoration, delayed Ask opening and rapid Inspector
+Select closure; the latter also prevents a stale blend preview. Three browser
+readiness/fixture corrections retain or strengthen the original assertions.
+
+GPT-6 implementation and independent review used isolated worktrees and serial
+integration. The full Node 24.20.0 gate passed on `709f046c` in 16m51s: 1,546 unit
+files, 19,579 passing tests and 32 existing skips; 200 default and 266 Agent Run
+browser cases; all five census contexts; unchanged bundle limits. The final
+standalone privacy inspection passed. Earlier thermal/reload failures and a
+native Node crash remain documented; the final unchanged run had no recorded
+sleep/wake interruption. Execution, consent, undo, provider and Cloud boundaries
+remain intact. Committed locally without push or deployment; the UX heartbeat
+remains paused. See [the FIX2 specification](.codex/fix2-history-census-integrity.md)
+and its retained qualification evidence.

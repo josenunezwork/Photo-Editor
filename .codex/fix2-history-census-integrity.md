@@ -1,8 +1,24 @@
 # FIX2 — Stored History and UI Census Integrity
 
 Date: 2026-09-27
-Status: in progress; testing authorized by the owner
+Status: complete; full landing gate green, committed locally without publication
 Baseline: `4069873156e5d71ee43775b6b06c3f576e720914` on `main`
+
+## Outcome
+
+Both confirmed audit defects are repaired: stored History handles unsupported
+scalar journal fields safely, and census qualification requires actual complete
+viewport coverage. Combined qualification also exposed and repaired bounded
+focus defects in Hub/project restoration, delayed Ask opening and rapid narrow
+Inspector Select closure, plus three browser-readiness/fixture omissions.
+
+The final unchanged-source gate passed on
+`709f046c63052da6f3b19a092f9bc24d26eb84fa` under Node 24.20.0:
+1,546 unit files / 19,579 passing tests / 32 existing skips, 200 default browser
+cases, 266 Agent Run browser cases, all five census contexts and unchanged bundle
+limits. The final built standalone artifact passed privacy inspection. Evidence
+is retained in `/private/tmp/fix2-qualification-709f046c/`; detailed results and
+prior failed attempts are recorded below. No push or deployment is part of FIX2.
 
 ## Request and confirmed defects
 
@@ -347,3 +363,70 @@ restoration. Log: `/private/tmp/fix2-responsive-focused.log`.
 All observed combined-gate failures now have bounded fixes and focused passing
 evidence. The next full gate runs after this documentation freeze on the
 combined source, with the prior failed attempts retained.
+
+
+## Combined gate 3: reloads and thermal suspension
+
+The next frozen run on `709f046c` passed verification/build in 1m08s and the
+complete unit corpus in 4m13s (1,546 files, 19,579 passes, 32 existing skips).
+Default browser qualification finished 192/200 in 13m32s, and the gate stopped
+red before Agent Run, census and budgets. Evidence is retained in
+`/private/tmp/fix2-gate-3-failures/`.
+
+The power log records clamshell sleep at 19:51:15 PDT, repeated thermal-emergency
+sleeps, and a 514-second suspension from 19:52:36 to 20:01:10. Independent trace
+review confirmed Vite disconnects and top-level reloads in mask History, the
+clipping corpus and transform-warp cases on separate worker ports. The first
+reloads precede the logged clamshell sleep by several seconds; the underlying
+server-disconnect trigger remains unproven. The corpus score failure follows its
+failed fixture. Culling startup and masked-warp capture span the long suspension;
+local-region startup and the project-analysis dialog failure coincide with the
+shorter thermal cycles. No independent source defect was established. All eight
+cases later passed unchanged in gate 5; this rejected attempt remains recorded.
+
+## Combined gate 4: native Node crash
+
+The unchanged run on AC power passed verification/build in 53 seconds, then
+stopped with `GATE_RESULT=RED:test-parallel` after 33 seconds and 266 completed
+unit files. No test assertion failure was recorded. macOS reports show a worker
+thread receiving SIGSEGV at address `0x1` inside Node's native package JSON cache
+lookup (`BindingData::GetPackageJSON`); npm then propagates the signal. This is
+not evidence of a particular product-test failure, and its root cause remains
+unknown. No sleep/wake occurred during this attempt. Logs, both crash reports
+and the power log are retained in `/private/tmp/fix2-gate-4-failures/`.
+
+Independent review supported one unchanged retry on the same pinned runtime.
+Neither the runner, worker pool, timeout policy nor bundle limits were changed.
+The native crash did not recur in that retry.
+
+## Final combined qualification
+
+Gate 5 on the identical frozen `709f046c` source completed
+`GATE_RESULT=GREEN` in 16m51s, from 20:29:57 to 20:46:48 PDT on 2026-09-27.
+
+| Stage | Result | Logged duration |
+| --- | --- | --- |
+| Verification and production build | Passed all required static, architecture, documentation, UI, automation, hosted and comment checks | 0m53s |
+| Complete unit corpus | 1,546 files; 19,579 passed; 32 existing skips | 3m14s |
+| Default Chromium browsers | 200/200 passed | 3m31s |
+| Agent Run Chromium browsers | 266/266 passed | 7m31s |
+| UI census | All five required contexts and surfaces passed | 1m42s |
+| Bundle budget and shape guards | Passed without limit changes | 0m01s |
+
+The report identifies the exact frozen commit and `darwin` platform. The final
+power log records no sleep/wake transition during the run. A subsequent
+`npm run privacy:inspect:dist` passed against the built standalone artifact.
+Gate log, census report/screenshots, power log and privacy result are preserved
+in `/private/tmp/fix2-qualification-709f046c/`.
+
+Install-precache gzip is 1,123.57 kB against 1,126.00 kB; on-demand Agent Run is
+638.68 kB against 642.00 kB. These remain tight existing budgets; no ceiling was
+raised. Existing skips were not changed. Local Chromium qualification does not
+claim live-provider, production Cloud, native-device accessibility or deployed
+release qualification. Opaque object-valued raw journal fields remain outside
+the scalar History repair.
+
+The final closeout changes only this specification and PLAN; per-commit quick,
+documentation and diff checks cover that documentation commit. The full gate
+is not repeated for prose-only closeout. FIX2 remains local, and the UX heartbeat
+remains paused.
