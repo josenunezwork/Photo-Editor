@@ -123,6 +123,49 @@ describe('ADR 0046 browser provider seam gating', () => {
 });
 
 describe('ADR 0046 browser provider seam dispatch', () => {
+  it.each([
+    ['ordinary', (transport: NonNullable<Awaited<ReturnType<typeof resolveAgentBrowserProviderTransportV1>>>, signal: AbortSignal) => transport.requestTurn({ turn: 1 }, { signal }), runTurn],
+    ['Autopilot', (transport: NonNullable<Awaited<ReturnType<typeof resolveAgentBrowserProviderTransportV1>>>, signal: AbortSignal) => transport.requestAutopilotTurn?.({ interactionMode: 'autopilot', turn: 1 }, { signal }), runAutopilotTurn],
+  ] as const)('does not consume a grant or dispatch a %s turn when Stop lands during a key read', async (_kind, request, responder) => {
+    let resolveKey: ((value: string | null) => void) | undefined;
+    const delayedKey = new Promise<string | null>((resolve) => { resolveKey = resolve; });
+    const transport = await resolveAgentBrowserProviderTransportV1(binding(await armGrant(1)));
+    if (!transport) throw new Error('Expected an armed browser provider transport.');
+    getProviderKey.mockImplementationOnce(() => delayedKey);
+    const controller = new AbortController();
+    const pending = request(transport, controller.signal);
+
+    await vi.waitFor(() => expect(getProviderKey).toHaveBeenCalledTimes(2));
+    controller.abort(new DOMException('Stopped before dispatch.', 'AbortError'));
+    resolveKey?.(STORED_KEY);
+
+    await expect(pending).rejects.toMatchObject({ code: 'timeout', providerRequestCount: _kind === 'Autopilot' ? 0 : undefined });
+    expect(responder).not.toHaveBeenCalled();
+
+    // A pre-dispatch Stop has sent no bytes, so its one-use allowance remains.
+    if (_kind === 'ordinary') await transport.requestTurn({ turn: 2 }, {});
+    else await transport.requestAutopilotTurn?.({ interactionMode: 'autopilot', turn: 2 }, {});
+    expect(responder).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['ordinary', (transport: NonNullable<Awaited<ReturnType<typeof resolveAgentBrowserProviderTransportV1>>>, signal: AbortSignal) => transport.requestTurn({ turn: 1 }, { signal }), runTurn],
+    ['Autopilot', (transport: NonNullable<Awaited<ReturnType<typeof resolveAgentBrowserProviderTransportV1>>>, signal: AbortSignal) => transport.requestAutopilotTurn?.({ interactionMode: 'autopilot', turn: 1 }, { signal }), runAutopilotTurn],
+  ] as const)('does not read a key, consume a grant, or dispatch an already-stopped %s turn', async (_kind, request, responder) => {
+    const transport = await resolveAgentBrowserProviderTransportV1(binding(await armGrant(1)));
+    if (!transport) throw new Error('Expected an armed browser provider transport.');
+    const controller = new AbortController();
+    controller.abort(new DOMException('Stopped before the key read.', 'AbortError'));
+
+    await expect(request(transport, controller.signal)).rejects.toMatchObject({ code: 'timeout', providerRequestCount: _kind === 'Autopilot' ? 0 : undefined });
+    expect(getProviderKey).toHaveBeenCalledTimes(1);
+    expect(responder).not.toHaveBeenCalled();
+
+    if (_kind === 'ordinary') await transport.requestTurn({ turn: 2 }, {});
+    else await transport.requestAutopilotTurn?.({ interactionMode: 'autopilot', turn: 2 }, {});
+    expect(responder).toHaveBeenCalledOnce();
+  });
+
   it('passes the request through and returns the proposal unchanged', async () => {
     const transport = await resolveAgentBrowserProviderTransportV1(binding(await armGrant()));
     const signal = new AbortController().signal;

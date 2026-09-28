@@ -128,7 +128,9 @@ export async function resolveAgentBrowserProviderTransportV1(
       // Fresh read per turn: a key the operator forgot, or a grant that a
       // document change revoked, must stop this run's next turn with zero bytes
       // sent — not merely be absent from the next run.
+      if (options.signal?.aborted) throw new AgentCompanionFailureError('timeout');
       const apiKey = await getProviderKey(input.provider);
+      if (options.signal?.aborted) throw new AgentCompanionFailureError('timeout');
       if (apiKey === null) throw new AgentCompanionFailureError('companion-unavailable');
       const consumed = consumeAgentBrowserProviderGrantV1(input.grant, {
         documentId: input.documentId,
@@ -150,7 +152,9 @@ export async function resolveAgentBrowserProviderTransportV1(
       request: unknown,
       options: { readonly signal?: AbortSignal },
     ): Promise<AutopilotAgentTurnResultV1> => {
+      if (options.signal?.aborted) throw new AgentCompanionFailureError('timeout', 0);
       const apiKey = await getProviderKey(input.provider);
+      if (options.signal?.aborted) throw new AgentCompanionFailureError('timeout', 0);
       if (apiKey === null) throw new AgentCompanionFailureError('companion-unavailable', 0);
       const consumed = consumeAgentBrowserProviderGrantV1(input.grant, {
         documentId: input.documentId,

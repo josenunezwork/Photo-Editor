@@ -436,19 +436,38 @@ describe('agent browser provider turn', () => {
     }
   });
 
-  it('counts and dispatches once when the caller signal is already aborted', async () => {
+  it('does not read a key or dispatch when the caller signal is already aborted', async () => {
     const controller = new AbortController();
     controller.abort();
     const fetcher = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    let keyReads = 0;
     const result = await runAgentBrowserProviderTurnV1({
-      apiKey: API_KEY,
+      apiKey: () => { keyReads += 1; return API_KEY; },
       fetcher,
       provider: 'openai',
       request: turnRequest(),
       signal: controller.signal,
     });
-    expect(fetcher).toHaveBeenCalledOnce();
-    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+    expect(keyReads).toBe(0);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 0 });
+  });
+
+  it('does not start its first responder after Stop lands at the dynamic-import boundary', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn() as unknown as typeof fetch;
+    const result = await runAgentBrowserProviderTurnV1({
+      apiKey: () => {
+        queueMicrotask(() => controller.abort(new DOMException('Stopped before the first responder.', 'AbortError')));
+        return API_KEY;
+      },
+      fetcher,
+      provider: 'openai',
+      request: turnRequest(),
+      signal: controller.signal,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 0 });
   });
 
   it('bounds a stalled provider at its 45-second dispatch deadline', async () => {

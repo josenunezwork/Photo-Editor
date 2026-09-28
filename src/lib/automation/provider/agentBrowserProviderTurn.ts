@@ -405,6 +405,9 @@ export async function runAgentBrowserProviderTurnV1(
   if (!agentBrowserProviderTurnAvailable()) {
     return { code: 'provider-unavailable', ok: false, providerRequestCount: 0 };
   }
+  if (options.signal?.aborted) {
+    return { code: 'timeout', ok: false, providerRequestCount: 0 };
+  }
 
   // Reject before any provider dispatch, exactly as the hosted core does.
   // `runAgentProviderTurnV1` re-parses internally; this early parse exists so
@@ -421,6 +424,9 @@ export async function runAgentBrowserProviderTurnV1(
   // capability rather than a provider fault, so it fails closed here instead
   // of letting a vendor transport be constructed with a blank credential.
   const apiKey = resolveBrowserProviderKey(options.apiKey);
+  if (options.signal?.aborted) {
+    return { code: 'timeout', ok: false, providerRequestCount: 0 };
+  }
   if (apiKey === '') return { code: 'provider-unavailable', ok: false, providerRequestCount: 0 };
 
   let providerRequestCount = 0;
@@ -439,10 +445,10 @@ export async function runAgentBrowserProviderTurnV1(
     });
     const activeHandle = handle;
     const cappedResponder = async (providerRequest: OpenAiResponsesRequest): Promise<unknown> => {
-      // Preserve the existing first-dispatch semantics for an already-aborted
-      // caller (the provider count remains one and the fetch sees the signal),
-      // but never let a late result start another round after the boundary won.
-      if (providerRequestCount > 0 && deadline.signal.aborted) throw deadline.signal.reason;
+      // Stop blocks every responder entry that has not begun dispatch. A
+      // request already handed to the provider has incremented the counter,
+      // so its accounting remains factual when its abort settles.
+      if (deadline.signal.aborted) throw deadline.signal.reason;
       if (providerRequestCount >= MAX_HOSTED_AGENT_PROVIDER_REQUESTS_PER_TURN) {
         throw new BrowserProviderRequestCapError();
       }
@@ -454,6 +460,7 @@ export async function runAgentBrowserProviderTurnV1(
     // after all local admission gates have passed.
     if (loadAgentProviderTurn === null) throw new Error('Agentic provider turn is unavailable.');
     const providerTurn = await loadAgentProviderTurn();
+    if (deadline.signal.aborted) throw deadline.signal.reason;
     providerTurnError = providerTurn.AgentProviderTurnError;
     const turn = providerTurn.runAgentProviderTurnV1({
       planArmed: options.planArmed === true,
