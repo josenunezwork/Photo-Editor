@@ -17,6 +17,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Agent Stop and intake clarity (2026-09-28)
 
 - Stop prevents a browser-provider request from being attempted after cancellation during the local key lookup, without spending the unused turn allowance.
+- Ordinary runs charge a turn when the planner or provider call starts, so Stop during checkpoint preparation leaves the unused turn available.
 - Agent Run places a missing prerequisite and its next step beside Make It.
 - Starters & Recent Goals stays collapsed on first use and opens when requested.
 

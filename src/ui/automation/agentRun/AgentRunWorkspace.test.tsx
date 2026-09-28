@@ -1763,13 +1763,11 @@ describe('Agent Run operational authority', () => {
           onStreamEvent?: (event: Record<string, unknown>) => void;
         },
       ) => {
-        queueMicrotask(() => {
-          options?.onStreamEvent?.({
-            kind: 'intent-delta',
-            seq: 1,
-            text: 'Half a sentence',
-            intentSoFar: 'Half a sentence',
-          });
+        options?.onStreamEvent?.({
+          kind: 'intent-delta',
+          seq: 1,
+          text: 'Half a sentence',
+          intentSoFar: 'Half a sentence',
         });
         return latePromise;
       },

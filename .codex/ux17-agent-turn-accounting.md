@@ -61,6 +61,11 @@ the combined tree, and runs the required landing gate plus standalone privacy
 inspection and a dev boot check. Record failures and limits honestly. Main stays
 at its last qualified state until this pass qualifies. Publication is local.
 
+Integration deviation: UX16's first corrected core tree passed the full gate,
+then its extra agentic build exposed stale browser fixtures. Those test-only
+repairs and this completed slice are combined before the next main landing.
+This keeps one frozen final tree for both the core gate and artifact suite.
+
 ## Results
 
 - Ordinary preparation now carries `nextTurn`; local planner, browser, hosted
@@ -93,3 +98,7 @@ at its last qualified state until this pass qualifies. Publication is local.
   production test plumbing. The import boundary is covered structurally by
   the post-import Stop and authority checks; companion stream behavior is
   exercised by the focused workspace suite.
+- Root integrates `992312a6` as `5568c14b`. The rejected-stream regression retains
+  its original synchronous callback; a diagnostic microtask wrapper is removed
+  so it continues to cover immediate narration as well as the charged count.
+  Combined qualification is pending.

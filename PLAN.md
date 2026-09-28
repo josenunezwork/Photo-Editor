@@ -1461,3 +1461,20 @@ suite exposed twelve stale fixture failures, independently traced to existing
 pace, copy, viewport and confirmation behavior. Bounded test-only repairs await
 the combined rerun with UX17. Failure evidence is retained in the specification.
 Main remains unchanged pending that final qualification; publication is local.
+
+## UX17 — Agent turn accounting (2026-09-28) 🔵
+
+Ordinary runs now commit their turn count and consume one-shot feedback at the
+actual planner/provider invocation. Stop during checkpoint preparation consumes
+no turn; Stop during companion loading is checked again before dispatch. The
+existing progress timing stays intact so live narration is subscribed before
+the first streamed text. Autopilot reservation timing and journal telemetry
+retain their existing semantics.
+
+Independent review found no remaining code defects. The final settings-counter
+regression fails on original source and passes with the fix. Node 24.20.0
+focused workspace, feedback and continuation checks pass 85 tests; the builder
+quick check passes 301 tests. The slice is integrated at `5568c14b` with UX16's
+artifact fixture repairs for one combined final qualification. See
+[the UX17 specification](.codex/ux17-agent-turn-accounting.md) for exact evidence,
+the stream-subscription finding, and the separate journal-counter semantics.
