@@ -180,6 +180,25 @@ describe('captureReviewedSelectionAlpha8V1', () => {
     expect(captureReviewedSelectionAlpha8V1(selectionCovering(400), layer)).toBeNull();
   });
 
+  it('refuses a positive one-pixel mask whose exact alpha8 coverage rounds to zero', () => {
+    const largeLayer = createRasterLayer({ id: 'large-photo', name: 'Large Photo', width: 512, height: 512 });
+    const data = new Float32Array(512 * 512);
+    data[0] = 1;
+    const selection = createSelectionFromMask(512, 512, data);
+
+    expect(selection.bounds).not.toBeNull();
+    expect(captureReviewedSelectionAlpha8V1(selection, largeLayer)).toBeNull();
+  });
+
+  it('refuses a positive sub-alpha mask that quantizes to zero', () => {
+    const data = new Float32Array(400);
+    data[0] = 1 / 1024;
+    const selection = createSelectionFromMask(20, 20, data);
+
+    expect(selection.bounds).not.toBeNull();
+    expect(captureReviewedSelectionAlpha8V1(selection, layer)).toBeNull();
+  });
+
   it('produces a plan-compatible capture end to end', () => {
     const capture = captureReviewedSelectionAlpha8V1(selectionCovering(100), layer)!;
     const plan = buildSelectionScopedAdjustmentPlanV1({

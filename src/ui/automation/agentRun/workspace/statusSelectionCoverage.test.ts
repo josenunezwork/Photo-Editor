@@ -67,10 +67,12 @@ describe('withAgentSelectionCoverageV1', () => {
 
   it('removes a stale zero estimate without mutating the input status', () => {
     const document = createBlankDocument(512, 512, 'Coverage');
+    const baseStatus = statusWithSelection({ x: 0, y: 0, w: 1, h: 1 }, 512, 512);
     const status = {
-      ...statusWithSelection({ x: 0, y: 0, w: 1, h: 1 }, 512, 512),
+      ...baseStatus,
       selection: {
-        ...statusWithSelection({ x: 0, y: 0, w: 1, h: 1 }, 512, 512).selection!,
+        ...baseStatus.selection!,
+        feather: 3.5,
         coverageBps: 0,
       },
     };
@@ -82,6 +84,8 @@ describe('withAgentSelectionCoverageV1', () => {
     const enriched = withAgentSelectionCoverageV1(status, { ...document, selection });
 
     expect(enriched).not.toBe(status);
+    const { coverageBps: _staleCoverageBps, ...expectedSelection } = status.selection!;
+    expect(enriched.selection).toEqual(expectedSelection);
     expect(enriched.selection && 'coverageBps' in enriched.selection).toBe(false);
     expect(status.selection?.coverageBps).toBe(0);
   });
