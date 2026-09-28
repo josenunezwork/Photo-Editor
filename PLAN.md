@@ -1422,7 +1422,12 @@ lanes implemented the repairs, added focused regressions and completed independe
 review. A complete census now measures Hub Ask at all five sizes without raising
 existing limits. The first combined gate passed static/build, unit and default
 browser stages; five Agent Run failures exposed three test-readiness/fixture
-omissions and two focus-ownership defects. Those bounded repairs are integrated
-and undergoing focused browser checks before final combined qualification.
+omissions and two focus-ownership defects. Those bounded repairs passed focused
+browser checks. The second combined gate
+passed static/build and 19,573 unit tests, then stopped on one narrow Inspector
+blend-control focus failure (199/200 default browser cases passed). A controlled
+real-Radix regression reproduced focus loss and a stale preview during menu
+exit. The bounded repair passed six unit regressions, quick checks and all
+eight responsive browser cases; the next combined gate follows.
 Execution, consent, undo, provider and Cloud boundaries remain unchanged. See
 [the FIX2 specification](.codex/fix2-history-census-integrity.md).

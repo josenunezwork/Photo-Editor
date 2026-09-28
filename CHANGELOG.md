@@ -19,6 +19,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Stored Run History no longer crashes on missing, null, or numeric tool names, and unknown result codes receive neutral summaries.
 - Returning from a background job preserves focus on the Jobs launcher or an active dialog instead of moving it to the project title.
 - Ask focuses its composer when a delayed session finishes loading, while yielding if you have already moved focus or interacted elsewhere.
+- Rapid keyboard selection in the narrow Inspector returns focus to the blend control and clears the temporary preview when the menu closes.
 
 ### UX15 qualification repairs (2026-09-26)
 

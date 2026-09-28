@@ -279,3 +279,71 @@ settled passing outcome and one exact undoable edit. Log:
 `/private/tmp/fix2-ask-critic-focused.log`. All five first-gate failures now have
 bounded reviewed repairs and successful focused runtime evidence; the final
 combined gate follows after the documentation freeze.
+
+
+## Combined gate 2: narrow Inspector focus failure
+
+The full Node 24.20.0 gate on frozen `af400e29` finished
+`GATE_RESULT=RED:e2e-default` in 34m30s. Static verification/build passed
+(10m30s); 1,544 unit files passed with 19,573 passing tests and 32 existing
+skips (19m32s). Default browser tests passed 199/200 (4m28s). Agent Run,
+census and bundle budget did not run. The full log and failure trace,
+screenshot and error context are preserved in
+`/private/tmp/fix2-gate-2-failures/`.
+
+The narrow Inspector case kept focus inside the portaled blend listbox, but
+focus did not return to the blend trigger after ArrowDown and Enter. The
+unchanged assertion exhausted its 60-second ceiling. Independent source and
+trace reviews are diagnosing this failure before any repair or repeat gate.
+
+The power log records clamshell and thermal sleep during the static and unit
+stages, ending with FullWake at 13:49:29 PDT. Their elapsed times include those
+interruptions. No sleep/wake transition occurred during the default browser
+stage, 13:52:59–13:57:27, so the focus failure is not attributed to sleep.
+
+
+### Narrow Inspector focus diagnosis
+
+The unchanged case passed alone (1/1, 10.5 seconds including setup; log
+`/private/tmp/fix2-inspector-baseline.log`). The failed trace nevertheless shows
+Normal still highlighted when Enter follows ArrowDown by about 13 ms. Radix
+moves arrow-key focus in a deferred timer; the test's listbox-containment poll
+was already true before that move. About 50 ms after Enter, the closing menu
+starts previewing Dissolve, proving the delayed focus arrives during exit.
+
+A controlled real-Radix regression on `af400e29` holds that callback across
+Enter and the closing animation. It reproduces focus remaining on the drawer
+instead of the Select trigger. Drawer containment admits only open portals;
+the delayed focus in the closed portal is reclaimed. Select then respects that
+new connected focus and declines its default trigger restoration.
+
+The isolated intake lane owns a narrow drawer containment helper and a
+regression that calls that production helper. Only a connected, explicitly
+marked Select listbox may retain focus while exiting. Closed dialogs and
+ordinary outside controls remain excluded; Select's deliberate-focus rule
+stays intact. The existing browser case will await the actual Dissolve option
+before Enter and retain its trigger-focus assertion, with an exact applied
+value check. Independent architecture and asynchronous-UI reviews cover this
+repair before root integration and runtime qualification.
+
+
+The production-helper regression confirmed both consequences separately. With
+unchanged containment, trigger focus failed. Admitting only the exiting marked
+listbox restored focus, but the preview callback still ended at `dissolve`
+after close instead of `null`. Select clears its preview at close, then the
+late option focus reapplies it while the Select remains mounted. A synchronous
+open-state guard is therefore included in Select's preview admission; its
+existing close-autofocus policy remains unchanged.
+
+
+Inspector lane `1f21ae2b` integrated as `f943b52c`. Six focused unit tests passed,
+and lane quick verification passed both typechecks, cached lint and 1,382 tests
+across 130 affected files. Independent architecture and asynchronous-UI reviews
+found no blocker. On the integrated source, all eight cases in the complete
+responsive browser file passed in 30.3 seconds, including exact Dissolve
+selection, trigger focus, the nested font/menu controls and final drawer focus
+restoration. Log: `/private/tmp/fix2-responsive-focused.log`.
+
+All observed combined-gate failures now have bounded fixes and focused passing
+evidence. The next full gate runs after this documentation freeze on the
+combined source, with the prior failed attempts retained.
