@@ -1,6 +1,5 @@
 import {
   lazy,
-  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -624,17 +623,15 @@ export function AgentRunDecisionRegion({
     rewindRehydrationRefusal,
     rollbackContext,
   });
-  const regionRef = useRef<HTMLElement | null>(null);
-  useAgentRunDecisionDepartureFocus({
+  const decisionRegionRef = useAgentRunDecisionDepartureFocus({
     focus,
-    regionRef,
     streamHeading: 'streamHeading',
     visible,
   });
   if (!visible) return null;
   return (
     <AgentRunRegion
-      regionRef={regionRef}
+      regionRef={decisionRegionRef}
       region="decision"
       headingRef={focus.bind('decisionHeading')}
       summary={AGENT_RUN_DECISION_REGION_SUMMARY_COPY}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useRef } from 'react';
+import { useEffect, type RefCallback } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -13,26 +13,27 @@ afterEach(cleanup);
 
 function Harness({
   onFrame,
+  onRegionRef,
   visible,
 }: {
   readonly onFrame: FocusHandoffScheduler;
+  readonly onRegionRef?: (ref: RefCallback<HTMLElement>) => void;
   readonly visible: boolean;
 }) {
-  const regionRef = useRef<HTMLElement | null>(null);
   const focus = useFocusHandoffs<'streamHeading'>(onFrame);
-  useAgentRunDecisionDepartureFocus({
+  const decisionRegionRef = useAgentRunDecisionDepartureFocus({
     focus,
-    regionRef,
     streamHeading: 'streamHeading',
     visible,
   });
+  useEffect(() => { onRegionRef?.(decisionRegionRef); }, [decisionRegionRef, onRegionRef]);
 
   return (
     <div>
       <h2 ref={focus.bind('streamHeading')} tabIndex={-1}>Watch</h2>
       <button type="button">Outside</button>
       {visible ? (
-        <section ref={regionRef}>
+        <section ref={decisionRegionRef}>
           <h2 tabIndex={-1}>Decide</h2>
           <button type="button">Decision</button>
         </section>
@@ -46,10 +47,29 @@ function flush(frames: readonly (() => void)[]) {
 }
 
 describe('useAgentRunDecisionDepartureFocus', () => {
+  it('keeps its section ref stable through an ordinary rerender', () => {
+    const frames: (() => void)[] = [];
+    const refs: RefCallback<HTMLElement>[] = [];
+    const onRegionRef = (ref: RefCallback<HTMLElement>) => refs.push(ref);
+    const view = render(
+      <Harness onFrame={(frame) => frames.push(frame)} onRegionRef={onRegionRef} visible />,
+    );
+
+    view.rerender(
+      <Harness onFrame={(frame) => frames.push(frame)} onRegionRef={onRegionRef} visible />,
+    );
+
+    expect(refs).toHaveLength(1);
+  });
+
   it('hands focus from a disappearing Decide heading to Watch', () => {
     const frames: (() => void)[] = [];
     const view = render(<Harness onFrame={(frame) => frames.push(frame)} visible />);
-    screen.getByRole('heading', { name: 'Decide' }).focus();
+    const decisionHeading = screen.getByRole('heading', { name: 'Decide' });
+    decisionHeading.focus();
+
+    view.rerender(<Harness onFrame={(frame) => frames.push(frame)} visible />);
+    expect(document.activeElement).toBe(decisionHeading);
 
     view.rerender(<Harness onFrame={(frame) => frames.push(frame)} visible={false} />);
     flush(frames);

@@ -282,7 +282,7 @@ is "Show past runs and receipts" when closed and "Hide the run ledger" when open
 ## The shape of the workspace
 
 Under the workspace's own **Agent Run** heading ("Describe an outcome, then review the exact preview
-and every edit.") there are three stacked regions, top to bottom, plus the drawer:
+and every edit.") the regions appear in this order, with a separate Ledger drawer:
 
 | Region | Heading | Its one-line summary, as rendered |
 | --- | --- | --- |
@@ -291,8 +291,9 @@ and every edit.") there are three stacked regions, top to bottom, plus the drawe
 | Decision | **Decide** | "Every edit is reviewable and reversible from here." |
 | Ledger | **Run ledger** | No summary line — the drawer is named "Run ledger" for assistive technology and holds receipts and history. |
 
-Every region renders whether or not it currently has contents, so the column does not change shape
-under you mid-run.
+**Decide** appears when there is a review, result, receipt or recovery action to show. When its
+last item disappears while it owns keyboard focus, focus returns to **Watch**. A control you
+have already focused elsewhere keeps focus.
 
 Above the regions sit three things that belong to the whole surface:
 

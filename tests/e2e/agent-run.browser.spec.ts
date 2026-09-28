@@ -11,6 +11,7 @@ import {
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
   CHECKPOINT_STATUS_COPY,
+  receiptHeading,
   STATUS_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
@@ -1191,6 +1192,109 @@ test('keeps a matching local outcome-memory note inert and reachable at 390px', 
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
+
+for (const viewport of [
+  { height: 720, width: 1280 },
+  { height: 720, width: 390 },
+] as const) {
+  test(`shows Decide when needed and restores focus after its final review at ${viewport.width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const browserErrors = collectBrowserErrors(page);
+    const requestCount = await installReadyCompanion(page, (_turn, request) => {
+      const activeHandle = request.observation.documentGraph?.activeHandle;
+      if (!activeHandle) throw new Error('Active layer handle unavailable.');
+      return {
+        args: { layer: activeHandle, opacityBps: 5_000 },
+        kind: 'tool-call',
+        tool: 'gimpshop.set_layer_properties',
+      };
+    });
+    await openAgentRun(page, `UX18 Decision region ${viewport.width}px`, 'compact-raster');
+
+    const workspace = page.getByRole('region', {
+      exact: true,
+      name: 'Interactive Agent Run',
+    });
+    const decision = workspace.locator('[data-agent-run-region="decision"]');
+    const streamHeading = page.getByRole('heading', {
+      exact: true,
+      name: 'Watch',
+    });
+    await expect(decision).toHaveCount(0);
+    await expect(streamHeading).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`ux18-${viewport.width}-initial.png`),
+      fullPage: true,
+    });
+
+    const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
+    await goal.fill('Set the active layer opacity to 50%.');
+    await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+    await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+    await primaryAgentAction(workspace).click();
+
+    const proposalDetails = workspace.locator(
+      '[aria-label="Exact proposal review details"]',
+    );
+    const proposalHeading = proposalDetails.getByRole('heading');
+    await expect(proposalDetails).toBeVisible();
+    await expect(proposalHeading).toBeFocused();
+    await expect(decision).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`ux18-${viewport.width}-review.png`),
+      fullPage: true,
+    });
+
+    // Alt+R is the real request-revision binding. It resolves the final
+    // proposal from the detail heading itself, so Decide owns focus when its
+    // last content is removed and the departure hook can hand back to Watch.
+    await expect(proposalHeading).toBeFocused();
+    await page.keyboard.press('Alt+R');
+    await expect(decision).toHaveCount(0);
+    await expect(streamHeading).toBeVisible();
+    await expect(streamHeading).toBeFocused();
+    await expect(streamHeading).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath(`ux18-${viewport.width}-empty-after.png`),
+      fullPage: true,
+    });
+
+    // A reviewed segment ends at the first applied result. Start a fresh
+    // segment to prove that the terminal receipt keeps Decide mounted, using
+    // the real shell ledger because its receipt list is portalled there.
+    await goal.fill('Set the active layer opacity to 50%.');
+    await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+    await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+    await primaryAgentAction(workspace).click();
+    await expect(proposalDetails).toBeVisible();
+    await expect(proposalHeading).toBeFocused();
+    await approvePendingAgentProposal(page, workspace);
+    await expect(
+      workspace.getByRole('heading', {
+        name: receiptHeading({ code: 'local-mutation-applied', outcome: 'ok', turn: 1 }),
+      }),
+    ).toBeVisible();
+    const ledger = await openAgentRunLedger(page);
+    await expect(
+      ledger.getByRole('list', { name: 'Agent Run receipts' }),
+    ).toBeVisible();
+    await expect(
+      ledger.getByRole('list', { name: 'Agent Run receipts' }).getByRole('listitem').filter({
+        hasText: receiptHeading({ code: 'local-mutation-applied', outcome: 'ok', turn: 1 }),
+      }),
+    ).toHaveCount(1);
+    await page.screenshot({
+      path: testInfo.outputPath(`ux18-${viewport.width}-terminal-receipt.png`),
+      fullPage: true,
+    });
+    await closeAgentRunLedger(page);
+    await expect(decision).toBeVisible();
+    expect(requestCount()).toBe(2);
+    browserErrors.assertClean();
+  });
+}
 
 test('keeps the settled profile recapture status visible at 390px', async ({
   page,

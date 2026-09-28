@@ -114,7 +114,34 @@ pending.
 > handoff before integration. Mounted lifecycle coverage and correction are
 > required before acceptance.
 
-Implementation and verification pending.
+The initial UI slice was integrated as `27a1d7b6` from `db751ffc`. Predicate,
+generic-wrapper and mounted focus checks pass 27 cases; the builder quick check
+passes 363 changed tests. Independent source review found no remaining issue,
+but the real Chromium regression then reproduced a focus defect at both
+1280 × 720 and 390 × 720: requesting revision with Alt+R removes Decide and
+leaves focus on the document body. Chromium's removal-time focusout clears the
+tracked ownership before the handoff. The focused assertions remain intact;
+failure traces, screenshots and the first regression patch are preserved at
+`/private/tmp/ux18-browser-first-failure/`. A callback-ref correction and browser
+rerun are required before qualification. Main remains unchanged.
+
+The callback-ref repair from `6bf32a4e` snapshots focus ownership at section
+detachment and removes the global focus listeners. Its focused suite passes 28
+tests and quick check passes 364 changed tests. The repaired browser run passes
+the original focus assertions at both sizes, then exposes a new fixture mistake:
+the timeline contains preview and review events as well as the applied edit.
+The assertion now matches exactly one applied-edit receipt through the existing
+copy helper. All focus assertions remain intact; Watch is also required to be
+inside the viewport. Both complete scenarios pass in 13.4 seconds, preserving
+the exact two provider requests and clean browser-error checks. Screenshots
+show the empty region omitted and Watch in view at both sizes. Evidence is in
+`/private/tmp/ux18-focused-browser-green/`; the receipt-fixture failure remains
+in `/private/tmp/ux18-browser-receipt-fixture-failure/`.
+
+The final combined quick check and shared frozen landing gate remain pending.
+No provider protocol or browser transport changes are made, so the separate
+agentic artifact suite is not repeated in this pass. It passed on the prior
+qualified baseline; that older pass is not claimed as fresh UX18 evidence.
 
 ### Deferred engine candidate
 

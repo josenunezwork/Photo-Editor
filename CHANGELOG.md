@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent observations and decision clarity (2026-09-28)
+
+- Tiny selections retain their bounds in agent observations without a misleading zero coverage estimate.
+- Decide appears when a review, result, receipt or recovery action is available. When its last item disappears while it owns keyboard focus, focus returns to Watch.
+
 ### Agent Stop and intake clarity (2026-09-28)
 
 - Stop prevents a browser-provider request from being attempted after cancellation during the local key lookup, without spending the unused turn allowance.

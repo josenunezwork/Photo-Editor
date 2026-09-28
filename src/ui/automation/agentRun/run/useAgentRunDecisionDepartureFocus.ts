@@ -1,10 +1,14 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type RefCallback,
+} from 'react';
 
 import type { FocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 
 interface AgentRunDecisionDepartureFocusInput<Name extends string> {
   readonly focus: Pick<FocusHandoffs<Name>, 'afterFrame'>;
-  readonly regionRef: RefObject<HTMLElement | null>;
   readonly streamHeading: Name;
   readonly visible: boolean;
 }
@@ -16,32 +20,22 @@ interface AgentRunDecisionDepartureFocusInput<Name extends string> {
  */
 export function useAgentRunDecisionDepartureFocus<Name extends string>({
   focus,
-  regionRef,
   streamHeading,
   visible,
-}: AgentRunDecisionDepartureFocusInput<Name>) {
+}: AgentRunDecisionDepartureFocusInput<Name>): RefCallback<HTMLElement> {
   const departureOwnedFocusRef = useRef(false);
+  const regionRef = useRef<HTMLElement | null>(null);
+  const regionRefCallback = useCallback<RefCallback<HTMLElement>>((node) => {
+    const previousRegion = regionRef.current;
+    if (node === null && previousRegion) {
+      departureOwnedFocusRef.current = previousRegion.contains(document.activeElement);
+    }
+    regionRef.current = node;
+  }, []);
 
   useLayoutEffect(() => {
-    if (!visible) return;
-    const region = regionRef.current;
-    if (!region) return;
-    const trackFocusIn = (event: FocusEvent) => {
-      departureOwnedFocusRef.current =
-        event.target instanceof Node && region.contains(event.target);
-    };
-    const trackFocusOut = (event: FocusEvent) => {
-      departureOwnedFocusRef.current =
-        event.relatedTarget instanceof Node && region.contains(event.relatedTarget);
-    };
-    departureOwnedFocusRef.current = region.contains(document.activeElement);
-    document.addEventListener('focusin', trackFocusIn);
-    document.addEventListener('focusout', trackFocusOut);
-    return () => {
-      document.removeEventListener('focusin', trackFocusIn);
-      document.removeEventListener('focusout', trackFocusOut);
-    };
-  }, [regionRef, visible]);
+    if (visible) departureOwnedFocusRef.current = false;
+  }, [visible]);
 
   useLayoutEffect(() => {
     if (visible || !departureOwnedFocusRef.current) return;
@@ -55,4 +49,6 @@ export function useAgentRunDecisionDepartureFocus<Name extends string>({
         : null;
     });
   }, [focus, streamHeading, visible]);
+
+  return regionRefCallback;
 }
