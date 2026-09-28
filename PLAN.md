@@ -1434,13 +1434,13 @@ remain intact. Committed locally without push or deployment; the UX heartbeat
 remains paused. See [the FIX2 specification](.codex/fix2-history-census-integrity.md)
 and its retained qualification evidence.
 
-## UX16 — Agent Stop and intake clarity (2026-09-28) 🔵
+## UX16 — Agent Stop and intake clarity (2026-09-28) ✅
 
 The first pass of the continuing agent-engine and UX work closes a browser
 provider cancellation race, brings missing-prerequisite guidance next to Make
-It, and keeps first-use starters collapsed until requested. Work is isolated
-from main with separate engine and intake writers, independent review, and one
-combined landing gate. Current implementation and verification evidence live
+It, and keeps first-use starters collapsed until requested. Separate engine
+and intake writers used isolated worktrees, independent review and serial
+integration. Implementation and verification evidence live
 in [the UX16 specification](.codex/ux16-agent-engine-and-intake.md).
 
 The engine slice is committed at `42c5d2d6`. Regression tests fail against the
@@ -1458,11 +1458,16 @@ passes its focused rerun. The full gate on `953aef31` then passed in 16m58s,
 including all five census contexts and unchanged bundle limits; standalone
 privacy inspection and dev boot also passed. The optional agentic artifact
 suite exposed twelve stale fixture failures, independently traced to existing
-pace, copy, viewport and confirmation behavior. Bounded test-only repairs await
-the combined rerun with UX17. Failure evidence is retained in the specification.
-Main remains unchanged pending that final qualification; publication is local.
+pace, copy, viewport and confirmation behavior. Bounded test-only repairs retain
+all consent, request, document, offline and WebGL assertions. The combined
+UX16/UX17 tree `1a6fd36c` passes the final full gate in 17m04s: 19,586 unit tests
+with 32 existing skips, 200 default and 266 Agent Run browser cases, all five
+census contexts, and unchanged bundle limits. All 24 agentic artifact cases,
+standalone privacy inspection and dev boot also pass. Failure evidence is
+retained in the specification. The changes are qualified for local main;
+the 20-minute continuation heartbeat remains active and publication is local.
 
-## UX17 — Agent turn accounting (2026-09-28) 🔵
+## UX17 — Agent turn accounting (2026-09-28) ✅
 
 Ordinary runs now commit their turn count and consume one-shot feedback at the
 actual planner/provider invocation. Stop during checkpoint preparation consumes
@@ -1475,6 +1480,10 @@ Independent review found no remaining code defects. The final settings-counter
 regression fails on original source and passes with the fix. Node 24.20.0
 focused workspace, feedback and continuation checks pass 85 tests; the builder
 quick check passes 301 tests. The slice is integrated at `5568c14b` with UX16's
-artifact fixture repairs for one combined final qualification. See
+artifact fixture repairs and passes the combined qualification above. See
 [the UX17 specification](.codex/ux17-agent-turn-accounting.md) for exact evidence,
 the stream-subscription finding, and the separate journal-counter semantics.
+
+Next bounded candidates are a truthful optional coverage estimate for very
+small selections and omission of a truly empty Decide region. The UX16 spec
+records the exact scope and focus/recovery checks; Watch remains deferred.

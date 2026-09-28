@@ -1,7 +1,7 @@
 # UX16 — Agent Stop and Intake Clarity
 
 Date: 2026-09-28
-Status: in progress
+Status: complete — qualified for local integration
 Baseline: clean `main` at `90de673ed5db76538ffd3b8fbe1679f6266f71df`
 
 ## Read first
@@ -108,8 +108,8 @@ pass. Root updated the manual to describe deliberate first-use disclosure.
 
 `npm install --no-audit --no-fund` is unchanged under Node 24.20.0. The combined
 quick check passes application/scripts typechecking and cached lint; no unit
-files are selected for the remaining prose and Playwright-only edits. The full
-frozen-tree landing gate is next. No dependency or budget changes were made.
+files are selected for the remaining prose and Playwright-only edits. The
+frozen-tree gate results follow. No dependency or budget changes were made.
 
 ### First full gate and locator repair
 
@@ -125,32 +125,31 @@ the notice to be visible. Its content, disabled Make It, absent configure-model
 action, and subsequent provider-route assertions remain intact. The exact case
 passes in 9.4 seconds. Failure trace, screenshot, context and full gate log are
 retained under `/private/tmp/ux16-qualification-5ef2c800/`. The first gate remains
-red; census and the final bundle step did not run. A new full gate is required
-on the corrected frozen tree. The optional browser-provider artifact will also
-run its 24 controlled-response browser cases, because the changed transport is
+red; census and the final bundle step did not run. The corrected frozen tree
+was qualified below. The optional browser-provider artifact also runs its 24
+controlled-response browser cases, because the changed transport is
 compiled into that artifact rather than the default standalone build.
 
 Follow-up candidates, not part of this pass:
 
-- The ordinary run loop increments its visible turn count before checkpoint
-  capture/pacing finishes. The next bounded repair should use `nextTurn` during
-  preparation and commit the counter only after the final authority/consent
-  fences, when a planner attempt starts. A started attempt still counts if it
-  fails. Preserve exact wire turns, checkpoint IDs, first-turn continuation and
-  Autopilot reservation semantics. Move the one-shot feedback clears to that
-  boundary with identity checks, but preserve explicit Stop's clearing of all
-  run-scoped feedback. `baselineReadResultsRef` is deliberately retained, not
-  cleared at dispatch. Add a deferred-checkpoint mounted regression showing
-  Stop before dispatch leaves zero turns, plus a failed-started-attempt assertion;
-  cover feedback and segment continuation with their existing workspace suites.
+- The ordinary turn-accounting finding is repaired and qualified in
+  [UX17](ux17-agent-turn-accounting.md). Its settings counter is distinct from
+  journal-derived telemetry; requesting progress retains the live-stream
+  subscriber's existing mount timing.
 - Small valid selections can miss every document-grid sample or round below
   one basis point and appear as zero in provider status. Independent tracing
   falsified the suspected local-routing defect: reviewed-region admission uses
   a separate exact alpha8 capture. A future status-only repair could omit the
   optional estimate when bounds exist but sampled coverage is zero. Do not
   clamp exact coverage or widen the existing 1..9999 admission range.
-- Idle Watch/Decide region chrome may be hidden only after exhaustively mapping
-  the actual status, preview, receipt, repair and rollback visibility conditions.
+- A read-only UX audit recommends hiding Decide only when every decision child
+  is absent, using the existing leaf guards in `AgentRunDecisionRegion`.
+  A future pass must cover plan/proposal review, Instant, results, deferred
+  results, repair, receipts, rollback, rewind refusal, and controller transitions,
+  plus focus when the first or last decision appears or disappears. Preserve the
+  generic region wrapper. Watch is deferred because idle can still contain
+  recovery, consent, continuation, status and run controls. This remains an
+  unimplemented recommendation.
 
 ### Qualified core tree and additional artifact checks
 
@@ -177,11 +176,11 @@ and exercise the discard confirmation. The Ask fixture also retains an exact
 before/after assertion for every non-viewport field. Existing provider consent,
 request counts, no-edit, candidate preservation, offline codec, WebGL recovery,
 and undo/redo assertions remain. No assertion, timeout, or budget is relaxed.
-  These repairs still require execution.
+The corrected suite results follow.
 
 Gate/privacy/dev logs, desktop and phone screenshots, and the failed agentic
-traces are retained in `/private/tmp/ux16-qualification-953aef31/`. Main remains
-at `90de673e` while the already-reviewed UX17 accounting repair is integrated
+traces are retained in `/private/tmp/ux16-qualification-953aef31/`. Main stayed
+at `90de673e` while the already-reviewed UX17 accounting repair was integrated
 for one combined final qualification and artifact rerun. Native screen-reader
 behavior and live provider calls have not been exercised by this pass.
 
@@ -193,4 +192,30 @@ failure is the same legitimate fit change. The test now uses the same post-fit
 baseline plus exact non-viewport import comparison. Original correction,
 sharing, request allowance, Keep and undo assertions remain. This rerun's log
 and failed trace are retained in
-`/private/tmp/ux16-ux17-qualification-b634ba1e/`; the last repair awaits rerun.
+`/private/tmp/ux16-ux17-qualification-b634ba1e/`; the final rerun is below.
+
+### Final combined qualification
+
+The clean frozen commit `1a6fd36ccf060141c0e112956881627f2aa6a4af` passes the
+full Node 24.20.0 gate in 17m04s: verify 0m54s, all 1,546 unit files (19,586
+passes and 32 existing skips) in 3m18s, 200 default browser cases in 3m30s,
+266 Agent Run cases in 7m36s, all five census contexts in 1m45s, and the final
+bundle checks in 1s. The separate agentic artifact passes all 24 controlled
+provider cases in 1.7 minutes on the same commit, including exact sharing and
+request budgets, native regional preservation, and offline geometry execution
+with real WebGL context loss, recovery and undo/redo. Earlier failed runs are
+retained rather than counted as passes.
+
+Final gzip sizes are 214.65/340 kB entry, 551.51/700 kB boot,
+1123.73/1126 kB install precache, 638.83/642 kB Agent Run, and 349.76/356 kB
+other on-demand code. Shape, WASM hash/size, and precache fences all pass with
+unchanged limits. `npm install --no-audit --no-fund` changes no dependencies.
+Standalone privacy inspection passes; the Node 24 dev server boots in 94ms
+and serves HTTP 200, then is stopped. Final desktop/phone screenshots were
+inspected. Logs and screenshots are retained under
+`/private/tmp/ux16-ux17-qualification-1a6fd36c/`.
+
+The closeout changes only Markdown. The implementation is qualified for a
+fast-forward onto local main; continuing improvements use the active
+20-minute thread heartbeat. Publication remains local. Live provider behavior
+and native screen-reader behavior remain outside this pass's evidence.

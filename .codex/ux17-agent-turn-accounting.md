@@ -101,4 +101,20 @@ This keeps one frozen final tree for both the core gate and artifact suite.
 - Root integrates `992312a6` as `5568c14b`. The rejected-stream regression retains
   its original synchronous callback; a diagnostic microtask wrapper is removed
   so it continues to cover immediate narration as well as the charged count.
-  Combined qualification is pending.
+  Its combined quick check passes all 78 workspace cases, application/scripts
+  types, lint and documentation checks.
+
+## Final qualification
+
+UX16 and UX17 share the frozen commit `1a6fd36c`. Its complete Node 24.20.0
+gate is green in 17m04s: 1,546 unit files with 19,586 passes and 32 existing
+skips, 200 default browser cases, 266 Agent Run cases, all five UI census
+contexts, and every bundle/shape/WASM/precache limit. The same commit passes
+all 24 agentic artifact browser cases in 1.7 minutes, including the offline
+geometry/WebGL recovery case. Standalone privacy inspection and dev boot with
+HTTP 200 also pass. No budget or dependency changes were made.
+
+Exact timings, bundle sizes, preserved failure attempts, screenshots and
+evidence paths are in [the UX16 closeout](ux16-agent-engine-and-intake.md).
+Only Markdown changes after the frozen qualified commit. The work is ready for
+local-main integration; the continuing thread heartbeat remains active.
