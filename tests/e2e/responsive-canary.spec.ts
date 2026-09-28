@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { getBlendModeDefinition } from '@/engine/blendModes';
 import { TOOLBAR_COPY } from '@/ui/layout/toolbarCopy';
 
 import {
@@ -275,18 +276,15 @@ test('Inspector drawer contains focus, supports portaled controls, and restores 
   await page.keyboard.press('ArrowDown');
   // The highlight previews Dissolve on the canvas: on software GL that composite
   // holds the main thread past the 10 s poll default (see the ceiling's note).
-  await expect
-    .poll(() =>
-      blendListbox.evaluate((element) =>
-        element.contains(document.activeElement),
-      ),
-    { timeout: BLEND_PREVIEW_COMPOSITE_TIMEOUT_MS })
-    .toBe(true);
+  const dissolveLabel = getBlendModeDefinition('dissolve').label;
+  await expect(blendListbox.getByRole('option', { name: dissolveLabel, exact: true }))
+    .toBeFocused({ timeout: BLEND_PREVIEW_COMPOSITE_TIMEOUT_MS });
   // Apply the keyboard-highlighted blend choice; Radix must close the portal
   // and return focus to its trigger without the drawer reclaiming it. The
   // apply is a second composite on the same clock; the assertion is unchanged.
   await page.keyboard.press('Enter');
   await expect(blendMode).toBeFocused({ timeout: BLEND_PREVIEW_COMPOSITE_TIMEOUT_MS });
+  await expect(blendMode).toHaveText(dissolveLabel);
 
   await drawer.getByRole('tab', { name: /^Inspector panel/ }).click();
   const fontBrowser = drawer.getByRole('button', { name: /^Font:/ });

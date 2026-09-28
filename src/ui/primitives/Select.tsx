@@ -83,6 +83,7 @@ export function Select({
   >(null);
   const previewEnabledRef = useRef(previewEnabled);
   const disabledRef = useRef(disabled);
+  const previewOpenRef = useRef(false);
   const inputModalityRef = useRef<
     ReactPointerEvent['pointerType'] | 'keyboard' | null
   >(null);
@@ -110,6 +111,7 @@ export function Select({
     if (
       !previewEnabledRef.current ||
       disabledRef.current ||
+      !previewOpenRef.current ||
       !selectPreviewAllowsFocus(inputModalityRef.current)
     ) {
       return;
@@ -155,6 +157,7 @@ export function Select({
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
+      previewOpenRef.current = open;
       if (!open) {
         clearPreview();
         inputModalityRef.current = null;
@@ -262,7 +265,7 @@ export function Select({
       {previewDescription}
       <SelectPrimitive.Root
         disabled={disabled}
-        onOpenChange={previewEnabled ? handleOpenChange : undefined}
+        onOpenChange={handleOpenChange}
         onValueChange={
           disabled ? undefined : previewEnabled ? handleValueChange : onChange
         }

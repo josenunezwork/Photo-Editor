@@ -26,6 +26,7 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
+import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import {
   ConfirmDialog,
   Dialog,
@@ -1659,19 +1660,12 @@ function NarrowPanelDockSheet({
       if (
         !content ||
         !(target instanceof Element) ||
-        content.contains(target)
+        isNarrowPanelOwnedFocus(content, target)
       ) {
         return;
       }
-      // A portaled Radix focus layer opened from this drawer owns focus while
-      // it is active. Shared Select and Dropdown primitives carry a stable
-      // marker; dialogs retain a role fallback because a few automation
-      // surfaces use Radix directly. Reclaim ordinary outside focus,
-      // including stale background controls.
-      const nestedFocusLayer = target.closest(
-        '[data-gimpshop-focus-layer="true"][data-state="open"], [role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
-      );
-      if (nestedFocusLayer && nestedFocusLayer !== content) return;
+      // Marked Select's closing portal retains focus until its own restore.
+      // Other outside focus still returns to the drawer.
       content.focus({ preventScroll: true });
     };
     document.addEventListener('focusin', containFocus);
