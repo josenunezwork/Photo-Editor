@@ -1507,7 +1507,7 @@ export const AGENT_INSTANT_POLICY_BLOCKED_DETAIL_COPY =
 export const AGENT_INSTANT_POLICY_UNREADABLE_DETAIL_COPY =
   'Your saved operation policy could not be read, so Instant is unavailable for this run.';
 export const AGENT_INSTANT_DOCUMENT_UNTRACKED_DETAIL_COPY =
-  'Add this document to a Library project to use Instant — a restore point needs somewhere to be saved.';
+  'To run without pauses, add this document to a Library project — a restore point needs somewhere to be saved.';
 export const AGENT_INSTANT_DOCUMENT_NOT_SNAPSHOT_DETAIL_COPY =
   'This document’s Library entry is file-backed, not a stored snapshot, so no restore point can be saved for it.';
 /**

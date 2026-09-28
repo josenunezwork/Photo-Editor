@@ -208,6 +208,13 @@ describe('AutopilotPanel', () => {
     },
   );
 
+  it('can leave a prerequisite blocker to the action seat without hiding its disclosure', () => {
+    render(panel({ availability: { ...available, unavailableReason: 'A local prerequisite is missing.' }, prerequisiteAction: { kind: 'project', onOpen: vi.fn() }, showAvailabilityBlocker: false }));
+    expect(document.getElementById(AUTOPILOT_BLOCKER_DESCRIPTION_ID)).toBeNull();
+    expect(screen.queryByRole('button', { name: AUTOPILOT_PREREQUISITE_ACTION_COPY.project })).toBeNull();
+    expect(screen.getByText(taskOutputLine)).toBeTruthy();
+  });
+
   it('asks one ordered question at a time about what is in the way', () => {
     /*
       Decision 7's "the five flat strings become ONE ordered blocker line".

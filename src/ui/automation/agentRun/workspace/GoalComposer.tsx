@@ -1081,20 +1081,6 @@ export function GoalComposer({
 }
 
 /**
- * Session-only marker: whether this tab has already auto-opened the starters
- * disclosure for a true first run. It lives in module memory for exactly as
- * long as the tab does — never localStorage, IndexedDB, a receipt, or a
- * provider request — so the auto-open can never become a stored preference
- * (IMP35, ux lens #6).
- */
-let sessionStartersAutoOpened = false;
-
-/** Test-only reset of the in-tab auto-open marker. It carries no authority. */
-export function resetGoalComposerStartersSessionState(): void {
-  sessionStartersAutoOpened = false;
-}
-
-/**
  * The composer's drafting helpers — starter chips and locally stored recent
  * goals — as a collapsed disclosure the workspace renders **after** the
  * primary action.
@@ -1104,13 +1090,6 @@ export function resetGoalComposerStartersSessionState(): void {
  * canary asserts it at 390 × 720, the narrow drawer). Anything between them
  * pushes "Prepare Exact Preview" below the fold, so these lists sit after the
  * action and stay one click — or Enter — away.
- *
- * IMP35 (ux lens #6): on a *true first run* — the local run history lists
- * zero entries and the goal is blank — the disclosure opens by itself, once
- * per session, because the person most in need of "what can I ask for?" is
- * the one who has never asked for anything. The auto-open is session-only
- * state and is never persisted as a preference; placement after the primary
- * action is unchanged, so the 390 × 720 canary keeps holding.
  *
  * Nothing here grants anything: both lists only ever write draft text back
  * through `onChange`.
@@ -1123,7 +1102,6 @@ export function resetGoalComposerStartersSessionState(): void {
  * state rather than a stub (the same contract as `onShowCapabilities`).
  */
 export function GoalComposerHelpers({
-  goalIsBlank = false,
   historyStore,
   now = Date.now,
   onChange,
@@ -1135,8 +1113,6 @@ export function GoalComposerHelpers({
   summaryRef,
   value,
 }: {
-  /** Whether the goal field is currently blank; part of the first-run test. */
-  readonly goalIsBlank?: boolean;
   /** Omitted in tests that do not exercise the recent-goal list. */
   readonly historyStore?: GoalComposerHistoryStore;
   /** Injectable clock for relative "when" labels. */
@@ -1148,8 +1124,8 @@ export function GoalComposerHelpers({
   readonly onOpenChange?: (next: boolean) => void;
   /**
    * Controlled open state for the disclosure. The workspace supplies it so a
-   * refusal's "Show What It Can Do" redirect and the first-run auto-open can
-   * expand the same disclosure a person can toggle by hand. When omitted,
+   * refusal's "Show What It Can Do" redirect can expand the same disclosure a
+   * person can toggle by hand. When omitted,
    * this helper owns the open state and applies the same refresh behavior.
    */
   readonly open?: boolean;
@@ -1167,23 +1143,12 @@ export function GoalComposerHelpers({
   const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
   const [internalOpen, setInternalOpen] = useState(false);
   const effectiveOpen = open ?? internalOpen;
-  // Read at history-resolution time without re-running the effect per
-  // keystroke: the first-run test is "blank when the empty history arrives".
-  const goalIsBlankRef = useRef(goalIsBlank);
-  goalIsBlankRef.current = goalIsBlank;
-  const onOpenChangeRef = useRef(onOpenChange);
-  onOpenChangeRef.current = onOpenChange;
-  const openRef = useRef(effectiveOpen);
-  openRef.current = effectiveOpen;
-  const controlledOpenRef = useRef(open);
-  controlledOpenRef.current = open;
   const previousOpenRef = useRef(effectiveOpen);
-  const firstRunOpenPendingRef = useRef(false);
   const historyStoreRef = useRef(historyStore);
   historyStoreRef.current = historyStore;
   const historyReadGenerationRef = useRef(0);
 
-  const readRecentGoals = useCallback((initialRead: boolean) => {
+  const readRecentGoals = useCallback(() => {
     const request = ++historyReadGenerationRef.current;
     if (!historyStore) {
       setRecentGoals(Object.freeze([]));
@@ -1201,22 +1166,6 @@ export function GoalComposerHelpers({
         if (result.status !== 'listed') {
           setRecentGoals(Object.freeze([]));
           return;
-        }
-        if (
-          initialRead &&
-          result.entries.length === 0 &&
-          goalIsBlankRef.current &&
-          !sessionStartersAutoOpened
-        ) {
-          sessionStartersAutoOpened = true;
-          if (!openRef.current && controlledOpenRef.current === undefined) {
-            firstRunOpenPendingRef.current = true;
-            setInternalOpen(true);
-            onOpenChangeRef.current?.(true);
-          } else if (!openRef.current && onOpenChangeRef.current) {
-            firstRunOpenPendingRef.current = true;
-            onOpenChangeRef.current(true);
-          }
         }
         const seen = new Set<string>();
         const recent: RecentGoal[] = [];
@@ -1243,7 +1192,7 @@ export function GoalComposerHelpers({
   }, [historyStore]);
 
   useEffect(() => {
-    readRecentGoals(true);
+    readRecentGoals();
     return () => {
       historyReadGenerationRef.current += 1;
     };
@@ -1254,10 +1203,8 @@ export function GoalComposerHelpers({
     previousOpenRef.current = effectiveOpen;
     if (effectiveOpen === wasOpen) return;
     if (effectiveOpen) {
-      if (firstRunOpenPendingRef.current) firstRunOpenPendingRef.current = false;
-      else readRecentGoals(false);
+      readRecentGoals();
     } else {
-      firstRunOpenPendingRef.current = false;
       historyReadGenerationRef.current += 1;
     }
   }, [effectiveOpen, readRecentGoals]);
@@ -1265,7 +1212,6 @@ export function GoalComposerHelpers({
   const handleOpenChange = (next: boolean) => {
     if (next === effectiveOpen) return;
     historyReadGenerationRef.current += 1;
-    if (!next) firstRunOpenPendingRef.current = false;
     if (open === undefined) setInternalOpen(next);
     onOpenChange?.(next);
   };

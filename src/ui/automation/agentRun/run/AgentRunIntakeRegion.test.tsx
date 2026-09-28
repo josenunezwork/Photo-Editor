@@ -13,7 +13,7 @@ import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
-import { AUTOPILOT_PREREQUISITE_ACTION_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { AUTOPILOT_BLOCKER_DESCRIPTION_ID, AUTOPILOT_PREREQUISITE_ACTION_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
@@ -845,9 +845,19 @@ describe('the one intake seat dispatches by the derived rung', () => {
     const action = screen.getByRole('button', {
       name: AUTOPILOT_PREREQUISITE_ACTION_COPY.project,
     });
+    const makeItButton = screen.getByTestId('agent-run-make-it');
+    expect(makeItButton.getAttribute('aria-describedby')).toContain(AUTOPILOT_BLOCKER_DESCRIPTION_ID);
+    expect(action.compareDocumentPosition(makeItButton) & Node.DOCUMENT_POSITION_PRECEDING).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(screen.getAllByText('Add this document to a Library project before starting an on-device run.')).toHaveLength(1);
     fireEvent.click(action);
     expect(open).toHaveBeenCalledOnce();
     expect(makeIt).not.toHaveBeenCalled();
+  });
+
+  it('does not leave Make It pointing at a missing blocker after a terminal outcome', () => {
+    renderIntake(intakeProps({ oneIntake: oneIntake({ availability: { providerLabel: null, sourceDocumentName: 'Portrait', unavailableReason: 'A local prerequisite is missing.' }, canMakeIt: false, prerequisiteAction: { kind: 'project', onOpen: vi.fn() }, run: { kind: 'terminal', outcome: 'failed', outputAvailable: false } }) }));
+    expect(screen.getByTestId('agent-run-make-it').getAttribute('aria-describedby')).not.toContain(AUTOPILOT_BLOCKER_DESCRIPTION_ID);
+    expect(document.getElementById(AUTOPILOT_BLOCKER_DESCRIPTION_ID)).toBeNull();
   });
 
   it('offers Mark and Steps beside the prompt, and says when a region is marked', () => {

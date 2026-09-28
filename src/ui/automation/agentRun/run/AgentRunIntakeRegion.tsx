@@ -64,6 +64,7 @@ import {
 } from './agentLookEntry';
 import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 import {
+  AutopilotAvailabilityBlocker,
   AutopilotPanel,
   type AutopilotAvailabilityV1,
   type AutopilotPrerequisiteActionV1,
@@ -473,6 +474,8 @@ export function AgentRunIntakeRegion({
   };
   const oneIntakeTaskSeat =
     oneIntake !== null && oneIntake.entry !== 'reviewed-run';
+  const prerequisiteAtSeat = oneIntakeTaskSeat && oneIntake?.prerequisiteAction !== undefined && oneIntake.availability.unavailableReason !== null && oneIntake.run.kind === 'idle' && !oneIntake.submitting;
+  const blockerVisible = oneIntake?.availability.unavailableReason !== null && oneIntake?.run.kind !== 'terminal';
   // Present on the local route only (the workspace gates it), on every pace:
   // a refused admission lands on "Review each edit" and says so from there.
   const instant = oneIntake?.instant ?? null;
@@ -732,10 +735,11 @@ export function AgentRunIntakeRegion({
           data-agent-one-intake="true"
         >
           {oneIntakeTaskSeat ? (
+            <>
             <button
               aria-describedby={[
                 AUTOPILOT_OUTPUT_DESCRIPTION_ID,
-                oneIntake.availability.unavailableReason ? AUTOPILOT_BLOCKER_DESCRIPTION_ID : null,
+                blockerVisible ? AUTOPILOT_BLOCKER_DESCRIPTION_ID : null,
               ].filter(Boolean).join(' ')}
               className="focus-ring inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
               /*
@@ -768,6 +772,8 @@ export function AgentRunIntakeRegion({
                 ? AGENT_INSTANT_ADMISSION_PENDING_COPY
                 : AUTOPILOT_COPY.makeIt}
             </button>
+            {prerequisiteAtSeat ? <AutopilotAvailabilityBlocker availability={oneIntake.availability} prerequisiteAction={oneIntake.prerequisiteAction} /> : null}
+            </>
           ) : null}
           {instant?.refusal ? (
             /*
@@ -867,6 +873,7 @@ export function AgentRunIntakeRegion({
             outputLine={oneIntake.outputLine}
             prerequisiteAction={oneIntake.prerequisiteAction}
             run={oneIntake.run}
+            showAvailabilityBlocker={!prerequisiteAtSeat}
             submitting={oneIntake.submitting}
           />
         </div>
@@ -1044,7 +1051,6 @@ export function AgentRunIntakeRegion({
         renderedPreview={renderedPreview}
       />
       <GoalComposerHelpers
-        goalIsBlank={goal.trim().length === 0}
         historyStore={historyStore ?? defaultAgentRunHistoryStore()}
         now={now}
         onChange={updateGoal}

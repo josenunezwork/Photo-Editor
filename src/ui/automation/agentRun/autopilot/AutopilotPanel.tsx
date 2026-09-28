@@ -90,6 +90,21 @@ export interface AutopilotPanelProps {
   readonly onConfigureModel?: () => void;
   /** Optional host-derived navigation for a known missing local prerequisite. */
   readonly prerequisiteAction?: AutopilotPrerequisiteActionV1;
+  /** The intake renders this same blocker beside Make It when a local route can fix it there. */
+  readonly showAvailabilityBlocker?: boolean;
+}
+
+export function AutopilotAvailabilityBlocker({
+  availability,
+  onConfigureModel,
+  prerequisiteAction,
+}: Pick<AutopilotPanelProps, 'availability' | 'onConfigureModel' | 'prerequisiteAction'>) {
+  if (availability.unavailableReason === null) return null;
+  return <div className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" id={AUTOPILOT_BLOCKER_DESCRIPTION_ID} role="status">
+    <p>{availability.unavailableReason}</p>
+    {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
+    {prerequisiteAction ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" data-autopilot-prerequisite-action={prerequisiteAction.kind} onClick={prerequisiteAction.onOpen} type="button">{AUTOPILOT_PREREQUISITE_ACTION_COPY[prerequisiteAction.kind]}</button> : null}
+  </div>;
 }
 
 function terminalMessage(run: Extract<AutopilotRunStateV1, { kind: 'terminal' }>): string {
@@ -153,6 +168,7 @@ export function AutopilotPanel({
   outputLine,
   prerequisiteAction,
   run,
+  showAvailabilityBlocker = true,
   submitting,
 }: AutopilotPanelProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -230,13 +246,7 @@ export function AutopilotPanel({
         </div>
       ) : <>
         {status ? <p aria-live="polite" className="rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary" id={statusId} role="status">{status}</p> : null}
-        {unavailable ? <div className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" id={AUTOPILOT_BLOCKER_DESCRIPTION_ID} role="status">
-          <p>{availability.unavailableReason}</p>
-          {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
-          {prerequisiteAction && run.kind === 'idle' && !submitting ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" data-autopilot-prerequisite-action={prerequisiteAction.kind} onClick={prerequisiteAction.onOpen} type="button">
-            {AUTOPILOT_PREREQUISITE_ACTION_COPY[prerequisiteAction.kind]}
-          </button> : null}
-        </div> : null}
+        {unavailable && showAvailabilityBlocker ? <AutopilotAvailabilityBlocker availability={availability} onConfigureModel={onConfigureModel} prerequisiteAction={run.kind === 'idle' && !submitting ? prerequisiteAction : undefined} /> : null}
         <div className="space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
           <p className="break-words" id={AUTOPILOT_OUTPUT_DESCRIPTION_ID}><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {outputLine}</p>
           {availability.providerLabel ? <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel}.</p> : <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.localProcessingPrefix}</span> {AUTOPILOT_COPY.localProcessing}</p>}

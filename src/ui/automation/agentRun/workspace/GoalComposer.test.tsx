@@ -35,7 +35,6 @@ import {
   GOAL_VERDICT_ID,
   GoalComposer,
   GoalComposerHelpers,
-  resetGoalComposerStartersSessionState,
   type GoalComposerHistoryStore,
 } from './GoalComposer';
 import {
@@ -767,25 +766,15 @@ describe('Goal composer — submit shortcut', () => {
 });
 
 /**
- * IMP35 (ux lens #6): on a *true first run* — run history lists zero entries
- * and the goal is blank — the starters disclosure opens by itself, once per
- * session, and the auto-open is never persisted as a preference.
+ * Starters remain available on a true first run without opening themselves.
  */
-describe('Goal composer helpers — starters open on a true first run', () => {
-  beforeEach(resetGoalComposerStartersSessionState);
+describe('Goal composer helpers — starters stay operator-opened', () => {
 
-  function ControlledHelpers({
-    goalIsBlank = true,
-    store,
-  }: {
-    readonly goalIsBlank?: boolean;
-    readonly store: GoalComposerHistoryStore;
-  }) {
+  function ControlledHelpers({ store }: { readonly store: GoalComposerHistoryStore }) {
     // The workspace's own shape: it owns the boolean, the helpers request it.
     const [open, setOpen] = useState(false);
     return (
       <GoalComposerHelpers
-        goalIsBlank={goalIsBlank}
         historyStore={store}
         now={() => NOW}
         onChange={() => undefined}
@@ -798,17 +787,8 @@ describe('Goal composer helpers — starters open on a true first run', () => {
 
   const disclosure = () => screen.getByTestId('agent-run-goal-help');
 
-  it('auto-opens when history is empty and the goal is blank', async () => {
+  it('stays collapsed when history is empty and the goal is blank', async () => {
     render(<ControlledHelpers store={listingStore([])} />);
-    await waitFor(() => expect(disclosure().hasAttribute('open')).toBe(true));
-  });
-
-  it('auto-opens only once per session', async () => {
-    const first = render(<ControlledHelpers store={listingStore([])} />);
-    await waitFor(() => expect(disclosure().hasAttribute('open')).toBe(true));
-    first.unmount();
-    render(<ControlledHelpers store={listingStore([])} />);
-    // The list resolves again; the session marker keeps it collapsed now.
     await act(() => Promise.resolve());
     expect(disclosure().hasAttribute('open')).toBe(false);
   });
@@ -821,7 +801,7 @@ describe('Goal composer helpers — starters open on a true first run', () => {
 
   it('stays collapsed when the goal is not blank', async () => {
     render(
-      <ControlledHelpers goalIsBlank={false} store={listingStore([])} />,
+      <ControlledHelpers store={listingStore([])} />,
     );
     await act(() => Promise.resolve());
     expect(disclosure().hasAttribute('open')).toBe(false);
@@ -835,7 +815,7 @@ describe('Goal composer helpers — starters open on a true first run', () => {
 
   it('still toggles by hand while controlled', async () => {
     const user = userEvent.setup();
-    render(<ControlledHelpers goalIsBlank={false} store={listingStore([])} />);
+    render(<ControlledHelpers store={listingStore([])} />);
     await act(() => Promise.resolve());
     const summary = screen.getByLabelText('Goal starters and recent goals');
     await user.click(summary);
