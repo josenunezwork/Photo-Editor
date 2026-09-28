@@ -1161,6 +1161,47 @@ describe('Agent Run operational authority', () => {
     ).toBeNull();
   });
 
+  it('does not charge an ordinary turn when Stop lands during checkpoint capture before dispatch', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const capture = deferred<null>();
+    const actions = Object.assign(canvasActions(), {
+      checkpointDiff: vi.fn((request: { readonly mode: 'capture' | 'diff' }) =>
+        request.mode === 'capture' ? capture.promise : Promise.resolve(null),
+      ),
+    });
+    renderWorkspace(actions);
+
+    await prepareAndApprove(user);
+    actions.checkpointDiff.mockClear();
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    await waitFor(() =>
+      expect(actions.checkpointDiff).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'capture' }),
+      ),
+    );
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByTestId('agent-run-settings').textContent).toContain(
+      '0/20 turns',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await act(async () => {
+      capture.resolve(null);
+      await capture.promise;
+    });
+
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('region', { name: 'Run receipt handoff' }),
+    ).toBeNull();
+  });
+
   it('holds a validated proposal behind one human approval and ignores a second approval', async () => {
     const user = userEvent.setup();
     installDocument();
@@ -1722,11 +1763,13 @@ describe('Agent Run operational authority', () => {
           onStreamEvent?: (event: Record<string, unknown>) => void;
         },
       ) => {
-        options?.onStreamEvent?.({
-          kind: 'intent-delta',
-          seq: 1,
-          text: 'Half a sentence',
-          intentSoFar: 'Half a sentence',
+        queueMicrotask(() => {
+          options?.onStreamEvent?.({
+            kind: 'intent-delta',
+            seq: 1,
+            text: 'Half a sentence',
+            intentSoFar: 'Half a sentence',
+          });
         });
         return latePromise;
       },
@@ -1739,6 +1782,9 @@ describe('Agent Run operational authority', () => {
     );
     expect((await screen.findByLabelText('Agent says')).textContent).toContain(
       'Half a sentence',
+    );
+    expect(screen.getByTestId('agent-run-settings').textContent).toContain(
+      '1/20 turns',
     );
     await act(async () => {
       rejectLate?.(new Error('stream violated its closed grammar'));
@@ -1754,6 +1800,7 @@ describe('Agent Run operational authority', () => {
     expect(screen.queryByLabelText('Agent says')).toBeNull();
     expect(screen.queryByText('Half a sentence')).toBeNull();
     expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn.mock.calls[0]?.[0]).toMatchObject({ turn: 1 });
   }, 15000);
 
   it('continues a run with consented typed feedback as one ordinary turn instead of tearing it down', async () => {

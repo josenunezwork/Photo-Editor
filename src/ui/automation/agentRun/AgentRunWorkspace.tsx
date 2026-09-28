@@ -5254,6 +5254,7 @@ export function AgentRunWorkspace({
         !stopRequestedRef.current &&
         turn < activeRunBudgetRef.current.maxTurns
       ) {
+        const nextTurn = turn + 1;
         if (
           sourceForRun !== 'local-planner' &&
           planModeArmedRef.current === true &&
@@ -5383,16 +5384,18 @@ export function AgentRunWorkspace({
           );
           observation = Object.freeze({ ...observation, observationDigest });
         }
-        turn += 1;
-        setTurns(turn);
+        // Requesting progress mounts the streamed-narration subscriber before
+        // a responder can publish. Only Autopilot starts its visible turn here.
         setStage('requesting');
-        // This is progress, not a confirmed local/provider receipt.
-        // IMP15 lane E — honest per-source progress copy.
         setStatusCode(
           runSourceRef.current === 'local-planner'
             ? 'local-planner-turn-requested'
             : 'provider-turn-requested',
         );
+        if (autopilotActive) {
+          turn = nextTurn;
+          setTurns(turn);
+        }
         const checkpointTransitionProven =
           verifyAgentMutationCheckpointTransition(
             mutationCheckpointRef.current,
@@ -5424,7 +5427,7 @@ export function AgentRunWorkspace({
             checkpointDiffResultsRef.current = Object.freeze(
               [
                 Object.freeze({
-                  actionId: `checkpoint-${turn}`,
+                  actionId: `checkpoint-${nextTurn}`,
                   observationDigest: observation.observationDigest,
                   result: diff,
                 }),
@@ -5439,18 +5442,27 @@ export function AgentRunWorkspace({
           checkpointDiffResultsRef.current = Object.freeze([]);
           checkpointBaselineDocumentRef.current = null;
         }
-        const outgoingOperatorFeedback = operatorFeedbackForNextTurn;
-        operatorFeedbackForNextTurn = null;
+        const outgoingOperatorFeedback: AgentOperatorFeedbackV1 | null =
+          operatorFeedbackForNextTurn;
         // ADR 0031 one-shot staging: each feedback record teaches exactly the
         // turn after the event that produced it. Harness-computed, closed,
         // numeric — an information channel with zero authority.
         const outgoingOutcomeFeedback = outcomeFeedbackForNextTurnRef.current;
-        outcomeFeedbackForNextTurnRef.current = null;
         const outgoingPolicyFeedback = policyFeedbackForNextTurnRef.current;
-        policyFeedbackForNextTurnRef.current = null;
         const outgoingBaselineReadResults = baselineReadResultsRef.current;
-        // IMP15 lane E — a local-planner run never constructs the outbound
-        // request envelope: there is nothing to send, and its literal
+        if (autopilotActive) {
+          if (operatorFeedbackForNextTurn === outgoingOperatorFeedback) {
+            operatorFeedbackForNextTurn = null;
+          }
+          if (outcomeFeedbackForNextTurnRef.current === outgoingOutcomeFeedback) {
+            outcomeFeedbackForNextTurnRef.current = null;
+          }
+          if (policyFeedbackForNextTurnRef.current === outgoingPolicyFeedback) {
+            policyFeedbackForNextTurnRef.current = null;
+          }
+        }
+        // A local-planner run never constructs the outbound request envelope:
+        // there is nothing to send, and its literal
         // `allowRemoteContent: true` consent claim must never exist for a
         // run that makes no network request.
         let parsedOutgoingRequest: ReturnType<
@@ -5468,11 +5480,11 @@ export function AgentRunWorkspace({
             observation,
             readResults: readResultsRef.current,
             checkpointDiffResults: checkpointDiffResultsRef.current,
-            ...(turn === 1 && continuationContext
+            ...(nextTurn === 1 && continuationContext
               ? { continuation: continuationContext }
               : {}),
             runId: runIdRef.current,
-            turn,
+            turn: nextTurn,
             version: AGENT_RUN_PROTOCOL_VERSION,
             ...(outgoingOperatorFeedback
               ? { operatorFeedback: outgoingOperatorFeedback }
@@ -5556,6 +5568,21 @@ export function AgentRunWorkspace({
           throw new Error('agent-preview-authority-lost');
         }
         runPhase = 'provider-turn';
+        const commitOrdinaryTurnAtInvocation = () => {
+          turn = nextTurn;
+          setTurns(turn);
+          // Stop clears all run-scoped feedback deliberately. A pre-dispatch
+          // attempt may not erase a newly queued replacement value.
+          if (operatorFeedbackForNextTurn === outgoingOperatorFeedback) {
+            operatorFeedbackForNextTurn = null;
+          }
+          if (outcomeFeedbackForNextTurnRef.current === outgoingOutcomeFeedback) {
+            outcomeFeedbackForNextTurnRef.current = null;
+          }
+          if (policyFeedbackForNextTurnRef.current === outgoingPolicyFeedback) {
+            policyFeedbackForNextTurnRef.current = null;
+          }
+        };
         let response: AgentTurnResponseV1;
         const requestAutopilot = async (dispatch: () => Promise<import('@/lib/automation/provider/agentCompanion').AutopilotAgentTurnResultV1>): Promise<AgentTurnResponseV1> => {
           const task = autopilotTaskRef.current;
@@ -5623,10 +5650,11 @@ export function AgentRunWorkspace({
         // checkpoint, witness, receipt, history) is the identical path. A
         // local turn records no provider telemetry and no latency sample.
         if (runSourceRef.current === 'local-planner') {
+          if (!autopilotActive) commitOrdinaryTurnAtInvocation();
           const planned = await planLocalTurn({
             goal: runGoal,
             runId: runIdRef.current ?? nowRunId(),
-            turn,
+            turn: nextTurn,
             budget: activeRunBudgetRef.current,
             observation,
             journal: combinedRawJournal(
@@ -5722,6 +5750,7 @@ export function AgentRunWorkspace({
           // a revoked grant fails closed as `companion-unavailable`, the
           // identical degradation to an absent companion.
           const browser = runBrowserTransportRef.current;
+          if (!autopilotActive) commitOrdinaryTurnAtInvocation();
           lastProviderDispatchStartedAtRef.current = Date.now();
           telemetryRef.current?.providerRequestStarted();
           try {
@@ -5751,6 +5780,7 @@ export function AgentRunWorkspace({
           const hosted = runHostedTransportRef.current;
           if (hosted === null)
             throw new AgentCompanionFailureError('companion-unavailable');
+          if (!autopilotActive) commitOrdinaryTurnAtInvocation();
           lastProviderDispatchStartedAtRef.current = Date.now();
           telemetryRef.current?.providerRequestStarted();
           try {
@@ -5771,6 +5801,15 @@ export function AgentRunWorkspace({
           if (loadCompanion === null)
             throw new Error('local-ai-companion-disabled');
           const companion = await loadCompanion();
+          if (controller.signal.aborted || stopRequestedRef.current) return;
+          if (!(autopilotActive
+            ? autopilotTaskRef.current?.output === observedDocument &&
+              autopilotTaskRef.current.grant !== null &&
+              !autopilotAdmissionControllerRef.current?.signal.aborted
+            : previewAuthorityMatches(reviewedPreview, false))) {
+            throw new Error('agent-preview-authority-lost');
+          }
+          if (!autopilotActive) commitOrdinaryTurnAtInvocation();
           lastProviderDispatchStartedAtRef.current = Date.now();
           telemetryRef.current?.providerRequestStarted();
           try {
