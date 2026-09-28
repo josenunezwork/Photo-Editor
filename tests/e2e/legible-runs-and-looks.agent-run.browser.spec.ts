@@ -1751,6 +1751,12 @@ test('runs the R2 local plan with one plan approval and per-generation consent',
 
   await startPlanEligibleLocalGoal(page, workspace);
   const card = await expectPlanReviewCard(workspace);
+  const reviewStatus = workspace.locator(
+    '[data-agent-run-status-code="plan-review-ready"]',
+  );
+  await expect(reviewStatus).toBeVisible();
+  await expect(reviewStatus).toHaveAttribute('data-agent-run-stage', 'paused');
+  await expect(reviewStatus).toContainText(STATUS_COPY['plan-review-ready']);
   await expect(
     workspace.getByRole('button', { exact: true, name: 'Approve' }),
   ).toHaveCount(0);

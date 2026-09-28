@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent queued Stop and review status (2026-09-28)
+
+- Stop cancels layer creation that is waiting for the editing lock immediately, with no change to the document or undo history. An edit already committed still reports its result.
+- Watch says when a plan or exact proposal is ready for review, then reports local checks after approval. These status updates add no extra run-history entries.
+
 ### Agent observations and decision clarity (2026-09-28)
 
 - Tiny selections retain their bounds in agent observations without a misleading zero coverage estimate.

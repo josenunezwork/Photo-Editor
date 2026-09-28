@@ -241,6 +241,9 @@ dispatch and later commits; material already sent to a provider cannot be recall
 commit that had already entered its synchronous final step can still settle, and the result reports
 that fact instead of hiding it.
 
+Layer creation waiting for the editing lock cancels immediately when you press **Stop**. It does
+not wait for another operation to release the lock, and it adds no document or History change.
+
 Autopilot reports one factual outcome:
 
 | Outcome | What it means |
@@ -294,6 +297,9 @@ and every edit.") the regions appear in this order, with a separate Ledger drawe
 **Decide** appears when there is a review, result, receipt or recovery action to show. When its
 last item disappears while it owns keyboard focus, focus returns to **Watch**. A control you
 have already focused elsewhere keeps focus.
+
+**Watch** says when the plan or exact proposal is ready for your decision. After you approve a
+proposal, it reports the local checks while they run. These live messages add no extra receipts.
 
 Above the regions sit three things that belong to the whole surface:
 

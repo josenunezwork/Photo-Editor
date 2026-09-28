@@ -1515,3 +1515,11 @@ Final visual review also confirms stale provider-waiting text while an exact
 proposal is already awaiting the user's decision. The proposal and plan paths
 need a truthful transient review status without adding rows to the capped
 receipt timeline. The UX18 specification records the evidence and next checks.
+
+## UX19 — Queued Stop and review status (2026-09-28) 🔵
+
+Two isolated slices address the confirmed UX18 follow-ups: promptly settle
+stopped layer-authoring requests waiting on the shared gate, and replace stale
+provider-waiting text when a proposal or plan is ready for review. Main stays
+at qualified `11eabd00` during implementation, independent review and the
+combined landing gate. See [the UX19 specification](.codex/ux19-queued-stop-and-review-status.md).

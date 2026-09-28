@@ -1242,6 +1242,13 @@ for (const viewport of [
     await expect(proposalDetails).toBeVisible();
     await expect(proposalHeading).toBeFocused();
     await expect(decision).toBeVisible();
+    const reviewStatus = workspace.locator(
+      '[data-agent-run-status-code="proposal-review-ready"]',
+    );
+    await expect(reviewStatus).toBeVisible();
+    await expect(reviewStatus).toHaveAttribute('data-agent-run-stage', 'paused');
+    await expect(reviewStatus).toContainText(STATUS_COPY['proposal-review-ready']);
+    await expect(reviewStatus).not.toContainText(STATUS_COPY['provider-turn-requested']);
     await page.screenshot({
       path: testInfo.outputPath(`ux18-${viewport.width}-review.png`),
       fullPage: true,
