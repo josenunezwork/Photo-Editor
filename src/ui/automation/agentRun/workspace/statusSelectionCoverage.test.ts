@@ -10,11 +10,15 @@ import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { withAgentSelectionCoverageV1 } from './statusSelectionCoverage';
 
-function statusWithSelection(bounds: { x: number; y: number; w: number; h: number } | null): AutomationEditorStatus {
+function statusWithSelection(
+  bounds: { x: number; y: number; w: number; h: number } | null,
+  width = 100,
+  height = 100,
+): AutomationEditorStatus {
   return {
     selection: bounds === null
       ? null
-      : { active: true, bounds, feather: 0, height: 100, width: 100 },
+      : { active: true, bounds, feather: 0, height, width },
   } as unknown as AutomationEditorStatus;
 }
 
@@ -41,5 +45,44 @@ describe('withAgentSelectionCoverageV1', () => {
     expect(withAgentSelectionCoverageV1(noBounds, null)).toBe(noBounds);
     // Never mutates the input record.
     expect(noBounds.selection && 'coverageBps' in noBounds.selection).toBe(false);
+  });
+
+  it.each([
+    ['misses the bounded sample grid', 0, 0],
+    ['rounds a sampled one-pixel selection to zero basis points', 1, 1],
+  ])('omits misleading zero coverage when a one-pixel selection %s', (_name, x, y) => {
+    const document = createBlankDocument(512, 512, 'Coverage');
+    const status = statusWithSelection({ x, y, w: 1, h: 1 }, 512, 512);
+    const selection = rasterizeRectangle(
+      { x, y, w: 1, h: 1 },
+      { width: 512, height: 512 },
+    );
+
+    const enriched = withAgentSelectionCoverageV1(status, { ...document, selection });
+
+    expect(enriched).toBe(status);
+    expect(enriched.selection).toEqual(status.selection);
+    expect(enriched.selection && 'coverageBps' in enriched.selection).toBe(false);
+  });
+
+  it('removes a stale zero estimate without mutating the input status', () => {
+    const document = createBlankDocument(512, 512, 'Coverage');
+    const status = {
+      ...statusWithSelection({ x: 0, y: 0, w: 1, h: 1 }, 512, 512),
+      selection: {
+        ...statusWithSelection({ x: 0, y: 0, w: 1, h: 1 }, 512, 512).selection!,
+        coverageBps: 0,
+      },
+    };
+    const selection = rasterizeRectangle(
+      { x: 0, y: 0, w: 1, h: 1 },
+      { width: 512, height: 512 },
+    );
+
+    const enriched = withAgentSelectionCoverageV1(status, { ...document, selection });
+
+    expect(enriched).not.toBe(status);
+    expect(enriched.selection && 'coverageBps' in enriched.selection).toBe(false);
+    expect(status.selection?.coverageBps).toBe(0);
   });
 });

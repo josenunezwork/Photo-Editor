@@ -26,6 +26,11 @@ export function withAgentSelectionCoverageV1(
     return status;
   }
   if (!coverage) return status;
+  if (coverage.coverageOfDocumentBp === 0) {
+    if (!('coverageBps' in statusSelection)) return status;
+    const { coverageBps: _ignoredCoverageBps, ...selectionWithoutCoverage } = statusSelection;
+    return { ...status, selection: selectionWithoutCoverage };
+  }
   return {
     ...status,
     selection: { ...statusSelection, coverageBps: coverage.coverageOfDocumentBp },
