@@ -10,6 +10,8 @@ import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { PROVIDER_KEY_CONTROL_COPY } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
+import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 
 /* -------------------------------------------------------------------------- *
  * FA1 stage F — the `agentic` artifact (ADR 0046).
@@ -199,6 +201,17 @@ async function openWorkspace(page: Page): Promise<Locator> {
   return workspace;
 }
 
+async function waitForCanvasToFit(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const status = (window as AgenticAutomationWindow).gimpshopAutomation?.getStatus();
+    const box = document.getElementById('canvas-workspace')?.getBoundingClientRect();
+    if (!status?.document || !box) return false;
+    const { zoom, panX, panY } = status.viewport;
+    return panX === Math.round((box.width - status.document.width * zoom) / 2)
+      && panY === Math.round((box.height - status.document.height * zoom) / 2);
+  }), { message: 'The untouched imported photo has not fitted the current canvas layout.' }).toBe(true);
+}
+
 /**
  * Idempotent `<details>` opener. The `open` attribute is the real signal — the
  * summary is a toggle, so an unconditional click would CLOSE an already-open
@@ -288,6 +301,9 @@ async function waitForQuietGround(workspace: Locator): Promise<void> {
  * bake the assumption that those two decisions are one.
  */
 async function prepareAndConsent(workspace: Locator, goal: string): Promise<void> {
+  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
+  await reviewPace.check();
+  await expect(reviewPace).toBeChecked();
   await workspace.getByLabel('Agent Run goal').fill(goal);
   const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
   await expect(prepare).toBeEnabled();
@@ -454,7 +470,7 @@ test('stores a key, which makes the OpenAI source selectable and survives a relo
 
   await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await expect(workspace.getByTestId('agent-browser-provider-summary')).toHaveText(
-    '1 stored',
+    PROVIDER_KEY_CONTROL_COPY.storedCount(1),
   );
 
   // Storing one key offers exactly that one source. Gemini stays absent: the
@@ -820,14 +836,7 @@ test('CP18 agentic Ask: explicit sharing admits one bounded model revision and K
   const composer = host.locator('[data-ask-composer="true"]');
   await expect(composer).toBeVisible();
   // Opening Ask refits an untouched viewport; capture review invariants after that layout settles.
-  await expect.poll(() => page.evaluate(() => {
-    const status = (window as AgenticAutomationWindow).gimpshopAutomation?.getStatus();
-    const box = document.getElementById('canvas-workspace')?.getBoundingClientRect();
-    if (!status?.document || !box) return false;
-    const { zoom, panX, panY } = status.viewport;
-    return panX === Math.round((box.width - status.document.width * zoom) / 2)
-      && panY === Math.round((box.height - status.document.height * zoom) / 2);
-  }), { message: 'The untouched imported photo has not fitted the Ask canvas layout.' }).toBe(true);
+  await waitForCanvasToFit(page);
   const original = await agenticStatus(page);
   expect(original).toEqual({ ...imported, viewport: original.viewport });
   await host.getByText(ASK_COPY.pacingDetails, { exact: true }).click();
@@ -1237,6 +1246,12 @@ test('CP3 §12 Creative Studio in the agentic artifact: three local previews, th
   expect(await agenticStatus(page)).toEqual(before);
 
   await studio.getByRole('button', { name: 'Close Creative Studio' }).filter({ visible: true }).click();
+  const exitDialog = page.getByRole('dialog', { name: studioExitCopy.title });
+  await expect(exitDialog).toBeVisible();
+  await exitDialog.getByRole('button', {
+    name: studioExitCopy.discardApproval,
+    exact: true,
+  }).click();
   await expect(studio).toBeHidden();
   expect(await agenticStatus(page)).toEqual(before);
   await expect(page.getByRole('tab', { name: /Creative Studio Composition/ })).toHaveCount(0);
@@ -1431,11 +1446,15 @@ async function cpContinuityFixture(page: Page, name: string) {
   }
   await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG.sync.write(picture) });
   await expect.poll(async () => (await agenticStatus(page)).structure.layerCount).toBe(1);
-  const original = await agenticStatus(page);
+  const imported = await agenticStatus(page);
   await agentRunShortcut(page).click();
   const host = page.locator('[data-creative-partner-host="true"]');
   const composer = host.locator('[data-ask-composer="true"]');
   await expect(composer).toBeVisible();
+  // Opening Ask refits an untouched viewport; capture continuity invariants after that layout settles.
+  await waitForCanvasToFit(page);
+  const original = await agenticStatus(page);
+  expect(original).toEqual({ ...imported, viewport: original.viewport });
   await host.getByText(ASK_COPY.advanced, { exact: true }).click();
   await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
   await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true }).click();

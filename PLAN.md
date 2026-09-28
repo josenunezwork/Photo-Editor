@@ -1454,5 +1454,10 @@ typechecking and lint with no unit files selected for the remaining prose and
 browser-test edits. The first full gate passed all 19,585 unit tests and 200
 default browser cases, then stopped on one stale prerequisite ancestor locator
 among 266 Agent Run cases. The corrected locator adds visible-notice proof and
-passes its focused rerun; a fresh full gate remains required. Failure evidence
-is retained in the specification. Publication remains local.
+passes its focused rerun. The full gate on `953aef31` then passed in 16m58s,
+including all five census contexts and unchanged bundle limits; standalone
+privacy inspection and dev boot also passed. The optional agentic artifact
+suite exposed twelve stale fixture failures, independently traced to existing
+pace, copy, viewport and confirmation behavior. Bounded test-only repairs await
+the combined rerun with UX17. Failure evidence is retained in the specification.
+Main remains unchanged pending that final qualification; publication is local.

@@ -292,6 +292,11 @@ async function prepareGeometryProposal(workspace: Locator): Promise<Locator> {
   await source.check();
   await expect(source).toBeChecked();
 
+  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
+  await expect(reviewPace).toBeVisible();
+  await reviewPace.check();
+  await expect(reviewPace).toBeChecked();
+
   await workspace.getByLabel('Agent Run goal').fill(GEOMETRY_GOAL);
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   const transferConsent = workspace.getByTestId('agent-run-interactive-s-consent');

@@ -66,6 +66,10 @@ async function open(page: Page) {
   const localSource = await disclosure(workspace, 'agent-run-source-disclosure');
   await localSource.getByTestId('agent-run-source-local-planner').check();
   await localSource.locator('summary').click();
+  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
+  await expect(reviewPace).toBeVisible();
+  await reviewPace.check();
+  await expect(reviewPace).toBeChecked();
   const goal = workspace.getByRole('textbox', { name: 'Agent Run goal', exact: true });
   await goal.fill(GOAL); await goal.press('ControlOrMeta+Enter');
   const experience = page.getByTestId('creative-session-experience');

@@ -143,8 +143,44 @@ Follow-up candidates, not part of this pass:
   cleared at dispatch. Add a deferred-checkpoint mounted regression showing
   Stop before dispatch leaves zero turns, plus a failed-started-attempt assertion;
   cover feedback and segment continuation with their existing workspace suites.
-- Small valid selections can miss every document-grid sample and be reported
-  as zero coverage. A repair must distinguish a routing classification from an
-  area measurement and preserve refusal for empty/full selections.
+- Small valid selections can miss every document-grid sample or round below
+  one basis point and appear as zero in provider status. Independent tracing
+  falsified the suspected local-routing defect: reviewed-region admission uses
+  a separate exact alpha8 capture. A future status-only repair could omit the
+  optional estimate when bounds exist but sampled coverage is zero. Do not
+  clamp exact coverage or widen the existing 1..9999 admission range.
 - Idle Watch/Decide region chrome may be hidden only after exhaustively mapping
   the actual status, preview, receipt, repair and rollback visibility conditions.
+
+### Qualified core tree and additional artifact checks
+
+The full gate on `953aef31` is green in 16m58s under Node 24.20.0: verify 0m55s,
+all 1,546 unit files (19,585 passes and 32 existing skips) in 3m14s, 200 default
+browser cases in 3m31s, 266 Agent Run cases in 7m34s, all five UI census contexts
+in 1m42s, and the final bundle checks in 1s. No limits were raised. Gzip sizes
+are 214.64/340 kB entry, 551.50/700 kB boot, 1123.68/1126 kB install precache,
+638.70/642 kB Agent Run, and 349.76/356 kB other on-demand code. Standalone
+privacy inspection passes. A Node 24 dev server boots in 95ms and serves HTTP
+200. This is boot evidence, not a browser interaction measurement.
+
+The extra 24-case agentic artifact suite finished with 12 passes and 12
+failures in 5.6 minutes. Independent source/trace triage identified stale test
+setup: reviewed-run helpers never selected the reviewed pace; stored-key copy
+expected an obsolete count; three Ask fixtures captured the viewport before
+opening its refitting panel; and Creative Studio close omitted its existing
+discard confirmation. The same specs and relevant behavior exist at baseline
+`90de673e`. No product regression is evidenced by these failures.
+
+Three test-only repairs explicitly select the reviewed pace, derive the key
+copy, wait for the existing fit predicate before capturing continuity state,
+and exercise the discard confirmation. The Ask fixture also retains an exact
+before/after assertion for every non-viewport field. Existing provider consent,
+request counts, no-edit, candidate preservation, offline codec, WebGL recovery,
+and undo/redo assertions remain. No assertion, timeout, or budget is relaxed.
+These repairs still require execution.
+
+Gate/privacy/dev logs, desktop and phone screenshots, and the failed agentic
+traces are retained in `/private/tmp/ux16-qualification-953aef31/`. Main remains
+at `90de673e` while the already-reviewed UX17 accounting repair is integrated
+for one combined final qualification and artifact rerun. Native screen-reader
+behavior and live provider calls have not been exercised by this pass.
