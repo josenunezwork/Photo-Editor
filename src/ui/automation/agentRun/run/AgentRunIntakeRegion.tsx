@@ -843,7 +843,10 @@ export function AgentRunIntakeRegion({
             only; under Make It the Output line beside it says what happens.
           */}
           <AgentRunPrepareGuidance
-            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
+            describedElsewhere={
+              prerequisiteAtSeat ||
+              (!companionReady && activeRunSource === 'gemini')
+            }
             reason={prepareReason}
             rendererRecoveryRequired={rendererRecoveryRequired}
             teachingVisible={prepareTeachingVisible && !oneIntakeTaskSeat}

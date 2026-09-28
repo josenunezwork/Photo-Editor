@@ -840,6 +840,7 @@ describe('the one intake seat dispatches by the derived rung', () => {
           makeIt,
           prerequisiteAction: { kind: 'project', onOpen: open },
         }),
+        prepareReason: 'Open or create a document before preparing an Agent Run preview.',
       }),
     );
     const action = screen.getByRole('button', {
@@ -849,6 +850,7 @@ describe('the one intake seat dispatches by the derived rung', () => {
     expect(makeItButton.getAttribute('aria-describedby')).toContain(AUTOPILOT_BLOCKER_DESCRIPTION_ID);
     expect(action.compareDocumentPosition(makeItButton) & Node.DOCUMENT_POSITION_PRECEDING).toBe(Node.DOCUMENT_POSITION_PRECEDING);
     expect(screen.getAllByText('Add this document to a Library project before starting an on-device run.')).toHaveLength(1);
+    expect(document.getElementById('agent-run-prepare-reason')).toBeNull();
     fireEvent.click(action);
     expect(open).toHaveBeenCalledOnce();
     expect(makeIt).not.toHaveBeenCalled();
