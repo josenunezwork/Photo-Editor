@@ -716,4 +716,71 @@ describe('agent local tool execution', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
+
+  it.each([
+    { action: 'add-layer', name: 'Queued layer' },
+    { action: 'add-adjustment-layer', op: 'brightness-contrast' },
+  ] as const)('settles queued $action layer authoring on Stop before the shared lock releases', async (args) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const history = useEditorStore.getState().history;
+    let release!: () => void;
+    let acquired!: () => void;
+    const acquiredLock = new Promise<void>((resolve) => { acquired = resolve; });
+    const holder = automationExecutionGate.runExclusive(() => new Promise<void>((resolve) => {
+      release = resolve;
+      acquired();
+    }));
+    await acquiredLock;
+
+    try {
+      const controller = new AbortController();
+      const pending = executeAgentLocalToolV1(input(document, {
+        signal: controller.signal,
+        tool: 'gimpshop.manage_layer_stack',
+        args,
+      }));
+      controller.abort(new Error('operator stopped this run'));
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = Symbol('queued authoring did not settle before release');
+      const settled = await Promise.race([
+        pending,
+        new Promise<typeof timedOut>((resolve) => { timer = setTimeout(() => resolve(timedOut), 50); }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+      expect(settled).toEqual({ kind: 'cancelled', code: 'run-not-active', revision: 4 });
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history).toBe(history);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('keeps a layer-authoring commit and checkpoint when Stop arrives at publication', async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const controller = new AbortController();
+    const successors: ReturnType<typeof fixture>[] = [];
+
+    const result = await executeAgentLocalToolV1(input(document, {
+      signal: controller.signal,
+      tool: 'gimpshop.manage_layer_stack',
+      args: { action: 'add-layer', name: 'Published layer' },
+      onCheckedDocumentSuccessor: (successor) => {
+        successors.push(successor);
+        controller.abort(new Error('operator stopped this run'));
+      },
+    }));
+
+    expect(result).toMatchObject({ kind: 'committed', revisionBefore: 4, revisionAfter: 5 });
+    expect(result.kind === 'committed' && result.checkpoint).not.toBeNull();
+    expect(successors).toEqual([useEditorStore.getState().document]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
 });

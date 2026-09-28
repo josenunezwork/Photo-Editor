@@ -23,12 +23,14 @@ export function agentLayerAuthoringByteAdmittedV1(document: Document, historyByt
 }
 
 /** Calls the existing store creation verbs only after exact document and byte-admission fences hold. */
-export async function executeAgentLayerAuthoringV1(input: unknown, options: { readonly expectedDocument: Document; readonly assertActive: () => boolean; readonly onCheckedDocumentSuccessor?: (successor: Document) => void; }): Promise<{ readonly code: AgentLayerAuthoringExecutionCodeV1; readonly receipt?: AgentLayerAuthoringExecutionReceiptV1 }> {
+export async function executeAgentLayerAuthoringV1(input: unknown, options: { readonly expectedDocument: Document; readonly signal?: AbortSignal; readonly assertActive: () => boolean; readonly onCheckedDocumentSuccessor?: (successor: Document) => void; }): Promise<{ readonly code: AgentLayerAuthoringExecutionCodeV1; readonly receipt?: AgentLayerAuthoringExecutionReceiptV1 }> {
   const action = parseAgentManageLayerStackV1(input);
   if (!action || !authoringAction(action)) return { code: 'invalid-input' };
   if (!options.assertActive()) return { code: 'cancelled' };
+  let executionStarted = false;
   try {
     return await automationExecutionGate.runExclusive(() => {
+      executionStarted = true;
       const state = useEditorStore.getState();
       const before = state.document;
       const historyBefore = state.history;
@@ -44,8 +46,9 @@ export async function executeAgentLayerAuthoringV1(input: unknown, options: { re
       const revisionAfter = after.revision;
       try { options.onCheckedDocumentSuccessor?.(after); } catch { /* the proven publication remains committed */ }
       return { code: 'committed' as const, receipt: { revisionBefore: before.revision, revisionAfter } };
-    });
+    }, { signal: options.signal });
   } catch {
+    if (!executionStarted && options.signal?.aborted) return { code: 'cancelled' };
     return { code: 'commit-failed' };
   }
 }

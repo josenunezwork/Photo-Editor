@@ -472,7 +472,7 @@ export async function executeAgentLocalToolV1(
     } else if (input.tool === 'gimpshop.manage_layer_stack') {
       const parsedAction = typeof (input.args as { action?: unknown }).action === 'string' ? (input.args as { action: string }).action : '';
       if (parsedAction === 'add-layer' || parsedAction === 'add-adjustment-layer') {
-        const outcome = await executeAgentLayerAuthoringV1(input.args, { expectedDocument: input.observedDocument, assertActive: assertObservedActive, onCheckedDocumentSuccessor: publishCheckedSuccessor });
+        const outcome = await executeAgentLayerAuthoringV1(input.args, { expectedDocument: input.observedDocument, signal: input.signal, assertActive: assertObservedActive, onCheckedDocumentSuccessor: publishCheckedSuccessor });
         if (outcome.code !== 'committed' || !receiptProvesCommit(outcome.receipt, input)) return classifyFailure(input, outcome.code);
         committed = true;
       } else {

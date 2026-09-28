@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -62,5 +62,58 @@ describe('agent layer authoring', () => {
     expect(useEditorStore.getState().document?.layers.some((layer) => layer.type === 'adjustment')).toBe(true);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document?.layers.some((layer) => layer.type === 'adjustment')).toBe(false);
+  });
+
+  it('reports a native authoring failure after the gate callback starts', async () => {
+    const before = document();
+    useEditorStore.getState().setDocument(before);
+    const authoring = vi.spyOn(useEditorStore.getState(), 'addLayer').mockImplementation(() => {
+      throw new Error('native authoring failed');
+    });
+    try {
+      await expect(executeAgentLayerAuthoringV1(
+        { action: 'add-layer' },
+        { expectedDocument: before, assertActive: () => true },
+      )).resolves.toEqual({ code: 'commit-failed' });
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally {
+      authoring.mockRestore();
+    }
+  });
+
+  it('treats a pre-aborted signal as cancelled before the gate callback starts', async () => {
+    const before = document();
+    useEditorStore.getState().setDocument(before);
+    const controller = new AbortController();
+    controller.abort(new Error('operator stopped this run'));
+
+    await expect(executeAgentLayerAuthoringV1(
+      { action: 'add-layer' },
+      { expectedDocument: before, signal: controller.signal, assertActive: () => true },
+    )).resolves.toEqual({ code: 'cancelled' });
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('keeps a published commit when Stop arrives from its publication callback', async () => {
+    const before = document();
+    useEditorStore.getState().setDocument(before);
+    const controller = new AbortController();
+
+    await expect(executeAgentLayerAuthoringV1(
+      { action: 'add-layer' },
+      {
+        expectedDocument: before,
+        signal: controller.signal,
+        assertActive: () => !controller.signal.aborted,
+        onCheckedDocumentSuccessor: () => controller.abort(new Error('operator stopped this run')),
+      },
+    )).resolves.toMatchObject({
+      code: 'committed',
+      receipt: { revisionBefore: before.revision, revisionAfter: before.revision + 1 },
+    });
+    expect(controller.signal.aborted).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 });
