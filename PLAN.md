@@ -1451,4 +1451,8 @@ prerequisite beside Make It, remove redundant guidance, and preserve Look and
 explicit starter browsing. Independent engine and UX reviews are clear; both
 focused desktop/phone browser cases pass. The combined quick check passes
 typechecking and lint with no unit files selected for the remaining prose and
-browser-test edits. Full qualification is in progress. Publication remains local.
+browser-test edits. The first full gate passed all 19,585 unit tests and 200
+default browser cases, then stopped on one stale prerequisite ancestor locator
+among 266 Agent Run cases. The corrected locator adds visible-notice proof and
+passes its focused rerun; a fresh full gate remains required. Failure evidence
+is retained in the specification. Publication remains local.

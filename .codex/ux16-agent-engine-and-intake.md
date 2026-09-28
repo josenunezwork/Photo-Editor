@@ -111,11 +111,38 @@ quick check passes application/scripts typechecking and cached lint; no unit
 files are selected for the remaining prose and Playwright-only edits. The full
 frozen-tree landing gate is next. No dependency or budget changes were made.
 
+### First full gate and locator repair
+
+The gate on `5ef2c800` passed verify, all 1,546 unit files (19,585 passes and
+32 existing skips), and all 200 default browser cases. Agent Run finished with
+265 passes and one failure: `Autopilot reports unavailable providers without
+asking a follow-up question` searched for the local prerequisite inside the
+later Autopilot panel. The accepted product change places that notice beside
+Make It. The notice is present in the failed screenshot and accessibility tree.
+
+The test now looks inside the primary intake seat and additionally requires
+the notice to be visible. Its content, disabled Make It, absent configure-model
+action, and subsequent provider-route assertions remain intact. The exact case
+passes in 9.4 seconds. Failure trace, screenshot, context and full gate log are
+retained under `/private/tmp/ux16-qualification-5ef2c800/`. The first gate remains
+red; census and the final bundle step did not run. A new full gate is required
+on the corrected frozen tree. The optional browser-provider artifact will also
+run its 24 controlled-response browser cases, because the changed transport is
+compiled into that artifact rather than the default standalone build.
+
 Follow-up candidates, not part of this pass:
 
-- The ordinary run loop increments its visible turn count and consumes staged
-  feedback before checkpoint capture/pacing finishes. Check whether Stop in
-  that interval should retain the unsent feedback and count zero outbound turns.
+- The ordinary run loop increments its visible turn count before checkpoint
+  capture/pacing finishes. The next bounded repair should use `nextTurn` during
+  preparation and commit the counter only after the final authority/consent
+  fences, when a planner attempt starts. A started attempt still counts if it
+  fails. Preserve exact wire turns, checkpoint IDs, first-turn continuation and
+  Autopilot reservation semantics. Move the one-shot feedback clears to that
+  boundary with identity checks, but preserve explicit Stop's clearing of all
+  run-scoped feedback. `baselineReadResultsRef` is deliberately retained, not
+  cleared at dispatch. Add a deferred-checkpoint mounted regression showing
+  Stop before dispatch leaves zero turns, plus a failed-started-attempt assertion;
+  cover feedback and segment continuation with their existing workspace suites.
 - Small valid selections can miss every document-grid sample and be reported
   as zero coverage. A repair must distinguish a routing classification from an
   area measurement and preserve refusal for empty/full selections.

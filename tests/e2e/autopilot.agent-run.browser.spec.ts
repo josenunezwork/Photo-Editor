@@ -701,7 +701,9 @@ test('Autopilot reports unavailable providers without asking a follow-up questio
   await openFreshEditor(page);
   const panel = await openAutopilot(page);
   // The local route needs a document before it can require a restore point.
-  await expect(autopilotPanel(panel).getByRole('status')).toContainText(AUTOPILOT_COPY.localDocumentRequired);
+  const localPrerequisite = panel.locator('[data-agent-one-intake="true"]').getByRole('status');
+  await expect(localPrerequisite).toBeVisible();
+  await expect(localPrerequisite).toContainText(AUTOPILOT_COPY.localDocumentRequired);
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
   await expect(
     autopilotPanel(panel).getByRole('button', { name: AUTOPILOT_COPY.configureModel, exact: true }),
