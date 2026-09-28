@@ -1,7 +1,7 @@
 # UX19 — Queued Stop and Review Status
 
 Date: 2026-09-28
-Status: in progress
+Status: qualified; local landing recorded in the evidence directory
 Baseline: `11eabd00bd3b28269bfa71318d0e1d06832a397f`
 
 ## Read first
@@ -103,4 +103,62 @@ heartbeat remains active until the owner says stop.
 - Root reviewed the phone screenshot: the Waiting for you state now says the
   exact proposal is ready and names Approve and Start Over. Layout is unchanged.
 
-Full frozen-tree qualification and local main integration are pending.
+## Frozen-tree qualification
+
+Qualified executable tree: `6558f558d428bef08ded39c4b42a48b32359b80a`.
+The combined gate ran once on the clean frozen tree using Node 24.20.0 and
+finished `GATE_RESULT=GREEN` in 17m04s:
+
+| Phase | Result | Duration |
+| --- | --- | --- |
+| Static checks and production build | PASS | 0m54s |
+| Full unit corpus | 1,548 files; 19,617 passed; 32 existing skips | 3m18s |
+| Editor browsers | 200 passed | 3m30s |
+| Agent Run browsers | 268 passed | 7m38s |
+| UI census | All five viewports passed | 1m43s |
+| Bundle budget | PASS; existing limits unchanged | 0m01s |
+
+Gzip measurements: entry 214.64/340 kB, boot 551.49/700 kB,
+install-precached 1123.58/1126 kB, Agent Run 639.28/642 kB,
+other on-demand 349.75/356 kB. Shape, WASM allowlist and precache checks pass.
+`npm install` changed no tracked dependency files. Standalone privacy inspection
+passes. The development server boots in 94 ms and serves HTTP 200; the owned
+server was stopped after the check.
+
+The follow-up commit changes documentation only. Local main receives this
+qualified executable tree by fast-forward, with a final quick check and tree
+comparison recorded in the landing evidence. No push or deployment is performed.
+The continuing heartbeat remains active.
+
+## Evidence and limits
+
+Durable local artifacts are under
+`.artifacts/test-results/ux19-qualification-6558f558/` in the main checkout:
+full gate, privacy, dev boot/HTTP, install, quick/docs checks, focused browser
+log, desktop/phone screenshots, lane logs including the original engine red
+proof, and `landing.txt` with final local refs and source equivalence.
+
+The queued authoring regression exercises the real shared gate's Node FIFO;
+this slice adds no dedicated native Web Locks browser regression. The gate's
+existing browser lock contract forwards the same signal. Provider behavior is
+covered by controlled browser responders; no live provider call or native
+screen-reader session was performed. No provider transport, key handling or
+shared Ask runtime changed, so the separate agentic-artifact suite was not
+rerun in this slice. The full landing suite retains all existing assertions.
+
+## Next bounded follow-up
+
+Both settled review screenshots show the proposal wayfinder saying “Approve or
+revise it there” while the real card's secondary action is Start Over. The
+source is the proposal branch of `AgentRunPrimaryActionDetail` in
+`run/AgentRunStreamPresentation.tsx`; the card and keymap already say Start Over.
+On a phone this mismatch can send a user looking for a Revise control that does
+not exist. Align only that helper with the actual action, using an existing
+copy module or exported helper. Keep plan guidance, focus, consent and execution
+unchanged. A mounted local/provider test should prove the helper and card use
+the same action name and that the wayfinder only moves focus; extend the two
+responsive review cases when qualifying the next bounded pass.
+
+The independent engine audit found no other dropped cancellation signal among
+production Agent execution-gate callers. It recommends no further repair in
+that boundary without new evidence.

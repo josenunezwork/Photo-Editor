@@ -1506,20 +1506,26 @@ failure and earlier focused browser failures are retained. See
 for qualification, artifacts and limits. The heartbeat stays active and
 publication remains local.
 
-The next confirmed engine candidate is prompt cancellation of layer-authoring
-commands queued behind the shared Web Lock. Stop currently prevents the eventual
-mutation but does not settle that queued request until its holder releases;
-the specification records the bounded fix and required regression.
+The queued layer-authoring cancellation and stale review-status findings from
+this round are resolved and qualified by UX19 below.
 
-Final visual review also confirms stale provider-waiting text while an exact
-proposal is already awaiting the user's decision. The proposal and plan paths
-need a truthful transient review status without adding rows to the capped
-receipt timeline. The UX18 specification records the evidence and next checks.
+## UX19 — Queued Stop and review status (2026-09-28) ✅
 
-## UX19 — Queued Stop and review status (2026-09-28) 🔵
+Stop promptly settles queued layer creation without changing the document or
+History; a committed edit still reports its checked result. Watch identifies
+an actionable plan or proposal, then reports local checks after manual approval,
+without adding receipt rows. Two isolated writers and independent engine/UX
+reviews completed the bounded changes.
 
-Two isolated slices address the confirmed UX18 follow-ups: promptly settle
-stopped layer-authoring requests waiting on the shared gate, and replace stale
-provider-waiting text when a proposal or plan is ready for review. Main stays
-at qualified `11eabd00` during implementation, independent review and the
-combined landing gate. See [the UX19 specification](.codex/ux19-queued-stop-and-review-status.md).
+The clean frozen tree `6558f558` passes the full Node 24.20.0 gate in 17m04s:
+1,548 unit files, 19,617 tests with 32 existing skips, 200 editor and 268 Agent Run
+browser cases, all five census sizes, and unchanged bundle limits. Standalone
+privacy and dev boot pass. Original queued-cancellation failures and final
+responsive screenshots are retained. See [the UX19 specification](.codex/ux19-queued-stop-and-review-status.md)
+for exact evidence, limits and local landing records. Publication stays local;
+the heartbeat remains active.
+
+Next bounded follow-up: the proposal wayfinder still says “revise” although the
+card and keyboard action say Start Over. Align that helper with its real action
+through the copy module and verify that navigation only moves focus. The broader
+Agent execution-gate audit found no additional missing cancellation signal.
