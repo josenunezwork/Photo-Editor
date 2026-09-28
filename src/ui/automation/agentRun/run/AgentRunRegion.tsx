@@ -15,11 +15,9 @@
  * type step, and the gap between stacked cards are decided once here, so six
  * lanes cannot each invent their own.
  *
- * Every region renders unconditionally, even when its contents are all
- * currently `null`. A region that disappeared whenever its conditional
- * children happened to be empty would make the column change shape under the
- * person mid-run; instead it collapses to its heading and summary, which say
- * what will appear there.
+ * The generic region wrapper stays mounted when a caller gives it no children.
+ * A caller may omit itself when none of its guarded controls, recovery, or
+ * focus targets exist.
  */
 import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
@@ -43,6 +41,7 @@ const REGION_BODY_CLASS = 'flex min-w-0 flex-col gap-3 p-4 empty:hidden';
 export interface AgentRunRegionProps {
   /** Which of the three stacked regions this is. */
   readonly region: AgentWorkspaceRegionId;
+  readonly regionRef?: Ref<HTMLElement>;
   /**
    * The one 15px heading the region is allowed. Defaults to the shared label
    * so a caller cannot accidentally ship two different names for one region.
@@ -77,6 +76,7 @@ export function AgentRunRegion({
   headingHidden = false,
   headingRef,
   region,
+  regionRef,
   summary,
 }: AgentRunRegionProps) {
   const label = heading ?? agentWorkspaceRegionLabel(region);
@@ -87,6 +87,7 @@ export function AgentRunRegion({
       aria-labelledby={headingId}
       className="min-w-0 border-b border-border last:border-b-0"
       data-agent-run-region={region}
+      ref={regionRef}
     >
       <div className="flex min-w-0 items-start justify-between gap-3 px-4 pt-4">
         <div className="min-w-0">

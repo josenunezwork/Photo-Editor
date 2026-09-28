@@ -1,5 +1,6 @@
 import {
   lazy,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -61,6 +62,7 @@ import {
   agentInstantCanvasReplyAccessibleNameV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunRegion } from './AgentRunRegion';
+import { useAgentRunDecisionDepartureFocus } from './useAgentRunDecisionDepartureFocus';
 import { OutcomeVerdictBadge } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
 import { PlanReviewCard } from '@/ui/automation/agentRun/plan/PlanReviewCard';
 import { ProposalOutcomeMemoryNote } from '@/ui/automation/agentRun/proposal/ProposalOutcomeMemoryNote';
@@ -72,6 +74,7 @@ import { StepExplanationCard } from '@/ui/automation/agentRun/workspace/StepExpl
 import { AGENT_RUN_DECISION_REGION_SUMMARY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import type {
   DeferredMilestoneResult,
+  PendingProposalReview,
   ProposalDecision,
   ResultDiffPresentation,
 } from '@/ui/automation/agentRun/workspace/types';
@@ -483,6 +486,33 @@ export interface AgentRunDecisionRegionProps {
   readonly undoReviewedResult: () => void;
 }
 
+export function agentRunDecisionVisibleV1(input: Readonly<{
+  controllerPresent: boolean;
+  deferredResults: readonly DeferredMilestoneResult[];
+  hasRunReceipt: boolean;
+  instantHostPresent: boolean;
+  pendingPlanReview: PendingPlanReview | null;
+  pendingProposalReview: PendingProposalReview | null;
+  renderedResultConversation: AgentConversationInputV1 | null;
+  repairOffer: AgentRepairOfferV1 | null;
+  repairShortfall: readonly AgentRepairFailureContextEntryV1[];
+  rewindRehydrationRefusal: AgentRunRollbackRefusalCodeV1 | null;
+  rollbackContext: RunRollbackWorkspaceContext | null;
+}>): boolean {
+  return input.pendingPlanReview !== null ||
+    input.pendingProposalReview !== null ||
+    input.instantHostPresent ||
+    (input.renderedResultConversation !== null && input.pendingProposalReview === null) ||
+    (input.deferredResults.length > 0 && !input.controllerPresent) ||
+    (input.repairOffer !== null && !input.controllerPresent) ||
+    (input.repairOffer === null && input.repairShortfall.length > 0) ||
+    input.hasRunReceipt ||
+    input.rollbackContext !== null ||
+    (!input.hasRunReceipt &&
+      input.rollbackContext === null &&
+      input.rewindRehydrationRefusal !== null);
+}
+
 export function AgentRunDecisionRegion({
   acceptRepairOffer,
   acceptedMutationLedger,
@@ -581,8 +611,30 @@ export function AgentRunDecisionRegion({
     instantFrameGroup,
     instantKeep,
   });
+  const visible = agentRunDecisionVisibleV1({
+    controllerPresent: controllerRef.current !== null,
+    deferredResults,
+    hasRunReceipt,
+    instantHostPresent: instantHost !== null,
+    pendingPlanReview,
+    pendingProposalReview,
+    renderedResultConversation,
+    repairOffer,
+    repairShortfall,
+    rewindRehydrationRefusal,
+    rollbackContext,
+  });
+  const regionRef = useRef<HTMLElement | null>(null);
+  useAgentRunDecisionDepartureFocus({
+    focus,
+    regionRef,
+    streamHeading: 'streamHeading',
+    visible,
+  });
+  if (!visible) return null;
   return (
     <AgentRunRegion
+      regionRef={regionRef}
       region="decision"
       headingRef={focus.bind('decisionHeading')}
       summary={AGENT_RUN_DECISION_REGION_SUMMARY_COPY}

@@ -236,6 +236,7 @@ export type AgentRunFocusTarget =
   | 'rendererWarning'
   | 'reviewConsent'
   | 'reviewRequiredHeading'
+  | 'streamHeading'
   // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
   // "Show What It Can Do" redirect can hand focus to the capability list.
   | 'startersSummary'

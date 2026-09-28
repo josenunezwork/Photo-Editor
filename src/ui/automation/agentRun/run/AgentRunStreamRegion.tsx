@@ -207,6 +207,7 @@ export function AgentRunStreamRegion({
   const previewOnly = renderedPreview !== null && runIdRef.current === null;
   return (
     <AgentRunRegion
+      headingRef={focus.bind('streamHeading')}
       region="stream"
       summary="Progress, the exact preview, and the live account of each step."
     >
