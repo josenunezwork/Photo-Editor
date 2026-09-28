@@ -1488,11 +1488,25 @@ Next bounded candidates are a truthful optional coverage estimate for very
 small selections and omission of a truly empty Decide region. The UX16 spec
 records the exact scope and focus/recovery checks; Watch remains deferred.
 
-## UX18 — Selection observations and relevant decisions (2026-09-28) 🔵
+## UX18 — Selection observations and relevant decisions (2026-09-28) ✅
 
-Two isolated writers are checking and repairing misleading zero coverage in
-provider status for tiny selections, and the idle Decide region when it contains
-no decision content. Exact region admission, Watch, review and recovery controls
-remain intact. Independent review and focused verification precede one frozen
-combined landing gate. Main remains on qualified `ea215fe0` until this round
-passes. See [the UX18 specification](.codex/ux18-selection-observation-and-decisions.md).
+Tiny selections retain their bounds without a misleading zero coverage estimate
+in provider observations. Decide now appears only when it contains review,
+result, receipt or recovery content; removing its last content returns owned
+focus to Watch while respecting newer focus. Exact region admission and Watch's
+controls remain intact. Two isolated writers, independent review and real
+browser regressions caught and repaired Chromium's focused-node removal timing.
+
+The full Node 24.20.0 gate passes on `f13b60d9` in 17m04s: 1,548 unit files,
+19,610 tests with 32 existing skips, 200 default and 268 Agent Run browser
+cases, all five census contexts, and unchanged bundle limits. Standalone
+privacy inspection and dev boot pass. The first gate's prop-order assertion
+failure and earlier focused browser failures are retained. See
+[the UX18 specification](.codex/ux18-selection-observation-and-decisions.md)
+for qualification, artifacts and limits. The heartbeat stays active and
+publication remains local.
+
+The next confirmed engine candidate is prompt cancellation of layer-authoring
+commands queued behind the shared Web Lock. Stop currently prevents the eventual
+mutation but does not settle that queued request until its holder releases;
+the specification records the bounded fix and required regression.

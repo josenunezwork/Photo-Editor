@@ -1,7 +1,7 @@
 # UX18 — Selection Observations and Relevant Decisions
 
 Date: 2026-09-28
-Status: in progress
+Status: complete
 Baseline: `ea215fe06efdfc451ed8b459f9f290deb3f71bc3`
 
 ## Read first
@@ -101,8 +101,8 @@ quick check passes those same 21 changed tests. Exact capture still refuses both
 a positive one-pixel mask whose basis-point coverage rounds to zero and a
 positive sub-alpha mask that quantizes to zero. Independent source review has
 no findings. Logs are retained at `/tmp/ux18-logs/`, including the original-source
-failures and both focused/quick passes. Browser and shared qualification remain
-pending.
+failures and both focused/quick passes. Browser and shared qualification are
+recorded below.
 
 ### Decision slice
 
@@ -122,8 +122,8 @@ but the real Chromium regression then reproduced a focus defect at both
 leaves focus on the document body. Chromium's removal-time focusout clears the
 tracked ownership before the handoff. The focused assertions remain intact;
 failure traces, screenshots and the first regression patch are preserved at
-`/private/tmp/ux18-browser-first-failure/`. A callback-ref correction and browser
-rerun are required before qualification. Main remains unchanged.
+`/private/tmp/ux18-browser-first-failure/`. This blocked qualification until the
+callback-ref correction and browser rerun below; main stayed unchanged.
 
 The callback-ref repair from `6bf32a4e` snapshots focus ownership at section
 detachment and removes the global focus listeners. Its focused suite passes 28
@@ -138,10 +138,44 @@ show the empty region omitted and Watch in view at both sizes. Evidence is in
 `/private/tmp/ux18-focused-browser-green/`; the receipt-fixture failure remains
 in `/private/tmp/ux18-browser-receipt-fixture-failure/`.
 
-The final combined quick check and shared frozen landing gate remain pending.
+The combined quick check passes 364 tests. The first full gate on `6eb72673`
+passes static verification and 19,609 unit tests, then fails one structural
+assertion because the new ref props precede the region literal. Moving the
+region literal back to its original first-prop position preserves the assertion
+without changing behavior. The focused structural test passes all six cases,
+and the follow-up quick check passes 368 tests. This correction is committed as
+`f13b60d9`; the failed gate remains at
+`/private/tmp/ux18-qualification-6eb72673/gate.log`.
+
 No provider protocol or browser transport changes are made, so the separate
 agentic artifact suite is not repeated in this pass. It passed on the prior
 qualified baseline; that older pass is not claimed as fresh UX18 evidence.
+
+### Final qualification
+
+The frozen commit `f13b60d94d3dcf95893bb60caac59f95919bd1aa` passes the full
+Node 24.20.0 gate in 17m04s: static verification and build in 0m54s; all 1,548
+unit files, 19,610 tests and 32 existing skips in 3m17s; 200 default browser
+cases in 3m33s; 268 Agent Run cases in 7m34s; all five census contexts in 1m44s;
+and the final bundle checks in 1s. The two new browser cases pass within this
+full run, as do the existing phone-strip Keep/focus, selection preservation,
+milestone rollback, Stop and reviewed-procedure checks.
+
+Gzip totals are 214.64/340 kB entry, 551.50/700 kB boot,
+1123.70/1126 kB install precache, 639.13/642 kB Agent Run, and
+349.75/356 kB other on-demand code. Shape, WASM hash/size and precache fences
+pass with unchanged limits. Installation changes no dependency files.
+Standalone privacy inspection passes. The development server starts in 99 ms,
+serves HTTP 200, and is stopped. The machine remains on AC power with no
+reported thermal warning. Desktop and phone screenshots were inspected.
+
+Durable evidence, including the failed gate, retained focus-failure trace,
+receipt-fixture failure, successful focused logs, final gate/privacy/boot logs,
+and eight final screenshots, is stored in the primary checkout under
+`.artifacts/test-results/ux18-qualification-f13b60d9/`. Final closeout changes
+only Markdown; implementation is qualified for fast-forward to local main.
+Publication remains local and the 20-minute continuation heartbeat stays
+active. Live providers and native screen readers were not exercised.
 
 ### Deferred engine candidate
 
