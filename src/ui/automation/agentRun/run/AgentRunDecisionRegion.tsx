@@ -631,8 +631,8 @@ export function AgentRunDecisionRegion({
   if (!visible) return null;
   return (
     <AgentRunRegion
-      regionRef={decisionRegionRef}
       region="decision"
+      regionRef={decisionRegionRef}
       headingRef={focus.bind('decisionHeading')}
       summary={AGENT_RUN_DECISION_REGION_SUMMARY_COPY}
     >
