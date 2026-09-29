@@ -2071,3 +2071,16 @@ existing reason explanation in opened history, preserving stored codes and the
 new exact no-safe-action wording. Avoid claims that nothing changed when a prior
 step may have committed. No implementation or new browser proof for that broader
 follow-up is included here; refusal-focus behavior remains a separate evidence gap.
+
+
+## UX34 — Local Refusal Explanations (2026-09-29) 🔵
+
+At clean 26bf2837, the remaining closed local-planner refusal reasons still show
+machine phrases in live status and stored Agent Run History. Keep the live detail,
+resolve known reasons through the existing closed copy table, use a short summary
+and compact History row label, and restore the exact explanation in opened History.
+Scope earlier-edit context explicitly without changing recorded reasons or state.
+[The UX34 spec](.codex/ux34-local-refusal-explanations.md) records the hypotheses,
+serial ownership, original-source regressions, native acceptance and unchanged
+limits. Architecture and UX reviews are complete; implementation is pending.
+Main remains qualified at 26bf2837. No new authority or publication is included.
