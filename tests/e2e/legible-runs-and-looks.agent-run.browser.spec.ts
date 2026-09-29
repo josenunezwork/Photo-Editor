@@ -2733,10 +2733,38 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
   browserErrors.assertClean();
 });
 
-for (const viewport of [
-  { height: 720, width: 1280 },
-  { height: 720, width: 390 },
-] as const) test(`stores an unmatched local refusal with its readable History explanation at ${viewport.width}px`, async ({ page }, testInfo) => {
+const LONG_UNMATCHED_GOAL = 'x'.repeat(120);
+
+for (const {
+  goal,
+  longGoal,
+  viewport,
+} of [
+  {
+    goal: 'Make it pop somehow.',
+    longGoal: false,
+    viewport: { height: 720, width: 1280 },
+  },
+  {
+    goal: 'Make it pop somehow.',
+    longGoal: false,
+    viewport: { height: 720, width: 390 },
+  },
+  {
+    goal: LONG_UNMATCHED_GOAL,
+    longGoal: true,
+    viewport: { height: 720, width: 1280 },
+  },
+  {
+    goal: LONG_UNMATCHED_GOAL,
+    longGoal: true,
+    viewport: { height: 720, width: 390 },
+  },
+] as const) test(
+  longGoal
+    ? `contains a long unbroken local-refusal History Compare row at ${viewport.width}px`
+    : `stores an unmatched local refusal with its readable History explanation at ${viewport.width}px`,
+  async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   let providerRequests = 0;
   page.on('request', (request) => {
@@ -2755,7 +2783,6 @@ for (const viewport of [
   const before = await editorMutationState(page);
 
   await chooseLocalPlanner(workspace);
-  const goal = 'Make it pop somehow.';
   await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByTestId('agent-run-interactive-s-consent').check();
@@ -2784,9 +2811,11 @@ for (const viewport of [
       return storedRuns.count();
     })
     .toBeGreaterThan(0);
-  const storedRow = storedRuns.getByRole('button', { name: /Make it pop somehow/ });
+  await expect(storedRuns.getByRole('listitem')).toHaveCount(1);
+  const goalPrefix = longGoal ? `${goal.slice(0, 79)}…` : goal;
+  const storedRow = storedRuns.getByRole('button', { name: goalPrefix, exact: false });
   await expect(storedRow).toContainText(AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY);
-  await expect(storedRow).toContainText(goal);
+  await expect(storedRow).toContainText(goalPrefix);
   await expect(storedRow).toContainText('0 proven edits');
 
   const historyHeader = historyPanel.locator(':scope > div').first();
@@ -2851,12 +2880,92 @@ for (const viewport of [
   await page.keyboard.press('Enter');
   const exitCompare = historyPanel.getByRole('button', { name: 'Exit Compare' });
   await expect(exitCompare).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('Enter');
-  await expect(compareRuns).toHaveAttribute('aria-pressed', 'false');
+
+  if (longGoal) {
+    const compareRow = storedRow.locator('xpath=..');
+    const compareCheckbox = compareRow.getByRole('checkbox', { name: goalPrefix, exact: false });
+    const checkboxWrapper = compareCheckbox.locator('xpath=..');
+    const visibleGoal = storedRow.getByText(goalPrefix, { exact: true });
+    await expect(compareCheckbox).toBeVisible();
+    await expect(visibleGoal).toBeVisible();
+    await historyPanel.screenshot({
+      path: testInfo.outputPath(`long-refusal-history-compare-${viewport.width}.png`),
+    });
+    await compareRow.scrollIntoViewIfNeeded();
+    await compareRow.screenshot({
+      path: testInfo.outputPath(`long-refusal-history-compare-row-${viewport.width}.png`),
+    });
+
+    const [historyBox, listBox, rowBox, checkboxBox, buttonBox, goalBox] = await Promise.all([
+      historyPanel.boundingBox(),
+      storedRuns.boundingBox(),
+      compareRow.boundingBox(),
+      checkboxWrapper.boundingBox(),
+      storedRow.boundingBox(),
+      visibleGoal.boundingBox(),
+    ]);
+    if (!historyBox || !listBox || !rowBox || !checkboxBox || !buttonBox || !goalBox)
+      throw new Error('The long-goal History Compare row did not produce measurable controls.');
+    expect(rowBox.height).toBeGreaterThanOrEqual(44);
+    expect(checkboxBox.height).toBeGreaterThanOrEqual(44);
+    expect(buttonBox.height).toBeGreaterThanOrEqual(44);
+    expect(rowBox.x).toBeGreaterThanOrEqual(listBox.x - 1);
+    expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(listBox.x + listBox.width + 1);
+    for (const box of [rowBox, checkboxBox, buttonBox]) {
+      expect(box.x).toBeGreaterThanOrEqual(historyBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(historyBox.x + historyBox.width + 1);
+      expect(box.y).toBeGreaterThanOrEqual(rowBox.y - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 1);
+    }
+    for (const box of [checkboxBox, buttonBox]) {
+      expect(box.x).toBeGreaterThanOrEqual(rowBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+    }
+    expect(goalBox.x).toBeGreaterThanOrEqual(buttonBox.x - 1);
+    expect(goalBox.x + goalBox.width).toBeLessThanOrEqual(buttonBox.x + buttonBox.width + 1);
+    expect(goalBox.y).toBeGreaterThanOrEqual(buttonBox.y - 1);
+    expect(goalBox.y + goalBox.height).toBeLessThanOrEqual(buttonBox.y + buttonBox.height + 1);
+    expect(
+      checkboxBox.x + checkboxBox.width <= buttonBox.x + 1
+        || buttonBox.x + buttonBox.width <= checkboxBox.x + 1
+        || checkboxBox.y + checkboxBox.height <= buttonBox.y + 1
+        || buttonBox.y + buttonBox.height <= checkboxBox.y + 1,
+    ).toBe(true);
+    await expect
+      .poll(() => historyPanel.evaluate((element) => element.scrollWidth <= element.clientWidth))
+      .toBe(true);
+    await expect
+      .poll(() => storedRuns.evaluate((element) => element.scrollWidth <= element.clientWidth))
+      .toBe(true);
+    await expect
+      .poll(() => visibleGoal.evaluate((element) => element.scrollWidth <= element.clientWidth))
+      .toBe(true);
+
+    await compareCheckbox.focus();
+    await page.keyboard.press('Space');
+    await expect(compareCheckbox).toBeChecked();
+    await expect(historyPanel.getByRole('status')).toContainText('1 of 2 selected');
+    await page.keyboard.press('Tab');
+    await expect(storedRow).toBeFocused();
+    await exitCompare.click();
+    await expect(compareRuns).toHaveAttribute('aria-pressed', 'false');
+    await expect(compareRow.getByRole('checkbox')).toHaveCount(0);
+    const [ordinaryRowBox, ordinaryButtonBox] = await Promise.all([
+      compareRow.boundingBox(),
+      storedRow.boundingBox(),
+    ]);
+    if (!ordinaryRowBox || !ordinaryButtonBox)
+      throw new Error('The ordinary History row did not remain measurable after Compare closed.');
+    expect(ordinaryButtonBox.width).toBeGreaterThanOrEqual(ordinaryRowBox.width - 1);
+  } else {
+    await page.keyboard.press('Enter');
+    await expect(compareRuns).toHaveAttribute('aria-pressed', 'false');
+  }
 
   await storedRow.click();
   await expect(ledger).toContainText(AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched']);
   await expect(ledger).not.toContainText(AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY);
+  if (longGoal) await expect(ledger).toContainText(goal);
   await ledger.screenshot({
     path: testInfo.outputPath(`local-refusal-history-detail-${viewport.width}.png`),
   });

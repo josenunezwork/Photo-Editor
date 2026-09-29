@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Contained Agent Run History comparisons (2026-09-29)
+
+- Long saved goals wrap within History Compare rows on narrow screens.
+
 ### Responsive Agent Run History (2026-09-29)
 
 - Agent Run History keeps its privacy explanation readable alongside Compare and Refresh on narrow screens.

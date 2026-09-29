@@ -886,7 +886,7 @@ export function AgentRunHistoryPanel({
                       ) : null}
                       <button
                         className={
-                          'focus-ring min-h-11 w-full rounded border px-2 py-2 text-left ' +
+                          'focus-ring min-h-11 min-w-0 w-full rounded border px-2 py-2 text-left ' +
                           TONE_ROW_CLASSES[tone]
                         }
                         data-run-tone={tone}
