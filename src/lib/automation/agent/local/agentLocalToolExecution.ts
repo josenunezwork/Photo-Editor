@@ -168,6 +168,28 @@ function rejected(
 ): AgentLocalToolExecutionResultV1 {
   return frozen({ kind: 'rejected', code, revision: currentRevision(input) });
 }
+function inspectionFence(
+  input: ExecuteAgentLocalToolInputV1,
+): AgentLocalToolExecutionResultV1 | null {
+  const revision = currentRevision(input);
+  if (!active(input))
+    return frozen({ kind: 'cancelled' as const, code: 'run-not-active' as const, revision });
+  const current = useEditorStore.getState().document;
+  if (
+    current === null ||
+    current !== input.observedDocument ||
+    current.id !== input.observedDocument.id ||
+    current.revision !== input.observedDocument.revision
+  )
+    return frozen({ kind: 'stale' as const, code: 'stale-document' as const, revision });
+  try {
+    if (!statusMatches(input))
+      return frozen({ kind: 'stale' as const, code: 'stale-document' as const, revision });
+  } catch {
+    return frozen({ kind: 'failed' as const, code: 'status-unavailable' as const, revision });
+  }
+  return null;
+}
 function classifyFailure(
   input: ExecuteAgentLocalToolInputV1,
   code: string,
@@ -304,19 +326,24 @@ export async function executeAgentLocalToolV1(
         : parseAgentImageInspectionRequestV1(input.args);
       if (!input.actions || !request)
         return rejected(input, 'image-inspection-unavailable');
-      const inspection = await input.actions.inspectImage({
-        documentId: input.observedDocument.id,
-        expectedDocument: input.observedDocument,
-        expectedRevision: revisionBefore,
-        ...request,
-      });
+      let inspection: AgentImageInspectionV1 | null;
+      try {
+        inspection = await input.actions.inspectImage({
+          documentId: input.observedDocument.id,
+          expectedDocument: input.observedDocument,
+          expectedRevision: revisionBefore,
+          ...request,
+        });
+      } catch {
+        return inspectionFence(input) ?? rejected(input, 'image-inspection-unavailable');
+      }
       // A renderer can truthfully return no measurable inspection for an
       // exact document (for example, a fully transparent canvas). Keep that
       // distinct from real object/revision/status drift so the UI never
       // invents a document-change failure. The exact-state fences remain the
       // first authority check after the asynchronous readback.
-      if (!assertObservedActive() || !statusMatches(input))
-        return classifyFailure(input, 'image-inspection-stale');
+      const fence = inspectionFence(input);
+      if (fence) return fence;
       if (!inspection) return rejected(input, 'image-inspection-unavailable');
       return frozen({ kind: 'read', revision: revisionBefore, inspection });
     }

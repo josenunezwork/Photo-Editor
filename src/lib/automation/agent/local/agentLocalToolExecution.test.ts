@@ -512,6 +512,151 @@ describe('agent local tool execution', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  const inspectionCases = [
+    { tool: 'gimpshop.inspect_image', args: { scope: 'document', metrics: ['contrast'] } },
+    { tool: 'gimpshop.inspect_rect', args: { scope: 'rect', metrics: ['contrast'], rect: { x: 0, y: 0, width: 1, height: 1 } } },
+  ] as const;
+  const inspection = {
+    version: 'agent-image-inspection-v1' as const,
+    scope: 'document' as const,
+    sampleCount: 1,
+    metrics: { contrast: 4200 },
+    digest: 'e'.repeat(64),
+  };
+
+  it.each(inspectionCases)('classifies fulfilled $tool revision drift as stale instead of mutation attention', async ({ tool, args }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let settle!: (value: typeof inspection) => void;
+    const pendingInspection = new Promise<typeof inspection>((resolve) => { settle = resolve; });
+    const execution = executeAgentLocalToolV1(input(document, {
+      actions: { inspectImage: async () => pendingInspection } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      tool,
+      args,
+    }));
+    useEditorStore.setState({ document: { ...document, revision: 5 } });
+    settle(inspection);
+    await expect(execution).resolves.toEqual({ kind: 'stale', code: 'stale-document', revision: 5 });
+  });
+
+  it.each(inspectionCases)('classifies rejected $tool revision drift as stale instead of mutation attention', async ({ tool, args }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let rejectInspection!: (error: Error) => void;
+    const pendingInspection = new Promise<null>((_resolve, reject) => { rejectInspection = reject; });
+    const execution = executeAgentLocalToolV1(input(document, {
+      actions: { inspectImage: async () => pendingInspection } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      tool,
+      args,
+    }));
+    useEditorStore.setState({ document: { ...document, revision: 5 } });
+    rejectInspection(new Error('commit-state-uncertain'));
+    await expect(execution).resolves.toEqual({ kind: 'stale', code: 'stale-document', revision: 5 });
+  });
+
+  it.each(inspectionCases)('keeps Stop ahead of fulfilled $tool drift', async ({ tool, args }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const controller = new AbortController();
+    let settle!: (value: typeof inspection) => void;
+    const pendingInspection = new Promise<typeof inspection>((resolve) => { settle = resolve; });
+    const execution = executeAgentLocalToolV1(input(document, {
+      actions: { inspectImage: async () => pendingInspection } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      signal: controller.signal,
+      tool,
+      args,
+    }));
+    controller.abort(new Error('operator stopped this run'));
+    useEditorStore.setState({ document: { ...document, revision: 5 } });
+    settle(inspection);
+    await expect(execution).resolves.toEqual({ kind: 'cancelled', code: 'run-not-active', revision: 5 });
+  });
+
+  it.each(inspectionCases)('keeps Stop ahead of rejected $tool drift', async ({ tool, args }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const controller = new AbortController();
+    let rejectInspection!: (error: Error) => void;
+    const pendingInspection = new Promise<null>((_resolve, reject) => { rejectInspection = reject; });
+    const execution = executeAgentLocalToolV1(input(document, {
+      actions: { inspectImage: async () => pendingInspection } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      signal: controller.signal,
+      tool,
+      args,
+    }));
+    controller.abort(new Error('operator stopped this run'));
+    useEditorStore.setState({ document: { ...document, revision: 5 } });
+    rejectInspection(new Error('commit-state-uncertain'));
+    await expect(execution).resolves.toEqual({ kind: 'cancelled', code: 'run-not-active', revision: 5 });
+  });
+
+  it.each(inspectionCases.flatMap(({ tool, args }) => [
+    { tool, args, error: 'commit-state-uncertain', stop: false, expected: { kind: 'rejected', code: 'image-inspection-unavailable', revision: 4 } },
+    { tool, args, error: 'rollback-integrity-failed', stop: true, expected: { kind: 'cancelled', code: 'run-not-active', revision: 4 } },
+  ] as const))('does not classify a current rejected $tool error as a mutation outcome when Stop is $stop', async ({ tool, args, error, stop, expected }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const controller = new AbortController();
+    const result = await executeAgentLocalToolV1(input(document, {
+      actions: {
+        inspectImage: async () => {
+          if (stop) controller.abort(new Error('operator stopped this run'));
+          throw new Error(error);
+        },
+      } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      signal: controller.signal,
+      tool,
+      args,
+    }));
+    expect(result).toEqual(expected);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each(inspectionCases)('returns stale when $tool returns status drift after a current read', async ({ tool, args }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let drifted = false;
+    const result = await executeAgentLocalToolV1(input(document, {
+      actions: {
+        inspectImage: async () => {
+          drifted = true;
+          return inspection;
+        },
+      } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      getStatus: () => drifted
+        ? { ...status(document), document: { ...status(document).document!, revision: 5 } }
+        : status(document),
+      tool,
+      args,
+    }));
+    expect(result).toEqual({ kind: 'stale', code: 'stale-document', revision: 4 });
+  });
+
+  it.each(inspectionCases.flatMap(({ tool, args }) => [
+    { tool, args, rejection: false },
+    { tool, args, rejection: true },
+  ] as const))('returns status-unavailable when $tool cannot read status after a $rejection response', async ({ tool, args, rejection }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let statusReads = 0;
+    const result = await executeAgentLocalToolV1(input(document, {
+      actions: {
+        inspectImage: async () => {
+          if (rejection) throw new Error('renderer unavailable');
+          return inspection;
+        },
+      } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      getStatus: () => {
+        statusReads += 1;
+        if (statusReads > 1) throw new Error('status unavailable after read');
+        return status(document);
+      },
+      tool,
+      args,
+    }));
+    expect(result).toEqual({ kind: 'failed', code: 'status-unavailable', revision: 4 });
+  });
+
   it('dispatches apply_recipe through the real runtime session and proves its witness', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
