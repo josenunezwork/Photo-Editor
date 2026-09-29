@@ -149,6 +149,10 @@ export const CAPABILITY_GAP_COPY: Readonly<Record<string, string>> = Object.free
   capability_gap:
     'This run cannot do that. Rephrase it as an edit Agent Run supports, or make the change yourself in the editor.',
 });
+
+const LOCAL_AGENT_NO_SAFE_ACTION_STATUS_COPY =
+  'The local planner found no safe next action, so it stopped. Nothing left the browser.';
+
 export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   'checking-companion': 'Checking the local Gemini companion…',
   'preparing-exact-preview': 'Preparing exact preview…',
@@ -370,8 +374,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     'Nothing was changed and nothing left the browser. The local planner needs a clearer outcome or limit — update the goal and prepare a new exact preview.',
   'local-agent-budget-exhausted':
     'The local planner stopped because this run is out of budget. Nothing left the browser.',
-  'local-agent-no-safe-action':
-    'The local planner found no safe next action, so it stopped. Nothing left the browser.',
+  'local-agent-no-safe-action': LOCAL_AGENT_NO_SAFE_ACTION_STATUS_COPY,
+  'local-planner-no-safe-action': LOCAL_AGENT_NO_SAFE_ACTION_STATUS_COPY,
   // IMP15 lane A — whole-run rollback receipts.
   'run-rolled-back':
     "The whole run was undone using the editor's own Undo. Every undone change is still in History if you want it back, and the run is closed.",

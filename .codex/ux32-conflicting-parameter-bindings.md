@@ -302,3 +302,14 @@ The retained goal unlocks and editing it clears the terminal run and old consent
 The detailed refusal has role=status and a keyboard-reachable capability action.
 There is no new native proof of the active element immediately after refusal;
 that focus question remains an evidence gap, not a confirmed regression.
+
+
+### Status-copy follow-through
+
+The bounded UX33 follow-up in PLAN.md implements the exact missing status mapping
+using the existing sentence, with both original and new keys preserved. Original
+source fails the focused mapping regression; the fixed 22-case copy test and
+1,222-test quick check pass. Independent code and copy reviews are clear. Four
+existing native refusal cases now assert their actual status panel text; their
+browser execution belongs to the next frozen landing gate. This follow-through
+changes no planner reason, terminal stage, authority or focus behavior.

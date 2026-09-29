@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Clear local-planner refusals (2026-09-29)
+
+- Agent Run now explains when the on-device planner finds no safe next action instead of showing an internal status code.
+
 ### Agent Run focus restoration (2026-09-29)
 
 - Closing the narrow Agent Run sheet restores its original opener only while focus has not moved to a newer control or dialog.

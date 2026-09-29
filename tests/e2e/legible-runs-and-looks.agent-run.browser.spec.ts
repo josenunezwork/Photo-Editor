@@ -2752,6 +2752,11 @@ for (const [name, goal] of [
 
   await expect(workspace.getByTestId('agent-run-plan-review')).toHaveCount(0);
   await expect(workspace.getByTestId('agent-run-local-planner-notice')).toBeVisible();
+  await expect(
+    workspace.locator(
+      '[data-agent-run-stage="finished"][data-agent-run-status-code="local-planner-no-safe-action"]',
+    ),
+  ).toContainText(STATUS_COPY['local-agent-no-safe-action']);
   await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue(goal);
   expect(await editorMutationState(page)).toEqual(before);
   browserErrors.assertClean();

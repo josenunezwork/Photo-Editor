@@ -2006,3 +2006,33 @@ local-planner-no-safe-action label. Reuse the existing polished status sentence
 for that exact key, preserve telemetry and the detailed notice, and extend the
 existing copy.policy.test.ts contract. Record native focus after refusal if that
 slice investigates focus; current source review alone does not establish it.
+
+
+## UX33 — Clear Local Refusal Status (2026-09-29) 🔵
+
+Follow the bounded status-copy finding in the UX32 closeout. Main and the reused
+agent-engine-ux worktree begin clean at d93d2e90. A focused regression confirms
+that local-planner-no-safe-action renders the raw code while the existing
+local-agent-no-safe-action key has the correct sentence. The repair shares that
+sentence across both keys, preserving the recorded reason, stage, detailed
+notice, consent and every execution boundary. The sentence makes no claim that
+an earlier step changed nothing or was undone.
+
+One builder owns copy.ts, its existing policy test, the existing four native
+refusal cases and CHANGELOG; root owns this record and integration. This is a
+bounded fix covered by its commit and tests, not a new subsystem or authority.
+Baseline: one expected failure / 21 passing tests. Fixed: 22 focused tests and
+79 quick-test files / 1,222 tests pass. A misplaced mounted assertion against an
+unmatched-goal fixture was removed; its diagnostic is retained. Independent
+review clears diff 71ac81462b7e34c5b0af95be79caa0a688460e86a554e9142b07f957b43ac426.
+The four existing browser refusal cases now also assert the readable sentence
+on the exact finished/status-code panel while preserving their no-mutation checks.
+
+Freeze the combined source, then npm install and one shared standalone gate on
+Node 24.20.0, followed by privacy inspection and owned local HTTP smoke. Keep all
+bundle limits and lazy boundaries. Only documentation may differ before local
+main fast-forward and its quick check. Evidence is staged under
+/private/tmp/ux33-status-copy/ and will be copied to primary .artifacts/test-results/.
+No browser pass or new qualification is claimed yet. The heartbeat remains
+active; publication stays local. The native refusal-focus question recorded in
+UX32 is still an evidence gap, with no focus change in this repair.

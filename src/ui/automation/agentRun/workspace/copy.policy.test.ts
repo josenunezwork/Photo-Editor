@@ -109,6 +109,18 @@ describe('IMP61E provider-cliff status copy', () => {
   });
 });
 
+describe('local planner status copy', () => {
+  it('maps the no-safe-action refusal telemetry code to the existing operator-facing sentence', () => {
+    const code = 'local-planner-no-safe-action';
+    const expected = STATUS_COPY['local-agent-no-safe-action'];
+
+    expect(statusMessage('local-agent-no-safe-action')).toBe(expected);
+    expect(statusMessage(code)).toBe(expected);
+    expect(statusMessage(code, { runSource: 'local-planner' })).toBe(expected);
+    expect(expected).not.toBe(code.replace(/[_-]/g, ' '));
+  });
+});
+
 /* ────────────────────────────────────────────────────────────────────────────
    The Canvas Reply program's final copy pass (orchestrator RENAME lane,
    2026-09-04; north-star § 11 item 11).
