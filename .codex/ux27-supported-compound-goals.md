@@ -1,7 +1,7 @@
 # UX27 — Preserve Supported Compound Goals
 
 Date: 2026-09-29
-Status: implementation and focused acceptance complete; frozen landing gate pending
+Status: qualified on frozen 8a59d522; documentation-only local landing
 Checkout: attached agent-engine-ux; baseline is qualified UX26 commit
 `4b6ba1e0643168f80e69bc15853f9beb1a616871`.
 Read AGENTS.md, PLAN.md and the UX22 compound-safety record first.
@@ -267,5 +267,36 @@ state and parameter evidence comes from behavioral assertions, not screenshots.
 The small visible copy follow-up is humanizing the milestone's `stdDev` label
 and generic adjustment heading. It is outside UX27. No new plan editing,
 protocol, provider, budget or consent behavior was introduced for acceptance.
+
+## Shared qualification and local closeout (2026-09-29)
+
+Frozen `8a59d522f0771dbf596077a88083f74c1cacc35c` passes the single shared
+Node 24.20.0/npm 11.16.0 landing gate in 17m18s. Installation changes no
+tracked files. Verification passes in 54s; the complete unit corpus passes
+1,550 files / 19,735 tests with 32 existing skips in 3m20s; all 200 editor
+browser cases pass in 3m36s; all 272 Agent Run cases pass in 7m45s. The five
+viewport census passes in 1m43s. The new native compound case also passes
+inside this combined suite, not only its scoped run.
+
+The unchanged bundle limits pass: entry 214.63/340, boot 551.49/700,
+install-precached 1123.60/1126, Agent 641.72/642 and non-Agent 349.74/356 kB
+gzip. Approved WASM hashes, 18,702.12 kB raw / 5,697.77 kB gzip, and 96
+precache URLs pass their boundaries. Standalone privacy inspection passes.
+The owned dev smoke returns HTTP 200 / 2,601 bytes on port 5499; the listener
+and all owned gate/test/server processes are stopped.
+
+Durable evidence lives in
+`.artifacts/test-results/ux27-qualification-8a59d522/` on the primary checkout:
+baseline and failed size measurements, fixture diagnostics, final focused
+proof, review summary, screenshots, full gate/privacy/dev logs, viewport census
+and actual landing refs. The gate log SHA-256 is
+`742fa83634fa4af4a13920eeef461db6124a2fa3c1a58ae02cacb5656fa476ae`.
+
+This closeout changes only this specification and PLAN. Local main receives
+the qualified executable tree by fast-forward; `landing.txt` records the refs,
+clean-state checks, main quick check and executable-tree parity. Nothing is
+pushed or deployed. The resumed heartbeat remains active. The bounded next
+copy candidate is mapping stdDev to the registry's existing Radius label;
+the underlying numeric value and units must remain unchanged.
 
 Scratch evidence: `/private/tmp/ux27-qualification/`.

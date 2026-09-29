@@ -1745,7 +1745,7 @@ Nothing was pushed or deployed. The resumed heartbeat remains active for a
 separate investigation into supported clauses dropped by local goal matching.
 
 
-## UX27 — Preserve Supported Compound Goals (2026-09-29) — In Progress
+## UX27 — Preserve Supported Compound Goals (2026-09-29) ✅
 
 Independent source reviews found that whole-goal keyword ranking can select a
 brightness/contrast edit and silently omit a following supported sharpen edit.
@@ -1778,3 +1778,14 @@ desktop/phone review are clear. The specification preserves invalid fixture
 assumptions and failed measurements separately. The combined frozen landing
 gate is next. Humanizing the visible milestone parameter label is a bounded
 future polish candidate; inert AX26 plan controls remain outside this round.
+
+Frozen `8a59d522` passes the complete Node 24.20.0 gate in 17m18s: 1,550 unit
+files, 19,735 tests passed / 32 existing skips, 200 editor browsers, 272 Agent
+Run browsers, five viewport census and unchanged bundle limits. Standalone
+privacy inspection and local dev/HTTP smoke pass; owned processes are stopped.
+The closeout is documentation only, and local main receives the same executable
+tree by fast-forward. Durable evidence and actual landing refs are in
+`.artifacts/test-results/ux27-qualification-8a59d522/` on the primary checkout.
+Nothing is pushed or deployed. The heartbeat stays active for bounded polish;
+the observed stdDev caption can use the registry's existing Radius label
+without changing the value, units, proposal grammar or execution behavior.
