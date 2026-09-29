@@ -1827,3 +1827,18 @@ and all execution, parameters and review controls. The actual UX28 frames and
 bounded acceptance are recorded in [the UX29 spec](.codex/ux29-distinct-adjustment-reviews.md).
 One writer and independent source/visual review precede the frozen landing gate.
 Publication remains local.
+
+UX29 implementation `365bf98f` uses a type-only closed display map and preserves
+the generic fallback. Focused checks pass 63 tests; verify:quick passes 754.
+Source review is pending. It will share one frozen gate with the next bounded
+engine candidate if that candidate reproduces.
+
+## UX30 — Repeated Adjustment Goals (2026-09-29) 🔵
+
+Reproduce the documented UX27 repeated-intent limit: Plan pace may turn two
+independently valid Exposure commands into one edit and then report completion.
+If confirmed, refuse duplicate complete intent anchors before the legacy direct
+shortcut, preserving canonical parameter continuations and distinct-operation
+plans. [The UX30 spec](.codex/ux30-repeated-adjustment-goals.md) distinguishes
+source inference from required baseline evidence and sets the narrow ownership.
+One shared frozen UX29/UX30 gate precedes local-only integration.
