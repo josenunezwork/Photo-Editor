@@ -1799,3 +1799,8 @@ The [UX28 specification](.codex/ux28-readable-adjustment-review.md) records the
 observed milestone caption and the small presentation-only scope. Existing
 mounted/native acceptance will retain value and Undo assertions. One writer,
 independent review and the shared frozen gate precede local-only landing.
+
+Implementation `f7c2afb7` changes the exact display alias and existing consumer
+copy expectations. The 62 focused tests and 753-test quick check pass; raw
+arguments, native defaults, History and Undo assertions remain intact.
+Independent review and frozen full qualification are next.

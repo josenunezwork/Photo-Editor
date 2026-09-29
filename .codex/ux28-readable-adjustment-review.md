@@ -1,7 +1,7 @@
 # UX28 — Readable Adjustment Review
 
 Date: 2026-09-29
-Status: scoped; implementation pending
+Status: implemented; frozen qualification pending
 Baseline: qualified UX27 local main and attached agent-engine-ux at
 `903721e80b418cb81f5d0bf387bf3edf1287d63a`, both clean.
 Read AGENTS.md, PLAN.md and UX27's acceptance and qualification record first.
@@ -37,5 +37,19 @@ Root integrates locally only after green qualification and records artifacts.
 
 ## Results
 
-Pending. UX27 evidence proves the existing displayed label; no new engine
-or authority defect is claimed by this presentation-only polish.
+Implementation commit `f7c2afb7` changes one production line: the exact
+stdDev display label becomes Radius. Mounted and native compound acceptance
+read that copy through the shared helper; raw key, 0.9 value, registry defaults,
+History and Undo assertions remain unchanged. The changelog records the visible
+improvement. No scalar formatter, command, registry or dependency changed.
+
+Pinned Node 24.20.0 focused checks pass: 62 tests across the helper and mounted
+local planner. The final verify:quick passes 42 files / 753 tests. Evidence is
+in `/private/tmp/ux28-qualification/`; root preserves it under the primary
+checkout's `.artifacts/test-results/` at closeout. UX27's actual screenshot
+already proves the previous raw label; this copy-only polish needs no synthetic
+failure or additional test that restates its implementation.
+
+Independent source review and one shared frozen full gate precede landing.
+The gate's native compound case also captures the displayed Radius caption.
+No new engine or authority defect is claimed by this presentation-only polish.
