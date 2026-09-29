@@ -390,6 +390,31 @@ path only.
 > the reason the file's ternary was hard to read: the `agentRunPosture` store field with its two
 > doors, and `initialPosture`. One surface, one door, one seat.
 
+> **Addendum (2026-09-28, UX25) — failed plan-step recovery, priced and retained.**
+> At executable source `d5307eac`, the component scope is `:827–13926`. The recovery
+> seam comprises `:3747`, `:4198`, `:4670`, `:6590–6639`, `:6792–6801`,
+> `:7224–7227` and `:7253–7260`. Measured together with
+> `scripts/measure-closure-ports.ts`, these read **22 identifiers** and cost
+> **22 residual ports**: five refs, two setters and fifteen values, with none owned.
+>
+> The ports are `addTimeline`, `approvedPlanStep`, `approvedProposal`, `controller`,
+> `controllerRef`, `detachRunAuthority`, `feedback`, `livePlan`, `next`,
+> `observedDocument`, `planEvaluation`, `planStateRef`, `response`,
+> `restoreRepairPlanCursor`, `runDocumentRef`, `runIdRef`, `setCheckpointStatus`,
+> `setStage`, `status`, `stopRequestedRef`, `strengthHandoff` and `turn`.
+>
+> This exceeds §4.6's twelve, so the recorded seam remains in the coordinator.
+> Recovery compares the exact iteration-local plan evaluation, response, proposal
+> and executor outcome while synchronously fencing document object identity,
+> run identity, controller/abort state and operator Stop. Its fail direction
+> detaches authority and publishes the existing timeline, status and stage.
+> Extracting it would export this host-local state without creating a separate
+> owner. The closed transition validator remains the pure satellite in
+> `run/agentRepairPlanCursor.ts`. Recovery restores only the plan cursor after a
+> proven uncommitted attempt; no budget, cost or grant is reset or refunded.
+> The exact command and result are retained with the
+> [UX25 qualification evidence](../../.codex/ux25-failed-plan-step-recovery.md).
+
 ### `src/ui/canvas/hooks/useCanvasInteraction.ts` — mixed; improve in place
 Coordinator core (~2,200 lines): interaction union, three dispatch handlers (:3758, :4402,
 :4756), cancel path enumerating every live session ref to restore GPU backups, preview-lineage

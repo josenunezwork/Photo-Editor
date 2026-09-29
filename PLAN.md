@@ -1676,7 +1676,7 @@ on the primary checkout. Nothing is pushed or deployed. The heartbeat stays acti
 for further bounded discovery; no additional engine defect is claimed here.
 
 
-## UX25 — Failed Plan Step Recovery (2026-09-28) — In Progress
+## UX25 — Failed Plan Step Recovery (2026-09-28) ✅
 
 Investigate an approved plan whose final exact edit is refused after its cursor
 advances. Prove the real mounted sequence, then preserve that unfinished step
@@ -1696,6 +1696,16 @@ The first frozen gate passed units and editor browsers, then stopped on an
 existing geometry test that expected the previous Failed frame during a fresh
 review. Baseline reproduction confirms the status change owns this mismatch.
 The corrected case proves the failed journal receipt and exact GPU restoration
-alongside the current Waiting for you state. Its focused run passes; a new
-frozen shared gate precedes local integration. Full failed evidence is preserved
-in the specification's qualification directory.
+alongside the current Waiting for you state. Its focused run passes and full
+failed evidence is preserved in the specification's qualification directory.
+
+Frozen `d5307eac` passes the complete Node 24.20.0 gate in 17m10s: 1,549 unit
+files, 19,717 tests passed / 32 existing skips, 200 editor browsers, 270 Agent
+Run browsers, five viewport census and unchanged bundle limits. Standalone
+privacy inspection and local dev/HTTP smoke pass. ADR 0068 records the measured
+22-port coordinator seam. Independent source, visual and recovery-test reviews
+are clear. The closeout is documentation only; local main receives the same
+executable tree by fast-forward. Durable evidence and actual landing refs are
+in `.artifacts/test-results/ux25-qualification-d5307eac/` on the primary checkout.
+Nothing is pushed or deployed. The heartbeat remains active for the separate
+continuation-layout follow-up.

@@ -1,7 +1,7 @@
 # UX25 — Failed Plan Step Recovery
 
 Date: 2026-09-28
-Status: implemented and reviewed — frozen qualification pending
+Status: complete — frozen gate green; publication remains local
 Baseline: `1200b431ef7d5eedc19a6d91f62b029a2aa783fa`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -160,4 +160,49 @@ on a transient failure frame. The corrected case passes in 15.2 seconds.
 Logs: `geometry-baseline-original.log`, `geometry-candidate-original.log`, and
 `geometry-candidate-journal.log`. The isolated candidate failure artifacts are
 also retained in `geometry-candidate-original-artifacts/`. A new frozen shared
-gate and local landing remain pending.
+gate passes as recorded below.
+
+## Frozen qualification and local landing
+
+Frozen `d5307eacffe222e03aca35fcb2ecb6de39dc9e71` passes the complete shared
+gate under Node 24.20.0 / npm 11.16.0 in 17m10s. No tracked file changed during
+qualification. The gate was rerun only after the first failure was preserved,
+reproduced on baseline and candidate, and corrected with independent review.
+
+- Verify and production build: 54 seconds.
+- Complete unit corpus: 1,549 files, 19,717 passed and 32 existing skips; 3m19s.
+- Editor browser suite: 200 passed; 3m35s.
+- Agent Run browser suite: 270 passed; 7m37s. This includes refused final-step
+  review, exact GPU restoration after a failed apply, and quarantine when both
+  apply and rollback fault.
+- Five-viewport census: PASS; 1m44s. Existing color-panel improvement notices
+  remain outside this slice and are not attributed to it.
+- Bundle limits and shape guards: PASS; one second. No limit changed.
+
+Gzip sizes are entry 214.64/340 kB, boot 551.50/700 kB, install-precached
+1123.65/1126 kB, Agent Run 640.95/642 kB and other on-demand 349.75/356 kB.
+Standalone privacy inspection passes. The owned dev server returns HTTP 200 and
+2,601 bytes, then stops; port 5499 has no listener. An initial smoke wrapper's
+reserved-shell-variable error occurred before its HTTP request; the corrected
+request succeeds against the same server. This diagnostic is not a product failure.
+
+Independent source, geometry-oracle and visual reviews are clear. ADR 0068 §2
+records the measured 22-port Workspace seam, retaining exact identity/Stop
+wiring in the coordinator while the closed transition proof stays in
+`agentRepairPlanCursor.ts`. The measurement uses the same pinned runtime and is
+retained in `closure-ports.txt`. No live external provider, hosted qualification
+or separate agentic artifact suite is claimed.
+
+Durable evidence is on the primary checkout under
+`.artifacts/test-results/ux25-qualification-d5307eac/`: both full gate attempts,
+baseline failures and fixture diagnostics, focused logs, failure traces, review
+screenshots, closure measurement, review summary and census report. This final
+closeout changes only documentation. Local main receives the same executable
+tree by fast-forward and runs its quick check; `landing.txt` records the actual
+refs, executable parity and clean status. Nothing is pushed or deployed.
+
+The heartbeat continues. The next scoped candidate remains the terminal
+continuation presentation: when `availableContinuationSeed` exists, show its
+enabled Continue action without the redundant disabled generic Ask action and
+detail. Keep Clear, receipts, History, status, the retained goal and fresh
+preview/consent behavior. This is read-only planning, not an implemented change.
