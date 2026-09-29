@@ -1866,3 +1866,13 @@ refs are in `.artifacts/test-results/ux29-ux30-qualification-5199225a/` on the
 primary checkout. Nothing is pushed or deployed. Parameterless repeated effects
 and repeated bindings in one unsegmented clause remain outside UX30's scope.
 The heartbeat stays active for further evidence-backed improvements.
+
+## UX31 — Explicit Repeated Effects and Plan Consent (2026-09-29) 🔵
+
+Align the plan preview-consent checkbox with its first text line; qualified
+desktop and phone captures show the existing control midway down its detail.
+The one-class layout change is committed at `8dd25192` with 394 quick tests.
+Separately reproduce the source-identified repeated-invert completion path
+before changing the classifier. Preserve semantic restatements and all consent,
+execution, resource and bundle boundaries. [The UX31 spec](.codex/ux31-explicit-repeated-effects.md)
+defines serial ownership, decisive baseline evidence and one shared frozen gate.
