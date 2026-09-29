@@ -1030,3 +1030,14 @@ Publication remains local and the continuation heartbeat stays active.
 **Next evidence question:** a long unbroken stored goal may overflow a narrow
 History Compare row. This is a source-only hypothesis; native browser geometry
 must establish a failure before a further fix is selected.
+
+
+## UX36 — Contained History Compare Rows (2026-09-29) 🔵
+
+At clean fd601e82, inspect UX35's source-only question about long unbroken goals
+inside narrow History Compare rows. [The UX36 spec](.codex/ux36-contained-history-compare-rows.md)
+requires a real local run and stored receipt before measuring native desktop/phone
+geometry. Product editing is contingent on a baseline failure; the suggested
+repair adds min-w-0 to the existing row button without changing goal text,
+selection, focus, storage or authority. Original short-goal acceptance remains.
+Main stays qualified at fd601e82 while this bounded investigation runs.
