@@ -79,17 +79,21 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   UI round 2 measured 351.52 kB on both its baseline and final executable source
   at the reported precision; that dated result preceded the resolution above.
   [Round 2 measurements](.codex/ux2-20260912-workflow-clarity.md#verification-evidence).
-- ⬜ **Agent selection-mask resources** — TSP2 recorded selection metadata without
-  readable selection-derived pixels. Its product repair was excluded from the
-  test-performance round; no closure is recorded here.
-  [Diagnostic record](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
+- ✅ **Agent selection-mask resources** — resolved by FIX1's native resource
+  allocation and exact undo/redo; the repair includes selection-derived pixel
+  coverage and refusal without a resource bridge.
+  **Status note (2026-09-28):** current execution and Canvas wiring confirm that
+  this earlier checkbox was stale. [FIX1 evidence](.codex/fix1-20260916-ci-fences-tooling.md).
 - ⬜ **Unscheduled UX and automation proposals** — use the
   [IMP62 re-screen](.codex/imp62-improvement-round.md), with the
   [original sweep](docs/plan/11-ux-agent-sweep-menu.md) as historical context.
   The re-screen's counts are dated findings, not a current backlog census.
-- ⬜ **Series-intent browser intermittency** — HUNT1 recorded a timeout that also
-  occurred on an earlier tree. HUNT2 passed the cases but did not identify the
-  mechanism. See the HUNT1 and HUNT2 outcomes below.
+- ✅ **Series-intent browser intermittency** — FIX1 traced HUNT1's timeout to a
+  late companion route probe overwriting the kept-run status. The guarded writer
+  preserves that status and its witness; a regression failed on the original
+  source and 72 browser repetitions passed under the reproducing load.
+  **Status note (2026-09-28):** the current guard and regression remain present;
+  this closes the stale checkbox using [FIX1's recorded evidence](.codex/fix1-20260916-ci-fences-tooling.md).
 - ⬜ **Text wrap parity divergence (CS3b)** — `src/lib/text/text.ts` unifies the two
   pre-CS3a wrappers into one implementation while each caller keeps its exact behaviour for
   a token wider than its box (three recorded differences); `text.legacyParity.test.ts` pins
@@ -1550,3 +1554,14 @@ Optional readback cancellation remains outside this slice: bounded Canvas work
 may finish after Stop, but its result is checked before use and no retained
 resource or late publication was found. Measure its cost before deciding whether
 to extend the injected request with a signal. No further engine defect is claimed.
+
+## UX21 — Agent Stop and Start Over (2026-09-28) 🔵
+
+Revoke the existing browser-provider grant synchronously at every operator Stop
+route, while retaining the transport reference needed for fresh preparation.
+Return Start Over to the preserved goal, respecting newer focus and existing
+consent and cleanup. Source and screenshot findings, ownership, scope limits and
+verification are recorded in [the UX21 specification](.codex/ux21-agent-stop-and-start-over.md).
+The stale selection-resource and series-intent checkboxes above are closed using
+FIX1's existing implementation and evidence. Two serial writers and independent
+review precede the shared frozen-tree gate. Publication stays local.

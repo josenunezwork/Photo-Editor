@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Stop and Start Over (2026-09-28)
+
+- Stop immediately revokes the current browser-provider consent grant from every Stop control, while preserving fresh preparation and consent for another run.
+- Start Over returns keyboard focus to the preserved, editable request and scrolls it into view. A newer focused control or open dialog keeps focus.
+
 ### Agent review guidance and read outcomes (2026-09-28)
 
 - Review navigation names the visible Decide section and Start Over action, with a clear distinction between approving the proposal and changing the request.

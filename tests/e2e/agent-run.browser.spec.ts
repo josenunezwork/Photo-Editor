@@ -1231,7 +1231,8 @@ for (const viewport of [
     });
 
     const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
-    await goal.fill('Set the active layer opacity to 50%.');
+    const goalText = 'Set the active layer opacity to 50%.';
+    await goal.fill(goalText);
     await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
     await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
     await primaryAgentAction(workspace).click();
@@ -1275,26 +1276,47 @@ for (const viewport of [
       fullPage: true,
     });
 
-    // Alt+R is the real request-revision binding. It resolves the final
-    // proposal from the detail heading itself, so Decide owns focus when its
-    // last content is removed and the departure hook can hand back to Watch.
-    await expect(proposalHeading).toBeFocused();
-    await page.keyboard.press('Alt+R');
-    await expect(decision).toHaveCount(0);
-    await expect(streamHeading).toBeVisible();
-    await expect(streamHeading).toBeFocused();
-    await expect(streamHeading).toBeInViewport();
-    await page.screenshot({
-      path: testInfo.outputPath(`ux18-${viewport.width}-empty-after.png`),
-      fullPage: true,
-    });
+    const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
+    const consent = workspace.getByRole('checkbox', { name: AGENT_CONSENT });
+    for (const gesture of ['pointer', 'keyboard'] as const) {
+      if (gesture === 'keyboard') {
+        await prepare.click();
+        await expect(consent).toBeVisible();
+        await expect(consent).not.toBeChecked();
+        await consent.check();
+        await primaryAgentAction(workspace).click();
+        await expect(proposalHeading).toBeFocused();
+      }
+      const beforeStartOver = await editorMutationState(page);
+      const requestsBeforeStartOver = requestCount();
+      if (gesture === 'pointer') {
+        await decision.getByRole('button', { exact: true, name: 'Start Over' }).click();
+      } else {
+        await page.keyboard.press('Alt+R');
+      }
+      await expect(decision).toHaveCount(0);
+      await expect(goal).toHaveValue(goalText);
+      await expect(goal).toBeEditable();
+      await expect(goal).toBeFocused();
+      await expect(goal).toBeInViewport();
+      await expect(prepare).toBeVisible();
+      await expect(prepare).toBeEnabled();
+      await expect(prepare).toBeInViewport();
+      await expect(consent).toHaveCount(0);
+      expect(requestCount()).toBe(requestsBeforeStartOver);
+      expect(await editorMutationState(page)).toEqual(beforeStartOver);
+      await page.screenshot({
+        path: testInfo.outputPath(`ux21-${viewport.width}-${gesture}-start-over.png`),
+        fullPage: true,
+      });
+    }
 
     // A reviewed segment ends at the first applied result. Start a fresh
     // segment to prove that the terminal receipt keeps Decide mounted, using
     // the real shell ledger because its receipt list is portalled there.
-    await goal.fill('Set the active layer opacity to 50%.');
-    await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
-    await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+    await prepare.click();
+    await expect(consent).not.toBeChecked();
+    await consent.check();
     await primaryAgentAction(workspace).click();
     await expect(proposalDetails).toBeVisible();
     await expect(proposalHeading).toBeFocused();
@@ -1319,7 +1341,7 @@ for (const viewport of [
     });
     await closeAgentRunLedger(page);
     await expect(decision).toBeVisible();
-    expect(requestCount()).toBe(2);
+    expect(requestCount()).toBe(3);
     browserErrors.assertClean();
   });
 }

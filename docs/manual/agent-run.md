@@ -296,7 +296,8 @@ and every edit.") the regions appear in this order, with a separate Ledger drawe
 
 **Decide** appears when there is a review, result, receipt or recovery action to show. When its
 last item disappears while it owns keyboard focus, focus returns to **Watch**. A control you
-have already focused elsewhere keeps focus.
+have already focused elsewhere keeps focus. **Start Over** returns focus to the preserved
+request and scrolls it into view for editing.
 
 **Watch** says when the plan or exact proposal is ready for your decision. After you approve a
 proposal, it reports the local checks while they run. These live messages add no extra receipts.
@@ -1046,6 +1047,8 @@ appear here; it lives in the step journal in the Ledger, where it can be accurat
   first."
 - **Stop** appears in the same row while running: "Stopping. Nothing new will start and any late
   results are thrown away, though an action already running may finish first."
+  In a browser-provider run, it also immediately revokes that run's key authorization. A fresh
+  run requires renewed provider arming and preview consent.
 - Before a run starts, a prepared preview offers **Discard Preview**. This discards the preview
   and its consent; the document is unchanged.
 - After a run, with no work in flight, the same button becomes **Clear Run & Receipts**, and the line beneath says
@@ -1168,7 +1171,8 @@ The **Agent Run Conversation** card carries the decision buttons:
 
 - **Approve** — apply this one edit.
 - **Start Over** — reject this proposal and return to the editable request. The request stays in
-  the field; prepare a fresh exact preview before starting another run.
+  the field, which receives focus unless you have moved to another control or opened a dialog;
+  prepare a fresh exact preview before starting another run.
 - **Stop** — end the run.
 - **Reject with feedback** — a text field (1–500 characters) that steers the *next* turn instead of
   starting over, sent with **Send Feedback & Continue**. Under a provider run this is the one thing
