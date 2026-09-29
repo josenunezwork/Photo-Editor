@@ -5,6 +5,7 @@ import {
 } from '@/ui/automation/agentRun/agentProposalHumanization';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
+  AGENT_CANVAS_REPLY_RESHOW_COPY,
   AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -121,6 +122,16 @@ test('reviews and commits a local active-layer visibility change on a phone befo
   await expect(
     details.getByRole('heading', { name: 'Change Layer Properties' }),
   ).toBeInViewport();
+  // Visibility is a binary exact preview. It keeps the canvas hand-off and
+  // review authority, but no continuous strength or fixed comparison controls.
+  await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);
+  await expect(page.locator('[data-agent-proposal-strength-notice="true"]')).toHaveCount(0);
+  await expect(workspace.getByRole('button', { name: 'Compare Options' })).toHaveCount(0);
+  await expect(workspace.getByRole('region', { name: 'Local proposal preview' })).toHaveCount(0);
+  const canvasReplyControls = page.locator('[data-agent-canvas-reply-controls="true"]');
+  await expect(canvasReplyControls).toHaveCount(1);
+  await expect(canvasReplyControls.locator('[data-agent-canvas-reply-trigger="true"]'))
+    .toHaveText(AGENT_CANVAS_REPLY_RESHOW_COPY);
   await page.screenshot({
     fullPage: true,
     path: testInfo.outputPath('local-layer-visibility-review-phone.png'),
