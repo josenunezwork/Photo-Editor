@@ -1743,3 +1743,16 @@ evidence and actual landing refs are in
 `.artifacts/test-results/ux26-qualification-4189cc21/` on the primary checkout.
 Nothing was pushed or deployed. The resumed heartbeat remains active for a
 separate investigation into supported clauses dropped by local goal matching.
+
+
+## UX27 — Preserve Supported Compound Goals (2026-09-29) — In Progress
+
+Independent source reviews found that whole-goal keyword ranking can select a
+brightness/contrast edit and silently omit a following supported sharpen edit.
+Reproduce the full local-planner sequence, then preserve the authored compound
+through the existing reviewed synthesis/partition flow. Keep exact argument
+binding, approval, consent, budgets, plan drift and native History unchanged.
+The [UX27 specification](.codex/ux27-supported-compound-goals.md) records the
+bounded design, duplicate-intent refusal, safety matrix and ownership. One
+writer and serial integration precede the shared frozen landing gate. Main
+remains at the qualified UX26 landing while this separate slice is developed.
