@@ -1245,8 +1245,10 @@ describe('Agent Run local planner wiring', () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
-  it('refuses a repeated complete adjustment in Plan pace before a local read or edit', async () => {
-    const goal = 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.';
+  it.each([
+    ['repeated numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.'],
+    ['repeated explicit zero-parameter effect', 'Apply an invert filter to the whole image, then apply another invert filter to the whole image.'],
+  ] as const)('refuses a %s in Plan pace before a local read or edit', async (_name, goal) => {
     const document = installDocument();
     installLocalToolExecution({
       'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },

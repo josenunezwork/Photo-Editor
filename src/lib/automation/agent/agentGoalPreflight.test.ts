@@ -615,6 +615,15 @@ describe('Agent goal preflight — run source', () => {
     expect(result.reason).toBe('local-planner-no-match');
   });
 
+  it('keeps repeated explicit zero-parameter effects outside the local planner', () => {
+    const result = inspectAgentGoalPreflightV1(
+      'Apply an invert filter to the whole image, then apply another invert filter to the whole image.',
+      { runSource: 'local-planner' },
+    );
+    expect(result.admissibility).toBe('outside-agent-run');
+    expect(result.reason).toBe('local-planner-no-match');
+  });
+
   it('describes every fixed composite as a reviewed multi-step plan', () => {
     for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
       const keyless = inspectAgentGoalPreflightV1(recipe.exampleGoal, {

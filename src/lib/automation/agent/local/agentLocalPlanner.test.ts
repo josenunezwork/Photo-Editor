@@ -1101,6 +1101,36 @@ describe('planLocalTurn — ADR 0027 synthesized plans', () => {
   });
 
   it.each([
+    'Apply an invert filter to the whole image, then apply another invert filter to the whole image.',
+    'Add an invert filter to the whole image, then add another invert filter to the whole image.',
+    'Use an invert filter to the whole image, then use another invert filter to the whole image.',
+  ])('refuses repeated explicit zero-parameter effects instead of selecting the first command', async (goal) => {
+    const turn = await planLocalTurn(input({ goal }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'no-safe-action',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['no-safe-action'],
+    });
+  });
+
+  it.each([
+    'Apply an invert filter to the whole image.',
+    'Apply an invert filter to the whole image, in other words invert it.',
+  ])('keeps a single explicit invert command and a semantic restatement direct', async (goal) => {
+    const turn = await planLocalTurn(input({ goal }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      envelope: {
+        proposal: {
+          kind: 'tool-call',
+          tool: 'gimpshop.manage_effect',
+          args: { action: 'add', target: 'document', op: 'invert-perceptual', params: {} },
+        },
+      },
+    });
+  });
+
+  it.each([
     [
       'brightness-contrast then sharpen',
       'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a sharpen adjustment to the whole image with std dev 0.9.',

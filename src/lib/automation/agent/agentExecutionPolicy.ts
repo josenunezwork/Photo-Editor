@@ -26,6 +26,8 @@ import {
   goalHasDisallowedNegativeConstruction,
   goalHasInterrogativeModal,
   goalHasMetaInstruction,
+  hasDirectCommandClause,
+  phrasePattern,
 } from '@/lib/automation/core/agentPositiveGoalGrammar';
 
 /**
@@ -557,10 +559,6 @@ function normalizedPositiveLayerPropertiesGoal(goal: string): string | null {
   return withoutPixelFence;
 }
 
-function phrasePattern(phrase: string): string {
-  return phrase.trim().split(/\s+/u).map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('\\s+');
-}
-
 function goalMentionsPhrase(normalizedGoal: string, phrase: string): boolean {
   return new RegExp(`\\b${phrasePattern(phrase)}\\b`, 'u').test(normalizedGoal);
 }
@@ -772,18 +770,6 @@ function goalHasConflictingNonnumericValues(normalizedGoal: string): boolean {
   if (colors.size > 1) return true;
   return false;
 }
-
-/**
- * A mutation verb is authority only at the start of a direct imperative
- * clause. This excludes embedded prose such as documentation and “the user
- * can add …”, while preserving “Inspect …, then add …”.
- */
-function hasDirectCommandClause(normalizedGoal: string, verbs: readonly string[]): boolean {
-  if (verbs.length === 0) return false;
-  const alternatives = verbs.map((verb) => phrasePattern(verb)).join('|');
-  return new RegExp(`(?:^|[.!?;\\n]+\\s*|\\bthen\\s+)(?:please\\s+)?(?:${alternatives})\\b`, 'u').test(normalizedGoal);
-}
-
 
 function hasWholeToken(value: string, token: string): boolean {
   return new RegExp(`\\b${phrasePattern(token)}\\b`, 'u').test(value);

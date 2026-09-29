@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Align the preview-consent checkbox with the first line of its explanation.
 
+### Repeated local effects (2026-09-29)
+
+- Agent Run now refuses an explicitly repeated parameterless effect command instead of applying only the first effect and reporting completion.
+
 ### Repeated local adjustments (2026-09-29)
 
 - Agent Run now refuses a request that repeats a complete adjustment command instead of applying only its first value and reporting the run complete.

@@ -39,6 +39,7 @@ import {
   goalHasDisallowedNegativeConstruction as compoundGoalHasDisallowedNegativeV1,
   goalHasInterrogativeModal as compoundGoalHasInterrogativeModalV1,
   goalHasMetaInstruction as compoundGoalHasMetaInstructionV1,
+  hasDirectCommandClause,
 } from '@/lib/automation/core/agentPositiveGoalGrammar';
 
 const MAX_GOAL_LENGTH = 2_000;
@@ -1102,19 +1103,25 @@ function numericParameterNamesV1(
   return names;
 }
 
-function hasCompleteNumericCommandV1(
+function hasCompleteCommandV1(
   text: string,
   intent: AgentLocalPlannerIntentV1,
 ): boolean {
   const operation = intent.adjustmentOp ?? intent.effectOp;
   if (!operation) return false;
-  const required = getOpDefinition(operation).params.filter(
-    (spec) => spec.kind === 'slider' || spec.kind === 'angle',
-  );
+  const definition = getOpDefinition(operation);
   const bound = numericParameterNamesV1(text, intent).length;
   // Adjustment builders accept one bound numeric parameter; effect builders
-  // require every numeric registry parameter before policy can admit them.
-  return intent.adjustmentOp ? bound > 0 : required.length > 0 && bound === required.length;
+  // require every registry parameter before policy can admit them. A
+  // zero-parameter effect is complete only as an explicit imperative.
+  return intent.adjustmentOp
+    ? bound > 0
+    : definition.params.length > 0
+      ? bound === definition.params.length
+      : hasDirectCommandClause(
+          normalizeAgentLocalPlannerGoalTextV1(text),
+          ['add', 'apply', 'use'],
+        );
 }
 
 /** Classifies closed segmented compounds before direct planning. */
@@ -1166,11 +1173,11 @@ export function classifyAgentLocalPlannerMatchedCompoundV1(goal: unknown): Agent
   const duplicate = new Set(ids).size !== ids.length;
   const repeatedCompleteIntent = supported.some(
     (entry, index) =>
-      hasCompleteNumericCommandV1(entry.text, entry.intent) &&
+      hasCompleteCommandV1(entry.text, entry.intent) &&
       supported.slice(index + 1).some(
         (later) =>
           later.intent.id === entry.intent.id &&
-          hasCompleteNumericCommandV1(later.text, later.intent),
+          hasCompleteCommandV1(later.text, later.intent),
       ),
   );
   // A direct builder retains a single binding. Two complete commands for the

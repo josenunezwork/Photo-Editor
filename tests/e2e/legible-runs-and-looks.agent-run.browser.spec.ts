@@ -2435,6 +2435,11 @@ test('routes a direction-only keyless goal to a shipped preset plan', async ({
   });
   await expect(previewConsent).toHaveCount(1);
   await expect(previewConsent).not.toBeChecked();
+  await previewConsent.locator('xpath=..').click();
+  await expect(previewConsent).toBeChecked();
+  await previewConsent.focus();
+  await page.keyboard.press('Space');
+  await expect(previewConsent).not.toBeChecked();
   const approve = card.getByRole('button', { name: 'Approve Plan' });
   const decline = card.getByRole('button', { name: 'Decline Plan' });
   await expect(approve).toBeEnabled();
@@ -2702,9 +2707,12 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
   browserErrors.assertClean();
 });
 
-test('refuses repeated complete local adjustments before a Plan pace can apply only the first value', async ({ page }) => {
+for (const [name, goal] of [
+  ['repeated numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.'],
+  ['repeated explicit zero-parameter effect', 'Apply an invert filter to the whole image, then apply another invert filter to the whole image.'],
+] as const) test(`refuses a ${name} before a Plan pace can apply only its first command`, async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await openAgentRun(page, 'UX30 repeated exposure refusal');
+  await openAgentRun(page, `UX31 ${name} refusal`);
   const workspace = page.getByRole('region', {
     exact: true,
     name: 'Interactive Agent Run',
@@ -2713,9 +2721,7 @@ test('refuses repeated complete local adjustments before a Plan pace can apply o
 
   await chooseLocalPlanner(workspace);
   await selectAgentIntakePace(workspace, 'plan');
-  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(
-    'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.',
-  );
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByTestId('agent-run-interactive-s-consent').check();
   await waitForAgentRunQuietGround(workspace);
@@ -2723,9 +2729,7 @@ test('refuses repeated complete local adjustments before a Plan pace can apply o
 
   await expect(workspace.getByTestId('agent-run-plan-review')).toHaveCount(0);
   await expect(workspace.getByTestId('agent-run-local-planner-notice')).toBeVisible();
-  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue(
-    'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.',
-  );
+  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue(goal);
   expect(await editorMutationState(page)).toEqual(before);
   browserErrors.assertClean();
 });

@@ -45,6 +45,8 @@ describe('local compound positive grammar pin', () => {
       ['goalHasInterrogativeModal', '09d2d8a2e978762a434109e17addb51ae77afcb2531864d73f6798061d7de533'],
       ['goalHasMetaInstruction', 'eeb40556ac3ec1bc54ebb1b3c3152afe2400ff3df11809eac3c332de362ff8f7'],
       ['goalHasDisallowedNegativeConstruction', 'd7b1b21c52600ee6d61c65539ca5771999dd793d7583af164dfa0c5f9ae8575a'],
+      ['phrasePattern', 'ab0f7428867cfe81d75184825f8150ccd1226fed5503466c6068deb5cdaeaa40'],
+      ['hasDirectCommandClause', 'dac300a34da23e144f47f028b6e7a4a4cccf935f65773926e6856a693d8c1849'],
     ] as const) {
       expect(sourceHash(GRAMMAR, `export function ${name}(`)).toBe(hash);
       expect(policyImports).toContain(`  ${name},`);
@@ -54,10 +56,14 @@ describe('local compound positive grammar pin', () => {
     expect(LEXICON).toContain('goalHasInterrogativeModal as compoundGoalHasInterrogativeModalV1');
     expect(LEXICON).toContain('goalHasMetaInstruction as compoundGoalHasMetaInstructionV1');
     expect(LEXICON).toContain('goalHasDisallowedNegativeConstruction as compoundGoalHasDisallowedNegativeV1');
+    const lexiconImports = LEXICON.match(/import\s*\{([^}]*)\}\s*from '@\/lib\/automation\/core\/agentPositiveGoalGrammar';/u)?.[1];
+    expect(lexiconImports).toContain('  hasDirectCommandClause,');
+    expect(LEXICON).not.toContain('function hasDirectCommandClause(');
     for (const name of ['compoundGoalHasInterrogativeModalV1', 'compoundGoalHasMetaInstructionV1', 'compoundGoalHasDisallowedNegativeV1']) {
       expect(localClassifier).toContain(`${name}(normalized)`);
       expect(LEXICON).not.toContain(`function ${name}(`);
     }
+    expect(LEXICON).toContain('hasDirectCommandClause(\n          normalizeAgentLocalPlannerGoalTextV1(text),');
     expect(LEXICON).not.toContain("from '@/lib/automation/agent/agentExecutionPolicy'");
   });
 });
