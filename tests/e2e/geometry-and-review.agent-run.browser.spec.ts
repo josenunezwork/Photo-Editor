@@ -188,12 +188,16 @@ async function geometryIsolationState(page: Page) {
 async function prepareGeometryProposal(
   page: Page,
   operation: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw',
+  providerRequests?: AgentRequest[],
 ) {
-  await installReadyCompanion(page, () => ({
-    kind: 'tool-call',
-    tool: 'gimpshop.resize_canvas',
-    args: { operation },
-  }));
+  await installReadyCompanion(page, (_turn, request) => {
+    providerRequests?.push(request);
+    return {
+      kind: 'tool-call',
+      tool: 'gimpshop.resize_canvas',
+      args: { operation },
+    };
+  });
   await prepareAgentRunEditor(page, `Agent geometry ${operation}`, 'compact-raster');
   await prepareAsymmetricGeometryResources(page);
   await openLegacyAgentRunWorkspace(page);
@@ -274,12 +278,29 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
 
 test('Agent whole-document geometry restores exact real GPU bytes after an injected apply failure', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  const workspace = await prepareGeometryProposal(page, 'flip-horizontal');
+  const providerRequests: AgentRequest[] = [];
+  const workspace = await prepareGeometryProposal(page, 'flip-horizontal', providerRequests);
   const before = await geometryResourceState(page);
   await installGeometryRestoreFault(page, 'first-call');
 
   await approvePendingAgentProposal(page, workspace);
-  await expect(workspace.locator('[data-agent-run-activity="failed"]')).toBeVisible();
+  await expect.poll(() => providerRequests.length).toBe(2);
+  const status = workspace.locator('[data-agent-run-status-code="proposal-review-ready"]');
+  await expect(status).toHaveAttribute('data-agent-run-activity', 'waiting');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(workspace.getByRole('button', { exact: true, name: 'Approve' })).toBeVisible();
+  expect(providerRequests[1]?.journal).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      kind: 'execution',
+      tool: 'gimpshop.resize_canvas',
+      outcome: 'failed',
+      sideEffect: 'none',
+      summaryCode: 'no-safe-action',
+      errorCode: 'execution-failed',
+      revisionBefore: before.revision,
+      revisionAfter: before.revision,
+    }),
+  ]));
 
   expect(await geometryResourceState(page)).toEqual(before);
   expect(await geometryIsolationState(page)).toEqual({ active: false, quarantine: null });

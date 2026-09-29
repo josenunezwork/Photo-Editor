@@ -131,4 +131,33 @@ test uses `testInfo.outputPath`, with no machine-specific artifact destination.
 This browser check ends at pending approval; it does not claim a new explicit
 Stop/Undo sequence or a live external provider run.
 
-The frozen shared gate and final local landing remain pending.
+## First gate and recovery-test correction
+
+The first frozen gate on `01716a17` stopped at Agent Run browser coverage:
+verify/build passed, 1,549 unit files passed (19,717 tests and 32 existing
+skips), and 200 editor browser cases passed. Agent Run had 269 passes and one
+failure in the existing injected geometry apply-failure case. The gate took
+15m28s; census and bundle checks were not reached. This is a failed gate, not
+qualification. Its full log, trace, screenshot and error context are retained
+under `first-gate-01716a17/` in the scratch evidence directory.
+
+The unchanged geometry case passes on baseline `1200b431` in 15.3 seconds and
+fails on candidate `01716a17` at its historical Failed-frame assertion (27.4
+seconds for the test). Both isolated commands use Node 24.20.0, the Agent Run
+Playwright config and `E2E_PORT_BASE=5400`. The candidate is already paused at a
+fresh proposal review, so its current Waiting for you frame intentionally
+outranks the preceding execution failure. This is a test-oracle mismatch caused
+by the reviewed status change, not a pre-existing failure.
+
+The corrected case observes both states separately. The second provider request
+must retain the failed `resize_canvas` execution, `sideEffect: none`, exact error
+codes and unchanged revision; the current review must be waiting, use a polite
+status region and show Approve. The original exact GPU source/mask bytes,
+dimensions, revision, Undo count and clean isolation assertions remain intact.
+This proves the failure occurred and recovery completed, instead of depending
+on a transient failure frame. The corrected case passes in 15.2 seconds.
+
+Logs: `geometry-baseline-original.log`, `geometry-candidate-original.log`, and
+`geometry-candidate-journal.log`. The isolated candidate failure artifacts are
+also retained in `geometry-candidate-original-artifacts/`. A new frozen shared
+gate and local landing remain pending.

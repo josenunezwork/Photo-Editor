@@ -1691,5 +1691,11 @@ UX25 implementation and focused acceptance are complete. The native browser
 case and 118 focused tests cover executor refusal, policy refusal, final-step
 feedback, real cloned-plan restoration and preserved exact-state fences. A
 current pending review now says Waiting for you while the earlier failed step
-stays in the receipt timeline. Independent source review is clear; final visual
-review and the frozen shared landing gate precede local integration.
+stays in the receipt timeline. Independent source and visual reviews are clear.
+The first frozen gate passed units and editor browsers, then stopped on an
+existing geometry test that expected the previous Failed frame during a fresh
+review. Baseline reproduction confirms the status change owns this mismatch.
+The corrected case proves the failed journal receipt and exact GPU restoration
+alongside the current Waiting for you state. Its focused run passes; a new
+frozen shared gate precedes local integration. Full failed evidence is preserved
+in the specification's qualification directory.
