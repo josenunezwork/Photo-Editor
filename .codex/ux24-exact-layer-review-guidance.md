@@ -1,7 +1,7 @@
 # UX24 — Exact Layer Review Guidance
 
 Date: 2026-09-28
-Status: implementation and focused acceptance complete; shared qualification pending
+Status: complete — qualified locally; actual landing refs are in durable evidence
 Baseline: `cf7f6c927e8e030ebd31094df69fae846c315693`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -155,6 +155,35 @@ not match that fixture. The new mounted test stops at settled review text and
 zero provider calls; the existing real browser retains exact approval, Keep,
 Stop, History and Undo checks. No existing authority assertion was weakened.
 
-The shared gate has not run yet. Main remains at the UX23 qualified baseline
-until this frozen combined tree passes. No separate live provider or agentic
-artifact-suite result will be claimed for this presentation-only slice.
+The frozen shared gate passes as recorded below. No separate live provider or
+agentic artifact suite was run for this presentation-only slice.
+
+## Frozen qualification and local landing
+
+Frozen `028154fd0dc3fa2c060159084cc99f558506918c` passes the single shared gate
+under Node 24.20.0 / npm 11.16.0 in 17m09s. No tracked file changed during it.
+
+- Verify and production build: 53 seconds.
+- Complete unit corpus: 1,549 files, 19,711 passed and 32 existing skips; 3m18s.
+- Editor browser suite: 200 passed; 3m35s.
+- Agent Run browser suite: 269 passed; 7m40s, including the visibility review
+  with unchanged band, native approval, Keep, Stop, Undo and no provider turns.
+- Five-viewport census: PASS; 1m42s. Its existing color-panel improvement notices
+  are outside this slice and are not attributed to these changes.
+- Bundle budgets and shape guards: PASS; 1 second. No limit changed.
+
+Gzip sizes are entry 214.63/340 kB, boot 551.47/700 kB, install-precached
+1123.53/1126 kB, Agent Run 640.07/642 kB and other on-demand 349.73/356 kB.
+Standalone privacy inspection passes. The dev server returns HTTP 200 and
+2,601 bytes, then stops; port 5499 has no listener. Source and visual reviews
+are clear. Browser acceptance covers hiding; the pure classifier covers both
+visibility values. No live external provider or separate artifact suite is claimed.
+
+Durable evidence is on the primary checkout under
+`.artifacts/test-results/ux24-qualification-028154fd/`: logs, baseline and fixture
+failures, phone screenshots, scoring source parity, review summary and census.
+The closeout changes only this specification and PLAN.md. Local main receives
+the same executable tree by fast-forward and runs its quick check; `landing.txt`
+records actual refs, parity and clean status. Nothing is pushed or deployed.
+The heartbeat continues with further bounded discovery; no additional defect
+is claimed by this slice.

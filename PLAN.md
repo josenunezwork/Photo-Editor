@@ -1645,25 +1645,32 @@ baseline failures, trace, screenshots, closure measurements, census report and
 actual landing refs are in `.artifacts/test-results/ux23-qualification-0bb8ea52/`
 on the primary checkout. Nothing is pushed or deployed. The heartbeat stays active.
 
-Next bounded candidate: explain exact layer-value checks distinctly from numeric
-visual predictions in the confidence card, preserving its current scoring,
-reason list, consent and execution behavior. Read-only discovery found that a
-neutral replacement reason could still raise the band by removing negative
-evidence; any copy refinement must prove score and reason parity.
+The exact layer-value explanation found during this round is addressed and
+qualified in UX24 below, with confidence scoring and reasons preserved.
 
 
-## UX24 — Exact Layer Review Guidance (2026-09-28) 🔵
+## UX24 — Exact Layer Review Guidance (2026-09-28) ✅
 
 Distinguish missing numeric visual predictions from the exact layer-value check
 performed when a local visibility edit is applied. Preserve all confidence
 reasons and scoring, exact review, consent, Stop and native history. The bounded
 scope and tests are in [the UX24 specification](.codex/ux24-exact-layer-review-guidance.md).
-One writer and serial integration precede the shared frozen gate. Local main
-remains UX23 until this slice qualifies; publication remains local.
+One writer and serial integration precede the shared frozen gate; publication
+remains local.
 
 
 UX24 implementation and focused acceptance are complete: 90 focused tests,
 403 affected quick tests and the existing phone visibility browser flow pass.
 Independent phone review is clear; source equality and promotion-sensitive tests
-confirm unchanged confidence scoring. The slice is ready for the shared frozen
-gate, with fixture diagnostics kept separately from the baseline copy failure.
+confirm unchanged confidence scoring. Fixture diagnostics are retained separately
+from the behavioral baseline copy failure.
+
+
+Frozen `028154fd` passes the shared Node 24.20.0 gate in 17m09s: 1,549 unit files,
+19,711 tests passed / 32 existing skips, 200 editor browsers, 269 Agent Run
+browsers, five viewport census and unchanged bundle limits. Standalone privacy
+inspection and local dev/HTTP smoke pass. The closeout is documentation only;
+local main receives the same executable tree by fast-forward. Durable evidence
+and actual landing refs are in `.artifacts/test-results/ux24-qualification-028154fd/`
+on the primary checkout. Nothing is pushed or deployed. The heartbeat stays active
+for further bounded discovery; no additional engine defect is claimed here.
