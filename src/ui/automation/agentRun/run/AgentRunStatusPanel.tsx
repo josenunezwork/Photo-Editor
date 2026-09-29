@@ -197,16 +197,18 @@ export function AgentRunStatusPanel({
 
   const streaming = streamStage !== null && stage === 'requesting';
   const stageActivity = STAGE_ACTIVITY[stage];
-  // A stage that is in flight is the most current truth about the run, so it
-  // outranks the last step's verdict. Otherwise a failed step owns the frame.
-  const failed = latestOutcome === 'failed' && stageActivity !== 'working';
+  // An active step or newly available review describes the current state;
+  // the previous step's failure remains in the receipt timeline.
+  const reviewReady = stage === 'paused' &&
+    (statusCode === 'proposal-review-ready' || statusCode === 'plan-review-ready');
+  const failed = latestOutcome === 'failed' && stageActivity !== 'working' && !reviewReady;
   const activity: AgentRunActivityV1 = failed ? 'failed' : stageActivity;
   const label = failed ? FAILED_LABEL : STAGE_LABEL[stage];
 
   return (
     <>
       <div
-        {...(latestOutcome === 'failed'
+        {...(latestOutcome === 'failed' && !reviewReady
           ? { role: 'alert' as const }
           : { 'aria-live': 'polite', role: 'status' as const })}
         className={

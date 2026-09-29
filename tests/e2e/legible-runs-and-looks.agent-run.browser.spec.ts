@@ -1985,7 +1985,7 @@ test('tears down an operation-drifting plan before that operation executes', asy
 });
 
 
-test('keeps a refused final selection-bound plan step reviewable', async ({ page }) => {
+test('keeps a refused final selection-bound plan step reviewable', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   const providerRequests: AgentRequest[] = [];
   const requestCount = await installReadyCompanion(page, (_turn, request) => {
@@ -2049,7 +2049,17 @@ test('keeps a refused final selection-bound plan step reviewable', async ({ page
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ selectionActive: true });
   await expect(workspace.getByRole('button', { exact: true, name: 'Approve' })).toHaveCount(1);
   await expect(workspace.locator('[data-agent-run-stage="paused"]')).toBeVisible();
-  await page.screenshot({ path: '/private/tmp/ux25-qualification/browser/failed-final-plan-step-review.png', fullPage: true });
+  const status = workspace.locator('[data-agent-run-status-code="proposal-review-ready"]');
+  await expect(status).toHaveAttribute('data-agent-run-activity', 'waiting');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(status).toContainText(statusMessage('proposal-review-ready'));
+  expect(providerRequests[3]?.journal).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      tool: 'gimpshop.add_adjustment', outcome: 'failed', sideEffect: 'none',
+      revisionBefore: afterSelection.revision, revisionAfter: afterSelection.revision,
+    }),
+  ]));
+  await page.screenshot({ path: testInfo.outputPath('failed-final-plan-step-review.png'), fullPage: true });
   expect(providerRequests).toHaveLength(4);
   expect(providerRequests.map((request) => request.turn)).toEqual([1, 1, 2, 3]);
   browserErrors.assertClean();

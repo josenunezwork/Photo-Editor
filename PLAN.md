@@ -1685,3 +1685,11 @@ and evidence live in [the UX25 specification](.codex/ux25-failed-plan-step-recov
 The independent Continue/disabled-Ask presentation finding remains a separate
 follow-up. One writer and serial review precede the shared frozen landing gate;
 publication stays local.
+
+
+UX25 implementation and focused acceptance are complete. The native browser
+case and 118 focused tests cover executor refusal, policy refusal, final-step
+feedback, real cloned-plan restoration and preserved exact-state fences. A
+current pending review now says Waiting for you while the earlier failed step
+stays in the receipt timeline. Independent source review is clear; final visual
+review and the frozen shared landing gate precede local integration.

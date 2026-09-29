@@ -1,7 +1,7 @@
 # UX25 — Failed Plan Step Recovery
 
 Date: 2026-09-28
-Status: investigation — behavioral proof precedes implementation
+Status: implemented and reviewed — frozen qualification pending
 Baseline: `1200b431ef7d5eedc19a6d91f62b029a2aa783fa`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -87,8 +87,48 @@ The browser repeats the native selection → refused exposure → finish route a
 shows the final `Approve` card after one selection mutation. It preserves the
 same document identity, active layer, one revision and one Undo entry.
 
-Final logs: `/private/tmp/ux25-qualification/builder/root-two-routes-baseline-red.log`,
-`/private/tmp/ux25-qualification/builder/root-mounted-final.log`, and
+Final logs: `/private/tmp/ux25-qualification/root-two-routes-baseline-red.log`,
+`/private/tmp/ux25-qualification/root-mounted-final.log`, and
 `/private/tmp/ux25-qualification/browser/failed-final-plan-step-browser-v2.log`.
 The review screenshot is
 `/private/tmp/ux25-qualification/browser/failed-final-plan-step-review.png`.
+
+
+## Final review refinements and freeze
+
+Implementation `35caabe9` has clear independent source review. Root then closed
+the remaining execution-policy producer coverage using a locked active layer:
+the approved final exposure matches the plan but is refused by the real policy
+classifier before its executor runs. The preceding selection remains the only
+mutation. `policy-route-baseline-red.log` proves the old workspace finishes
+instead of pausing; the final fixture asserts the rejected no-side-effect journal
+row and exactly one executor call. This closes the review's coverage gap.
+
+The earlier executor and feedback cases both fail on the original workspace
+with expected `paused`, received `finished`, in `root-two-routes-baseline-red.log`.
+Feedback must tighten Ask after plan admission while the final response is
+pending: an initially Ask-governed step cannot enter that approved plan. Earlier
+non-discriminating and blocked fixtures are retained as diagnostics. Root took
+the writer slot to correct this setup, then serially returned it for browser
+implementation. No overlapping writer or server edits occurred.
+
+The real browser screenshot exposed a current-state copy mismatch: a pending
+proposal review inherited the previous failed step's red Failed frame. A narrow
+presentation rule now gives paused `proposal-review-ready` or `plan-review-ready`
+its current Waiting for you frame and polite live region. Other failures retain
+their alert treatment. The previous failed step remains in the journal and
+receipt timeline. Both new status cases fail before the refinement in
+`status-review-baseline-red.log`. The safe-stop message names the actual
+Prepare Exact Preview action; a mounted check proves the retained goal is
+editable and preparing changes no document, History or provider-call count.
+
+Final focused suites pass 118 tests across three files in 15.06 seconds
+(`focused-final.log`). The native browser case passes in 11.2 seconds
+(`browser-final.log`), now checking current waiting status and the retained
+failed journal row as well as exact native state. Its runner-owned screenshot
+is copied to `browser/failed-final-plan-step-review-final.png`; the committed
+test uses `testInfo.outputPath`, with no machine-specific artifact destination.
+This browser check ends at pending approval; it does not claim a new explicit
+Stop/Undo sequence or a live external provider run.
+
+The frozen shared gate and final local landing remain pending.

@@ -110,6 +110,18 @@ describe('AgentRunStatusPanel mounting', () => {
     expect(panel().getAttribute('aria-live')).toBeNull();
   });
 
+  it.each(['proposal-review-ready', 'plan-review-ready'])(
+    'presents the current %s as waiting after an earlier failed step',
+    (statusCode) => {
+      renderPanel({ latestOutcome: 'failed', stage: 'paused', statusCode });
+      expect(panel().getAttribute('data-agent-run-activity')).toBe('waiting');
+      expect(panel().getAttribute('role')).toBe('status');
+      expect(panel().getAttribute('aria-live')).toBe('polite');
+      expect(panel().className).not.toContain('border-l-danger');
+      expect(screen.getByText(statusMessage(statusCode))).toBeTruthy();
+    },
+  );
+
   it('exposes exactly one element carrying each host-read attribute', () => {
     renderPanel({ stage: 'requesting', streamStage: 'validating' });
     expect(document.querySelectorAll('[data-agent-run-stage]')).toHaveLength(1);

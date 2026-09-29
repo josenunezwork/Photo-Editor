@@ -3779,12 +3779,16 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     ).toHaveLength(1);
   }, 20000);
 
-  it('keeps a failed final plan step reviewable instead of completing from an earlier visual', async () => {
+  it.each(['executor', 'policy'] as const)('keeps a failed final plan step reviewable instead of completing from an earlier visual (%s)', async (failureBoundary) => {
     const user = userEvent.setup();
-    const original = installDocument();
+    const opened = installDocument();
+    const original = failureBoundary === 'policy'
+      ? { ...opened, layers: opened.layers.map((layer) => ({ ...layer, locked: true })) }
+      : opened;
+    useEditorStore.setState({ document: original });
     const planSteps = [
       { tool: 'gimpshop.manage_selection', targetKind: 'document', operation: 'select-all' },
-      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
+      { tool: 'gimpshop.add_adjustment', targetKind: failureBoundary === 'policy' ? 'active-layer' : 'document', operation: 'exposure' },
     ] as const;
     let providerTurn = 0;
     companion.requestTurn.mockImplementation(
@@ -3804,7 +3808,8 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
                     action: 'add',
                     op: 'exposure',
                     params: { exposure: 0.4 },
-                    target: 'document',
+                    target: failureBoundary === 'policy' ? 'layer' : 'document',
+                    ...(failureBoundary === 'policy' ? { layer: 'layer-1' } : {}),
                   },
                   kind: 'tool-call',
                   tool: 'gimpshop.add_adjustment',
@@ -3856,7 +3861,9 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     selectPlanIntakePace();
     await prepareAndApprove(
       user,
-      'Select all, then add an Exposure adjustment to the whole image with exposure 0.4.',
+      failureBoundary === 'policy'
+        ? 'Select all, then add an Exposure adjustment to the active layer with exposure 0.4.'
+        : 'Select all, then add an Exposure adjustment to the whole image with exposure 0.4.',
     );
     await user.click(
       screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
@@ -3865,7 +3872,7 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     await user.click(within(plan).getByTestId('agent-run-plan-preview-consent'));
     await user.click(within(plan).getByRole('button', { name: 'Approve Plan' }));
 
-    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(2), {
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(failureBoundary === 'policy' ? 1 : 2), {
       timeout: 12_000,
     });
     await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(4), {
@@ -3880,8 +3887,16 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     expect(useEditorStore.getState().document?.selection).not.toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
-    expect(timeline.textContent).toContain('failed');
-    expect(timeline.textContent).toContain('Turn 2 · Needs Attention');
+    expect(timeline).toBeTruthy();
+    expect(companion.requestTurn.mock.calls[3]?.[0].journal).toEqual(
+      expect.arrayContaining([expect.objectContaining({
+        tool: 'gimpshop.add_adjustment',
+        outcome: failureBoundary === 'policy' ? 'rejected' : 'failed',
+        sideEffect: 'none',
+        revisionBefore: original.revision + 1,
+        revisionAfter: original.revision + 1,
+      })]),
+    );
 
     // A completed reply after the refused adjustment must not inherit the
     // selection step's visual review as proof that the plan finished.

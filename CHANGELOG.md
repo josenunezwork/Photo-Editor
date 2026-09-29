@@ -17,6 +17,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Failed Agent plan steps (2026-09-28)
 
 - When an approved plan step is refused before it changes the document, Agent Run keeps that step reviewable. A later provider completion cannot use an earlier edit as proof that the plan finished.
+- Feedback on a final planned proposal keeps that step pending. A newly available review shows Waiting for you, while the earlier failed attempt remains in the receipt timeline.
 
 ### Exact Agent layer review guidance (2026-09-28)
 
