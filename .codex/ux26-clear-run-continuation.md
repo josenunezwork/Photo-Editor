@@ -1,7 +1,7 @@
 # UX26 — Clear Run Continuation
 
 Date: 2026-09-28
-Status: scoped — baseline proof and implementation pending
+Status: paused at user request — implemented and reviewed; full landing gate pending
 Baseline: `8e7353b1de1530e1feade637f0c861a08a01771b`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -32,11 +32,11 @@ clear forward action while preserving the retained goal and fresh review path.
   normally. This also covers eligible terminals whose preview was exhausted.
 - Keep card placement, Clear Run & Receipts, authority explanation, status,
   preview, budget HUD, journal, History and Undo. Use existing design tokens.
-- Do not change the domain seed builder, `startContinuation`, goal/focus behavior,
+- Do not change the domain seed builder, `startContinuation`, goal behavior,
   consent, provider transport, Stop, execution authority, fixed budgets or
-  accounting. Workspace changes are limited to the availability selector and
-  view/keyboard wiring; measure and record its ADR 0068 seam. No dependency or
-  bundle-limit change.
+  accounting. Workspace changes are limited to view/keyboard wiring and the
+  measured focus repair after a finished preparation removes its focused button.
+  Record its ADR 0068 seam. No dependency or bundle-limit change.
 - Completed, stopped, ineligible, malformed-seed and mechanical-failure states
   retain their existing recovery controls. Independent review must verify that
   a continuation cannot hide a required failure/recovery action.
@@ -153,10 +153,44 @@ History phrase through `countNoun`, retaining the existing words for plural
 counts while rendering singular labels such as “1 execution” and “1 review
 checkpoint”. Focused card coverage pins singular and plural summary and
 History phrases. The earlier text mismatch is preserved in
-`number-copy-baseline-red.log`; the corrected focused card test is
+`number-copy-baseline-red.log`, which also contains an unsupported matcher
+diagnostic; the original screenshots independently show the grammar defect.
+The corrected focused card test is
 `number-copy-focused-v1.log`.
 
 The count follow-up passed `number-copy-verify-quick-v1.log` (445 tests),
 `number-copy-docs-check-v1.log`, and the focused needs-input browser case in
 `number-copy-browser-v1.log`. Its final desktop and phone continuation/Clear
 captures are in `number-copy-browser-v1-artifacts/`.
+
+## Stopping point (2026-09-29)
+
+The user requested a stopping point before the full landing gate. The heartbeat
+`improve-photo-editor-ux` is paused. No further implementation, gate or local-main
+integration is scheduled.
+
+- Scope commit: `159270b9be7a887043fb7c9bdd013cf31c13cf97`.
+- Presentation and focus commit: `756a6b63375d6788c9e49f98bd3264fc114ea543`.
+- Final executable candidate: `1071e472e8bbd74f2011bef6b7b8c0bcc9eaa87f`.
+- Independent source review found no blocking or material findings at that
+  candidate against `8e7353b1`. Desktop and phone layout review was clear;
+  its singular-count finding was fixed and recaptured. The final captures have
+  no separate second visual-review sign-off.
+- Focused evidence: 159 related tests, five card tests, 445 tests in the final
+  implementation quick check, documentation check and one scoped browser case
+  passed. Recovery plus visual-budget overlap has mounted coverage; the browser
+  case covers the post-mutation needs-input handoff.
+- The Workspace seam measures 10 residual ports (two refs, eight values, no
+  setters), within ADR 0068's twelve-port limit. The measurement at `756a6b63`
+  also applies to `1071e472`, which leaves Workspace unchanged.
+- Main remains clean at `8e7353b1de1530e1feade637f0c861a08a01771b`, the qualified
+  UX25 landing. UX26 remains committed on `codex/agent-engine-ux`.
+- Full gate, production privacy inspection, dev smoke and local-main landing
+  remain pending for UX26. Nothing was pushed or deployed.
+
+Durable evidence is preserved on the primary checkout under
+`.artifacts/test-results/ux26-paused-1071e472/`, including focused logs,
+counterfactual failures, fixture diagnostics, screenshots, the closure-port
+measurement, final source-review summary and stopping-state record. Resuming
+requires explicit user direction, a fresh checkout/process audit, and the
+repository's shared gate before landing this candidate.

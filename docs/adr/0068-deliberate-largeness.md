@@ -415,6 +415,24 @@ path only.
 > The exact command and result are retained with the
 > [UX25 qualification evidence](../../.codex/ux25-failed-plan-step-recovery.md).
 
+> **Addendum (2026-09-29, UX26) — terminal continuation presentation, measured.**
+> At executable source `756a6b63` (Workspace unchanged at `1071e472`), the
+> component scope is `:827–13938`. The seam comprises `:9400–9411`, `:9894`,
+> `:13163–13174` and `:13550`. Measured together with
+> `scripts/measure-closure-ports.ts`, it reads 10 identifiers and costs
+> **10 residual ports**: two refs, no setters and eight values, with none owned.
+>
+> The ports are `availableContinuationSeed`, `canPrepare`, `focus`, `mountedRef`,
+> `prepared`, `renderedPreview`, `rendererRecoveryRequired`, `spatialGoal`,
+> `stageRef` and `statusCode`. This is within §4.6's twelve-port limit.
+> Presentation remains in the existing Intake, Stream and continuation-card
+> satellites. The coordinator retains the failed-preview focus transition,
+> derived availability, keyboard gates and Intake prop. The callback's private
+> lifecycle and focus facts do not gain a separate owner through extraction.
+> Domain continuation, authority, budgets, provider and mutation paths remain
+> unchanged. The exact command and result are retained with the
+> [UX26 evidence](../../.codex/ux26-clear-run-continuation.md).
+
 ### `src/ui/canvas/hooks/useCanvasInteraction.ts` — mixed; improve in place
 Coordinator core (~2,200 lines): interaction union, three dispatch handlers (:3758, :4402,
 :4756), cancel path enumerating every live session ref to restore GPU backups, preview-lineage

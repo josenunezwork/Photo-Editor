@@ -1710,7 +1710,7 @@ in `.artifacts/test-results/ux25-qualification-d5307eac/` on the primary checkou
 Nothing is pushed or deployed. The heartbeat remains active for the separate
 continuation-layout follow-up.
 
-## UX26 — Clear Run Continuation (2026-09-28) — In Progress
+## UX26 — Clear Run Continuation (2026-09-28) — Paused at User Request
 
 An eligible finished run should present its Continue action without a redundant
 disabled Ask action. Preserve the existing closed continuation seed, retained
@@ -1718,3 +1718,16 @@ goal, fresh preview/consent, Clear, receipts and native History. Keep existing
 layout and authority boundaries. The baseline proof, ownership and qualification
 plan are in [the UX26 specification](.codex/ux26-clear-run-continuation.md).
 One writer and serial review precede the frozen full gate; publication is local.
+
+Implemented and independently reviewed through `1071e472`: eligible finished
+runs have one Continue action, obsolete preparation routes yield, keyboard focus
+survives the recovery-to-continuation transition, and summary counts use correct
+singular forms. The 159 related tests, five card tests, final 445-test quick
+check, docs check and scoped browser acceptance passed. The measured Workspace
+seam has 10 residual ports, within ADR 0068's limit.
+
+The user requested a stopping point before full qualification. The heartbeat is
+paused; UX26 stays committed in the attached worktree. Main remains at qualified
+UX25 commit `8e7353b1`. The full gate, privacy/dev checks and local-main landing
+remain pending. Nothing was pushed or deployed. Evidence and the resumption
+boundary are recorded in the specification.
