@@ -21,7 +21,13 @@ import {
   agentCriticChecksNotMeasuredCopyV1,
   agentInstantRewindConfirmationCopyV1,
   statusMessage,
+  AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY,
+  localPlannerRefusalExplanation,
 } from './copy';
+import {
+  AGENT_LOCAL_PLANNER_REFUSAL_CODES,
+  AGENT_LOCAL_PLANNER_REFUSAL_COPY,
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 
 /**
  * IMP18 lane F review fix. `statusMessage` falls through to
@@ -118,6 +124,48 @@ describe('local planner status copy', () => {
     expect(statusMessage(code)).toBe(expected);
     expect(statusMessage(code, { runSource: 'local-planner' })).toBe(expected);
     expect(expected).not.toBe(code.replace(/[_-]/g, ' '));
+  });
+
+  it('keeps a local refusal status compact instead of exposing its telemetry code', () => {
+    expect(statusMessage('local-planner-goal-unmatched')).toBe(
+      AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY,
+    );
+  });
+
+  it('resolves every closed local refusal exactly and rejects lookalike suffixes', () => {
+    for (const reasonCode of AGENT_LOCAL_PLANNER_REFUSAL_CODES)
+      expect(localPlannerRefusalExplanation(`local-planner-${reasonCode}`)).toBe(
+        AGENT_LOCAL_PLANNER_REFUSAL_COPY[reasonCode],
+      );
+
+    for (const statusCode of [
+      '',
+      'local-planner-',
+      'local-planner-goal',
+      'local-planner-constructor',
+      'local-planner-__proto__',
+      'local-planner-toString',
+      'local-planner-refused',
+      'local-planner-turn-requested',
+      'local-planner-future-refusal',
+      'provider-turn-requested',
+    ])
+      expect(localPlannerRefusalExplanation(statusCode)).toBeNull();
+  });
+
+  it('keeps explicit no-safe-action status copy ahead of the generic refusal summary', () => {
+    expect(statusMessage('local-planner-no-safe-action')).toBe(
+      STATUS_COPY['local-agent-no-safe-action'],
+    );
+  });
+
+  it('keeps unknown local-prefixed statuses on the existing fallback path', () => {
+    expect(statusMessage('local-planner-refused')).toBe(
+      STATUS_COPY['local-planner-refused'],
+    );
+    expect(statusMessage('local-planner-future-refusal')).toBe(
+      'local planner future refusal',
+    );
   });
 });
 

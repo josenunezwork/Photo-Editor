@@ -33,6 +33,7 @@ import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStre
 import {
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
   AGENT_CRITIC_NO_ALTERNATIVE_COPY,
+  AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   CRITIC_VOICE_COPY_V1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -956,6 +957,8 @@ describe('Agent Run local planner wiring', () => {
     expect(notice.textContent).toContain(
       'closed set of explicit non-destructive commands',
     );
+    expect(runStatusCode()).toBe('local-planner-goal-unmatched');
+    expect(screen.getByText(AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY)).toBeTruthy();
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(

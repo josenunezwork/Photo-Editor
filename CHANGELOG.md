@@ -17,6 +17,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Clear local-planner refusals (2026-09-29)
 
 - Agent Run now explains when the on-device planner finds no safe next action instead of showing an internal status code.
+- Other on-device planner refusals now have a compact status and retain their full explanation in stored run History.
 
 ### Agent Run focus restoration (2026-09-29)
 

@@ -8,6 +8,7 @@ import {
   AgentRunHistoryStore,
   type AgentRunHistoryEntryV1,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import { AGENT_RUN_PROFILE } from '@/lib/automation/agent/agentRunProtocol';
 import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 
 import {
@@ -27,6 +28,14 @@ import {
   REPAIR_TERMINAL_PRESENTATION_COPY,
   repairAccountingPresentationV1,
 } from '@/ui/automation/agentRun/repair/repairLedgerCopy';
+import {
+  AGENT_LOCAL_PLANNER_REFUSAL_COPY,
+  AGENT_LOCAL_PLANNER_VERSION,
+} from '@/lib/automation/agent/local/agentLocalPlanner';
+import {
+  AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY,
+  AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
@@ -234,6 +243,130 @@ function runMeasure(label: string): string {
 }
 
 describe('AgentRunHistoryPanel', () => {
+  it('labels a stored local refusal clearly and shows its exact explanation', async () => {
+    const status = 'local-planner-goal-unmatched';
+    const store = fakeStore([
+      makeEntry({
+        id: 'local-refusal',
+        endedAt: NOW - 60_000,
+        terminalStatus: status,
+        receipt: makeReceipt({
+          model: AGENT_LOCAL_PLANNER_VERSION,
+          profile: AGENT_RUN_PROFILE,
+          terminal: { stage: 'finished', status },
+          counts: {
+            turns: 1,
+            provenMutations: 0,
+            mutationAuthorityConsumed: 0,
+            visualObservations: 0,
+          },
+          journal: [],
+          inspections: [],
+        }),
+        telemetry: {
+          ...makeEntry({ id: 'local-refusal-telemetry', endedAt: NOW }).telemetry,
+          provider: {
+            requestCount: 0,
+            totalLatencyMs: 0,
+            maxLatencyMs: 0,
+            lastLatencyMs: null,
+            recentLatenciesMs: [],
+          },
+          turns: { used: 1, cap: 12 },
+          mutationAuthority: { used: 0, cap: 4 },
+          provenMutations: 0,
+          visualObservations: { used: 0, cap: 3 },
+        } as AgentRunHistoryEntryV1['telemetry'],
+      }),
+    ]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    const row = within(list).getByRole('listitem');
+    await user.click(within(row).getByRole('button'));
+
+    expect(screen.getByText(AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched'])).toBeTruthy();
+    expect(screen.queryByText(AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+    expect(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('listitem').textContent)
+      .toContain(AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY);
+  });
+
+  it('adds local-refusal context only when the stored receipt proves earlier edits', async () => {
+    const status = 'local-planner-observation-unavailable';
+    const store = fakeStore([
+      makeEntry({
+        id: 'local-refusal-after-edit',
+        endedAt: NOW - 60_000,
+        terminalStatus: status,
+        receipt: makeReceipt({
+          model: AGENT_LOCAL_PLANNER_VERSION,
+          profile: AGENT_RUN_PROFILE,
+          terminal: { stage: 'finished', status },
+          counts: {
+            turns: 2,
+            provenMutations: 1,
+            mutationAuthorityConsumed: 1,
+            visualObservations: 1,
+          },
+          journal: [
+            {
+              turn: 1,
+              kind: 'execution',
+              tool: 'gimpshop.set_layer_properties',
+              outcome: 'ok',
+              sideEffect: 'mutation',
+              revisionBefore: 3,
+              revisionAfter: 4,
+              summaryCode: 'executed',
+              errorCode: null,
+            },
+          ],
+          inspections: [
+            {
+              documentRevision: 4,
+              scope: 'image',
+              sampleCount: 4096,
+              metrics: { meanLuma: 128 },
+            },
+          ],
+        }),
+        telemetry: {
+          ...makeEntry({ id: 'local-refusal-after-edit-telemetry', endedAt: NOW }).telemetry,
+          provider: {
+            requestCount: 0,
+            totalLatencyMs: 0,
+            maxLatencyMs: 0,
+            lastLatencyMs: null,
+            recentLatenciesMs: [],
+          },
+          turns: { used: 2, cap: 12 },
+          mutationAuthority: { used: 1, cap: 4 },
+          provenMutations: 1,
+          visualObservations: { used: 1, cap: 3 },
+        } as AgentRunHistoryEntryV1['telemetry'],
+      }),
+    ]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+
+    await user.click(
+      within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'),
+    );
+    expect(screen.getByText(AGENT_LOCAL_PLANNER_REFUSAL_COPY['observation-unavailable'])).toBeTruthy();
+    const context = screen.getByText(AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY);
+    const detail = screen.getByText(
+      AGENT_LOCAL_PLANNER_REFUSAL_COPY['observation-unavailable'],
+    );
+    expect(context.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeGreaterThan(0);
+    expect(runMeasure('Proven edit')).toBe('1with revision evidence');
+    expect(screen.getByTestId('stored-run-journal-disclosure').textContent).toContain(
+      '1 step',
+    );
+  });
+
   it('lists stored runs newest-first with timeline-consistent tone, relative time, proven edits, and a bounded goal prefix', async () => {
     const longGoal = 'g'.repeat(120);
     const store = fakeStore([

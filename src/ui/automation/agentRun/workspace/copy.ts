@@ -9,7 +9,9 @@ import {
 import type { AgentEditCriticCodeV1 } from '@/lib/automation/agent/agentEditCritic';
 import type { AgentOperatorFeedbackPolicyCodeV1 } from '@/lib/automation/agent/agentExecutionPolicy';
 import {
+  AGENT_LOCAL_PLANNER_REFUSAL_COPY,
   isAgentBrowserProviderSourceV1,
+  type AgentLocalPlannerRefusalCodeV1,
   type AgentRunSourceV1,
 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type {
@@ -152,6 +154,24 @@ export const CAPABILITY_GAP_COPY: Readonly<Record<string, string>> = Object.free
 
 const LOCAL_AGENT_NO_SAFE_ACTION_STATUS_COPY =
   'The local planner found no safe next action, so it stopped. Nothing left the browser.';
+
+const LOCAL_PLANNER_REFUSAL_STATUS_PREFIX = 'local-planner-';
+export const AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY =
+  'The local planner stopped here. Nothing left the browser.';
+export const AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY = 'Local planner';
+export const AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY =
+  'The run stopped before its next action. Earlier edits are recorded below.';
+
+export function localPlannerRefusalExplanation(
+  statusCode: string,
+): string | null {
+  if (!statusCode.startsWith(LOCAL_PLANNER_REFUSAL_STATUS_PREFIX)) return null;
+  const reasonCode = statusCode.slice(LOCAL_PLANNER_REFUSAL_STATUS_PREFIX.length);
+  if (!Object.hasOwn(AGENT_LOCAL_PLANNER_REFUSAL_COPY, reasonCode)) return null;
+  return AGENT_LOCAL_PLANNER_REFUSAL_COPY[
+    reasonCode as AgentLocalPlannerRefusalCodeV1
+  ];
+}
 
 export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   'checking-companion': 'Checking the local Gemini companion…',
@@ -683,6 +703,8 @@ export function statusMessage(
       return byoKeyCopy(agentRunProviderRecipientLabelV1(runSource));
   }
   if (STATUS_COPY[code]) return STATUS_COPY[code];
+  if (localPlannerRefusalExplanation(code) !== null)
+    return AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY;
   if (
     code === 'agent-completed' ||
     code === 'agent-needs-user-input' ||

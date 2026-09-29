@@ -8,6 +8,7 @@ import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
   parseAgentProposalV1,
 } from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_LOCAL_PLANNER_REFUSAL_COPY } from '@/lib/automation/agent/local/agentLocalPlanner';
 import {
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
   AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
@@ -20,6 +21,9 @@ import {
   AGENT_CRITIC_NO_ALTERNATIVE_COPY,
   CRITIC_VOICE_COPY_V1,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
+  AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY,
+  AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY,
+  AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY,
   AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
   AGENT_OUTCOME_ADVISORY_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,
@@ -49,6 +53,7 @@ import { EDITOR_GUARD_COPY_V1 } from '@/ui/canvas/editor-coach-lazy/EditorGuardL
 import {
   STATUS_PATH,
   PLANNING_STATUS_PATH,
+  TURN_PATH,
   type AgentRequest,
   installReadyCompanion,
   expectedCompanionProposalActionId,
@@ -2725,6 +2730,72 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
       return { history: state.history.undoStack.length, revision: state.document?.revision };
     }),
   ).toEqual(before);
+  browserErrors.assertClean();
+});
+
+for (const viewport of [
+  { height: 720, width: 1280 },
+  { height: 720, width: 390 },
+] as const) test(`stores an unmatched local refusal with its readable History explanation at ${viewport.width}px`, async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  let providerRequests = 0;
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === TURN_PATH
+    )
+      providerRequests += 1;
+  });
+  await page.setViewportSize(viewport);
+  await openAgentRun(page, 'UX34 local refusal history');
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const before = await editorMutationState(page);
+
+  await chooseLocalPlanner(workspace);
+  const goal = 'Make it pop somehow.';
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(
+    workspace.locator(
+      '[data-agent-run-stage="finished"][data-agent-run-status-code="local-planner-goal-unmatched"]',
+    ),
+  ).toContainText(AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY);
+  await expect(workspace.getByTestId('agent-run-local-planner-notice')).toContainText(
+    AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched'],
+  );
+  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue(goal);
+  expect(await editorMutationState(page)).toEqual(before);
+
+  const ledger = await openAgentRunLedger(page);
+  await ledger.getByTestId('agent-run-history').locator(':scope > summary').click();
+  const historyPanel = ledger.getByRole('region', { name: 'Agent Run History' });
+  const storedRuns = historyPanel.getByRole('list', { name: 'Stored Agent Runs' });
+  await expect
+    .poll(async () => {
+      if ((await storedRuns.count()) > 0) return storedRuns.count();
+      await historyPanel.getByRole('button', { name: 'Refresh' }).click();
+      return storedRuns.count();
+    })
+    .toBeGreaterThan(0);
+  const storedRow = storedRuns.getByRole('button', { name: /Make it pop somehow/ });
+  await expect(storedRow).toContainText(AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY);
+  await expect(storedRow).toContainText(goal);
+  await expect(storedRow).toContainText('0 proven edits');
+  await storedRow.click();
+  await expect(ledger).toContainText(AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched']);
+  await expect(ledger).not.toContainText(AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY);
+  await ledger.screenshot({
+    path: testInfo.outputPath(`local-refusal-history-detail-${viewport.width}.png`),
+  });
+  expect(await editorMutationState(page)).toEqual(before);
+  expect(providerRequests).toBe(0);
   browserErrors.assertClean();
 });
 

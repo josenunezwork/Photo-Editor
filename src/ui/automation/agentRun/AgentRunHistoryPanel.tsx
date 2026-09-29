@@ -59,6 +59,11 @@ import {
   AGENT_RUN_HISTORY_GOAL_COPY,
   type AgentRunHistoryGoalOutcome,
 } from './agentRunHistoryGoalCopy';
+import {
+  AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY,
+  AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY,
+  localPlannerRefusalExplanation,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 import { Suspense, lazy } from 'react';
 
@@ -666,6 +671,10 @@ export function AgentRunHistoryPanel({
     view.kind === 'ready' && selectedId !== null
       ? (view.entries.find((entry) => entry.id === selectedId) ?? null)
       : null;
+  const selectedLocalRefusalExplanation =
+    selectedEntry === null
+      ? null
+      : localPlannerRefusalExplanation(selectedEntry.terminalStatus);
 
   /** Bounded canonicalization is not free; project once per selected entry. */
   const selectedInspectionJson = useMemo(
@@ -838,6 +847,9 @@ export function AgentRunHistoryPanel({
                 {view.entries.map((entry, index) => {
                   const tone = terminalStatusTone(entry.terminalStatus);
                   const prefix = goalPrefix(entry.goalText);
+                  const localRefusalExplanation = localPlannerRefusalExplanation(
+                    entry.terminalStatus,
+                  );
                   const attemptsReverted =
                     entry.receipt.counts.attemptsReverted;
                   const repairPresentation =
@@ -890,7 +902,10 @@ export function AgentRunHistoryPanel({
                           </span>
                         </span>
                         <span className="numeric mt-1 block text-[11px]">
-                          {humanizeAgentCode(entry.terminalStatus)} ·{' '}
+                          {localRefusalExplanation === null
+                            ? humanizeAgentCode(entry.terminalStatus)
+                            : AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY}{' '}
+                          ·{' '}
                           {entry.telemetry.provenMutations} proven{' '}
                           {entry.telemetry.provenMutations === 1
                             ? 'edit'
@@ -980,8 +995,16 @@ export function AgentRunHistoryPanel({
             <span className="text-[13px] font-medium text-primary">
               {TONE_HEADINGS[terminalStatusTone(selectedEntry.terminalStatus)]}
             </span>
+            {selectedLocalRefusalExplanation !== null &&
+            selectedEntry.receipt.counts.provenMutations > 0 ? (
+              <span className="mt-1 block text-[11px] text-secondary">
+                {AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY}
+              </span>
+            ) : null}
             <span className="mt-1 block">
-              {humanizeAgentCode(selectedEntry.terminalStatus)}
+              {selectedLocalRefusalExplanation === null
+                ? humanizeAgentCode(selectedEntry.terminalStatus)
+                : selectedLocalRefusalExplanation}
             </span>
           </div>
           {/* Whether it achieved what it said, then whether it got there first
