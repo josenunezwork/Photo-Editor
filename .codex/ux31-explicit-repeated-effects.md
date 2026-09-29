@@ -133,3 +133,48 @@ silently inventing a second executable step.
 
 The combined tree is ready to freeze for the shared gate, native refusal and
 consent interaction checks, desktop/phone visual review, privacy and dev smoke.
+
+## First frozen gate and bounded test repair
+
+Frozen `1fb31149` fails the first shared gate at the Agent Run browser stage:
+verification passes in 55s, units pass 1,550 files / 19,746 tests with 32 existing
+skips in 3m21s, and 200 editor browsers pass in 3m36s. Agent browsers report
+273 passing and one failing in 9m07s. Total 16m59s, with census and bundle stages
+not run. Main stays at `519a1b62`. The full log, failure screenshot, error context,
+trace and seven successful visual frames are preserved in the primary checkout's
+`.artifacts/test-results/ux31-qualification-1fb31149/`.
+
+> **DEVIATION (verification, 2026-09-29):** The existing standing-consent
+> revocation case times out on a real Stop pointer click after the leading
+> inspection is approved. The trace shows stream and status content intercepting
+> the target during automatic plan advancement, then the chip detaching at
+> Finished. The unchanged case passes three times on the baseline and three
+> times on the candidate under identical serial Node 24 runs. This does not
+> establish a deterministic UX31 regression or prove absence of a concurrency
+> sensitive interaction. Preserve the red; do not reclassify it as green.
+
+Commit `8ee585f5` changes that test only. It captures the visibly pending leading
+inspection action, clicks Stop while that decision still holds the run, asserts
+chip removal and exact editor-state identity, then approves the same action and
+requires the next consent generation while unfinished. There is no forced/DOM
+click, added delay, extended timeout or product change. Three targeted native
+repetitions and quick checks pass. Independent review confirms the test cannot
+pass through spontaneous completion; patch SHA-256
+`c33d974efe8267ac0ccc2ab7792653caa32c69d6858c93f462622b07037fc6f4`.
+This qualifies revocation at a paused review boundary, not target stability
+during automatic scrolling. A fresh shared frozen gate is required after the
+repair; the initial red remains part of the evidence.
+
+The first gate's native repeated-invert refusal, numeric refusal and full-label
+click/Space cases pass. Independent visual review confirms first-line consent
+alignment on desktop and 390px, readable wrapping and fully visible primary and
+secondary actions without horizontal clipping. Phone acceptance uses the full
+controls capture, not the mid-card phone image. Static frames prove no input
+behavior; the browser cases provide that evidence.
+
+Separate optional-agentic baseline attribution on clean detached `519a1b62`
+confirms 676.07/668 kB gzip on Node 24.20.0, already 8.07 kB over budget. The
+candidate measures 676.12. This mode remains unqualified; standalone success
+does not qualify it. The source-map audit identifies no justified byte-saving
+change from existing artifacts alone. Keep the budget and record this for a
+later measured source analysis.

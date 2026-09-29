@@ -1886,3 +1886,14 @@ preflight passes at 641.94/642 kB Agent Run; an accidental optional-agentic
 measurement is retained for separate baseline attribution. One frozen gate,
 native interaction/visual acceptance and local landing remain. The spec records
 the distinct one-clause followed-by candidate for later reproduction.
+
+First frozen gate `1fb31149` is red on one existing consent-revocation pointer
+timeout: units (19,746) and editor browsers (200) pass; Agent browsers pass 273
+and fail one. The exact old test passes three baseline and three candidate
+repetitions, leaving timing attribution inconclusive. Test-only `8ee585f5`
+revokes during the pending inspection decision, pins its action identity and
+requires fresh consent while unfinished. Three native repetitions, quick and
+independent review pass; one fresh gate remains. Desktop/phone visual acceptance
+and new refusal/consent interaction cases passed in the first gate. Optional
+agentic size attribution confirms the baseline already exceeds 668 kB at
+676.07; no limits change and that artifact remains unqualified.
