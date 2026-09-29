@@ -54,3 +54,41 @@ root releases the checkout. Verifier owns the final frozen gate.
   Keep publication local.
 
 Scratch evidence: `/private/tmp/ux25-qualification/`.
+
+
+## Cursor recovery refinement
+
+The real admit → approve → evaluate transition clones its nested step array and
+budget while preserving the plan's outer transition. The former repair helper
+therefore refused every genuine captured advance by comparing those nested
+object identities. Recovery keeps the exact captured outer post-advance object
+and now verifies the closed one-step transition field by field: plan markers,
+document/run bindings, metadata, optional step-key presence, every step value,
+and all three budget fields. A forged or stale checkpoint still stops the run;
+no cursor, grant, budget, mutation, receipt, or provider turn is rebuilt.
+
+Evidence: the original helper returns `null` for the real transition at
+`/private/tmp/ux25-qualification/builder/repair-cursor-real-fixture-baseline-red.log`.
+The refined helper accepts it and rejects forged current-state variants at
+`/private/tmp/ux25-qualification/builder/repair-cursor-forged-current.log`.
+
+
+## Final evidence
+
+The mounted provider-plan regressions reproduce both final-step routes on the
+original workspace: a rejected selection-bound exposure and consented feedback
+on that same final step each accepted the next `finish` response as completed.
+The repaired workspace keeps each next response behind ordinary review while
+retaining the successful selection and its single History entry. The former
+feedback fixture that appeared green never reached the final step and is kept
+only as a diagnostic, not product evidence.
+
+The browser repeats the native selection → refused exposure → finish route and
+shows the final `Approve` card after one selection mutation. It preserves the
+same document identity, active layer, one revision and one Undo entry.
+
+Final logs: `/private/tmp/ux25-qualification/builder/root-two-routes-baseline-red.log`,
+`/private/tmp/ux25-qualification/builder/root-mounted-final.log`, and
+`/private/tmp/ux25-qualification/browser/failed-final-plan-step-browser-v2.log`.
+The review screenshot is
+`/private/tmp/ux25-qualification/browser/failed-final-plan-step-review.png`.

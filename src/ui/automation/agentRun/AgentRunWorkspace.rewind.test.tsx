@@ -18,7 +18,12 @@ import {
   agentRunHistoryCommandId,
 } from '@/automationRuntime/agentRunDocumentWitness';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
-import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import {
+  admitAgentRunPlanV1,
+  approveAgentRunPlanV1,
+  evaluateAgentRunPlanProposalV1,
+  type AgentRunPlanStateV1,
+} from '@/lib/automation/agent/run/agentRunPlan';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { AGENT_RUN_ROLLBACK_REFUSAL_COPY } from '@/lib/automation/agent/run/agentRunRollback';
 import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
@@ -220,31 +225,52 @@ function repairPlanCursorFixture(document: Document): {
   readonly before: AgentRunPlanStateV1;
   readonly checkpoint: AgentRepairPlanCursorCheckpointV1;
 } {
-  const steps = Object.freeze([
-    Object.freeze({
-      targetKind: 'active-layer' as const,
-      tool: 'gimpshop.set_layer_properties' as const,
-    }),
-  ]);
-  const before: AgentRunPlanStateV1 = Object.freeze({
-    version: 'agent-run-plan-v1',
-    status: 'approved',
-    steps,
-    cursor: 0,
+  const admitted = admitAgentRunPlanV1({
+    alreadyProposed: false,
+    armed: true,
+    budget: {
+      maxMutations: AGENT_RUN_OPERATIONAL_BUDGET.maxMutations,
+      maxTurns: 8,
+      maxVisualObservations: AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations,
+      mutationsConsumed: 0,
+      planTurn: 1,
+      visualsConsumed: 0,
+    },
     documentId: document.id,
+    now: () => 1,
+    policy: null,
     runId: 'repair-plan-run',
-    proposedAtMs: 1,
-    approvedAtMs: 2,
-    teardownCode: null,
-    durability: 'in-memory-session-only',
-    authorityGranted: false,
-    budget: AGENT_RUN_OPERATIONAL_BUDGET,
+    steps: [
+      {
+        operation: 'select-all',
+        targetKind: 'document',
+        tool: 'gimpshop.manage_selection',
+      },
+      {
+        operation: 'exposure',
+        targetKind: 'document',
+        tool: 'gimpshop.add_adjustment',
+      },
+    ],
   });
-  const after: AgentRunPlanStateV1 = Object.freeze({
-    ...before,
-    status: 'completed',
-    cursor: 1,
-  });
+  if (!admitted.ok) throw new Error('Expected the repair plan fixture to admit.');
+  const before = approveAgentRunPlanV1(admitted.state, () => 2);
+  const evaluation = evaluateAgentRunPlanProposalV1(
+    before,
+    {
+      args: { operation: 'select-all' },
+      kind: 'tool-call',
+      tool: 'gimpshop.manage_selection',
+    },
+    {
+      activeLayerHandle: null,
+      documentId: document.id,
+      nowMs: 3,
+      runId: 'repair-plan-run',
+    },
+  );
+  if (evaluation.state === null) throw new Error('Expected the repair plan fixture to advance.');
+  const after = evaluation.state;
   return {
     before,
     after,
@@ -739,6 +765,47 @@ describe('Agent Run repair plan-cursor identity', () => {
         runId: 'different-run',
       }),
     ).toBeNull();
+  });
+
+  it('rejects a forged cloned advance even when it is the current plan object', () => {
+    const document = createBlankDocument(32, 32, 'Plan predecessor');
+    const fixture = repairPlanCursorFixture(document);
+    const rejected = (after: AgentRunPlanStateV1) =>
+      expect(
+        restoreAgentRepairPlanCursorV1({
+          actionId: 'repair-action',
+          checkpoint: Object.freeze({ ...fixture.checkpoint, after }),
+          current: after,
+          predecessor: document,
+          runId: 'repair-plan-run',
+        }),
+      ).toBeNull();
+    const withSteps = (steps: AgentRunPlanStateV1['steps']) =>
+      Object.freeze({ ...fixture.after, steps }) as AgentRunPlanStateV1;
+
+    rejected(withSteps(Object.freeze(fixture.after.steps.map((step, index) =>
+      index === 0 ? Object.freeze({ ...step, tool: 'gimpshop.add_adjustment' }) : step,
+    ))));
+    rejected(withSteps(Object.freeze(fixture.after.steps.map((step, index) =>
+      index === 0 ? Object.freeze({ ...step, presetId: 'warm-slightly' }) : step,
+    ))));
+    rejected(withSteps(Object.freeze(fixture.after.steps.map((step, index) => {
+      if (index !== 0) return step;
+      const { operation: _operation, ...withoutOperation } = step;
+      return Object.freeze(withoutOperation);
+    }))));
+    rejected(Object.freeze({
+      ...fixture.after,
+      budget: Object.freeze({ ...fixture.after.budget!, maxTurns: 7 }),
+    }));
+    rejected(Object.freeze({ ...fixture.after, status: 'completed' }));
+    rejected(Object.freeze({ ...fixture.after, cursor: 2 }));
+    rejected(Object.freeze({ ...fixture.after, durability: 'persisted' }) as unknown as AgentRunPlanStateV1);
+    rejected(Object.freeze({ ...fixture.after, documentId: 'another-document' }));
+
+    const nonEnumerable = { ...fixture.after } as Record<string, unknown>;
+    Object.defineProperty(nonEnumerable, 'unexpected', { value: true });
+    rejected(Object.freeze(nonEnumerable) as unknown as AgentRunPlanStateV1);
   });
 
   it('does nothing when the reverted proposal did not consume a plan step', () => {

@@ -3744,7 +3744,7 @@ export function AgentRunWorkspace({
         pause and must never settle this one. `agentRunPauseSettlementV1` holds
         the difference.
       */
-    ): Promise<'continue' | 'pause' | 'region-pause' | 'finish' | 'stop'> => {
+    ): Promise<'continue' | 'continue-after-uncommitted-failure' | 'pause' | 'region-pause' | 'finish' | 'stop'> => {
       const api = window.gimpshopAutomation;
       if (!api) return 'stop';
       const stoppedBeforeExecution = () =>
@@ -4195,7 +4195,7 @@ export function AgentRunWorkspace({
         }
         policyFeedbackForNextTurnRef.current = policyFeedback;
         addTimeline(policy.code, 'rejected', turn, policy.message);
-        return 'continue';
+        return 'continue-after-uncommitted-failure';
       }
 
       if (proposal.tool === 'gimpshop.request_export') {
@@ -4667,7 +4667,7 @@ export function AgentRunWorkspace({
           setStage('stopped');
           return 'stop';
         }
-        return 'continue';
+        return 'continue-after-uncommitted-failure';
       }
       if (stopRequestedRef.current) return 'stop';
       if (pauseRequestedRef.current) {
@@ -6587,6 +6587,56 @@ export function AgentRunWorkspace({
             operationClass: stagedPlanRelease.operationClass,
           });
         }
+        const matchedPlanCursorCheckpoint: AgentRepairPlanCursorCheckpointV1 | null =
+          approvedPlanStep !== undefined &&
+          livePlan !== null &&
+          planEvaluation.state !== null &&
+          planEvaluation.teardownCode === null &&
+          (planEvaluation.outcome === 'plan-step-matched' ||
+            planEvaluation.outcome === 'plan-completed') &&
+          planStateRef.current === planEvaluation.state &&
+          approvedPlanStep === livePlan.steps[livePlan.cursor] &&
+          runIdRef.current !== null
+            ? Object.freeze({
+                actionId: response.actionId,
+                before: livePlan,
+                after: planEvaluation.state,
+                documentId: observedDocument.id,
+                runId: runIdRef.current,
+              })
+            : null;
+        const restoreMatchedPlanCursorOrStop = (
+          matchedCheckpoint: AgentRepairPlanCursorCheckpointV1 | null,
+          checkpoint: AgentRepairPlanCursorCheckpointV1 | null,
+        ): boolean => {
+          if (matchedCheckpoint === null) return true;
+          const predecessor = useEditorStore.getState().document;
+          if (
+            checkpoint === null ||
+            predecessor === null ||
+            predecessor !== observedDocument ||
+            predecessor.revision !== status.document?.revision ||
+            runDocumentRef.current !== observedDocument ||
+            controllerRef.current !== controller ||
+            controller.signal.aborted ||
+            stopRequestedRef.current ||
+            !restoreRepairPlanCursor(
+              checkpoint,
+              response.actionId,
+              predecessor,
+            )
+          ) {
+            detachRunAuthority({
+              runDocument: predecessor,
+              resetInteractionFlags: false,
+            });
+            addTimeline('agent-plan-step-recovery-failed', 'failed', turn);
+            setCheckpointStatus(statusMessage('agent-plan-step-recovery-failed'));
+            setStage('stopped');
+            return false;
+          }
+          return true;
+        };
         const deferredToMilestone =
           // The ADR 0014 policy term is a LEADING GUARD on the whole
           // disjunction below, and that is the composed monotonicity proof
@@ -6739,10 +6789,16 @@ export function AgentRunWorkspace({
         if (decision === 'feedback') {
           const feedback = pendingOperatorFeedbackRef.current;
           pendingOperatorFeedbackRef.current = null;
+          if (strengthHandoff)
+            revokeAgentProposalStrengthReleaseV1(strengthHandoff.release);
           if (
             !feedback ||
             controller.signal.aborted ||
-            stopRequestedRef.current
+            stopRequestedRef.current ||
+            !restoreMatchedPlanCursorOrStop(
+              matchedPlanCursorCheckpoint,
+              matchedPlanCursorCheckpoint,
+            )
           )
             return;
           // The rejected proposal is discarded; the consented steering text
@@ -7166,23 +7222,8 @@ export function AgentRunWorkspace({
           diffHeatmapPartRef.current = null;
         }
         const repairPlanCursor: AgentRepairPlanCursorCheckpointV1 | null =
-          approvedProposal === response.proposal &&
-          approvedPlanStep !== undefined &&
-          livePlan !== null &&
-          planEvaluation.state !== null &&
-          planEvaluation.teardownCode === null &&
-          (planEvaluation.outcome === 'plan-step-matched' ||
-            planEvaluation.outcome === 'plan-completed') &&
-          planStateRef.current === planEvaluation.state &&
-          approvedPlanStep === livePlan.steps[livePlan.cursor] &&
-          runIdRef.current !== null
-            ? Object.freeze({
-                actionId: response.actionId,
-                before: livePlan,
-                after: planEvaluation.state,
-                documentId: observedDocument.id,
-                runId: runIdRef.current,
-              })
+          approvedProposal === response.proposal
+            ? matchedPlanCursorCheckpoint
             : null;
         const next = await executeProposal(
           approvedProposal,
@@ -7209,6 +7250,14 @@ export function AgentRunWorkspace({
           setStage('stopped');
           return;
         }
+        if (
+          next === 'continue-after-uncommitted-failure' &&
+          !restoreMatchedPlanCursorOrStop(
+            matchedPlanCursorCheckpoint,
+            repairPlanCursor,
+          )
+        )
+          return;
         // Count any proven local revision change rather than relying on an
         // asynchronous React state update or on the provider's tool label.
         const mutationApplied =

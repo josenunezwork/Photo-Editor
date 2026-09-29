@@ -43,6 +43,7 @@ import {
   agentBrowserProviderGrantRemainingV1,
 } from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 import { createBlankDocument, type Document } from '@/model/Document';
+import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
@@ -3778,6 +3779,200 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     ).toHaveLength(1);
   }, 20000);
 
+  it('keeps a failed final plan step reviewable instead of completing from an earlier visual', async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    const planSteps = [
+      { tool: 'gimpshop.manage_selection', targetKind: 'document', operation: 'select-all' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
+    ] as const;
+    let providerTurn = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerTurn += 1;
+        const proposal = providerTurn === 1
+          ? { kind: 'plan-proposal', steps: planSteps }
+          : providerTurn === 2
+            ? {
+                args: { operation: 'select-all' },
+                kind: 'tool-call',
+                tool: 'gimpshop.manage_selection',
+              }
+            : providerTurn === 3
+              ? {
+                  args: {
+                    action: 'add',
+                    op: 'exposure',
+                    params: { exposure: 0.4 },
+                    target: 'document',
+                  },
+                  kind: 'tool-call',
+                  tool: 'gimpshop.add_adjustment',
+                }
+              : { kind: 'finish', outcomeCode: 'completed' };
+        return Promise.resolve(
+          responseFor(request, proposal, { actionId: `failed-plan-step-${providerTurn}` }),
+        );
+      },
+    );
+    let executions = 0;
+    localExecution.execute.mockImplementation(async (input: MockedLocalExecutionInput) => {
+      executions += 1;
+      const state = useEditorStore.getState();
+      const document = state.document as Document;
+      if (executions === 1) {
+        const successor = {
+          ...document,
+          revision: document.revision + 1,
+          selection: createFullSelection(document.width, document.height),
+        };
+        const command = {
+          label: 'Agent selection',
+          do: () => useEditorStore.setState({ document: successor }),
+          undo: () => useEditorStore.setState({ document }),
+        };
+        useEditorStore.setState({
+          document: successor,
+          history: { ...state.history, undoStack: [...state.history.undoStack, command], redoStack: [] },
+        });
+        input.onCheckedDocumentSuccessor(successor);
+        return {
+          checkpoint: {},
+          kind: 'committed' as const,
+          priorCheckpointConsumed: false,
+          rendererAvailable: true,
+          revisionAfter: successor.revision,
+          revisionBefore: document.revision,
+        };
+      }
+      return {
+        code: 'selection-active',
+        kind: 'rejected' as const,
+        revision: document.revision,
+      };
+    });
+    renderWorkspace();
+
+    selectPlanIntakePace();
+    await prepareAndApprove(
+      user,
+      'Select all, then add an Exposure adjustment to the whole image with exposure 0.4.',
+    );
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    const plan = await screen.findByTestId('agent-run-plan-review');
+    await user.click(within(plan).getByTestId('agent-run-plan-preview-consent'));
+    await user.click(within(plan).getByRole('button', { name: 'Approve Plan' }));
+
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(2), {
+      timeout: 12_000,
+    });
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(4), {
+      timeout: 12_000,
+    });
+    await waitFor(() => expect(
+      document
+        .querySelector('[data-agent-run-stage]')
+        ?.getAttribute('data-agent-run-stage'),
+    ).toBe('paused'));
+    expect(useEditorStore.getState().document?.revision).toBe(original.revision + 1);
+    expect(useEditorStore.getState().document?.selection).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
+    expect(timeline.textContent).toContain('failed');
+    expect(timeline.textContent).toContain('Turn 2 · Needs Attention');
+
+    // A completed reply after the refused adjustment must not inherit the
+    // selection step's visual review as proof that the plan finished.
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
+  }, 30000);
+
+  it('keeps feedback on the final matched step from completing the plan', async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    const planSteps = [
+      { tool: 'gimpshop.manage_selection', targetKind: 'document', operation: 'select-all' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
+    ] as const;
+    const exposureTurn = deferred<ReturnType<typeof responseFor>>();
+    let exposureRequest: Parameters<typeof responseFor>[0] | null = null;
+    let providerTurn = 0;
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) => {
+      providerTurn += 1;
+      if (providerTurn === 1)
+        return Promise.resolve(responseFor(request, { kind: 'plan-proposal', steps: planSteps }, { actionId: `feedback-plan-step-${providerTurn}` }));
+      if (providerTurn === 2)
+        return Promise.resolve(responseFor(request, {
+          args: { operation: 'select-all' },
+          kind: 'tool-call',
+          tool: 'gimpshop.manage_selection',
+        }, { actionId: `feedback-plan-step-${providerTurn}` }));
+      if (providerTurn === 3) {
+        exposureRequest = request;
+        return exposureTurn.promise;
+      }
+      return Promise.resolve(responseFor(request, { kind: 'finish', outcomeCode: 'completed' }, { actionId: `feedback-plan-step-${providerTurn}` }));
+    });
+    let executions = 0;
+    localExecution.execute.mockImplementation(async (input: MockedLocalExecutionInput) => {
+      executions += 1;
+      if (executions > 1) throw new Error('the paused final step must not execute');
+      const state = useEditorStore.getState();
+      const document = state.document as Document;
+      const successor = {
+        ...document,
+        revision: document.revision + 1,
+        selection: createFullSelection(document.width, document.height),
+      };
+      const command = {
+        label: 'Agent selection',
+        do: () => useEditorStore.setState({ document: successor }),
+        undo: () => useEditorStore.setState({ document }),
+      };
+      useEditorStore.setState({
+        document: successor,
+        history: { ...state.history, undoStack: [...state.history.undoStack, command], redoStack: [] },
+      });
+      input.onCheckedDocumentSuccessor(successor);
+      return { checkpoint: {}, kind: 'committed' as const, priorCheckpointConsumed: false, rendererAvailable: true, revisionAfter: successor.revision, revisionBefore: document.revision };
+    });
+    renderWorkspace();
+    selectPlanIntakePace();
+    await prepareAndApprove(user, 'Select all, then add an Exposure adjustment to the whole image with exposure 0.4.');
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    const plan = await screen.findByTestId('agent-run-plan-review');
+    await user.click(within(plan).getByTestId('agent-run-plan-preview-consent'));
+    await user.click(within(plan).getByRole('button', { name: 'Approve Plan' }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(3));
+    await user.click(screen.getByRole('button', { name: /^Agent Operation Policy:/ }));
+    const editor = await screen.findByTestId('agent-operation-policy-editor');
+    const effectsRow = editor.querySelector('[data-agent-operation-policy-class="non-destructive-effects"]') as HTMLElement;
+    await user.click(within(effectsRow).getByRole('radio', { name: /Non-destructive Effects: Ask/i }));
+    await user.keyboard('{Escape}');
+    if (!exposureRequest) throw new Error('expected pending exposure response');
+    await act(async () => {
+      exposureTurn.resolve(responseFor(exposureRequest!, {
+        args: { action: 'add', op: 'exposure', params: { exposure: 0.4 }, target: 'document' },
+        kind: 'tool-call', tool: 'gimpshop.add_adjustment',
+      }, { actionId: 'feedback-plan-step-3' }));
+    });
+
+
+    const feedback = await screen.findByRole('textbox', { name: 'Reject with feedback' });
+    await user.type(feedback, 'Keep the selection only.');
+    await user.click(screen.getByRole('button', { name: 'Send Feedback & Continue' }));
+
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('paused'));
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
+    expect(localExecution.execute).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document?.revision).toBe(original.revision + 1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(companion.requestTurn.mock.calls[3]?.[0]).toMatchObject({ operatorFeedback: { consentAcknowledged: true, text: 'Keep the selection only.' } });
+  }, 30000);
+
   it('shows no plan warning for an ordinary proposal after a plan is declined', async () => {
     const user = userEvent.setup();
     installDocument();
@@ -3964,21 +4159,37 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     await user.click(screen.getByRole('button', { name: 'Back to Proposal' }));
 
     await user.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(
+      document
+        .querySelector('[data-agent-run-stage]')
+        ?.getAttribute('data-agent-run-stage'),
+    ).toBe('stopped'));
 
-    // The 75% variant was never an approved plan value. It loses the plan
-    // step proof, expanded allowance, and standing preview consent; ordinary
-    // goal proof rejects it before the executor can run.
+    // The 75% variant cannot borrow the advanced plan step. The executor and
+    // next provider turn remain unreachable because no exact cursor can return.
+    expect(companion.requestTurn).toHaveBeenCalledTimes(2);
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(
-      screen.queryByTestId('agent-run-plan-preview-consent-chip'),
-    ).toBeNull();
-    expect(screen.getByTestId('agent-run-budget-meter').textContent).toContain(
-      'Edits 0/4',
-    );
-    expect(
-      screen.getByText(/plan allowance was dropped.*ordinary four-edit limit/i),
+      document.querySelector(
+        '[data-agent-run-status-code="agent-plan-step-recovery-failed"]',
+      ),
     ).toBeTruthy();
+    const goalInput = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+    expect(goalInput.disabled).toBe(false);
+    expect(goalInput.readOnly).toBe(false);
+    expect(goalInput.value).toBe('Set the active layer opacity to 50%, then set it to 50% again.');
+    expect(screen.queryByRole('button', { name: 'Start Over' })).toBeNull();
+    const retainedDocument = useEditorStore.getState().document;
+    const retainedHistory = useEditorStore.getState().history;
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    await screen.findByTestId('agent-run-interactive-s-consent');
+    expect(companion.requestTurn).toHaveBeenCalledTimes(2);
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(retainedDocument);
+    expect(useEditorStore.getState().history).toBe(retainedHistory);
+
   }, 30000);
 
   it('refuses a changed planned strength before any fifth ordinary mutation work can start', async () => {

@@ -317,6 +317,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   // not a seventh ADR 0026 repair decision outcome.
   'agent-plan-cursor-moved':
     'The edit was proven undone and its edit allowance was returned, but the approved plan changed before its exact step could be restored. The plan was not revived, and the run is closed.',
+  'agent-plan-step-recovery-failed':
+    'Agent Run stopped because the approved plan could no longer be verified. Review the retained goal, then choose Prepare Exact Preview for a new run.',
   'agent-plan-approved':
     'Plan approved. The bounded allowance shown on the card now applies only to those listed reversible steps; they are reviewed together at the milestone, and every change still takes its own checkpoint and exact result review.',
   'agent-plan-declined':

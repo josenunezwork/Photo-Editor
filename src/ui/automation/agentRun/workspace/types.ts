@@ -272,8 +272,9 @@ export interface AgentRepairOfferV1 {
 
 /**
  * Exact in-memory plan objects surrounding one matched mutation proposal.
- * Restoring this after a proven repair revert is not a generic cursor rewind:
- * object identity, run/document binding, and action identity must all survive.
+ * Restoring this after an unchanged predecessor or a proven repair revert is not
+ * a generic cursor rewind: object identity, run/document binding, and action
+ * identity must all survive.
  */
 export interface AgentRepairPlanCursorCheckpointV1 {
   readonly actionId: string;

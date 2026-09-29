@@ -1984,6 +1984,77 @@ test('tears down an operation-drifting plan before that operation executes', asy
   browserErrors.assertClean();
 });
 
+
+test('keeps a refused final selection-bound plan step reviewable', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const providerRequests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (_turn, request) => {
+    providerRequests.push(request);
+    if (providerRequests.length === 1) return {
+      kind: 'plan-proposal',
+      steps: [
+        { operation: 'select-all', targetKind: 'document', tool: 'gimpshop.manage_selection' },
+        { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' },
+      ],
+    };
+    if (providerRequests.length === 2) return {
+      args: { operation: 'select-all' },
+      kind: 'tool-call',
+      tool: 'gimpshop.manage_selection',
+    };
+    if (providerRequests.length === 3) return {
+      args: {
+        action: 'add',
+        op: 'exposure',
+        params: { exposure: 0.4 },
+        target: 'document',
+      },
+      kind: 'tool-call',
+      tool: 'gimpshop.add_adjustment',
+    };
+    return { kind: 'finish', outcomeCode: 'completed' };
+  }, { uniqueActionIdsByRequestOrdinal: true });
+  await openAgentRun(page, 'Failed final plan-step recovery proof');
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const before = await agentRunLayerStoreFacts(page);
+  await selectAgentIntakePace(workspace, 'plan');
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(
+    'Select all, then add an Exposure adjustment to the whole image with exposure 0.4.',
+  );
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+  const card = await expectCompanionPlanCard(workspace);
+  await card.getByTestId('agent-run-plan-preview-consent').check();
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+
+  // The first plan step is real native selection work. The exposure step is
+  // then rejected by the live-selection executor, and the next finish reply
+  // must remain behind ordinary approval instead of completing the old plan.
+  await expect
+    .poll(async () => (await agentRunLayerStoreFacts(page)).revision, { timeout: 30_000 })
+    .toBe((before.revision ?? 0) + 1);
+  await expect.poll(requestCount, { timeout: 30_000 }).toBe(4);
+  const afterSelection = await agentRunLayerStoreFacts(page);
+  expect(afterSelection.documentId).toBe(before.documentId);
+  expect(afterSelection.activeLayerId).toBe(before.activeLayerId);
+  expect(afterSelection.revision).toBe((before.revision ?? 0) + 1);
+  expect(afterSelection.undo).toBe(before.undo + 1);
+  expect(afterSelection.redo).toBe(before.redo);
+  expect(afterSelection.layers).toEqual(before.layers);
+  await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ selectionActive: true });
+  await expect(workspace.getByRole('button', { exact: true, name: 'Approve' })).toHaveCount(1);
+  await expect(workspace.locator('[data-agent-run-stage="paused"]')).toBeVisible();
+  await page.screenshot({ path: '/private/tmp/ux25-qualification/browser/failed-final-plan-step-review.png', fullPage: true });
+  expect(providerRequests).toHaveLength(4);
+  expect(providerRequests.map((request) => request.turn)).toEqual([1, 1, 2, 3]);
+  browserErrors.assertClean();
+});
+
 async function expectCompanionPlanCard(
   workspace: ReturnType<Page['getByRole']>,
 ): Promise<ReturnType<Page['getByTestId']>> {

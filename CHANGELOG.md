@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Failed Agent plan steps (2026-09-28)
+
+- When an approved plan step is refused before it changes the document, Agent Run keeps that step reviewable. A later provider completion cannot use an earlier edit as proof that the plan finished.
+
 ### Exact Agent layer review guidance (2026-09-28)
 
 - On-device visibility reviews distinguish a missing numeric prediction from the exact layer-value check performed when the edit is applied. The confidence band and approval requirements stay unchanged.
