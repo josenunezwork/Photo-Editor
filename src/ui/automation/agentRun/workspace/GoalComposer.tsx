@@ -508,12 +508,15 @@ export function GoalComposer({
     [runSource, settledGoal],
   );
   const hasDocument = useEditorStore((state) => state.document !== null);
+  const localPlannerPositiveMatch =
+    runSource === 'local-planner' &&
+    (preflight.reason === 'local-planner-plan-match' ||
+      preflight.reason === 'local-planner-match');
   const ghostEligible =
     hasDocument &&
     runSource === 'local-planner' &&
     value === settledGoal &&
-    (preflight.reason === 'local-planner-plan-match' ||
-      preflight.reason === 'local-planner-match' ||
+    (localPlannerPositiveMatch ||
       preflight.reason === 'local-planner-negated-plan');
   const [GhostStoryboard, setGhostStoryboard] =
     useState<ComponentType<GhostStoryboardMountProps> | null>(null);
@@ -610,7 +613,9 @@ export function GoalComposer({
   }, [registerPeek, ringSeatActive, settledGoal]);
   const dismissRingSeat = circleItNoun.dismiss;
   /* ── end CR6c ──────────────────────────────────────────────────────────── */
-  const showPreflight = settledGoal.trim().length > 0;
+  const showPreflight =
+    settledGoal.trim().length > 0 &&
+    (hasDocument || !localPlannerPositiveMatch);
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
   const VerdictIcon = VERDICT_ICONS[preflight.admissibility];
   // The deciding row is the boundary the person will actually hit; only a

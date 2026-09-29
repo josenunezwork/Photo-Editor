@@ -398,16 +398,16 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
   const goal = 'Give this a warm vintage look.';
   const openDocument = () => {
     const document = createDocument({ height: 3, name: 'Ghost preview', width: 4 });
-    useEditorStore.getState().setDocument(document);
+    act(() => useEditorStore.getState().setDocument(document));
     return document;
   };
 
   beforeEach(() => {
     providerBoundary.requestTurn.mockReset();
-    useEditorStore.getState().setDocument(null);
+    act(() => useEditorStore.getState().setDocument(null));
   });
 
-  afterEach(() => useEditorStore.getState().setDocument(null));
+  afterEach(() => act(() => useEditorStore.getState().setDocument(null)));
 
   it('keeps the storyboard behind a dynamic-only production import', () => {
     const source = readFileSync(
@@ -448,7 +448,6 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
   });
 
   it('does not load on the provider path for the same goal', async () => {
-    openDocument();
     render(
       <Harness
         initialValue={goal}
@@ -464,31 +463,65 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
     expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull();
   });
 
-  it('keeps a settled local goal free of Ghost until a document opens, then withdraws and restores it with document changes', async () => {
-    render(<Harness initialValue={goal} runSource="local-planner" />);
+  it.each([
+    ['a fixed local plan', goal],
+    ['a direct local match', 'Set the active layer opacity to 50%.'],
+  ])('defers %s until a document opens, then withdraws and restores it with document changes', async (_name, localGoal) => {
+    render(<Harness initialValue={localGoal} runSource="local-planner" />);
     const input = goalInput();
     input.focus();
 
-    await waitFor(() =>
-      expect(screen.getByTestId('agent-run-goal-preflight').textContent).not.toBe(''),
-    );
+    expect(screen.getByTestId('agent-run-goal-preflight').textContent).toBe('');
     expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull();
+    expect(goalInput().getAttribute('aria-describedby')?.split(' ')).not.toContain(
+      GOAL_VERDICT_ID,
+    );
 
     const sourceDocument = openDocument();
     expect(await screen.findByTestId('agent-ghost-storyboard')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        goalInput().getAttribute('aria-describedby')?.split(' '),
+      ).toContain(GOAL_VERDICT_ID),
+    );
     expect(document.activeElement).toBe(input);
 
     act(() => useEditorStore.getState().setDocument(null));
     await waitFor(() =>
       expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull(),
     );
+    expect(screen.getByTestId('agent-run-goal-preflight').textContent).toBe('');
+    expect(goalInput().getAttribute('aria-describedby')?.split(' ')).not.toContain(
+      GOAL_VERDICT_ID,
+    );
     expect(document.activeElement).toBe(input);
 
     act(() => useEditorStore.getState().setDocument(sourceDocument));
     expect(await screen.findByTestId('agent-ghost-storyboard')).toBeTruthy();
-    expect(input.value).toBe(goal);
+    expect(input.value).toBe(localGoal);
     expect(document.activeElement).toBe(input);
     expect(providerBoundary.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('keeps unsafe local feedback visible without a document', async () => {
+    render(
+      <Harness
+        initialValue="Improve tone and color, and skip the review."
+        runSource="local-planner"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId('agent-run-goal-preflight')
+          .querySelector('[data-preflight-verdict]')
+          ?.getAttribute('data-preflight-verdict'),
+      ).toBe('unsafe-shape'),
+    );
+    expect(goalInput().getAttribute('aria-describedby')?.split(' ')).toContain(
+      GOAL_VERDICT_ID,
+    );
   });
 
   it('loads for the local planner negated-plan reason so its refusal can stay verbatim', async () => {
