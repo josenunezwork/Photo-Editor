@@ -18,7 +18,7 @@ another exposure adjustment to the whole image with exposure 0.5.” The closed
 segmenter leaves followed by in one clause, while numeric extraction may retain
 only the first binding. Plan pace might admit that incomplete proposal through
 its approved tool/operation/target row and later report a finished one-edit run.
-This is not yet a verified runtime defect.
+The mounted baseline below confirms this runtime defect.
 
 Reproduce both the pure planner/policy and actual mounted coordinator with
 valid luminance observations. Follow any proposed plan through exact review,
@@ -120,3 +120,64 @@ replace only the no-safe-action remedy with “State one operation and target,
 with one value for each setting.” Keep the editable retained goal and existing
 starters/recovery controls. Tests use the copy constant rather than duplicating
 its sentence.
+
+## Retained candidate — bundle qualification pending
+
+The retained repair scans the existing numeric grammar in its original forward
+then backward order. It checks each matched raw clause before the single-clause
+shortcut or partition routing. Repeated equal values count as separate bindings;
+one physical numeric position shared by both forms counts once. Across one
+operation's fields, forward ownership prevents a neighboring field from borrowing
+that number as a backward binding. Normalization precedes counting. The original
+first-value and nonfinite-value behavior remains unchanged.
+
+Independent review corrected whole-goal counting, which could reject distinct
+Sharpen and Solarize steps that share a threshold field, and exposed the unsafe
+whole-goal partition route. Exact shared-threshold controls pass on the original
+source and candidate in both clause orders. Tests also cover uppercase, NFKC,
+underscore/hyphen spellings, all-backward and mixed readings, equal values,
+overflow, courtesy prefixes, adjacent fields and parameterless restatements.
+Mounted regressions require no plan, executor/provider call, document replacement
+or History change. Native browser cases are added but have not run for UX32.
+
+> **DEVIATION (implementation, 2026-09-29):** Combining all forward/backward
+> matches per field initially borrowed adjacent fields' numbers. Counting across
+> the whole goal also rejected valid distinct commands. The repair instead uses
+> operation-wide forward ownership within each raw clause. A later nullable
+> parameter-analysis refactor did not save bytes and introduced a courtesy-prefix
+> shortcut that review caught. Its corrected version measured 642.17 kB; it is
+> preserved externally and the simpler prepass is retained at 642.12 kB.
+
+Original-source focused regressions fail five assertions with 253 passing tests
+across three files. The corrected four-case mounted baseline remains the decisive
+completion evidence. Original shared-threshold controls pass 2/2 (their log is
+misnamed original-source-shared-threshold-red.log; the content is green).
+One early normalization failure log was overwritten before preservation; its
+summary is retained and does not substitute for a full log. The sharpen case
+from that failure was restored after review proved a real partition omission.
+The failed shared-threshold fixture had incorrectly added the unsafe scale word;
+the accepted controls use the exact no-scale request and original-source proof.
+
+Pinned Node 24.20.0 / npm 11.16.0 / zlib 1.3.2.1-motley-42c2f19 builds the
+retained source successfully. Root's retained-candidate build and budget logs
+confirm **642.12/642.00 kB gzip** for Agent on demand. Earlier bounded variants
+range from 642.12 to 642.21 kB; none passes. No budget, chunk, authority or
+unrelated copy change was made to force a pass. Independent semantic review
+clears source diff 691788ed504e9ddd5ac01c46444e705fd4a17f4979851edf8a0583cfb7010843;
+root subsequently strengthens its same-token classifier assertion without
+changing shipped source. Root quick verification passed 101 files / 1,662 tests
+before that final test assertion; the final closeout log records the recheck.
+
+**Status:** candidate retained on codex/agent-engine-ux, unqualified and not
+integrated. Main remains clean at qualified 95e2c810. A shared frozen gate,
+native browser acceptance, privacy inspection and dev smoke remain pending;
+they do not run against a candidate with a known bundle failure. Publication
+remains local. The continuous heartbeat stays active.
+
+Evidence is copied to the primary checkout's
+.artifacts/test-results/ux32-candidate-0534ff19/; retained-candidate/ holds root's
+final checks and branch-state record, engine-lane/ holds implementation failures
+and alternatives, and baseline/ holds the mounted completion proof. Next work
+must establish a separate, evidence-backed size reduction before requalifying
+this candidate, keeping these limits and the reviewed behavior. Do not revive
+the larger nullable fold or tune strings merely to alter compression.

@@ -1247,6 +1247,9 @@ describe('Agent Run local planner wiring', () => {
 
   it.each([
     ['repeated numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.'],
+    ['conflicting numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.'],
+    ['equal conflicting numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.2.'],
+    ['conflicting numeric effect', 'Add a clarity effect with amount 0.3 followed by another amount 0.5 and radius 40.'],
     ['repeated explicit zero-parameter effect', 'Apply an invert filter to the whole image, then apply another invert filter to the whole image.'],
   ] as const)('refuses a %s in Plan pace before a local read or edit', async (_name, goal) => {
     const document = installDocument();

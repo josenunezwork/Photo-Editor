@@ -2730,6 +2730,8 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
 
 for (const [name, goal] of [
   ['repeated numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.'],
+  ['conflicting numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.'],
+  ['equal conflicting numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.2.'],
   ['repeated explicit zero-parameter effect', 'Apply an invert filter to the whole image, then apply another invert filter to the whole image.'],
 ] as const) test(`refuses a ${name} before a Plan pace can apply only its first command`, async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);

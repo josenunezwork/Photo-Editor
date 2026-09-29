@@ -216,7 +216,7 @@ export const AGENT_LOCAL_PLANNER_REFUSAL_COPY: Readonly<Record<AgentLocalPlanner
   'budget-exhausted':
     'This run has no remaining turn budget for the local planner.',
   'no-safe-action':
-    'The local planner could not derive one complete bounded command from this goal, so it refuses rather than guessing. State the operation, target, and every value explicitly.',
+    'The local planner could not derive one complete bounded command from this goal, so it refuses rather than guessing. State one operation and target, with one value for each setting.',
 });
 
 export type AgentLocalPlannerPhaseV1 = 'observe' | 'act' | 'verify' | 'complete' | 'budget-complete';

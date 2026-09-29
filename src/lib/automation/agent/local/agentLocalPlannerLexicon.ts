@@ -764,15 +764,42 @@ function escapePattern(value: string): string {
 
 const NUMBER = '([+\\-−]?\\d+(?:\\.\\d+)?)';
 
-/** Reads one `label … value` (or `value … label`) binding; null when absent. */
-function readNumericBinding(goal: string, label: string, unit: string): number | null {
+type NumericBindingV1 = readonly [literal: string, position: number, forward: boolean];
+
+/**
+ * Scans `label … value` then `value … label` bindings in the builder's
+ * precedence order. The numeric-token position prevents both forms from
+ * counting the same physical value twice.
+ */
+function scanNumericBindings(
+  goal: string,
+  label: string,
+  unit: string,
+): readonly NumericBindingV1[] {
   const key = escapePattern(label).replace(/\s+/gu, '\\s+');
   const suffix = unit.length > 0 ? `(?:\\s*${unit})?` : '';
-  const forward = new RegExp(`\\b${key}\\b\\s*(?:(?:is|=|:|to|at|of)\\s*)?${NUMBER}${suffix}(?![\\p{L}\\p{N}])`, 'u');
-  const backward = new RegExp(`${NUMBER}${suffix}\\s*(?:(?:for|of|at)\\s*)?\\b${key}\\b`, 'u');
-  const match = forward.exec(goal) ?? backward.exec(goal);
-  if (!match?.[1]) return null;
-  const parsed = Number(match[1].replace('−', '-'));
+  const sources: readonly (readonly [source: string, forward: boolean])[] = [
+    [`\\b${key}\\b\\s*(?:(?:is|=|:|to|at|of)\\s*)?${NUMBER}${suffix}(?![\\p{L}\\p{N}])`, true],
+    [`${NUMBER}${suffix}\\s*(?:(?:for|of|at)\\s*)?\\b${key}\\b`, false],
+  ];
+  const bindings: NumericBindingV1[] = [];
+  for (const [source, forward] of sources) {
+    const expression = new RegExp(source, 'gu');
+    let match: RegExpExecArray | null;
+    while ((match = expression.exec(goal)) !== null) {
+      const numeric = match[1];
+      if (!numeric) continue;
+      bindings.push([numeric, match.index + match[0].indexOf(numeric), forward]);
+    }
+  }
+  return bindings;
+}
+
+/** Reads the first `label … value` (or `value … label`) binding; null when absent. */
+function readNumericBinding(goal: string, label: string, unit: string): number | null {
+  const literal = scanNumericBindings(goal, label, unit)[0]?.[0];
+  if (!literal) return null;
+  const parsed = Number(literal.replace('−', '-'));
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -1103,6 +1130,30 @@ function numericParameterNamesV1(
   return names;
 }
 
+function hasRepeatedNumericBindingV1(
+  text: string,
+  intent: AgentLocalPlannerIntentV1,
+): boolean {
+  const operation = intent.adjustmentOp ?? intent.effectOp;
+  if (!operation) return false;
+  const normalized = normalizeAgentLocalPlannerGoalTextV1(text);
+  const fields = getOpDefinition(operation).params
+    .filter((spec) => spec.kind === 'slider' || spec.kind === 'angle')
+    .map((spec) =>
+      scanNumericBindings(
+        normalized,
+        spacedParamName(spec.name),
+        spec.name === 'exposure' ? '(?:stops?)' : '',
+      ));
+  // A number followed by the next field label is its previous field's forward
+  // binding, not a second backward binding for the next field.
+  const forwardPositions = new Set(fields.flatMap((bindings) =>
+    bindings.filter(([, , forward]) => forward).map(([, position]) => position),
+  ));
+  return fields.some((bindings) => bindings.filter(([, position, forward]) =>
+    forward || !forwardPositions.has(position)).length > 1);
+}
+
 function hasCompleteCommandV1(
   text: string,
   intent: AgentLocalPlannerIntentV1,
@@ -1127,9 +1178,15 @@ function hasCompleteCommandV1(
 /** Classifies closed segmented compounds before direct planning. */
 export function classifyAgentLocalPlannerMatchedCompoundV1(goal: unknown): AgentLocalPlannerMatchedCompoundV1 {
   const raw = segmentAgentLocalPlannerGoalClausesV1(goal);
-  if (!raw || raw.length < 2) return NOT_COMPOUND;
+  if (!raw || typeof goal !== 'string') return NOT_COMPOUND;
   if (raw.length > AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1) return TERMINAL_REFUSAL;
-  if (typeof goal !== 'string') return NOT_COMPOUND;
+  for (const text of raw) {
+    const match = matchAgentLocalPlannerGoalV1(text);
+    if (match.kind === 'matched' && hasRepeatedNumericBindingV1(text, match.intent)) {
+      return TERMINAL_REFUSAL;
+    }
+  }
+  if (raw.length < 2) return NOT_COMPOUND;
   const normalized = normalizeAgentLocalPlannerGoalTextV1(goal);
   if (normalized.includes('?') || compoundGoalHasInterrogativeModalV1(normalized)
     || compoundGoalHasMetaInstructionV1(normalized) || compoundGoalHasDisallowedNegativeV1(normalized)) {

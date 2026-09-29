@@ -1101,6 +1101,20 @@ describe('planLocalTurn — ADR 0027 synthesized plans', () => {
   });
 
   it.each([
+    'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.',
+    'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.2.',
+    'Add an Exposure adjustment to the whole image with 0.2 exposure followed by another Exposure adjustment to the whole image with exposure 0.5.',
+    'Add a clarity effect with amount 0.3 followed by another amount 0.5 and radius 40.',
+  ])('refuses repeated numeric bindings within one command instead of selecting its first value', async (goal) => {
+    const turn = await planLocalTurn(input({ goal, readResults: [luminanceRead()] }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'no-safe-action',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['no-safe-action'],
+    });
+  });
+
+  it.each([
     'Apply an invert filter to the whole image, then apply another invert filter to the whole image.',
     'Add an invert filter to the whole image, then add another invert filter to the whole image.',
     'Use an invert filter to the whole image, then use another invert filter to the whole image.',

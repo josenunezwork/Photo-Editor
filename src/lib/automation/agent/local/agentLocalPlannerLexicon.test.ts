@@ -472,6 +472,22 @@ describe('classifyAgentLocalPlannerMatchedCompoundV1', () => {
     });
   });
 
+  it.each([
+    [
+      'Add a sharpen adjustment for more sharpness to the whole image with std dev 0.9 threshold 0.1, then add a solarize effect to the whole image with threshold 0.5.',
+      ['adjust-sharpen', 'adjust-solarize'],
+    ],
+    [
+      'Add a solarize effect to the whole image with threshold 0.5, then add a sharpen adjustment for more sharpness to the whole image with std dev 0.9 threshold 0.1.',
+      ['adjust-solarize', 'adjust-sharpen'],
+    ],
+  ] as const)('keeps distinct planned commands that use the same parameter label: %s', (goal, ids) => {
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(goal)).toMatchObject({
+      kind: 'route-existing-plan',
+      clauses: ids.map((id) => ({ intent: { id } })),
+    });
+  });
+
   it('refuses question, modal, meta, unsafe, and unknown promoted shapes', () => {
     for (const goal of [
       'Could you set brightness to 0.2, then sharpen with std dev 0.9?',
@@ -488,6 +504,21 @@ describe('classifyAgentLocalPlannerMatchedCompoundV1', () => {
     expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and make it brighter with brightness 0.3 and contrast to 0.1.').kind).toBe('terminal-refusal');
     expect(classifyAgentLocalPlannerMatchedCompoundV1('Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.').kind).toBe('terminal-refusal');
     expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then set brightness to 0.5.').kind).toBe('terminal-refusal');
+    for (const goal of [
+      'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.',
+      'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.2.',
+      'Add an Exposure adjustment to the whole image with 0.2 exposure followed by another Exposure adjustment to the whole image with exposure 0.5.',
+      'Add an Exposure adjustment to the whole image with 0.2 exposure followed by another 0.5 exposure.',
+      'Add an Exposure adjustment to the whole image with EXPOSURE 0.2 followed by another EXPOSURE 0.5.',
+      'Please, add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.',
+      'Add an Exposure adjustment to the whole image with Ｅｘｐｏｓｕｒｅ 0.2 followed by another Ｅｘｐｏｓｕｒｅ 0.5.',
+      'Add an Exposure adjustment to the whole image with exposure_0.2 followed by another exposure_0.5.',
+      'Add a sharpen adjustment with std-dev 0.9 followed by another std_dev 0.8 and scale 0.5 threshold 0.',
+      'Add a clarity effect with amount 0.3 followed by another amount 0.5 and radius 40.',
+    ]) expect(classifyAgentLocalPlannerMatchedCompoundV1(goal).kind, goal).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(
+      'Add an Exposure adjustment to the whole image with exposure 0.2 stops.',
+    ).kind).toBe('not-compound');
     for (const goal of [
       'Apply an invert filter to the whole image, then apply another invert filter to the whole image.',
       'Add an invert filter to the whole image, then add another invert filter to the whole image.',
@@ -797,6 +828,26 @@ describe('buildAgentLocalPlannerProposalV1 — adjustments', () => {
     expect(build.predictions).toEqual([{ metric: 'luminance-p50', sign: 1 }]);
     // The built proposal passes the unchanged protocol grammar.
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: build.tool, args: { ...build.args } })).not.toBeNull();
+  });
+
+  it('keeps one physical numeric token shared by forward and backward forms as one binding', () => {
+    const goal = 'Add an exposure adjustment to the whole image with exposure 0.2 exposure.';
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(goal).kind).toBe('not-compound');
+    const build = buildAgentLocalPlannerProposalV1(
+      intentById('adjust-exposure'),
+      goal,
+      noLayerContext,
+    );
+    expect(build).toMatchObject({ ok: true, args: { params: { exposure: 0.2 } } });
+  });
+
+  it('keeps the first overflowing numeric binding invalid instead of reading a later value', () => {
+    const build = buildAgentLocalPlannerProposalV1(
+      intentById('adjust-exposure'),
+      `Add an exposure adjustment with exposure ${'9'.repeat(400)} followed by exposure 0.2.`,
+      noLayerContext,
+    );
+    expect(build).toEqual({ ok: false, reason: 'incomplete-command' });
   });
 
   it('derives a decrease prediction from a negative goal-stated value', () => {

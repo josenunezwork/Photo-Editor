@@ -1925,10 +1925,14 @@ landing refs live in the primary checkout's
 `.artifacts/test-results/ux31-qualification-1fb31149/`.
 Publication remains local and the heartbeat stays active. The separate
 optional-agentic artifact remains over its prior baseline budget and unqualified;
-the followed-by one-clause candidate still needs a decisive runtime reproduction.
+the followed-by one-clause defect is subsequently confirmed in UX32 below.
 
 
-## UX32 — Conflicting Parameter Bindings (2026-09-29) 🔵
+## UX32 — Conflicting Parameter Bindings (2026-09-29) ⚠️
+
+**Status note (2026-09-29):** repair retained locally; standalone Agent bundle
+642.12/642.00 kB prevents qualification and main integration. The heartbeat
+continues with a bounded size investigation; no limit or loading boundary changes.
 
 Reproduce the UX31 follow-up where a single clause requests Exposure 0.2 followed
 by another Exposure 0.5. The source hypothesis is that Plan pace can keep the
@@ -1947,3 +1951,23 @@ probes are retained as diagnostic errors. The accepted repair scope is numeric
 binding uniqueness before direct-plan admission for adjustments and effects,
 preserving the existing grammar and one value per field. A minimal existing
 refusal-copy correction explains that rule. No implementation is qualified yet.
+
+The reviewed candidate checks numeric bindings per matched raw clause, preserving
+normalization, forward-first reads, parameter continuations, adjacent settings,
+parameterless restatements and distinct operations sharing a field. It rejects
+equal or unequal repeated values before direct or partitioned plans, with clearer
+one-value-per-setting recovery copy. Original focused source fails five new
+regressions / 253 pass; exact original shared-threshold controls pass 2/2.
+Root quick checks pass 101 files / 1,662 tests, and the standalone build passes.
+Independent review clears the retained semantics. The final root test assertion
+and documentation have a separate quick/check log in the retained-candidate
+evidence directory.
+
+The bundle remains 0.12 kB over the unchanged limit on pinned Node 24.20.0.
+A larger shared-analysis experiment measured 642.17 kB and was discarded in favor
+of the simpler reviewed prepass. All measured failures and available diagnostics
+remain in `.artifacts/test-results/ux32-candidate-0534ff19/` in the primary checkout.
+Native cases are prepared but unrun; the shared frozen landing gate, privacy and
+dev smoke await a candidate that fits. Main stays clean at qualified 95e2c810;
+this round is not landed or published. Follow-up must establish a bounded,
+behavior-preserving size reduction rather than relaxing limits or hiding cost.

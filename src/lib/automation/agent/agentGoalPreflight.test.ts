@@ -615,6 +615,15 @@ describe('Agent goal preflight — run source', () => {
     expect(result.reason).toBe('local-planner-no-match');
   });
 
+  it('keeps conflicting numeric bindings inside one clause outside the local planner', () => {
+    const result = inspectAgentGoalPreflightV1(
+      'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.',
+      { runSource: 'local-planner' },
+    );
+    expect(result.admissibility).toBe('outside-agent-run');
+    expect(result.reason).toBe('local-planner-no-match');
+  });
+
   it('keeps repeated explicit zero-parameter effects outside the local planner', () => {
     const result = inspectAgentGoalPreflightV1(
       'Apply an invert filter to the whole image, then apply another invert filter to the whole image.',

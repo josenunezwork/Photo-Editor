@@ -29,6 +29,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Repeated local adjustments (2026-09-29)
 
 - Agent Run now refuses a request that repeats a complete adjustment command instead of applying only its first value and reporting the run complete.
+- Agent Run also refuses repeated values for one numeric setting within an unsegmented request, including equal values, before a plan can apply only the first value.
 
 ### Distinct adjustment reviews (2026-09-29)
 
