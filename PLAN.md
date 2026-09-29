@@ -1013,4 +1013,9 @@ row inside an inherited-width panel. Use intrinsic wrapping so the description
 keeps useful width and controls move below it when needed; preserve copy, focus,
 buttons and storage semantics. [The UX35 spec](.codex/ux35-responsive-run-history-header.md)
 records class-only scope, exclusive ownership, native baseline/acceptance and
-the unchanged shared gate. Implementation and qualification are pending.
+the unchanged shared gate. Implementation 725e6bab changes three class strings.
+The native baseline passes desktop and fails phone at 76px copy width in a 245px
+header; the initial changed-label locator diagnostic is retained separately.
+Existing History units pass 44 cases and final quick passes 20 files / 374 cases.
+Review is clear. Shared frozen gate, final native screenshots and local landing
+remain pending; main stays qualified at 0d67bbe6.

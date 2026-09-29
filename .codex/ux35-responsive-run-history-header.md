@@ -52,3 +52,28 @@ process cleanup, visual review, documentation-only parity and local main fast-fo
 plus main quick. Evidence starts in /private/tmp/ux35-history-header/ and is copied
 to primary .artifacts/test-results/. Preserve original failures and exact hashes.
 No optional-agentic, live-provider or native accessibility qualification is implied.
+
+## Reviewed candidate
+
+Implementation 725e6bab changes exactly the three approved header class strings.
+No source behavior or copy changes. The final reviewed diff SHA-256 is
+fb975a4976b32d33b1189e07b124d505fca0d30bae6c3d048e12b2d327db2d4d.
+Source review clears intrinsic wrapping, unchanged semantics and the scoped native
+acceptance. Root adds the verifier-requested pairwise button nonintersection check.
+
+The corrected original-product native run passes at 1280px and fails at 390px:
+privacy copy is 76px wide inside a 245px header, below the 243px acceptance bound.
+baseline-history-header-v2.log and baseline-artifacts-v2/ preserve that proof.
+The initial log is a mixed diagnostic: its phone failure is real, while desktop
+used the old Compare Runs locator after the button becomes Exit Compare. The
+corrected locator passes on the original desktop product. The baseline used the
+supported private port band and one worker; its port5414 server is confirmed gone.
+No synthetic sizing or alternate narrow-desktop embedding is claimed.
+
+Existing History behavior passes 2 files / 44 unit cases. Final verify:quick passes
+20 files / 374 cases. The native additions remain inside the two existing UX34
+cases and preserve exact refusal, retained goal, stored detail, zero edits/provider
+turns and unchanged document/history assertions. They add full-row phone copy,
+inline desktop controls, contained 44px buttons, nonintersection, keyboard order,
+Compare activation/exit and header screenshots. Source is ready for the shared
+frozen gate; final browser, visual and bundle qualification remain pending.
