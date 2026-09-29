@@ -24,6 +24,7 @@ import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/rev
 import { createBlankDocument, createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { proposalPreviewableRequest } from '@/ui/automation/agentRun/proposal/proposalReview';
+import { PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
@@ -433,6 +434,25 @@ describe('Agent Run local planner wiring', () => {
     companion.getStatus.mockResolvedValue({ ready: false });
     useEditorStore.getState().setDocument(null);
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
+  });
+
+  it('explains the local visibility check without changing the exact review', async () => {
+    installDocument();
+    installLocalToolExecution();
+    renderWorkspace({}, canvasReplyActions());
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    await typeGoalAndPrepare(user, 'Turn the active layer off.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+
+    await screen.findByRole('heading', { name: 'Change Layer Properties' });
+    const confidence = await screen.findByTestId('agent-run-proposal-confidence');
+    expect(confidence.textContent).toContain(
+      PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1,
+    );
+    expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
   it('defaults to the local planner when the companion is unavailable', async () => {

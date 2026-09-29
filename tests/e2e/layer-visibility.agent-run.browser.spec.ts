@@ -3,6 +3,7 @@ import {
   agentProposalParameterLabel,
   agentProposalScalarValue,
 } from '@/ui/automation/agentRun/agentProposalHumanization';
+import { PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_CANVAS_REPLY_RESHOW_COPY,
@@ -122,6 +123,11 @@ test('reviews and commits a local active-layer visibility change on a phone befo
   await expect(
     details.getByRole('heading', { name: 'Change Layer Properties' }),
   ).toBeInViewport();
+  const confidence = workspace.getByTestId('agent-run-proposal-confidence');
+  await expect(confidence).toHaveAttribute('data-band', 'mixed');
+  await expect(confidence).toContainText(
+    PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1,
+  );
   // Visibility is a binary exact preview. It keeps the canvas hand-off and
   // review authority, but no continuous strength or fixed comparison controls.
   await expect(page.locator('[data-agent-proposal-strength-rail="true"]')).toHaveCount(0);

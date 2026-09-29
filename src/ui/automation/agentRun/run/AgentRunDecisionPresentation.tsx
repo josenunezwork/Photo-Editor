@@ -13,7 +13,8 @@ import {
 import { expectationSummaryLine } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
 import {
   PROPOSAL_CONFIDENCE_BAND_COPY_V1,
-  PROPOSAL_CONFIDENCE_REASON_COPY_V1,
+  proposalConfidenceReasonCopyV1,
+  type ProposalConfidenceOutcomeCopyContextV1,
   type ProposalConfidenceV1,
 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
 import {
@@ -249,6 +250,7 @@ export function RevertedAttemptShortfall({
 
 export interface ProposalConfidenceChipProps {
   readonly confidence: ProposalConfidenceV1;
+  readonly copyContext?: ProposalConfidenceOutcomeCopyContextV1;
 }
 
 /**
@@ -266,6 +268,7 @@ export interface ProposalConfidenceChipProps {
  */
 export function ProposalConfidenceChip({
   confidence,
+  copyContext = null,
 }: ProposalConfidenceChipProps) {
   return (
     <p
@@ -278,7 +281,7 @@ export function ProposalConfidenceChip({
       </span>{' '}
       —{' '}
       {confidence.reasons
-        .map((reason) => PROPOSAL_CONFIDENCE_REASON_COPY_V1[reason])
+        .map((reason) => proposalConfidenceReasonCopyV1(reason, copyContext))
         .join('; ')}
       . {AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY}
     </p>

@@ -77,3 +77,51 @@ One writer per checkout, serial integration:
   Closeout is docs-only; prove executable parity and main quick after local FF.
 
 Scratch evidence: `/private/tmp/ux24-qualification/`. Keep publication local.
+
+## Implementation and qualification evidence
+
+`proposalConfidenceOutcomeCopyContextV1` reuses the closed layer-properties
+parser and returns `exact-local-visibility` only for a local-planner,
+visibility-only tool call with no parsed expectation. The separate
+`proposalConfidenceReasonCopyV1` changes only the `outcome-unasserted`
+fragment. It leaves `deriveProposalConfidenceV1`, its inputs, reason list and
+band unchanged. The existing Decision region passes this context directly to
+the optional confidence-chip prop.
+
+The mounted local-planner review produced the required baseline failure before
+wiring: its settled confidence line retained “it predicts no locally checkable
+outcome” instead of the exact visibility explanation. The behavioral log is
+`/private/tmp/ux24-qualification/builder/baseline-copy-red.log`; the earlier
+unsupported matcher fixture failure is separately retained as
+`baseline-fixture-matcher-red.log` and is not product evidence.
+
+Focused checks after wiring passed 90 tests across the confidence,
+presentation and local-planner workspace suites. The one collected phone
+visibility scenario passed with the new copy while retaining the UX23 exact
+preview, no-strength, approval, Keep, Stop and Undo assertions. Its review and
+result screenshots are retained under
+`/private/tmp/ux24-qualification/builder/artifacts/`.
+
+## Design refinement before implementation
+
+Use `proposalConfidenceOutcomeCopyContextV1` in the existing confidence module,
+returning only `exact-local-visibility` or null. Its input is the existing locked
+`activeRunSource`, exact pending proposal and expectation. Require expectation
+strictly equal to null; a rejected expectation must retain its normal treatment.
+The closed property parser must admit boolean visibility with no opacity/blend.
+
+`proposalConfidenceReasonCopyV1` changes only the rendered `outcome-unasserted`
+fragment. Give `ProposalConfidenceChip` one optional copy-context input, default
+null, supplied at its existing DecisionRegion mount. Keep the confidence function
+and its current call input unchanged; no Workspace prop or seam is added.
+
+Fixed fragment selected after UX review:
+
+> no numeric outcome was predicted; the exact visibility value is checked when applied
+
+The conditional wording describes the execution contract without repeating the
+approval instructions. Keep the existing quiet card and authority sentence.
+Tests import its copy constant. The builder owns exactly the three product
+modules above, their existing confidence/presentation/mounted local-planner tests,
+and the existing visibility browser spec, plus this evidence record. Root's
+changelog addition below is part of the same serial slice.

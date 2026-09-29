@@ -12,7 +12,12 @@ import {
   ProposalConfidenceChip,
   RunRefineCard,
 } from './AgentRunDecisionPresentation';
-import { deriveProposalConfidenceV1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
+import {
+  deriveProposalConfidenceV1,
+  PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1,
+  PROPOSAL_CONFIDENCE_REASON_COPY_V1,
+} from '@/ui/automation/agentRun/proposal/proposalConfidence';
+import { AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import type { RunRefineSeedV1 } from './runRefineSeed';
 
 afterEach(cleanup);
@@ -107,6 +112,39 @@ describe('ProposalConfidenceChip', () => {
       'it approves nothing and blocks nothing',
     );
     expect(chip.className).toContain('text-secondary');
+  });
+
+  it.each([
+    ['well-supported', deriveProposalConfidenceV1({ planRelation: 'matched', expectationOk: true, shortfallEntries: 0, deferredVerdicts: ['pass'], keptThisKindBefore: true, preflightScore: null, repeatedPolicyRejections: null })],
+    ['mixed', deriveProposalConfidenceV1({ planRelation: 'matched', expectationOk: false, shortfallEntries: 0, deferredVerdicts: [], keptThisKindBefore: true, preflightScore: null, repeatedPolicyRejections: null })],
+    ['thin', deriveProposalConfidenceV1({ planRelation: 'departed', expectationOk: false, shortfallEntries: 1, deferredVerdicts: ['fail'], keptThisKindBefore: false, preflightScore: null, repeatedPolicyRejections: null })],
+  ] as const)('keeps %s band, authority and quiet treatment stable across copy contexts', (_name, confidence) => {
+    const { rerender } = render(<ProposalConfidenceChip confidence={confidence} />);
+    const defaultChip = screen.getByTestId('agent-run-proposal-confidence');
+    const defaultClassName = defaultChip.className;
+    expect(defaultChip.getAttribute('data-band')).toBe(confidence.band);
+    expect(defaultChip.textContent).toContain(AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY);
+    if (confidence.reasons.includes('outcome-unasserted')) {
+      expect(defaultChip.textContent).toContain(
+        PROPOSAL_CONFIDENCE_REASON_COPY_V1['outcome-unasserted'],
+      );
+    }
+
+    rerender(
+      <ProposalConfidenceChip
+        confidence={confidence}
+        copyContext="exact-local-visibility"
+      />,
+    );
+    const contextualChip = screen.getByTestId('agent-run-proposal-confidence');
+    expect(contextualChip.getAttribute('data-band')).toBe(confidence.band);
+    expect(contextualChip.className).toBe(defaultClassName);
+    expect(contextualChip.textContent).toContain(AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY);
+    if (confidence.reasons.includes('outcome-unasserted')) {
+      expect(contextualChip.textContent).toContain(
+        PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1,
+      );
+    }
   });
 });
 

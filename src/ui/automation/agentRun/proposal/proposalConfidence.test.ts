@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  parseAgentOutcomeExpectationV1,
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
+import {
   deriveProposalConfidenceV1,
   PROPOSAL_CONFIDENCE_BAND_COPY_V1,
+  PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1,
   PROPOSAL_CONFIDENCE_REASON_COPY_V1,
   PROPOSAL_CONFIDENCE_REASONS_V1,
+  proposalConfidenceOutcomeCopyContextV1,
+  proposalConfidenceReasonCopyV1,
   type ProposalConfidenceInputV1,
 } from './proposalConfidence';
+
+const visibilityProposal = (visible: boolean): AgentProposalV1 => ({
+  kind: 'tool-call',
+  tool: 'gimpshop.set_layer_properties',
+  args: { layer: 'layer-1', visible },
+});
 
 function input(
   overrides: Partial<ProposalConfidenceInputV1> = {},
@@ -122,5 +135,78 @@ describe('proposal confidence copy is figure-free', () => {
     for (const reason of PROPOSAL_CONFIDENCE_REASONS_V1) {
       expect(PROPOSAL_CONFIDENCE_REASON_COPY_V1[reason]).not.toMatch(/[0-9]/);
     }
+    expect(PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1)
+      .not.toMatch(/[0-9]/);
+  });
+});
+
+describe('exact local visibility outcome copy', () => {
+  it.each([false, true])(
+    'classifies a local visibility value of %s with no expectation',
+    (visible) => {
+      expect(
+        proposalConfidenceOutcomeCopyContextV1({
+          activeRunSource: 'local-planner',
+          expectation: null,
+          proposal: visibilityProposal(visible),
+        }),
+      ).toBe('exact-local-visibility');
+    },
+  );
+
+  it.each([
+    ['Gemini source', 'gemini', null, visibilityProposal(false)],
+    ['OpenAI browser source', 'openai-browser', null, visibilityProposal(false)],
+    ['Gemini browser source', 'gemini-browser', null, visibilityProposal(false)],
+    ['parsed expectation', 'local-planner', { ok: false, reasonCode: 'invalid-json' }, visibilityProposal(false)],
+    ['opacity only', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-1', opacityBps: 5_000 } }],
+    ['blend only', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-1', blendMode: 'multiply' } }],
+    ['opacity mixture', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-1', visible: false, opacityBps: 5_000 } }],
+    ['blend mixture', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-1', visible: false, blendMode: 'multiply' } }],
+    ['extra argument', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-1', visible: false, extra: true } }],
+    ['malformed arguments', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-1', visible: 'false' } }],
+    ['different tool', 'local-planner', null, { kind: 'tool-call', tool: 'gimpshop.inspect_image', args: {} }],
+  ] as const)('keeps the default context for %s', (_name, activeRunSource, expectation, proposal) => {
+    expect(
+      proposalConfidenceOutcomeCopyContextV1({
+        activeRunSource,
+        expectation,
+        proposal,
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps the default context when a real numeric expectation is present', () => {
+    const expectation = parseAgentOutcomeExpectationV1(JSON.stringify({
+      version: 'agent-outcome-expectation-v1',
+      scope: 'whole-image',
+      assertions: [{ metric: 'luminance-p50', comparator: 'increase', rangeBp: [100, 1_000] }],
+    }));
+    expect(expectation.ok).toBe(true);
+    expect(
+      proposalConfidenceOutcomeCopyContextV1({
+        activeRunSource: 'local-planner',
+        expectation,
+        proposal: visibilityProposal(false),
+      }),
+    ).toBeNull();
+  });
+
+  it('changes only the unasserted outcome fragment without changing confidence evidence', () => {
+    const confidence = deriveProposalConfidenceV1(
+      input({ planRelation: 'matched', expectationOk: false, keptThisKindBefore: true }),
+    );
+    expect(confidence).toEqual({
+      advisoryOnly: true,
+      band: 'mixed',
+      reasons: ['plan-proven', 'outcome-unasserted', 'kept-this-kind-before'],
+    });
+    expect(
+      proposalConfidenceReasonCopyV1('outcome-unasserted', 'exact-local-visibility'),
+    ).toBe(PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1);
+    expect(proposalConfidenceReasonCopyV1('plan-proven', 'exact-local-visibility'))
+      .toBe(PROPOSAL_CONFIDENCE_REASON_COPY_V1['plan-proven']);
+    expect(proposalConfidenceReasonCopyV1('outcome-unasserted'))
+      .toBe(PROPOSAL_CONFIDENCE_REASON_COPY_V1['outcome-unasserted']);
   });
 });

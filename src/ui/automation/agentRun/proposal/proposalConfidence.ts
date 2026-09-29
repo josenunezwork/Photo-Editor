@@ -1,3 +1,7 @@
+import type { AgentOutcomeExpectationParseV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { ProposalPlanRelation } from '@/ui/automation/agentRun/workspace/types';
 
 /**
@@ -74,6 +78,48 @@ export const PROPOSAL_CONFIDENCE_REASON_COPY_V1: Readonly<
   'policy-rejections-repeated':
     'this run has had similar proposals rejected repeatedly',
 });
+
+export const PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1 =
+  'no numeric outcome was predicted; the exact visibility value is checked when applied';
+
+export type ProposalConfidenceOutcomeCopyContextV1 =
+  | 'exact-local-visibility'
+  | null;
+
+/** Narrows only the displayed outcome fragment for one exact local layer edit. */
+export function proposalConfidenceOutcomeCopyContextV1({
+  activeRunSource,
+  expectation,
+  proposal,
+}: {
+  readonly activeRunSource: AgentRunSourceV1;
+  readonly expectation: AgentOutcomeExpectationParseV1 | null;
+  readonly proposal: AgentProposalV1;
+}): ProposalConfidenceOutcomeCopyContextV1 {
+  if (
+    activeRunSource !== 'local-planner' ||
+    expectation !== null ||
+    proposal.kind !== 'tool-call' ||
+    proposal.tool !== 'gimpshop.set_layer_properties'
+  )
+    return null;
+  const properties = parseAgentSetLayerPropertiesV1(proposal.args);
+  return properties?.visible !== undefined &&
+    properties.opacityBps === undefined &&
+    properties.blendMode === undefined
+    ? 'exact-local-visibility'
+    : null;
+}
+
+/** Keeps the confidence evidence unchanged while selecting its one narrow explanation. */
+export function proposalConfidenceReasonCopyV1(
+  reason: ProposalConfidenceReasonV1,
+  context: ProposalConfidenceOutcomeCopyContextV1 = null,
+): string {
+  return context === 'exact-local-visibility' && reason === 'outcome-unasserted'
+    ? PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1
+    : PROPOSAL_CONFIDENCE_REASON_COPY_V1[reason];
+}
 
 export const PROPOSAL_CONFIDENCE_BAND_COPY_V1: Readonly<
   Record<ProposalConfidenceBandV1, string>

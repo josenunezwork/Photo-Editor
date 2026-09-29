@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Exact Agent layer review guidance (2026-09-28)
+
+- On-device visibility reviews distinguish a missing numeric prediction from the exact layer-value check performed when the edit is applied. The confidence band and approval requirements stay unchanged.
+
 ### Relevant Agent strength controls (2026-09-28)
 
 - Agent reviews offer a strength control only when the entire edit has a meaningful adjustable amount. Visibility, blend-mode and parameterless edits keep their exact preview without a misleading document-change notice.

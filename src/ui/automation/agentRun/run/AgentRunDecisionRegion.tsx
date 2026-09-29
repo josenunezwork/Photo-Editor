@@ -40,7 +40,10 @@ import {
   ProposalReviewDetailsBody,
   RevertedAttemptShortfall,
 } from './AgentRunDecisionPresentation';
-import { deriveProposalConfidenceV1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
+import {
+  deriveProposalConfidenceV1,
+  proposalConfidenceOutcomeCopyContextV1,
+} from '@/ui/automation/agentRun/proposal/proposalConfidence';
 import {
   AgentCanvasReplyControls,
   type AgentCanvasReplyFrameGroup,
@@ -782,6 +785,11 @@ export function AgentRunDecisionRegion({
                 />
               ) : null}
               <ProposalConfidenceChip
+                copyContext={proposalConfidenceOutcomeCopyContextV1({
+                  activeRunSource,
+                  expectation: pendingProposalReview.expectation,
+                  proposal: pendingProposalReview.proposal,
+                })}
                 confidence={deriveProposalConfidenceV1({
                   planRelation: pendingProposalReview.planRelation,
                   expectationOk:
