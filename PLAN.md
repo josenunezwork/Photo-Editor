@@ -1928,11 +1928,11 @@ optional-agentic artifact remains over its prior baseline budget and unqualified
 the followed-by one-clause defect is subsequently confirmed in UX32 below.
 
 
-## UX32 — Conflicting Parameter Bindings (2026-09-29) 🔵
+## UX32 — Conflicting Parameter Bindings (2026-09-29) ✅
 
-**Status note (2026-09-29):** reviewed repair and unused-metadata removal now
-fit the standalone bundle at 641.21/642.00 kB. The combined candidate awaits
-the shared frozen landing gate; main remains qualified 95e2c810.
+**Status note (2026-09-29):** combined repair and unused-metadata removal are
+qualified at frozen 28970619. The shared gate passes, with the final standalone
+Agent bundle at 641.25/642.00 kB. Local landing uses documentation-only closeout.
 
 Reproduce the UX31 follow-up where a single clause requests Exposure 0.2 followed
 by another Exposure 0.5. The source hypothesis is that Plan pace can keep the
@@ -1986,3 +1986,23 @@ absent from emitted Agent roots and every existing bundle limit passing.
 Independent final review is clear. The combined candidate is ready for a frozen
 shared gate, including the new native repeated-value cases, then privacy and
 HTTP smoke. Main remains 95e2c810 until that qualification completes.
+
+
+**Closeout:** frozen 28970619 passes the shared standalone gate in 17m44s:
+1,550 unit files / 19,766 tests passed with 32 existing skips, 200 editor browser
+cases, 276 Agent Run cases, five viewport checks and every unchanged bundle limit.
+Both new equal/conflicting numeric browser refusals pass before mutation; the
+supported Brightness/Contrast plus Sharpen plan still keeps both edits. Final
+Agent Run is 641.25/642.00 kB gzip; unused audit markers are absent and operative
+planner data remains. Privacy and HTTP startup checks pass; owned processes stop.
+Only docs differ from the frozen executable tree before clean local main
+fast-forward and quick verification. Durable evidence and exact landing refs live
+in .artifacts/test-results/ux32-qualification-28970619/ in the primary checkout.
+The optional agentic artifact remains separately unqualified. Nothing is pushed
+or deployed, and the continuous heartbeat stays active.
+
+**Next bounded UX finding:** the secondary status panel falls through to a raw
+local-planner-no-safe-action label. Reuse the existing polished status sentence
+for that exact key, preserve telemetry and the detailed notice, and extend the
+existing copy.policy.test.ts contract. Record native focus after refusal if that
+slice investigates focus; current source review alone does not establish it.

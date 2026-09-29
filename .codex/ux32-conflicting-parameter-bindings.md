@@ -1,5 +1,8 @@
 # UX32 — Conflicting Parameter Bindings
 
+**Qualified:** frozen 28970619 passes the shared standalone landing gate. The
+closeout below records final evidence and the next bounded UX finding.
+
 ## Read first
 
 Read AGENTS.md and PLAN.md, then the completed UX30 and UX31 specifications.
@@ -168,7 +171,7 @@ root subsequently strengthens its same-token classifier assertion without
 changing shipped source. Root quick verification passed 101 files / 1,662 tests
 before that final test assertion; the final closeout log records the recheck.
 
-**Status:** candidate retained on codex/agent-engine-ux, unqualified and not
+**Status at the initial size failure:** candidate retained on codex/agent-engine-ux, unqualified and not
 integrated. Main remains clean at qualified 95e2c810. A shared frozen gate,
 native browser acceptance, privacy inspection and dev smoke remain pending;
 they do not run against a candidate with a known bundle failure. Publication
@@ -241,7 +244,61 @@ marker audit incorrectly passed several paths as one argument. Both diagnostics
 are retained; bundle-actual-rerun.log and agent-output-audit-corrected.log are the
 successful commands. These command errors are not product failures.
 
-**Current status:** combined UX32 candidate ready for a clean frozen landing
+**Status before the shared gate:** combined UX32 candidate ready for a clean frozen landing
 gate. Main remains 95e2c810. Full unit/browser/census checks, privacy inspection,
 HTTP smoke and local integration are pending. The size check alone does not
 qualify the behavior. No publication or budget change is authorized.
+
+
+## Frozen qualification and local landing
+
+Frozen executable commit **289706198c76a75b54e666c6e764455e01d60e1d** passes
+one shared standalone gate in **17m44s** on Node 24.20.0 / npm 11.16.0 /
+zlib 1.3.2.1-motley-42c2f19, with VITE_AGENTIC_BUILD and
+VITE_HOSTED_ACCESS_ENABLED unset. npm install succeeds and package-lock.json
+stays at SHA-256 4af503f626e6225eca35fdf164400000e424ec103d8024fee272fd3fe75b10f4.
+
+- Full unit corpus: 1,550 files, 19,766 tests passed; 32 existing skips.
+- Editor browsers: 200 passed. Agent Run browsers: 276 passed.
+- Both exact followed-by requests, with differing or equal values, refuse before
+  Plan pace can apply the first command. The normal Brightness/Contrast plus
+  Sharpen plan still retains both edits. Prior repeated-effect refusal passes.
+- Five-viewport census passes. Existing color-panel baseline improvements remain
+  unrelated to this slice; no census baseline is changed.
+- Frozen bundle: entry 214.71, boot 551.58, install-precache 1123.84,
+  Agent Run **641.25/642.00**, non-Agent on-demand 349.78 kB gzip.
+  Both approved WASM files remain 18702.12 kB raw / 5697.77 kB gzip;
+  install precache remains 96 URLs. Every unchanged limit and shape guard passes.
+- A final artifact audit confirms all three audit-only markers absent from every
+  emitted Agent root, with operative Exposure/Brightness/Sharpen IDs still present.
+- Standalone privacy inspection passes. The owned local development server returns
+  HTTP 200 with a 2,601-byte body. Its Vite child and npm parent are stopped;
+  root independently confirms no owned test/build/server process or 5499 listener.
+
+The final gate measurement supersedes the earlier 641.21 kB preflight. No optional
+agentic qualification, live provider evaluation, remote update or deployment is
+claimed. Optional agentic remains separately unqualified as recorded in UX31.
+
+Only this spec and PLAN.md change after the frozen gate. Root verifies executable
+parity before fast-forwarding clean local main and running its quick gate. Durable
+logs, runtime, artifact audit, hashes, parity and exact landing refs are retained
+in the primary checkout at .artifacts/test-results/ux32-qualification-28970619/.
+Earlier behavioral diagnostics remain at ux32-candidate-0534ff19/. The continuous
+heartbeat remains active, and publication remains local.
+
+### Remaining bounded work
+
+Read-only UX review finds a pre-existing secondary status-copy mismatch on this
+same refusal route. AgentRunWorkspace derives local-planner-no-safe-action from
+the refusal reason. workspace/copy.ts STATUS_COPY has local-agent-no-safe-action
+and local-planner-refused, but lacks the derived key; statusMessage therefore
+shows the raw de-hyphenated code beside the detailed notice. A next slice should
+map the exact key to the existing polished no-safe-action sentence, preserving
+telemetry, existing keys, and the detailed refusal. The focused acceptance belongs
+in workspace/copy.policy.test.ts, whose contract already rejects machine-code
+fallbacks. No change for this finding enters the frozen UX32 tree.
+
+The retained goal unlocks and editing it clears the terminal run and old consent.
+The detailed refusal has role=status and a keyboard-reachable capability action.
+There is no new native proof of the active element immediately after refusal;
+that focus question remains an evidence gap, not a confirmed regression.
