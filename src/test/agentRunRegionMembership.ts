@@ -104,6 +104,7 @@ export const PRIMARY_ACTION_OWNERS = [
   'agentRun/workspace/AgentWorkspaceShell.tsx',
   'agentRun/run/AgentRunIntakeRegion.tsx',
   'agentRun/run/AgentRunStreamRegion.tsx',
+  'agentRun/run/RunContinuationCard.tsx',
 ] as const;
 
 /** Raw production source for `path`, failing loudly when the module is gone. */
