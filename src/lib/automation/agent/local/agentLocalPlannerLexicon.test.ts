@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
+  AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1,
@@ -152,6 +153,39 @@ describe('agentLocalPlannerLexicon table', () => {
         expect(AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1).not.toContain(term);
       }
     }
+  });
+
+  it('keeps the breadth audit metadata stable and recursively frozen when directly imported', () => {
+    expect(Object.keys(AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1)).toEqual([
+      'singleIntentFamilies',
+      'declinedCompositeWorkflows',
+      'declinedSingleIntents',
+    ]);
+    expect(AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1.singleIntentFamilies).toEqual([
+      { id: 'non-destructive-adjustments', intentIds: ['adjust-exposure', 'adjust-brightness-contrast', 'adjust-vibrance', 'adjust-color-temperature', 'adjust-sharpen'] },
+      { id: 'registry-effects', intentIds: ['adjust-vignette', 'adjust-clarity', 'adjust-posterize', 'adjust-solarize', 'adjust-invert', 'adjust-sepia'] },
+      { id: 'active-layer-properties', intentIds: ['layer-opacity', 'layer-visibility-hide', 'layer-visibility-show', 'layer-blend-mode'] },
+    ]);
+    expect(AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1.declinedCompositeWorkflows.map(({ id }) => id)).toEqual([
+      'flatten-and-sharpen-for-export',
+      'straighten-and-crop-free-tidy',
+    ]);
+    expect(AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1.declinedSingleIntents.map(({ id }) => id)).toEqual([
+      'gaussian-blur',
+      'noise-grain',
+      'hue-saturation',
+      'threshold',
+      'black-white-single',
+      'layer-lock-unlock-rename',
+      'add-text-headline',
+    ]);
+
+    const expectFrozen = (value: unknown): void => {
+      if (value === null || typeof value !== 'object') return;
+      expect(Object.isFrozen(value)).toBe(true);
+      for (const child of Object.values(value)) expectFrozen(child);
+    };
+    expectFrozen(AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1);
   });
 
   it('is deeply frozen data', () => {

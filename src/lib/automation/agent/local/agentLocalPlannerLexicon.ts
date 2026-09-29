@@ -127,8 +127,10 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
  * The shipped local-planner breadth, kept beside the emitting data rather
  * than recreated by presentation code. The 198-command Agent Run surface is
  * intentionally broader than this keyless, fixed-argument subset.
+ * The pure initializer contains only fresh literals and freezes; observable
+ * work inside it could be removed when this export is unused.
  */
-export const AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 = freeze({
+export const AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 = /*#__PURE__*/ (() => freeze({
   singleIntentFamilies: freeze([
     freeze({ id: 'non-destructive-adjustments', intentIds: freeze(['adjust-exposure', 'adjust-brightness-contrast', 'adjust-vibrance', 'adjust-color-temperature', 'adjust-sharpen']) }),
     freeze({ id: 'registry-effects', intentIds: freeze(['adjust-vignette', 'adjust-clarity', 'adjust-posterize', 'adjust-solarize', 'adjust-invert', 'adjust-sepia']) }),
@@ -153,7 +155,7 @@ export const AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 = freeze({
     freeze({ id: 'layer-lock-unlock-rename', reason: 'gimpshop.manage_layer_stack is class layer-stack, outside the plan-deferrable classes, so a matched lock/rename clause would put a plan-step-forbidden step into every synthesized or partitioned plan and dead-end mixed goals that partition serves today.' }),
     freeze({ id: 'add-text-headline', reason: 'The policy admits operator-quoted text content, but its grammar requires the words "text layer", and "text" is an unsafe term; every admissible goal is unsafe-shape before matching. Out of scope without weakening the unsafe table.' }),
   ]),
-});
+}))();
 
 export interface AgentLocalPlannerIntentV1 {
   /** Stable lexicon id; UI state only, never a document reference. */

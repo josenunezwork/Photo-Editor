@@ -121,7 +121,7 @@ with one value for each setting.” Keep the editable retained goal and existing
 starters/recovery controls. Tests use the copy constant rather than duplicating
 its sentence.
 
-## Retained candidate — bundle qualification pending
+## Retained candidate — initial bundle qualification failure
 
 The retained repair scans the existing numeric grammar in its original forward
 then backward order. It checks each matched raw clause before the single-clause
@@ -214,3 +214,34 @@ reviewer then checks the final diff. If this clears the size constraint, freeze
 the combined candidate, run npm install and the single shared landing gate,
 then privacy inspection and local HTTP smoke before local main integration.
 The existing UX32 browser regressions must run in that gate. Keep publication local.
+
+
+### Size result and combined freeze
+
+The direct-import breadth metadata remains recursively frozen with identical
+keys, IDs, reasons and inferred shape. Its initializer now sits inside a pure
+parameterless IIFE, allowing the production bundler to remove the unused
+construction and every nested freeze. A mechanism comment limits that assertion
+to fresh literals and freezes. No operative table, scanner, authority boundary,
+copy or build configuration changed in this continuation.
+
+Pinned focused tests pass 264/264; quick verification passes 1,663/1,663.
+The actual standalone build and bundle checker pass: Agent Run falls from
+642.12 to **641.21/642.00 kB gzip**. Entry is 214.69, boot 551.55,
+install-precached 1123.67 and non-Agent on-demand 349.74 kB. Both approved WASM
+files remain 18702.12 kB raw / 5697.77 kB gzip, with 96 precache URLs.
+The emitted Agent roots omit the distinctive family ID and both workflow reasons.
+Independent final review clears the two-file diff; root adds only the agreed
+mechanism comment afterward. Final source/test diff SHA-256 is
+b86ace6f1c0511bb921a615e873af4a91a47889e0ec50f09b390cb50e18b985a.
+
+Evidence currently lives in /private/tmp/ux32-size-continuation/implementation/.
+The first bundle invocation used a nonexistent bundle:check script and the first
+marker audit incorrectly passed several paths as one argument. Both diagnostics
+are retained; bundle-actual-rerun.log and agent-output-audit-corrected.log are the
+successful commands. These command errors are not product failures.
+
+**Current status:** combined UX32 candidate ready for a clean frozen landing
+gate. Main remains 95e2c810. Full unit/browser/census checks, privacy inspection,
+HTTP smoke and local integration are pending. The size check alone does not
+qualify the behavior. No publication or budget change is authorized.

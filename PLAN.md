@@ -1930,9 +1930,9 @@ the followed-by one-clause defect is subsequently confirmed in UX32 below.
 
 ## UX32 — Conflicting Parameter Bindings (2026-09-29) 🔵
 
-**Status note (2026-09-29):** repair retained locally; standalone Agent bundle
-642.12/642.00 kB prevents qualification and main integration. The heartbeat
-continues with a bounded size investigation; no limit or loading boundary changes.
+**Status note (2026-09-29):** reviewed repair and unused-metadata removal now
+fit the standalone bundle at 641.21/642.00 kB. The combined candidate awaits
+the shared frozen landing gate; main remains qualified 95e2c810.
 
 Reproduce the UX31 follow-up where a single clause requests Exposure 0.2 followed
 by another Exposure 0.5. The source hypothesis is that Plan pace can keep the
@@ -1978,3 +1978,11 @@ freeze call. Independent review clears a pure initializer around that fresh
 literal only, preserving its direct-import value and recursive freezing while
 allowing the unused production data to disappear. Exact artifact absence and
 unchanged bundle limits must be measured before combined qualification.
+
+The pure initializer preserves the exact exported table and recursive freezing.
+Direct-import coverage and 264 focused tests pass; quick verification passes
+1,663 tests. The actual standalone bundle is 641.21/642.00 kB, with audit markers
+absent from emitted Agent roots and every existing bundle limit passing.
+Independent final review is clear. The combined candidate is ready for a frozen
+shared gate, including the new native repeated-value cases, then privacy and
+HTTP smoke. Main remains 95e2c810 until that qualification completes.
