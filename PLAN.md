@@ -2008,7 +2008,7 @@ existing copy.policy.test.ts contract. Record native focus after refusal if that
 slice investigates focus; current source review alone does not establish it.
 
 
-## UX33 — Clear Local Refusal Status (2026-09-29) 🔵
+## UX33 — Clear Local Refusal Status (2026-09-29) ✅
 
 Follow the bounded status-copy finding in the UX32 closeout. Main and the reused
 agent-engine-ux worktree begin clean at d93d2e90. A focused regression confirms
@@ -2036,3 +2036,38 @@ main fast-forward and its quick check. Evidence is staged under
 No browser pass or new qualification is claimed yet. The heartbeat remains
 active; publication stays local. The native refusal-focus question recorded in
 UX32 is still an evidence gap, with no focus change in this repair.
+
+
+**Closeout:** frozen 5db9cccf4489831c4ac0c7a18328e288cb0ba790 passes the shared
+standalone gate in 17m32s: 1,550 unit files / 19,767 tests passed with 32 existing
+skips, 200 editor browsers, 276 Agent Run browsers, five viewport checks and every
+unchanged bundle limit. All four native refusal cases display the readable
+sentence on the exact finished/status-code panel, retain the goal, and preserve
+document revision and History. Agent Run measures 641.22/642.00 kB gzip.
+Privacy inspection passes; owned HTTP smoke returns 200 with 2,601 bytes and the
+server process group stops with no listener remaining. Runtime stays Node
+24.20.0 / npm 11.16.0 / zlib 1.3.2.1-motley-42c2f19; both build-mode flags are
+unset and package-lock.json is unchanged.
+
+The first gate launch accidentally used primary main d93d2e90 despite recording
+candidate preflight. Root detects primary paths and the old unit count, confirms
+the running process cwd, stops only its owned process tree, and preserves the
+run as INVALID_CHECKOUT. It provides no candidate qualification. The corrected
+launch binds cwd, clean status and exact SHA in the same invocation; an independent
+verifier confirms those process paths and all passing candidate results.
+
+Only PLAN.md and the existing UX32 spec change after qualification. Local main
+landing requires executable parity, a clean fast-forward and its quick check.
+Durable evidence and exact landing refs live in primary
+.artifacts/test-results/ux33-qualification-5db9cccf/. Publication remains local;
+the continuous heartbeat stays active. Optional agentic remains separately
+unqualified from the earlier rounds.
+
+**Next bounded finding:** read-only audit confirms that other closed local
+refusal codes still become machine phrases in the live status and stored Agent
+Run history. The ordinary unmatched-goal fixture is an example. Keep the existing
+detailed live notice; consider a compact closed-code status summary and the
+existing reason explanation in opened history, preserving stored codes and the
+new exact no-safe-action wording. Avoid claims that nothing changed when a prior
+step may have committed. No implementation or new browser proof for that broader
+follow-up is included here; refusal-focus behavior remains a separate evidence gap.

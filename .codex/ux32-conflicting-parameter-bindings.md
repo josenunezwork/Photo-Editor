@@ -313,3 +313,16 @@ source fails the focused mapping regression; the fixed 22-case copy test and
 existing native refusal cases now assert their actual status panel text; their
 browser execution belongs to the next frozen landing gate. This follow-through
 changes no planner reason, terminal stage, authority or focus behavior.
+
+
+UX33 is subsequently qualified at frozen 5db9cccf4489831c4ac0c7a18328e288cb0ba790:
+19,767 unit tests, 200 editor and 276 Agent Run browsers, and five viewport checks
+pass in a 17m32s shared gate. The four native refusal cases now prove the displayed
+sentence and retained goal without mutation. Agent Run is 641.22/642.00 kB gzip;
+privacy and HTTP smoke pass, with owned processes stopped. The first gate launch
+used primary main by mistake and is retained as INVALID_CHECKOUT, not a candidate
+result. The corrected command binds cwd and SHA before launch, and independent
+verification confirms its provenance. PLAN.md records the result and remaining
+closed-refusal/history display work; durable evidence and final refs are at
+primary .artifacts/test-results/ux33-qualification-5db9cccf/. Only documentation
+changes after the qualified executable tree, and publication remains local.
