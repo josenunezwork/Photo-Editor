@@ -1819,7 +1819,7 @@ the actual milestone cards currently give both distinct adjustments one generic
 title. That follow-up is recorded in the specification and is unimplemented.
 
 
-## UX29 — Distinct Adjustment Reviews (2026-09-29) 🔵
+## UX29 — Distinct Adjustment Reviews (2026-09-29) ✅
 
 Name the closed adjustment operation in shared review titles so a compound
 run's Keep/Undo cards are easy to distinguish. Retain the generic fallback
@@ -1833,7 +1833,7 @@ the generic fallback. Focused checks pass 63 tests; verify:quick passes 754.
 Source review is clear. It shares one frozen gate with the reproduced UX30
 repair below.
 
-## UX30 — Repeated Adjustment Goals (2026-09-29) 🔵
+## UX30 — Repeated Adjustment Goals (2026-09-29) ✅
 
 Reproduce the documented UX27 repeated-intent limit: Plan pace may turn two
 independently valid Exposure commands into one edit and then report completion.
@@ -1853,3 +1853,16 @@ The pinned Node 24 baseline fails four new checks; candidate focused checks pass
 302 tests and quick passes 1,641. Independent review is clear. The combined
 UX29/UX30 bundle preflight passes at 641.93/642 kB for Agent Run with all limits
 unchanged. One shared frozen gate and native visual acceptance are next.
+
+Frozen `5199225a` qualifies UX29 and UX30 together on Node 24.20.0 in
+17m31s: 1,550 unit files, 19,739 tests passed / 32 existing skips, 200 editor
+browsers, 273 Agent Run browsers, five viewport census and unchanged bundle
+limits. Agent Run is 641.93/642 kB gzip. The native repeated-command refusal
+and compound Keep/Undo cases pass; independent visual review confirms distinct,
+unclipped adjustment titles. Privacy inspection and local dev/HTTP smoke pass;
+all owned processes are stopped. Documentation-only closeout preserves the
+frozen executable tree for local main fast-forward. Durable evidence and final
+refs are in `.artifacts/test-results/ux29-ux30-qualification-5199225a/` on the
+primary checkout. Nothing is pushed or deployed. Parameterless repeated effects
+and repeated bindings in one unsegmented clause remain outside UX30's scope.
+The heartbeat stays active for further evidence-backed improvements.
