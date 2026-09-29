@@ -1937,3 +1937,13 @@ valid observations before a bounded ambiguity refusal, preserving supported
 single goals and parameter continuations. [The UX32 spec](.codex/ux32-conflicting-parameter-bindings.md)
 sets serial ownership, original-source proof and unchanged authority/bundle
 limits. Main begins at qualified `95e2c810`; no product repair is accepted yet.
+
+
+The corrected exact-goal mounted baseline at `73cffbe9` confirms both differing
+and equal repeated Exposure values collapse to one exposure 0.2 edit, then
+result-kept / finished. Single Exposure and canonical brightness/contrast
+continuation controls pass with valid measurements. Early wrong-goal and fixture
+probes are retained as diagnostic errors. The accepted repair scope is numeric
+binding uniqueness before direct-plan admission for adjustments and effects,
+preserving the existing grammar and one value per field. A minimal existing
+refusal-copy correction explains that rule. No implementation is qualified yet.

@@ -76,3 +76,47 @@ existing Agent Run browser route if a repair lands. Record exact runtime, hashes
 counts, duration, bytes, known limits and final refs. Only documentation may differ
 from the qualified executable tree before local main fast-forward and main quick
 verification. The continuous improvement heartbeat remains active.
+
+
+## Confirmed baseline and implementation scope
+
+At docs-only `73cffbe9`, the exact followed-by request reaches an approved
+inspect-plus-Exposure plan. It executes one exposure 0.2 edit, then Keep reaches
+result-kept / finished. The same-value repeated request also makes one edit and
+finishes. Single Exposure and the canonical brightness/contrast parameter
+continuation complete correctly. All four cases pass their diagnostic assertions:
+revision 1 to 2, History 0 to 1 and zero provider calls. This is real mounted
+coordinator evidence with a checked executor double, not native GPU evidence.
+Source and results are preserved as root-exact-mounted-v4.tsx/.log and
+confirmed-baseline.json in baseline/. Tracked test source is restored exactly.
+
+> **DEVIATION (investigation, 2026-09-29):** Initial verifier probes accidentally
+> used the already-protected comma/then request and later contained fixture or
+> test-nesting errors. Those outputs do not falsify the one-clause hypothesis.
+> Root's corrected exact-goal probes confirm it. Earlier secondary-control
+> attempts lacked the required contrast measurement or used a noncanonical
+> request; the final canonical control supplies both luminance and contrast.
+> Preserve those diagnostics separately from the confirmed four-case result.
+
+The ordinary execution proof requires one binding per numeric field, not merely
+one distinct value. Producer admission must reject repeated equal values too:
+two Exposure nodes with equal parameters still differ from one node. There is
+no supported same-value numeric restatement exception. Preserve a numeric
+command followed by a parameterless restatement and separate fields in a single
+command. Numeric effect builders use the same reader and approved-plan proof,
+so the bounded guard covers registry numeric fields in both adjustment and
+effect intents, with original-source regression coverage for each.
+
+Suggested implementation: reuse an ordered lexicon-local numeric scanner in the
+existing first-binding reader and the new cardinality guard, before the
+one-clause shortcut. Preserve both numeric regex grammars, alias and forward
+precedence, and do not double-count one physical numeric token when forward and
+backward forms overlap. Do not import or change execution-policy authority
+proof. New syntax, extra plan steps and relaxed budgets remain out of scope.
+
+UX review confirms the refusal recovery sentence is misleading after two values
+are explicitly supplied. Keep the existing first sentence and preflight copy;
+replace only the no-safe-action remedy with “State one operation and target,
+with one value for each setting.” Keep the editable retained goal and existing
+starters/recovery controls. Tests use the copy constant rather than duplicating
+its sentence.
