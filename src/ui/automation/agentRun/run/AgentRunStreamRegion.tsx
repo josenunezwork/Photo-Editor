@@ -112,7 +112,6 @@ export interface AgentRunStreamRegionProps {
   readonly previewTransferState: PreviewTransferState;
   readonly primaryActionLabel: string;
   readonly providerRecipientLabel: string;
-  readonly providerShortLabel: string;
   readonly readTelemetryElapsedMs: () => number;
   readonly renderedPreview: PreparedPreview | null;
   readonly renderedResultConversation: AgentConversationInputV1 | null;
@@ -166,7 +165,6 @@ export function AgentRunStreamRegion({
   previewTransferState,
   primaryActionLabel,
   providerRecipientLabel,
-  providerShortLabel,
   readTelemetryElapsedMs,
   renderedPreview,
   renderedResultConversation,
@@ -520,7 +518,6 @@ export function AgentRunStreamRegion({
               {!failureStory ? <AgentRunPrimaryActionDetail
                 pendingPlanReview={Boolean(pendingPlanReview)}
                 pendingProposalReview={Boolean(pendingProposalReview)}
-                providerShortLabel={providerShortLabel}
                 rendererRecoveryRequired={rendererRecoveryRequired}
                 runSource={activeRunSource}
               /> : null}

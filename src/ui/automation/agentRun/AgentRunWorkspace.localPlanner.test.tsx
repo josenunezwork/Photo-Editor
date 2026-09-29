@@ -24,6 +24,7 @@ import { deriveAgentProposalPreviewDocumentV1 } from '@/lib/automation/agent/rev
 import { createBlankDocument, createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { proposalPreviewableRequest } from '@/ui/automation/agentRun/proposal/proposalReview';
+import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
   AGENT_CRITIC_NO_ALTERNATIVE_COPY,
@@ -1004,6 +1005,9 @@ describe('Agent Run local planner wiring', () => {
     // The plan card appears for review — not a refusal, and not a silent journalled rejection.
     const planReview = await screen.findByTestId('agent-run-plan-review');
     expect(planReview).toBeTruthy();
+    expect(screen.getByText(AGENT_RUN_STREAM_COPY.planReviewWayfinder)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Approve Plan' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Decline Plan' })).toBeTruthy();
     expect(runStatusCode()).toBe('plan-review-ready');
     expect(screen.getByText(STATUS_COPY['plan-review-ready'])).toBeTruthy();
     const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
@@ -1029,6 +1033,8 @@ describe('Agent Run local planner wiring', () => {
     reviewHeading.blur();
     await user.click(wayfinder);
     expect(document.activeElement).toBe(reviewHeading);
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
     const planRows = planReview.querySelectorAll(
       'li[data-agent-plan-step-tool]',
     );

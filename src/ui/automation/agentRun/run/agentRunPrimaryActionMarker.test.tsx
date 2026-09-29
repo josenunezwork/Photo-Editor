@@ -201,7 +201,6 @@ function streamProps(stage: Stage): AgentRunStreamRegionProps {
     previewTransferState: 'local-only',
     primaryActionLabel: 'Run',
     providerRecipientLabel: 'the configured model',
-    providerShortLabel: 'Model',
     readTelemetryElapsedMs: () => 0,
     renderedPreview: stage === 'idle' ? null : preview,
     renderedResultConversation: null,

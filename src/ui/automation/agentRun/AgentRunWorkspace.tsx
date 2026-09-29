@@ -13554,7 +13554,6 @@ export function AgentRunWorkspace({
               previewTransferState={previewTransferState}
               primaryActionLabel={primaryActionLabel}
               providerRecipientLabel={providerRecipientLabel}
-              providerShortLabel={providerShortLabel}
               readTelemetryElapsedMs={readTelemetryElapsedMs}
               renderedPreview={renderedPreview}
               renderedResultConversation={renderedResultConversation}

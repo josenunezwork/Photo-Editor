@@ -1430,6 +1430,10 @@ describe('Agent Run operational authority', () => {
         name: 'Exact proposal review details',
       });
       expect(
+        screen.getByText(AGENT_RUN_STREAM_COPY.proposalReviewWayfinder),
+      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Start Over' })).toBeTruthy();
+      expect(
         document
           .querySelector('[data-agent-run-status-code]')
           ?.getAttribute('data-agent-run-status-code'),
@@ -1444,6 +1448,13 @@ describe('Agent Run operational authority', () => {
       expect(details.textContent).toMatch(/Operation:/);
       expect(document.activeElement).toBe(details.querySelector('h3'));
       expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+      const wayfinder = screen.getByRole('button', {
+        name: 'Go to Proposal Review ↓',
+      });
+      (details.querySelector('h3') as HTMLElement).blur();
+      await user.click(wayfinder);
+      expect(document.activeElement).toBe(details.querySelector('h3'));
+      expect(companion.requestTurn).toHaveBeenCalledOnce();
       expect(localExecution.execute).not.toHaveBeenCalled();
     },
   );
