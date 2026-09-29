@@ -14,6 +14,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
+import type { AgentBrowserProviderBindingInputV1 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +38,10 @@ import {
 import { AGENT_OPERATION_POLICY_STORAGE_KEY } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
+import {
+  agentBrowserProviderGrantIsCurrentV1,
+  agentBrowserProviderGrantRemainingV1,
+} from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -908,6 +913,113 @@ describe('Agent Run operational authority', () => {
         ?.getAttribute('data-agent-run-status-code'),
     ).toBe('rate-limited');
     await waitFor(() => expect(arm.checked).toBe(false));
+  });
+
+  it('revokes a deferred browser-provider grant before main Stop settles the run', async () => {
+    const user = userEvent.setup();
+    const response = deferred<ReturnType<typeof responseFor>>();
+    let binding: AgentBrowserProviderBindingInputV1 | null = null;
+    let requestSignal: AbortSignal | undefined;
+    let outgoing: Parameters<typeof responseFor>[0] | null = null;
+    const requestTurn = vi.fn((request: Parameters<typeof responseFor>[0], options: { readonly signal?: AbortSignal }) => {
+      outgoing = request;
+      requestSignal = options.signal;
+      return response.promise;
+    });
+    browserProvider.available.mockReturnValue(true);
+    browserProvider.keyStored.mockResolvedValue(true);
+    browserProvider.resolve.mockImplementation(async (input) => {
+      binding = input;
+      return {
+        model: 'browser-test-model',
+        provider: 'openai' as const,
+        remainingTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+        requestTurn,
+      };
+    });
+    installDocument();
+    renderWorkspace();
+
+    await user.click(await screen.findByTestId('agent-run-source-openai-browser'));
+    const arm = await screen.findByTestId('agent-browser-provider-arm-input') as HTMLInputElement;
+    await user.click(arm);
+    await prepareAndApprove(user, 'Inspect the overall image contrast.');
+    await user.click(screen.getByRole('button', { name: /Ask OpenAI For A Proposal/i }));
+    await waitFor(() => expect(requestTurn).toHaveBeenCalledOnce());
+
+    expect(binding).not.toBeNull();
+    const captured = binding!;
+    expect(agentBrowserProviderGrantIsCurrentV1(captured.grant, captured)).toBe(true);
+    expect(agentBrowserProviderGrantRemainingV1(captured.grant)).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+    expect(requestSignal?.aborted).toBe(true);
+    expect(agentBrowserProviderGrantIsCurrentV1(captured.grant, captured)).toBe(false);
+    expect(agentBrowserProviderGrantRemainingV1(captured.grant)).toBe(0);
+    expect(requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    await waitFor(() => expect(arm.checked).toBe(false));
+    await act(async () => {
+      response.resolve(responseFor(outgoing!, LAYER_OPACITY_PROPOSAL));
+      await response.promise;
+    });
+    const prepare = screen.getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/ }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    expect((await screen.findByTestId('agent-run-interactive-s-consent')) as HTMLInputElement).toHaveProperty('checked', false);
+    expect(arm.checked).toBe(false);
+    expect(requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
+  it('revokes a browser-provider grant from the proposal card Stop callback', async () => {
+    const user = userEvent.setup();
+    let binding: AgentBrowserProviderBindingInputV1 | null = null;
+    let requestSignal: AbortSignal | undefined;
+    const requestTurn = vi.fn((request: Parameters<typeof responseFor>[0], options: { readonly signal?: AbortSignal }) => {
+      requestSignal = options.signal;
+      return Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL));
+    });
+    browserProvider.available.mockReturnValue(true);
+    browserProvider.keyStored.mockResolvedValue(true);
+    browserProvider.resolve.mockImplementation(async (input) => {
+      binding = input;
+      return {
+        model: 'browser-test-model',
+        provider: 'openai' as const,
+        remainingTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+        requestTurn,
+      };
+    });
+    installDocument();
+    renderWorkspace();
+
+    await user.click(await screen.findByTestId('agent-run-source-openai-browser'));
+    const arm = await screen.findByTestId('agent-browser-provider-arm-input') as HTMLInputElement;
+    await user.click(arm);
+    await prepareAndApprove(user, 'Set the active layer opacity to 50%.');
+    await user.click(screen.getByRole('button', { name: /Ask OpenAI For A Proposal/i }));
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    expect(binding).not.toBeNull();
+    const captured = binding!;
+    expect(agentBrowserProviderGrantIsCurrentV1(captured.grant, captured)).toBe(true);
+    const proposalControls = approve.parentElement;
+    expect(proposalControls).not.toBeNull();
+    await user.click(within(proposalControls!).getByRole('button', { name: 'Stop' }));
+
+    expect(requestSignal?.aborted).toBe(true);
+    expect(agentBrowserProviderGrantIsCurrentV1(captured.grant, captured)).toBe(false);
+    expect(agentBrowserProviderGrantRemainingV1(captured.grant)).toBe(0);
+    expect(requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    await waitFor(() => expect(arm.checked).toBe(false));
+    const prepare = screen.getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/ }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    expect((await screen.findByTestId('agent-run-interactive-s-consent')) as HTMLInputElement).toHaveProperty('checked', false);
+    expect(arm.checked).toBe(false);
+    expect(requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
   });
 
   it('keeps the goal and current next action ahead of collapsed safety settings', async () => {

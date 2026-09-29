@@ -3151,6 +3151,8 @@ export function AgentRunWorkspace({
 
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
+      if (decision === 'stop')
+        revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
       // A pending plan card is a review surface too, and the two are never
       // pending at once, so this runs before the early return below.
       resolvePendingPlanReview('decline');
