@@ -1,7 +1,7 @@
 # UX20 — Agent Review Guidance and Read Outcomes
 
 Date: 2026-09-28
-Status: in progress
+Status: qualified; local landing recorded in the evidence directory
 Baseline: `ece674bd3886395f2dfa5c2c8184dde2998c3222`
 
 ## Read first
@@ -125,4 +125,58 @@ The UI browser assertions have independent verifier review. The primary-action
 screenshots after navigation show the expected focused proposal; separate
 pre-navigation guidance screenshots are captured by the final suite.
 
-The combined frozen-tree landing gate is pending.
+## Frozen-tree qualification
+
+Qualified executable tree: `790cbc34f3e4143dd3c8f65f25ad90de8c4fee7f`.
+The one combined gate ran on this clean frozen tree using Node 24.20.0 and
+finished `GATE_RESULT=GREEN` in 17m07s:
+
+| Phase | Result | Duration |
+| --- | --- | --- |
+| Static checks and production build | PASS | 0m54s |
+| Full unit corpus | 1,548 files; 19,639 passed; 32 existing skips | 3m20s |
+| Editor browsers | 200 passed | 3m33s |
+| Agent Run browsers | 268 passed | 7m37s |
+| UI census | All five viewports passed | 1m43s |
+| Bundle budget | PASS; existing limits unchanged | 0m01s |
+
+Gzip measurements: entry 214.64/340 kB, boot 551.49/700 kB,
+install-precached 1123.65/1126 kB, Agent Run 639.32/642 kB,
+other on-demand 349.76/356 kB. Shape, WASM allowlist and precache checks pass.
+`npm install` changed no tracked dependency files. Standalone privacy inspection
+passes. The development server boots in 94 ms and serves HTTP 200; the owned
+server was stopped after the check.
+
+Root reviewed final desktop and phone guidance screenshots. The new sentences
+fit the existing presentation and consistently name Decide and Start Over.
+The full browser suite retains request, focus, review, native history and
+receipt checks. The closeout changes only Markdown; local main receives the
+qualified source by fast-forward with source equivalence and the required
+quick check recorded in the landing evidence. No push or deployment occurs.
+
+## Evidence and remaining limits
+
+Durable local evidence is under
+`.artifacts/test-results/ux20-qualification-790cbc34/` in the main checkout.
+It contains the full gate, install, privacy, dev boot/HTTP, quick/docs logs,
+the three-case focused browser run, desktop/phone screenshots, UI and engine
+lane logs, the original-source failures, the intermediate captured-revision
+failure, and `landing.txt` with local refs and source equivalence.
+
+The UI lane's first quick check caught an obsolete test-fixture prop; the final
+checks pass. The engine's first implementation weakened the captured-revision
+fence; four regressions reproduce that intermediate error and pass on the final
+source. Neither failed attempt was used as landing evidence.
+
+No live provider call or native screen-reader session was performed. No browser
+provider transport or build-mode boundary changed, so this slice did not repeat
+the separate agentic-artifact suite. The full required landing suite passed.
+
+Canvas inspection still may finish bounded internal readback after Stop because
+its injected request has no AbortSignal; its result is checked before use. No
+retained resource or post-Stop publication was found. Optional signal propagation
+needs a measured cost and a separate bounded design before implementation.
+The synchronous second status read in get_status/validate_recipe has a theoretical
+injected/reentrant accessor edge; no normal asynchronous path justified widening
+this pass. The continuing heartbeat remains active for further evidence-backed
+engine and UX improvements.

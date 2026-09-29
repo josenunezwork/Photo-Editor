@@ -1525,19 +1525,28 @@ responsive screenshots are retained. See [the UX19 specification](.codex/ux19-qu
 for exact evidence, limits and local landing records. Publication stays local;
 the heartbeat remains active.
 
-Next bounded follow-up: the proposal wayfinder still says “revise” although the
-card and keyboard action say Start Over. Align that helper with its real action
-through the copy module and verify that navigation only moves focus. The broader
+The proposal-wayfinder wording follow-up is resolved by UX20 below. The broader
 Agent execution-gate audit found no additional missing cancellation signal.
 
 
-## UX20 — Agent review guidance and read outcomes (2026-09-28) 🔵
+## UX20 — Agent review guidance and read outcomes (2026-09-28) ✅
 
-Align the plan/proposal navigation hint with the visible Decide region and
-Start Over action. Clarify which choice continues the current run while
-preserving the existing review and focus behavior. A separately reviewed engine
-slice gives read-only inspection failures and drift their own outcome path so
-they cannot enter mutation recovery. The generic mutation classifier stays intact.
-Main remains at qualified `ece674bd` until independent review and the combined
-frozen-tree gate pass.
-See [the UX20 specification](.codex/ux20-agent-review-guidance.md).
+Review guidance now names Decide and Start Over, distinguishing approval from
+returning to the editable request. Focus-only navigation keeps the pending review,
+request count and document history intact. Image/rect inspection results use
+read-specific cancellation, drift and failure outcomes; renderer error text cannot
+impersonate a mutation result. The generic mutation classifier remains unchanged.
+Final review caught and repaired a captured-revision regression before landing.
+
+The frozen source `790cbc34` passes the one full Node 24.20.0 gate in 17m07s:
+1,548 unit files, 19,639 tests with 32 existing skips, 200 editor and 268 Agent Run
+browser cases, all five census sizes, and unchanged bundle limits. Standalone
+privacy and dev boot pass. Original and intermediate failures are retained with
+final desktop/phone screenshots. See [the UX20 specification](.codex/ux20-agent-review-guidance.md)
+for evidence, local landing records and limits. Publication stays local and the
+heartbeat remains active.
+
+Optional readback cancellation remains outside this slice: bounded Canvas work
+may finish after Stop, but its result is checked before use and no retained
+resource or late publication was found. Measure its cost before deciding whether
+to extend the injected request with a signal. No further engine defect is claimed.
