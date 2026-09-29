@@ -2214,6 +2214,52 @@ describe('Agent Run operational authority', () => {
     );
   }, 20000);
 
+  it('keeps a paused browser-provider grant through trust-policy cleanup and continuation', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    let binding: AgentBrowserProviderBindingInputV1 | null = null;
+    const requestTurn = vi.fn((request: Parameters<typeof responseFor>[0]) => {
+      if (!binding || !agentBrowserProviderGrantIsCurrentV1(binding.grant, binding))
+        return Promise.reject(new companion.Failure('companion-unavailable'));
+      return Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL));
+    });
+    browserProvider.available.mockReturnValue(true);
+    browserProvider.keyStored.mockResolvedValue(true);
+    browserProvider.resolve.mockImplementation(async (input) => {
+      binding = input;
+      return {
+        model: 'browser-test-model',
+        provider: 'openai' as const,
+        remainingTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+        requestTurn,
+      };
+    });
+    renderWorkspace();
+
+    await user.click(await screen.findByTestId('agent-run-source-openai-browser'));
+    await user.click(await screen.findByTestId('agent-browser-provider-arm-input'));
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask OpenAI For A Proposal/i }));
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
+
+    expect(binding).not.toBeNull();
+    const captured = binding!;
+    expect(agentBrowserProviderGrantIsCurrentV1(captured.grant, captured)).toBe(true);
+    expect(agentBrowserProviderGrantRemainingV1(captured.grant)).toBeGreaterThan(0);
+    await grantLayerPropertiesAndSelectMilestones(user);
+    expect(agentBrowserProviderGrantIsCurrentV1(captured.grant, captured)).toBe(true);
+    expect(agentBrowserProviderGrantRemainingV1(captured.grant)).toBeGreaterThan(0);
+
+    await consentAndContinue(user);
+    const milestoneReview = await screen.findByRole('region', { name: 'Milestone review' });
+    expect(requestTurn).toHaveBeenCalledTimes(2);
+    expect(localExecution.execute).toHaveBeenCalledTimes(2);
+    expect(within(milestoneReview).getByText(/Turn 2 · Change Layer Properties/)).toBeTruthy();
+  }, 20000);
+
   it('still stops every destructive proposal for review in milestone mode and blocks finishing until deferred edits resolve', async () => {
     const user = userEvent.setup();
     installDocument();

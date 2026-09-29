@@ -3151,8 +3151,6 @@ export function AgentRunWorkspace({
 
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
-      if (decision === 'stop')
-        revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
       // A pending plan card is a review surface too, and the two are never
       // pending at once, so this runs before the early return below.
       resolvePendingPlanReview('decline');
@@ -9191,6 +9189,7 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
+    revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
     // CR6b: Stop and Clear both retire the change marks. They describe a frame
     // the operator is no longer being told anything about.
     clearHotspotMarks();
@@ -13695,7 +13694,6 @@ export function AgentRunWorkspace({
               setPendingPlanReview={setPendingPlanReview}
               setRememberKeptResult={setRememberKeptResult}
               stopOrClear={stopOrClear}
-              stopRequestedRef={stopRequestedRef}
               submitOperatorFeedback={submitOperatorFeedback}
               terminalStage={terminalStage}
               trustDialModeRef={trustDialModeRef}

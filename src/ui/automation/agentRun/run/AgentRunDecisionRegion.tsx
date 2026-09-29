@@ -477,7 +477,6 @@ export interface AgentRunDecisionRegionProps {
   >;
   readonly setRememberKeptResult: (remember: boolean) => void;
   readonly stopOrClear: () => void;
-  readonly stopRequestedRef: MutableRefObject<boolean>;
   readonly submitOperatorFeedback: (text: string) => void;
   readonly terminalStage: boolean;
   readonly trustDialModeRef: MutableRefObject<AgentTrustModeV1>;
@@ -575,7 +574,6 @@ export function AgentRunDecisionRegion({
   setPendingPlanReview,
   setRememberKeptResult,
   stopOrClear,
-  stopRequestedRef,
   submitOperatorFeedback,
   terminalStage,
   trustDialModeRef,
@@ -840,11 +838,7 @@ export function AgentRunDecisionRegion({
                         ? undefined
                         : submitOperatorFeedback
                     }
-                    onStop={() => {
-                      stopRequestedRef.current = true;
-                      resolvePendingProposalReview('stop');
-                      controllerRef.current?.abort();
-                    }}
+                    onStop={stopOrClear}
                   />
                 </AgentRunDeferredSurface>
               ) : null}
