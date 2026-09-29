@@ -1555,7 +1555,7 @@ may finish after Stop, but its result is checked before use and no retained
 resource or late publication was found. Measure its cost before deciding whether
 to extend the injected request with a signal. No further engine defect is claimed.
 
-## UX21 — Agent Stop and Start Over (2026-09-28) 🔵
+## UX21 — Agent Stop and Start Over (2026-09-28) ✅
 
 Revoke the existing browser-provider grant synchronously at every operator Stop
 route, while retaining the transport reference needed for fresh preparation.
@@ -1569,6 +1569,21 @@ review precede the shared frozen-tree gate. Publication stays local.
 The first full gate passed units and all editor browsers, then found one
 Agent Run prerequisite-viewport failure. A signal-based diagnostic reproduces
 the same settled Ghost-card layout on the unchanged baseline and candidate.
-The bounded repair hides the unavailable on-device preview while no document
-exists, preserving the actionable prerequisite. Failure evidence, exact matched
-runs and the remaining qualification sequence are recorded in the specification.
+The final repair defers positive local guidance and the unavailable on-device
+preview while no document exists, preserving the actionable prerequisite.
+Unsafe, unsupported, ambiguous and provider feedback remain available.
+
+Frozen `f6ff3ac7` passes the shared Node 24.20.0 gate in 17m09s: 1,549 unit files,
+19,652 passed / 32 existing skips, 200 editor browsers, 268 Agent Run browsers,
+five viewport census and unchanged bundle limits. Standalone privacy inspection,
+24 separate agentic-artifact browser cases, and local dev/HTTP smoke also pass.
+Independent source and visual reviews are clear. Durable logs, prior failures,
+screenshots and the final local landing refs are in
+`.artifacts/test-results/ux21-qualification-f6ff3ac7/` on the primary checkout.
+The closeout changes documentation only; local main receives the same executable
+tree by fast-forward. Nothing is pushed or deployed. The heartbeat stays active.
+
+The next source-audited candidate is exact active-layer visibility phrasing in
+the local planner. Its existing builder/policy already accepts ordinary
+hidden/visible and on/off forms, but intent matching omits them. Prove the gap
+and preserve mixed-goal ambiguity before implementation; it is not yet qualified.

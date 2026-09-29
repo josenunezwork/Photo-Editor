@@ -1,7 +1,7 @@
 # UX21 — Agent Stop and Start Over
 
 Date: 2026-09-28
-Status: implementation and focused verification
+Status: qualified; local landing recorded in the evidence directory
 Baseline: `10ce3a9fbbc0ec921f38422e6a214a5364762a88`
 
 ## Read first
@@ -223,3 +223,50 @@ They retain the original unscrolled prerequisite viewport assertions at both
 sizes, then cover pointer and keyboard Start Over and a newly consented edit.
 The first Ghost-only repair's browser attempt (3 passed / 1 failed) remains in
 `focused-browser-repaired.log`, with its failing desktop screenshot and trace.
+
+## Final qualification and local landing
+
+Frozen source: `f6ff3ac79276d3c9d831ce5ee01085b99b04aa7a`.
+Runtime: Node 24.20.0, npm 11.16.0. Installation completed with exit 0 and left
+the tracked tree unchanged. Independent source and six-image visual reviews are
+clear. The repaired prerequisite and pointer/keyboard Start Over cases pass in
+both focused execution (4 cases, 20.6s) and the full suite.
+
+The shared gate is **GREEN** in 17m09s:
+
+| Phase | Evidence |
+| --- | --- |
+| Static checks and production build | Passed, 0m53s |
+| Complete unit corpus | 1,549 files; 19,652 passed; 32 existing skips, 3m17s |
+| Editor browsers | 200 passed, 3m35s |
+| Agent Run browsers | 268 passed, 7m41s |
+| UI census | All five viewport sizes passed, 1m42s |
+| Bundle guards | Passed with unchanged limits, 0m01s |
+
+Gzip sizes are entry 214.65/340 kB, boot 551.50/700 kB, install precache
+1,123.63/1,126 kB, Agent Run 639.45/642 kB, and other on-demand
+349.75/356 kB. Lazy-loading, WASM and install-precache shape guards pass.
+Standalone privacy inspection passes. The separate agentic artifact suite
+passes all 24 cases in 1.8 minutes. The local Vite smoke returns HTTP 200;
+the verifier stops its server and confirms no remaining owned server process.
+No live-provider, hosted deployment, or remote publication is claimed.
+
+Durable evidence is retained under
+`.artifacts/test-results/ux21-qualification-f6ff3ac7/` in the primary checkout.
+It includes original red proofs, the rejected intermediate Stop placement,
+the interrupted pre-label gate, the first full gate failure, the matched
+baseline diagnostic, the insufficient Ghost-only browser repair, final green
+logs, and desktop/phone screenshots. `landing.txt` records final refs and
+executable-tree equivalence after the documentation closeout and local
+fast-forward. The earlier failures are not counted as qualification.
+
+## Next bounded candidate
+
+A source-only audit found that exact phrases such as “Make the active layer
+hidden” and “Turn the active layer on” are understood by the existing visibility
+builder and execution policy but omitted by the local planner's intent matcher.
+Investigate a shared exact active-layer phrase matcher, preserving unsafe-term
+precedence and using a non-additive score so mixed requests stay ambiguous.
+Do not add bare “on”, “off” or “visible” keywords. This candidate is not yet
+implemented or runtime-qualified. Natural-terminal browser-grant cleanup and
+optional inspection cancellation also remain outside this slice.
