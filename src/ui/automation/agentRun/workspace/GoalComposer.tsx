@@ -507,7 +507,9 @@ export function GoalComposer({
     () => inspectAgentGoalPreflightV1(settledGoal, runSource ? { runSource } : {}),
     [runSource, settledGoal],
   );
+  const hasDocument = useEditorStore((state) => state.document !== null);
   const ghostEligible =
+    hasDocument &&
     runSource === 'local-planner' &&
     value === settledGoal &&
     (preflight.reason === 'local-planner-plan-match' ||

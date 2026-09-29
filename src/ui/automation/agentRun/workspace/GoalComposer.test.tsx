@@ -395,7 +395,19 @@ describe('Goal composer — preflight badge', () => {
 });
 
 describe('Goal composer — lazy on-device storyboard mount', () => {
-  beforeEach(() => providerBoundary.requestTurn.mockReset());
+  const goal = 'Give this a warm vintage look.';
+  const openDocument = () => {
+    const document = createDocument({ height: 3, name: 'Ghost preview', width: 4 });
+    useEditorStore.getState().setDocument(document);
+    return document;
+  };
+
+  beforeEach(() => {
+    providerBoundary.requestTurn.mockReset();
+    useEditorStore.getState().setDocument(null);
+  });
+
+  afterEach(() => useEditorStore.getState().setDocument(null));
 
   it('keeps the storyboard behind a dynamic-only production import', () => {
     const source = readFileSync(
@@ -415,9 +427,10 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
   });
 
   it('loads below a settled local-planner plan match without moving focus', async () => {
+    openDocument();
     render(
       <Harness
-        initialValue="Give this a warm vintage look."
+        initialValue={goal}
         runSource="local-planner"
       />,
     );
@@ -435,9 +448,10 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
   });
 
   it('does not load on the provider path for the same goal', async () => {
+    openDocument();
     render(
       <Harness
-        initialValue="Give this a warm vintage look."
+        initialValue={goal}
         runSource="gemini"
       />,
     );
@@ -450,7 +464,35 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
     expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull();
   });
 
+  it('keeps a settled local goal free of Ghost until a document opens, then withdraws and restores it with document changes', async () => {
+    render(<Harness initialValue={goal} runSource="local-planner" />);
+    const input = goalInput();
+    input.focus();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-run-goal-preflight').textContent).not.toBe(''),
+    );
+    expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull();
+
+    const sourceDocument = openDocument();
+    expect(await screen.findByTestId('agent-ghost-storyboard')).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+
+    act(() => useEditorStore.getState().setDocument(null));
+    await waitFor(() =>
+      expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull(),
+    );
+    expect(document.activeElement).toBe(input);
+
+    act(() => useEditorStore.getState().setDocument(sourceDocument));
+    expect(await screen.findByTestId('agent-ghost-storyboard')).toBeTruthy();
+    expect(input.value).toBe(goal);
+    expect(document.activeElement).toBe(input);
+    expect(providerBoundary.requestTurn).not.toHaveBeenCalled();
+  });
+
   it('loads for the local planner negated-plan reason so its refusal can stay verbatim', async () => {
+    openDocument();
     render(
       <Harness
         initialValue="Give this a warm vintage look, but not on the background."
