@@ -1830,8 +1830,8 @@ Publication remains local.
 
 UX29 implementation `365bf98f` uses a type-only closed display map and preserves
 the generic fallback. Focused checks pass 63 tests; verify:quick passes 754.
-Source review is pending. It will share one frozen gate with the next bounded
-engine candidate if that candidate reproduces.
+Source review is clear. It shares one frozen gate with the reproduced UX30
+repair below.
 
 ## UX30 — Repeated Adjustment Goals (2026-09-29) 🔵
 
@@ -1842,3 +1842,14 @@ shortcut, preserving canonical parameter continuations and distinct-operation
 plans. [The UX30 spec](.codex/ux30-repeated-adjustment-goals.md) distinguishes
 source inference from required baseline evidence and sets the narrow ownership.
 One shared frozen UX29/UX30 gate precedes local-only integration.
+
+UX30 reproduced at the real mounted coordinator with valid luminance readings:
+only Exposure 0.2 ran before result-kept / finished, dropping Exposure 0.5.
+Earlier probes lacked observations or captured a transition; their outputs are
+preserved as diagnostic limits. Commit `924ef0f4` refuses repeated independently
+bound numeric commands while preserving parameterless restatements and exact
+parameter continuations. Original downstream duplicate safeguards remain.
+The pinned Node 24 baseline fails four new checks; candidate focused checks pass
+302 tests and quick passes 1,641. Independent review is clear. The combined
+UX29/UX30 bundle preflight passes at 641.93/642 kB for Agent Run with all limits
+unchanged. One shared frozen gate and native visual acceptance are next.

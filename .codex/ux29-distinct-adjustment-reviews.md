@@ -1,7 +1,7 @@
 # UX29 — Distinct Adjustment Reviews
 
 Date: 2026-09-29
-Status: scoped; implementation pending
+Status: implemented and reviewed; shared frozen qualification pending
 Baseline: qualified UX28 `0fdfe870dd650344c188e2a1b55d66b60a0ea7c6`.
 Checkout: attached agent-engine-ux, clean; main remains at the qualified baseline.
 Read AGENTS.md, PLAN.md, UX28's next candidate and docs/agents/spec-authoring.md.
@@ -39,3 +39,20 @@ gate on the combined frozen tree, privacy inspection and local dev/HTTP smoke.
 Use Node 24.20.0; keep every bundle limit (Agent Run has 0.25 kB headroom).
 Inspect the actual native milestone screenshots for distinct, unclipped labels.
 No push, deployment or remote fetch. Record deviations and final evidence here.
+
+## Implementation and review
+
+Commit `365bf98f` adds the closed five-operation display helper and wires only
+add_adjustment titles. Plan spellings are used, including Brightness Contrast
+without the registry hyphen. The type import emits no runtime dependency.
+Unknown/missing/prototype keys retain the generic title. Existing mounted and
+native compound acceptance now requires both distinct titles; exact values,
+order, verdicts, execution, History and Undo assertions remain intact.
+Focused checks: 63 passed. Quick check: 42 files / 754 tests passed.
+Independent source review is clear, patch SHA-256
+`eb538761a60c63287aae70904511b8251158e129accd2a04b528b7969aeb729f`.
+
+The title-only bundle preflight passed at 641.84/642 kB for Agent Run.
+Combined with UX30 it passes at 641.93/642 kB. All limits stay fixed.
+One combined frozen gate and actual screenshot review remain before landing.
+Evidence lives under /private/tmp/ux29-qualification/ until durable closeout.

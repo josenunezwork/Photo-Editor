@@ -1,7 +1,7 @@
 # UX30 — Repeated Adjustment Goals
 
 Date: 2026-09-29
-Status: source candidate; reproduction required
+Status: reproduced, implemented and reviewed; frozen qualification pending
 Baseline: qualified main 0fdfe870; serial integration follows UX29 365bf98f.
 Read AGENTS.md, PLAN.md, UX27's documented repeated-intent limit and the
 verify-baseline/e2e-discipline playbooks. Use attached agent-engine-ux only.
@@ -27,8 +27,8 @@ report that evidence without forcing the proposed change.
 
 ## Conservative repair, if reproduced
 
-Refuse multiple complete supported anchors with the same intent before the
-same-intent direct shortcut. Keep one supported anchor plus proven parameter
+Refuse repeated independently bound numeric commands with the same intent
+before the same-intent direct shortcut. Keep one supported anchor plus proven parameter
 continuations direct; preserve different-intent compound plans. No new stacked
 same-operation grammar, authority, operation, argument parser or provider route.
 The goal must remain available for the user to revise; no mutation or misleading
@@ -46,3 +46,50 @@ that gate. Pinned Node 24.20.0; every bundle limit stays fixed. Run focused test
 and verify:quick before coherent commits; reuse native fixtures and keep original
 approval, exact args, outcome, Stop and Undo checks. Report actual counts and
 limits. Publication stays local. Evidence: /private/tmp/ux30-qualification/.
+
+## Reproduction and corrected assumptions
+
+Both exposure clauses independently build. A pure planner diagnostic reproduces
+the one-edit plan and isolated completion. The first mounted probe supplied
+only alpha coverage and became observation-unavailable, so its zero calls did
+not establish a policy barrier. A corrected verifier probe proved a single
+Exposure edit could execute, but its repeated-case predicate accepted a transient
+requesting frame. That result also did not decide the execution outcome.
+
+Root's strict mounted probe used valid luminance observations and awaited the
+actual mutation, milestone Keep and result heading. It recorded exactly
+inspect_image followed by add_adjustment exposure 0.2, two Canvas inspection
+calls, and result-kept / finished. Exposure 0.5 never executed. This proves the
+real coordinator's false completion with a checked executor double; it is not
+a native GPU baseline claim. The full diagnostic source/log and compact JSON
+are preserved under verification/root-strict-* in the evidence directory.
+Temporary probes were restored byte-for-byte before implementation.
+
+## Final repair and compatibility
+
+Commit `924ef0f4` adds a guard using the existing normalized numeric binder,
+registry parameters and bounds. Two clauses for the same intent refuse when
+each adjustment clause binds at least one numeric field, or each effect clause
+binds every numeric field, matching those builders' numeric shapes. The check
+precedes the direct shortcut. The original downstream duplicate guard remains.
+
+> **DEVIATION (implementation, 2026-09-29):** An initial broader guard also
+> refused “Set brightness to 0.2 and brighten the image.” Its compatibility
+> regression showed that a parameterless restatement is not another complete
+> numeric command. The final guard retains that direct route, exact parameter
+> continuations and distinct-intent plans. Parameterless repeated effects and
+> repeated values inside one unsegmented clause remain outside this repair.
+
+The original ordering fails four new checks on Node 24.20.0: classifier, planner,
+preflight and mounted Plan pace. An earlier Node 26 diagnostic is preserved but
+is not qualification. Final focused checks pass 302 tests across four files;
+verify:quick passes 101 files / 1,641 tests. The native refusal case retains the
+goal and exact editor mutation state for the shared frozen browser gate.
+Independent review is clear, patch SHA-256
+`255263a9f967d6944121de2e77b979e9263c3497041386ff430eabef67531603`.
+
+Combined UX29/UX30 bundle preflight at 924ef0f4 passes on Node 24.20.0:
+entry 214.66, boot 551.51, install 1123.63, Agent Run 641.93 and other on-demand
+349.75 kB gzip. Existing byte limits, shape, WASM hashes and precache rules pass.
+One shared frozen gate, privacy inspection, startup smoke and screenshot review
+remain. All baseline failures and final logs will be preserved at closeout.
