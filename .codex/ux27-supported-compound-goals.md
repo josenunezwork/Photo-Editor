@@ -1,7 +1,7 @@
 # UX27 — Preserve Supported Compound Goals
 
 Date: 2026-09-29
-Status: engine implemented and reviewed; mounted/browser acceptance and landing pending
+Status: implementation and focused acceptance complete; frozen landing gate pending
 Checkout: attached agent-engine-ux; baseline is qualified UX26 commit
 `4b6ba1e0643168f80e69bc15853f9beb1a616871`.
 Read AGENTS.md, PLAN.md and the UX22 compound-safety record first.
@@ -186,5 +186,86 @@ Engine builder owns the import-free leaf, the two consumer imports/deletions
 and their grammar tests. Root owns the exact Vite pin, any binding pin fixture,
 this specification and PLAN. These edits occur serially. Review the extracted
 bodies against `9961f7d6`, including subset guard call sites, before committing.
+
+`08025ba2` implements that extraction with body-equivalence review, 2,152 quick
+tests and documentation checks passing. The targeted same-runtime build and
+bundle check pass: entry 214.65, boot 551.50, install-precached 1123.63,
+Agent 641.75 and non-Agent 349.74 kB gzip. The grammar source appears only in
+the existing agent-run chunk; no optional chunk, root or request was added.
+Logs are in `bundle-repair2/`. The shared landing gate still remains pending.
+
+## Mounted acceptance correction (2026-09-29)
+
+> **DEVIATION (acceptance, 2026-09-29):** The first mounted test and screenshot
+> checklist assumed that ordinary plan rows display the authored numeric
+> arguments. The observed three-row card correctly lists inspection,
+> Brightness Contrast and Sharpen but shows no such values. ADR 0013 deliberately
+> excludes parameter values from the inert plan grammar; LocalPlanStepSpecV1
+> separates that row from the live act builder. Only preset references display
+> their closed concrete values. Preserve the failed assumption in
+> `acceptance/mounted-first-v1.log`; do not invent a preset or widen the plan
+> wire to satisfy it. Initial-card acceptance checks the exact ordered operations,
+> target/scope and review allowance. Exact authored parameters must be proven
+> in dispatched proposals and native effects under the existing review policy.
+> These are separate assertions, not a claim that the plan card displays values.
+
+A richer authored-value summary is outside this repair and remains a possible
+presentation follow-up. It would need an explicit display-only data source and
+must not imply that the inert plan binds or executes parameter values.
+
+> **DEVIATION (acceptance, 2026-09-29):** A second proposed test selected
+> per-step “Review this step exactly” controls. Mounted v2/v3 falsified that
+> recommendation: PlanStepBoard and its posture algebra exist, but the live
+> AgentRunDecisionRegion does not pass PlanReviewCard's optional edit props.
+> Those controls are not a current workspace capability. Acceptance follows
+> the actual default milestone path: initial ordered scope/allowance approval,
+> exact dispatched arguments and two witnessed/native commits, then the
+> existing milestone Keep/Undo review. No claim of pre-edit numeric review or
+> reachable per-step controls is made. Preserve both failures separately from
+> engine regressions and do not wire new authority UI solely to satisfy them.
+
+The component-only plan editing controls are explicitly documented as shipped
+and inert in AX26 pending its separate integration, not a discovered regression
+or a current workspace capability. A proposed nested-parameter-summary gap
+was withdrawn after reading the complete proposalParameterDeltas helper: it
+already flattens scalar children of params for milestone review.
+
+## Focused acceptance and freeze readiness (2026-09-29)
+
+`a54f68b1` commits the mounted and native browser acceptance. All 53 mounted
+tests pass; the new case proves no execution or document/History change before
+plan approval, exact inspect/add/add dispatch and authored arguments, four
+before/after Canvas readings, two passing outcome verdicts, two committed
+revisions/History entries and completion without a provider request. Its local
+executor remains a checked double; it does not prove native effects or pixels.
+
+The scoped native Chromium case passes. It proves the three ordered rows and
+two-edit allowance, no pre-approval mutation, both exact milestone parameter
+records, real native effects in order, two History commits, both retains,
+completion, no external/provider-responder request, and two native Undos back
+to the original effect/History state. Sharpen uses the requested stdDev 0.9
+with registry defaults scale 0.6 and threshold 0. This is not the separate
+composite preset's scale 0.8. The original incorrect default assertion remains
+in `acceptance/browser-first-v1.log` and its saved trace directory.
+
+Final evidence: `acceptance/mounted-full-v4.log` (53 tests),
+`acceptance/browser-v5.log` (one native case) and
+`acceptance/verify-quick-v2.log` (green). Source review cleared both test diffs
+at SHA-256 `cfbea5ac119d5d77e5ebbf624f8fc31d86d0abf315b0041bcb4f6a546601882c`.
+Mounted v9-v11 preserve an inadequate three-reading fixture: the fourth
+before/after read repeated the sharpen baseline, correctly failing its
+prediction. The corrected fixture and explicit two-pass assertions make the
+outcome checks meaningful. Other early fixture/locator failures remain saved.
+
+Seven final screenshots in `acceptance/browser-v5-screenshots/` cover desktop
+and 390px plan/controls plus desktop milestone, parameter and settled-result
+views. Independent visual review is clear. The optional phone milestone resize
+attempt hid the review pane; its timeout/trace are preserved separately in
+`browser-v3-failure/`. No phone milestone visibility claim is made. Exact native
+state and parameter evidence comes from behavioral assertions, not screenshots.
+
+The small visible copy follow-up is humanizing the milestone's `stdDev` label
+and generic adjustment heading. It is outside UX27. No new plan editing,
+protocol, provider, budget or consent behavior was introduced for acceptance.
 
 Scratch evidence: `/private/tmp/ux27-qualification/`.

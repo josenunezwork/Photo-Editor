@@ -1766,3 +1766,15 @@ the 1,638-test quick check and independent source review pass. Canonical single
 edits with parameter continuations remain direct; ambiguous repeated anchors
 plus parameter fragments refuse. Mounted/browser acceptance and the frozen
 landing gate remain pending, including the unchanged tight Agent bundle limit.
+
+Implementation and focused acceptance are complete through `a54f68b1`.
+The first two bundle measurements exceeded the unchanged limit; exact shared
+goal guards now remove the duplication within the existing Agent Run chunk.
+The targeted build passes at 641.75/642 kB, with all five bundle limits intact.
+The 53 mounted tests and native compound browser case pass. Both exact edits,
+two outcome checks, milestone review and native Undo are covered; initial plan
+rows retain their deliberately argument-free contract. Independent source and
+desktop/phone review are clear. The specification preserves invalid fixture
+assumptions and failed measurements separately. The combined frozen landing
+gate is next. Humanizing the visible milestone parameter label is a bounded
+future polish candidate; inert AX26 plan controls remain outside this round.
