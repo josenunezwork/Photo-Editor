@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AGENT_OUTCOME_METRIC_IDS } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   PROPOSAL_TARGETING_KEYS,
+  agentAdjustmentProposalTitle,
   agentBpAsPercent,
   agentProposalParameterLabel,
   agentProposalScalarValue,
@@ -12,6 +13,13 @@ import {
 } from './agentProposalHumanization';
 
 describe('agentProposalHumanization', () => {
+  it('titles only closed adjustment operations', () => {
+    expect(agentAdjustmentProposalTitle('sharpen')).toBe('Add Sharpen Adjustment');
+    expect(agentAdjustmentProposalTitle('gaussian-blur')).toBeNull();
+    expect(agentAdjustmentProposalTitle(undefined)).toBeNull();
+    expect(agentAdjustmentProposalTitle('__proto__')).toBeNull();
+  });
+
   it('humanizes machine codes by dropping the gimpshop prefix and separators', () => {
     expect(humanizeAgentCode('gimpshop.apply_portable_look')).toBe(
       'apply portable look',

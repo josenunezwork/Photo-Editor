@@ -12,6 +12,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import type { AgentDiffViewerParameterDelta } from '@/ui/automation/agentRun/AgentDiffViewer';
 import {
   PROPOSAL_TARGETING_KEYS,
+  agentAdjustmentProposalTitle,
   agentProposalParameterLabel,
   agentProposalScalarValue,
   humanizeAgentCode as humanize,
@@ -162,6 +163,10 @@ export function proposalReviewDetails(
     'gimpshop.apply_recipe': 'Apply Closed Recipe',
     'gimpshop.revert_last_agent_change': 'Revert Last Agent Run Edit',
   };
+  const adjustmentTitle =
+    proposal.tool === 'gimpshop.add_adjustment'
+      ? agentAdjustmentProposalTitle(reviewedOwnDataValue(args, 'op'))
+      : null;
   const values = Object.keys(args)
     .sort()
     .filter((key) => !PROPOSAL_TARGETING_KEYS.has(key))
@@ -172,7 +177,7 @@ export function proposalReviewDetails(
       }),
     );
   return Object.freeze({
-    title: titleByTool[proposal.tool] ?? 'Apply Reviewed Local Edit',
+    title: adjustmentTitle ?? titleByTool[proposal.tool] ?? 'Apply Reviewed Local Edit',
     target,
     operation: humanize(operationRaw),
     values: Object.freeze(values),

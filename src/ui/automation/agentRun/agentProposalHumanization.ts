@@ -10,6 +10,7 @@
  */
 
 import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import type { AgentAdjustmentOpV1 } from '@/lib/automation/agent/agentAdjustment';
 
 /** Machine code → display text: `gimpshop.` prefix and `_`/`-` separators dropped. */
 export function humanizeAgentCode(value: string): string {
@@ -107,6 +108,24 @@ const PIXEL_VALUE_KEYS: ReadonlySet<string> = new Set([
 
 /** Validated scalar parameter values only — no objects, no model prose. */
 export type AgentProposalScalar = string | number | boolean | null;
+
+const ADJUSTMENT_PROPOSAL_LABELS = {
+  'brightness-contrast': 'Brightness Contrast',
+  exposure: 'Exposure',
+  vibrance: 'Vibrance',
+  'color-temperature': 'Color Temperature',
+  sharpen: 'Sharpen',
+} as const satisfies Readonly<Record<AgentAdjustmentOpV1, string>>;
+
+/** Returns a closed adjustment review title without promoting an untrusted operation name. */
+export function agentAdjustmentProposalTitle(value: unknown): string | null {
+  if (
+    typeof value !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(ADJUSTMENT_PROPOSAL_LABELS, value)
+  )
+    return null;
+  return `Add ${ADJUSTMENT_PROPOSAL_LABELS[value as AgentAdjustmentOpV1]} Adjustment`;
+}
 
 /** Known proposal parameter labels; all other keys use `humanizeAgentCode`. */
 export function agentProposalParameterLabel(parameter: string): string {

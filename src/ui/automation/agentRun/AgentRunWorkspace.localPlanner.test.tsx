@@ -25,7 +25,10 @@ import { createBlankDocument, createDocument, type Document } from '@/model/Docu
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { proposalPreviewableRequest } from '@/ui/automation/agentRun/proposal/proposalReview';
 import { PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1 } from '@/ui/automation/agentRun/proposal/proposalConfidence';
-import { agentProposalParameterLabel } from './agentProposalHumanization';
+import {
+  agentAdjustmentProposalTitle,
+  agentProposalParameterLabel,
+} from './agentProposalHumanization';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_CRITIC_FRAME_SUGGESTIONS_REGION_COPY,
@@ -1218,6 +1221,8 @@ describe('Agent Run local planner wiring', () => {
       'gimpshop.add_adjustment',
     ]);
     const milestone = await screen.findByRole('region', { name: 'Milestone review' });
+    expect(milestone.textContent).toContain(agentAdjustmentProposalTitle('brightness-contrast'));
+    expect(milestone.textContent).toContain(agentAdjustmentProposalTitle('sharpen'));
     expect(milestone.textContent).toContain('brightness: 0.2');
     expect(milestone.textContent).toContain('contrast: 0.1');
     expect(milestone.textContent).toContain(`${agentProposalParameterLabel('stdDev')}: 0.9`);

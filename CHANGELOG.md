@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Distinct adjustment reviews (2026-09-29)
+
+- Deferred Agent Run reviews name the approved adjustment, so Brightness Contrast and Sharpen decisions remain distinguishable before you keep or undo them.
+
 ### Readable adjustment reviews (2026-09-29)
 
 - Sharpen adjustment reviews label the standard-deviation setting as **Radius**, matching the editor control.

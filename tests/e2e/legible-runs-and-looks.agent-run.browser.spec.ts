@@ -1,5 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { agentProposalParameterLabel } from '@/ui/automation/agentRun/agentProposalHumanization';
+import {
+  agentAdjustmentProposalTitle,
+  agentProposalParameterLabel,
+} from '@/ui/automation/agentRun/agentProposalHumanization';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
@@ -1813,6 +1816,8 @@ test('runs the exact local brightness-contrast and sharpen plan through two reta
   await approvePendingAgentProposal(page, workspace);
   const milestone = workspace.getByRole('region', { name: 'Milestone review' });
   await expect(milestone).toBeVisible();
+  await expect(milestone).toContainText(agentAdjustmentProposalTitle('brightness-contrast')!);
+  await expect(milestone).toContainText(agentAdjustmentProposalTitle('sharpen')!);
   await expect(milestone).toContainText('brightness: 0.2');
   await expect(milestone).toContainText('contrast: 0.1');
   const sharpenParameter = `${agentProposalParameterLabel('stdDev')}: 0.9`;
