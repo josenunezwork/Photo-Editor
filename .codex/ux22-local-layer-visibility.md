@@ -111,3 +111,15 @@ preflight and exact local planner proposals without provider traffic.
 
 All paths are under `/private/tmp/ux22-qualification/engine-lane/`. Final
 focused and quick qualification remain pending.
+
+### Presentation follow-up — review-visible layer state
+
+The first phone acceptance run reached the exact local proposal with raw
+`visible: false` text. The proposal uses the shared parameter humanizer, so
+make that closed property readable there instead of translating it in one
+review card: label `visible` as `Visibility`, render boolean values as
+`Visible` and `Hidden`, and leave other boolean keys and mistyped string values
+unchanged. This is presentation only; proposal arguments remain booleans. The
+same formatter feeds proposal detail, diff captions and retained refine values,
+so its focused tests cover both directions and their existing consumers update
+together.

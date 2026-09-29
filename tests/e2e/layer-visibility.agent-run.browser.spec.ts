@@ -1,0 +1,168 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  agentProposalParameterLabel,
+  agentProposalScalarValue,
+} from '@/ui/automation/agentRun/agentProposalHumanization';
+import {
+  collectBrowserErrors,
+  getStatus,
+  openFreshEditor,
+  openLayeredSample,
+  openLegacyAgentRunWorkspace,
+} from './helpers';
+import {
+  approvePendingAgentProposal,
+  installReadyCompanion,
+  primaryAgentAction,
+} from './agent-run-support';
+
+async function chooseLocalPlanner(workspace: Locator): Promise<void> {
+  const source = workspace.getByTestId('agent-run-source-disclosure');
+  await expect(source.locator("summary[aria-label='Run source']")).toBeVisible();
+  await source.locator("summary[aria-label='Run source']").click();
+  const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
+  await expect(localPlanner).toBeEnabled();
+  await localPlanner.check();
+  await expect(localPlanner).toBeChecked();
+}
+
+async function activeLayerState(page: Page): Promise<{
+  activeLayerId: string | null;
+  documentId: string | null;
+  redo: number;
+  revision: number | null;
+  undo: number;
+  visible: boolean | null;
+}> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const active = state.document?.layers.find(
+      (layer) => layer.id === state.document?.activeLayerId,
+    );
+    return {
+      activeLayerId: state.document?.activeLayerId ?? null,
+      documentId: state.document?.id ?? null,
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+      visible: active?.visible ?? null,
+    };
+  });
+}
+
+test('reviews and commits a local active-layer visibility change on a phone before native Undo restores it', async ({
+  page,
+}, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: 'finish',
+    outcomeCode: 'completed',
+  }));
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  // The phone sheet covers the Layers tree, so establish the visible, unlocked
+  // target in the desktop column before changing to the responsive seat.
+  await page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { exact: true, name: 'Base gradient plate' })
+    .click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe(
+    'Base gradient plate',
+  );
+  await page.setViewportSize({ height: 720, width: 390 });
+
+  const before = await activeLayerState(page);
+  expect(before.visible).toBe(true);
+
+  await openLegacyAgentRunWorkspace(page);
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await chooseLocalPlanner(workspace);
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Turn the active layer off.');
+  await expect(
+    workspace
+      .getByTestId('agent-run-goal-preflight')
+      .locator('[data-preflight-verdict="likely-supported"]'),
+  ).toBeVisible();
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await primaryAgentAction(workspace).click();
+
+  const peekSheet = page.locator('[data-agent-workspace-sheet="peek"]');
+  await expect(peekSheet).toHaveCount(1);
+  await page.locator('[data-agent-canvas-reply-back="true"]').click();
+  await expect(peekSheet).toHaveCount(0);
+  const details = workspace.getByRole('region', {
+    name: 'Exact proposal review details',
+  });
+  await expect(details).toBeVisible();
+  await expect(
+    details.getByRole('heading', { name: 'Change Layer Properties' }),
+  ).toBeFocused();
+  const approve = workspace
+    .getByRole('region', { exact: true, name: 'Agent Run Conversation' })
+    .getByRole('button', { name: 'Approve' });
+  await expect(approve).toBeInViewport();
+  await expect(details).toContainText(
+    `${agentProposalParameterLabel('visible')}: ${agentProposalScalarValue('visible', false)}`,
+  );
+  await details.scrollIntoViewIfNeeded();
+  await expect(details).toBeInViewport();
+  await expect(
+    details.getByRole('heading', { name: 'Change Layer Properties' }),
+  ).toBeInViewport();
+  await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath('local-layer-visibility-review-phone.png'),
+  });
+
+  expect(await activeLayerState(page)).toEqual(before);
+  expect(requestCount()).toBe(0);
+
+  await approvePendingAgentProposal(page, workspace);
+  await expect
+    .poll(() => activeLayerState(page))
+    .toEqual({
+      activeLayerId: before.activeLayerId,
+      documentId: before.documentId,
+      redo: 0,
+      revision: (before.revision ?? 0) + 1,
+      undo: before.undo + 1,
+      visible: false,
+    });
+  await page.screenshot({
+    fullPage: true,
+    path: testInfo.outputPath('local-layer-visibility-result-phone.png'),
+  });
+
+  // A one-step local run has already settled after its result, so it exposes
+  // no live Stop authority before the native history proof below.
+  await expect(workspace.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  const restored = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().undo();
+    const state = editor.useEditorStore.getState();
+    const active = state.document?.layers.find(
+      (layer) => layer.id === state.document?.activeLayerId,
+    );
+    return {
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+      visible: active?.visible ?? null,
+    };
+  });
+  expect(restored).toEqual({
+    redo: before.redo + 1,
+    revision: before.revision,
+    undo: before.undo,
+    visible: true,
+  });
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});

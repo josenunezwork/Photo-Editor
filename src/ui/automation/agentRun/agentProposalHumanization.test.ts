@@ -20,8 +20,9 @@ describe('agentProposalHumanization', () => {
     expect(humanizeAgentCode('run-stopped')).toBe('run stopped');
   });
 
-  it('labels opacityBps as Opacity and humanizes every other key', () => {
+  it('labels known proposal properties and humanizes every other key', () => {
     expect(agentProposalParameterLabel('opacityBps')).toBe('Opacity');
+    expect(agentProposalParameterLabel('visible')).toBe('Visibility');
     expect(agentProposalParameterLabel('blend-mode')).toBe('blend mode');
     expect(agentProposalParameterLabel('gimpshop.add_text_layer')).toBe(
       'add text layer',
@@ -35,6 +36,8 @@ describe('agentProposalHumanization', () => {
     expect(agentProposalScalarValue('fontSize', 48)).toBe('48 px');
     expect(agentProposalScalarValue('lineHeight', 1.5)).toBe('1.5×');
     expect(agentProposalScalarValue('mode', 'multiply')).toBe('multiply');
+    expect(agentProposalScalarValue('visible', true)).toBe('Visible');
+    expect(agentProposalScalarValue('visible', false)).toBe('Hidden');
     expect(agentProposalScalarValue('enabled', true)).toBe('true');
     expect(agentProposalScalarValue('mask', null)).toBe('none');
   });
@@ -48,6 +51,7 @@ describe('agentProposalHumanization', () => {
   it('keeps unit rules type-checked so mistyped values render as-is', () => {
     expect(agentProposalScalarValue('opacityBps', '5000')).toBe('5000');
     expect(agentProposalScalarValue('radius', '12')).toBe('12');
+    expect(agentProposalScalarValue('visible', 'false')).toBe('false');
   });
 
   it('gives every closed outcome metric a photographer-facing name', () => {

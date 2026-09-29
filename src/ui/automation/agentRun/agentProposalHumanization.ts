@@ -108,9 +108,11 @@ const PIXEL_VALUE_KEYS: ReadonlySet<string> = new Set([
 /** Validated scalar parameter values only — no objects, no model prose. */
 export type AgentProposalScalar = string | number | boolean | null;
 
-/** Parameter label rule (`opacityBps` → Opacity; everything else humanized). */
+/** Known proposal parameter labels; all other keys use `humanizeAgentCode`. */
 export function agentProposalParameterLabel(parameter: string): string {
-  return parameter === 'opacityBps' ? 'Opacity' : humanizeAgentCode(parameter);
+  if (parameter === 'opacityBps') return 'Opacity';
+  if (parameter === 'visible') return 'Visibility';
+  return humanizeAgentCode(parameter);
 }
 
 /**
@@ -132,6 +134,8 @@ export function agentProposalScalarValue(
   if (parameter === 'lineHeight' && typeof value === 'number')
     return `${value}×`;
   if (parameter === 'content' && typeof value === 'string') return `“${value}”`;
+  if (parameter === 'visible' && typeof value === 'boolean')
+    return value ? 'Visible' : 'Hidden';
   if (typeof value === 'string') return value;
   return String(value);
 }

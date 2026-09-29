@@ -93,7 +93,7 @@ describe('buildRunRefineSeedV1 kept values', () => {
     );
     expect(seed!.kept[0]!.values).toEqual([
       { label: 'Opacity', value: '80%' },
-      { label: 'visible', value: 'true' },
+      { label: 'Visibility', value: 'Visible' },
       { label: 'name', value: 'Sky' },
     ]);
   });
