@@ -1618,3 +1618,14 @@ the strength rail, whose magnitude check refuses visibility and is rendered as
 document drift. Source tracing explains the notice without any document change;
 the browser proves the unchanged pre-approval snapshot. Qualify a shared
 eligibility repair separately, retaining opacity/effect strength controls.
+
+## UX23 — Relevant Agent Strength Controls (2026-09-28) 🔵
+
+Remove the misleading strength-preview notice for valid edits that have no
+numeric strength. Share the coordinator's existing eligibility rules across
+proposal and plan presentation, retaining exact preview, review, Stop and native
+history. Keep meaningful opacity/effect strength controls and their runtime
+fences. The measured UX22 screenshot, bounded ownership and qualification plan
+are in [the UX23 specification](.codex/ux23-strength-control-eligibility.md).
+One writer and serial integration precede one frozen landing gate; local main
+remains UX22 until the new tree qualifies. Publication remains local.

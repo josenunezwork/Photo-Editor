@@ -1,0 +1,107 @@
+# UX23 — Relevant Agent Strength Controls
+
+Date: 2026-09-28
+Status: scoped; implementation pending
+Baseline: `0347ffba24ad24091815edb07ef7d882c187df0e`
+Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
+
+Read AGENTS.md, PLAN.md, `docs/agents/automation-contracts.md`,
+`docs/agents/e2e-discipline.md` and `docs/agents/verify-baseline.md` first.
+
+## Evidence and intended behavior
+
+UX22's phone review screenshot shows “The document changed” below the exact
+visibility proposal, while its browser regression proves unchanged document,
+active layer, revision and history before approval. Durable evidence is on the
+primary checkout under `.artifacts/test-results/ux22-qualification-a5012e5a/`.
+
+Source tracing finds that `proposalStrengthBinding` and
+`agentPlanCanvasStagingV1` use family-level eligibility. All layer-property
+proposals therefore qualify for a strength rail. The coordinator's existing
+`resolveStrengthScaler` correctly rejects visibility, blend mode and mixed
+orthogonal changes as not pure magnitude. `AgentProposalStrengthRail` collapses
+that refusal into frame loss and renders the document-change notice.
+
+Offer continuous strength only for a valid, numeric, non-neutral proposal whose
+existing coordinator rules can scale the whole edit. Binary, enumerated, mixed,
+toggle/remove and neutral requests keep their exact preview and reviewed action
+without an irrelevant strength rail or its failure notice. Preserve opacity and
+numeric effect/adjustment strength, including the runtime drift/refusal fences.
+
+## Suggested design and constraints
+
+1. Export a synchronous admission predicate from the existing preview coordinator.
+   Reuse its closed parsing, scaler, magnitude-purity and neutral-identity rules.
+   Do not duplicate proposal grammar or add an asynchronous eligibility probe.
+2. Require that predicate before mounting a proposal strength binding and before
+   assigning the optional plan strength binding. Retain the plan's exact preview
+   requests, title, target and review authority when strength is absent.
+3. Inspect the null-binding fallback. It must preserve Show on Canvas, exact
+   approval, Start Over and Stop without replacing the false notice with another
+   irrelevant control. Record any required narrow presentation change before
+   implementation. Preserve provider-source behavior unless a concrete defect
+   requires a separately recorded adjustment.
+4. This is presentation admission only. Preserve consent, checked execution,
+   release capabilities, document identity, cancellation, history, resource
+   accounting and source/recipient boundaries. Runtime strength derivation still
+   validates every request independently; this predicate grants no authority.
+5. No dependencies, tools, command IDs, source moves or budget changes. Record
+   ADR 0068 closure evidence if the workspace change crosses its seam threshold.
+
+## Ownership and sequence
+
+One writer at a time in the integration checkout:
+
+- Root: this scope, index, PLAN, changelog and final evidence/landing.
+- Engine builder: preview coordinator and its tests; workspace strength binding
+  and its existing mounted tests; plan canvas staging and its tests. Any extra
+  presentation file requires a concrete read-only finding and ownership update.
+- Browser builder after engine release: the existing local visibility browser
+  regression and bounded strength acceptance coverage. No concurrent Vite or
+  tracked edits during browser runs.
+- Architect, reviewer and UX reviewer: read-only. Verifier: logs/artifacts and
+  the one frozen combined-tree landing gate. No product edits.
+
+## Verification and evidence
+
+- Preserve a baseline behavioral failure before production edits: a visibility
+  plan/proposal must retain exact preview but have no strength binding/notice.
+- Focused coordinator tests cover valid numeric proposals, visibility, blend
+  mode, mixed opacity/visibility, toggle/remove, registry enum/boolean fields,
+  neutral values and invalid input. Existing derivation checks remain intact.
+- Plan tests prove preview continuity with absent strength and retained strength
+  for a valid numeric edit. Mounted tests cover the actual proposal binding;
+  use the real browser for native approval/history evidence where appropriate.
+- Browser: follow the established phone proposal and applied-preview lifecycle;
+  prove no misleading notice before approval, unchanged native state, one exact
+  commit, presentation-only Keep, Stop and native Undo. Prove a meaningful
+  strength control remains available for an eligible numeric edit. Use real
+  signals and preserve failure traces before reruns.
+- Node 24.20.0 quick verification before each commit. Final frozen tree: install,
+  `npm run gate`, standalone privacy inspection and local dev/HTTP smoke. Keep
+  all existing budgets and assertions. Record actual counts, timings and limits.
+- Fast-forward clean local main only after qualification, then prove executable
+  tree parity and run main's quick check. No push or deployment.
+
+Scratch evidence: `/private/tmp/ux23-qualification/`. Baseline, implementation,
+independent reviews and qualification remain pending.
+
+### Scope refinement — fixed comparison fallback
+
+Read-only UX review finds that a null proposal strength binding exposes
+`ProposalPreviewControls`, which always offers Compare Options. For visibility
+or blend-only edits this would replace the false notice with a guaranteed
+`no-scalable-delta` refusal. Hide unavailable fixed comparison and omit the empty
+local-canvas fallback section; keep exact Preview on provider routes.
+
+Continuous strength and fixed comparison have different existing contracts.
+Continuous V2 requires magnitude purity. Fixed V1 may retain orthogonal fields
+while offering two or more exact reviewed numeric variants. Its eligibility must
+share the existing fixed tuple, identity skipping, canonical deduplication and
+closed reparsing rules, preserving valid mixed and provider comparisons. Do not
+reuse the V2 purity predicate as the V1 gate or duplicate that derivation loop.
+
+Extend the sole engine builder's ownership to `AgentRunDecisionRegion.tsx`,
+`ProposalPreviewControls.tsx` and their focused tests for this narrow presentation
+input. The coordinator remains the single source of both eligibility rules.
+Record the final helper/extraction shape after architecture review.
