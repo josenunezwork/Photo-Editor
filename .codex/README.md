@@ -435,6 +435,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux29-distinct-adjustment-reviews.md`](ux29-distinct-adjustment-reviews.md) | UX29 — Distinguish added adjustments in review card titles (2026-09-29) |
 | [`ux30-repeated-adjustment-goals.md`](ux30-repeated-adjustment-goals.md) | UX30 — Refuse incomplete plans for repeated exact adjustments (2026-09-29) |
 | [`ux31-explicit-repeated-effects.md`](ux31-explicit-repeated-effects.md) | UX31 — Explicit repeated effects and aligned plan consent (2026-09-29) |
+| [`ux32-conflicting-parameter-bindings.md`](ux32-conflicting-parameter-bindings.md) | UX32 — Prevent incomplete plans for conflicting parameter bindings (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
 | [`trim1-20260916-comment-conventions.md`](trim1-20260916-comment-conventions.md) | TRIM1 — comments that are wrong, duplicated or chronicled leave; a seven-rule standard, eleven glossary rows and six gates stop them coming back (2026-09-16) |

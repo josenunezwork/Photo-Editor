@@ -1926,3 +1926,14 @@ landing refs live in the primary checkout's
 Publication remains local and the heartbeat stays active. The separate
 optional-agentic artifact remains over its prior baseline budget and unqualified;
 the followed-by one-clause candidate still needs a decisive runtime reproduction.
+
+
+## UX32 — Conflicting Parameter Bindings (2026-09-29) 🔵
+
+Reproduce the UX31 follow-up where a single clause requests Exposure 0.2 followed
+by another Exposure 0.5. The source hypothesis is that Plan pace can keep the
+first value and finish after one edit. Establish actual mounted completion with
+valid observations before a bounded ambiguity refusal, preserving supported
+single goals and parameter continuations. [The UX32 spec](.codex/ux32-conflicting-parameter-bindings.md)
+sets serial ownership, original-source proof and unchanged authority/bundle
+limits. Main begins at qualified `95e2c810`; no product repair is accepted yet.
