@@ -1587,3 +1587,13 @@ The next source-audited candidate is exact active-layer visibility phrasing in
 the local planner. Its existing builder/policy already accepts ordinary
 hidden/visible and on/off forms, but intent matching omits them. Prove the gap
 and preserve mixed-goal ambiguity before implementation; it is not yet qualified.
+
+
+## UX22 — Ordinary Layer Visibility Requests (2026-09-28) 🔵
+
+Repair the local intent route for exact active-layer hidden/visible and on/off
+phrases already accepted by the proposal builder and execution policy. Preserve
+unsafe-term precedence, mixed-goal ambiguity, preview/consent/approval, and native
+history. Source findings, ownership and regression evidence live in
+[the UX22 specification](.codex/ux22-local-layer-visibility.md). One writer and
+serial integration precede the frozen shared gate; publication remains local.

@@ -425,6 +425,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux19-queued-stop-and-review-status.md`](ux19-queued-stop-and-review-status.md) | UX19 — Prompt cancellation of queued layer creation and truthful review status (2026-09-28) |
 | [`ux20-agent-review-guidance.md`](ux20-agent-review-guidance.md) | UX20 — Review guidance and truthful image-inspection outcomes (2026-09-28) |
 | [`ux21-agent-stop-and-start-over.md`](ux21-agent-stop-and-start-over.md) | UX21 — Immediate Stop grant revocation and Start Over focus (2026-09-28) |
+| [`ux22-local-layer-visibility.md`](ux22-local-layer-visibility.md) | UX22 — Ordinary active-layer visibility requests within existing review (2026-09-28) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
 | [`trim1-20260916-comment-conventions.md`](trim1-20260916-comment-conventions.md) | TRIM1 — comments that are wrong, duplicated or chronicled leave; a seven-rule standard, eleven glossary rows and six gates stop them coming back (2026-09-16) |
