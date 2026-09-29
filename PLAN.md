@@ -1876,3 +1876,13 @@ Separately reproduce the source-identified repeated-invert completion path
 before changing the classifier. Preserve semantic restatements and all consent,
 execution, resource and bundle boundaries. [The UX31 spec](.codex/ux31-explicit-repeated-effects.md)
 defines serial ownership, decisive baseline evidence and one shared frozen gate.
+
+The mounted baseline confirms one invert followed by local-agent-completed for
+the explicit repeated request. Commit `d0ee3211` refuses that shape before
+planning, preserves single/restatement controls, and reuses exact shared
+imperative grammar. Four original-product regressions fail; candidate focused
+310 tests and quick 1,989 tests pass. Source review is clear. Correct standalone
+preflight passes at 641.94/642 kB Agent Run; an accidental optional-agentic
+measurement is retained for separate baseline attribution. One frozen gate,
+native interaction/visual acceptance and local landing remain. The spec records
+the distinct one-clause followed-by candidate for later reproduction.

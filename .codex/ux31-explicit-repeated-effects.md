@@ -76,3 +76,60 @@ Space interaction and unchanged unchecked default. Preserve all baseline
 failures, actual counts, visual limits and bundle evidence. Docs-only closeout
 must preserve executable-tree parity before local main fast-forward and main
 verify:quick. Keep the continuous-work heartbeat active.
+
+## Reproduction and implementation
+
+At `6be61d61`, the pinned Node 24 mounted diagnostic confirms the explicit
+repeated-invert request makes exactly one manage_effect call with
+invert-perceptual and empty params, advances revision and History by one, then
+reaches local-agent-completed / finished. Single invert and semantic restatement
+controls complete the same one-edit path. All make zero provider requests.
+The pure planner and policy checks confirm a direct proposal and allowed_effect.
+Six diagnostic tests pass; temporary probes are restored byte-for-byte.
+
+The first diagnostic run expected the wrong policy code. Its failure is a probe
+error, not evidence of product refusal. The corrected source, logs and summary
+remain under baseline/. This is mounted coordinator evidence with a checked
+executor double; no native pixel result is claimed.
+
+Commit `d0ee3211` extends the existing command-completeness helper and repeated
+pair guard. Zero-parameter effects require the shared direct imperative matcher
+on each normalized clause; two explicit commands refuse before the legacy
+direct shortcut. Single invert, semantic restatement, numeric continuations and
+different-intent plans retain their routes. Numeric effects compare bindings
+against the total registry parameter count, so a future nonnumeric field fails
+closed. The two shared helper bodies are unchanged; new source hashes and import
+assertions preserve their grammar and the existing three guard hashes.
+
+Four new behavioral checks fail against original production. Candidate focused
+checks pass 310 tests; quick checks pass 114 files / 1,989 tests; docs checks
+pass. A preliminary source-pin assertion looked inside the classifier instead
+of its helper; the corrected assertion retains the normalized call and import
+proof. Independent source review is clear, binary patch SHA-256
+`dc4768cba989b42e1b754d7d12077bcd278c4749e2910fafc00ce2caba88768d`.
+
+Correct standalone preflight passes on Node 24.20.0: entry 214.65, boot 551.50,
+install 1123.62, Agent Run 641.94/642, other on-demand 349.73 kB gzip. Shape,
+WASM and 96-URL precache checks pass with unchanged limits. An initial preflight
+used optional agentic mode and returned 676.12/668 kB; it is preserved separately
+and requires same-mode baseline attribution, not a standalone regression claim.
+No size refactor or limit change follows from that mode error.
+
+The layout builder's first quick command completed 394 tests but its shell
+wrapper then assigned zsh's reserved status variable. The successful repeated
+wrapper is the recorded command exit; both logs remain in layout/.
+
+## Remaining investigation
+
+Source inspection suggests a separate Plan-pace case in one unsegmented clause:
+“Add an exposure adjustment to the whole image with exposure 0.2 followed by
+another exposure adjustment to the whole image with exposure 0.5.” The closed
+segmenter does not split followed by; the builder takes the first value.
+Ordinary policy rejects conflicting bindings, while approved-plan proof may
+bypass that check and permit one-edit completion. This is source evidence only,
+awaiting a decisive mounted reproduction with valid luminance observations.
+It is outside UX31. A future repair must preserve the closed grammar and avoid
+silently inventing a second executable step.
+
+The combined tree is ready to freeze for the shared gate, native refusal and
+consent interaction checks, desktop/phone visual review, privacy and dev smoke.
