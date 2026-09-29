@@ -1090,6 +1090,16 @@ describe('planLocalTurn — ADR 0027 synthesized plans', () => {
     });
   });
 
+  it('refuses repeated complete adjustment commands instead of selecting the first binding', async () => {
+    const goal = 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.';
+    const turn = await planLocalTurn(input({ goal, readResults: [luminanceRead()] }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'no-safe-action',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['no-safe-action'],
+    });
+  });
+
   it.each([
     [
       'brightness-contrast then sharpen',

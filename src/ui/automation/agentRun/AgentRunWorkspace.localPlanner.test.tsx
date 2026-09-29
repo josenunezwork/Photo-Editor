@@ -1245,6 +1245,35 @@ describe('Agent Run local planner wiring', () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
+  it('refuses a repeated complete adjustment in Plan pace before a local read or edit', async () => {
+    const goal = 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.';
+    const document = installDocument();
+    installLocalToolExecution({
+      'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },
+    });
+    renderWorkspace();
+    const user = userEvent.setup();
+    await user.click(intakePaceRadio('plan'));
+    expect(intakePaceRadio('plan').checked).toBe(true);
+    const beforeHistory = useEditorStore.getState().history.undoStack.length;
+
+    await typeGoalAndPrepare(user, goal);
+    await user.click(screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }));
+
+    await screen.findByTestId('agent-run-local-planner-notice', undefined, {
+      timeout: 4000,
+    });
+    expect(screen.queryByTestId('agent-run-plan-review')).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(beforeHistory);
+    expect(
+      (screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement)
+        .value,
+    ).toBe(goal);
+  });
+
   // ── CR2: direction words become visible shipped values ──────────────────
   it('turns a direction-only keyless goal into a preset plan showing the shipped values', async () => {
     const document = installDocument();

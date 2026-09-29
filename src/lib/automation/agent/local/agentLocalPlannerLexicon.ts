@@ -1102,6 +1102,21 @@ function numericParameterNamesV1(
   return names;
 }
 
+function hasCompleteNumericCommandV1(
+  text: string,
+  intent: AgentLocalPlannerIntentV1,
+): boolean {
+  const operation = intent.adjustmentOp ?? intent.effectOp;
+  if (!operation) return false;
+  const required = getOpDefinition(operation).params.filter(
+    (spec) => spec.kind === 'slider' || spec.kind === 'angle',
+  );
+  const bound = numericParameterNamesV1(text, intent).length;
+  // Adjustment builders accept one bound numeric parameter; effect builders
+  // require every numeric registry parameter before policy can admit them.
+  return intent.adjustmentOp ? bound > 0 : required.length > 0 && bound === required.length;
+}
+
 /** Classifies closed segmented compounds before direct planning. */
 export function classifyAgentLocalPlannerMatchedCompoundV1(goal: unknown): AgentLocalPlannerMatchedCompoundV1 {
   const raw = segmentAgentLocalPlannerGoalClausesV1(goal);
@@ -1149,6 +1164,18 @@ export function classifyAgentLocalPlannerMatchedCompoundV1(goal: unknown): Agent
   if (supported.length === 0) return wholeIntent ? TERMINAL_REFUSAL : NOT_COMPOUND;
   const ids = supported.map((entry) => entry.intent.id);
   const duplicate = new Set(ids).size !== ids.length;
+  const repeatedCompleteIntent = supported.some(
+    (entry, index) =>
+      hasCompleteNumericCommandV1(entry.text, entry.intent) &&
+      supported.slice(index + 1).some(
+        (later) =>
+          later.intent.id === entry.intent.id &&
+          hasCompleteNumericCommandV1(later.text, later.intent),
+      ),
+  );
+  // A direct builder retains a single binding. Two complete commands for the
+  // same operation must refuse instead of silently discarding the later one.
+  if (repeatedCompleteIntent) return TERMINAL_REFUSAL;
   const allSupportedMatchWhole = wholeIntent !== null && supported.every((entry) => entry.intent.id === wholeIntent.id);
   if (allSupportedMatchWhole && unserved.length === 0 && (!hasParameterResidue || supported.length === 1)) return NOT_COMPOUND;
   if (duplicate || (hasParameterResidue && (supported.length > 1 || unserved.length > 0))) {

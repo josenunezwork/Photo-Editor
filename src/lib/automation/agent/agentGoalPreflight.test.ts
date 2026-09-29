@@ -606,6 +606,15 @@ describe('Agent goal preflight — run source', () => {
     expect(result.reason).toBe('local-planner-plan-match');
   });
 
+  it('keeps a repeated complete adjustment outside the local planner instead of advertising one edit', () => {
+    const result = inspectAgentGoalPreflightV1(
+      'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.',
+      { runSource: 'local-planner' },
+    );
+    expect(result.admissibility).toBe('outside-agent-run');
+    expect(result.reason).toBe('local-planner-no-match');
+  });
+
   it('describes every fixed composite as a reviewed multi-step plan', () => {
     for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
       const keyless = inspectAgentGoalPreflightV1(recipe.exampleGoal, {

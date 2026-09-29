@@ -2702,6 +2702,34 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
   browserErrors.assertClean();
 });
 
+test('refuses repeated complete local adjustments before a Plan pace can apply only the first value', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openAgentRun(page, 'UX30 repeated exposure refusal');
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  const before = await editorMutationState(page);
+
+  await chooseLocalPlanner(workspace);
+  await selectAgentIntakePace(workspace, 'plan');
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(
+    'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.',
+  );
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace.getByTestId('agent-run-plan-review')).toHaveCount(0);
+  await expect(workspace.getByTestId('agent-run-local-planner-notice')).toBeVisible();
+  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue(
+    'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.',
+  );
+  expect(await editorMutationState(page)).toEqual(before);
+  browserErrors.assertClean();
+});
+
 /**
  * CR3 — the strength handle on the real canvas, in a real WebGL browser.
  *

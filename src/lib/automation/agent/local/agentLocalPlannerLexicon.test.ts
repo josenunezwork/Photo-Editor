@@ -486,6 +486,8 @@ describe('classifyAgentLocalPlannerMatchedCompoundV1', () => {
     expect(classifyAgentLocalPlannerMatchedCompoundV1('Add a vignette effect with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.').kind).toBe('not-compound');
     expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and contrast to 0.1, then sharpen with std dev 0.9.').kind).toBe('terminal-refusal');
     expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and make it brighter with brightness 0.3 and contrast to 0.1.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then set brightness to 0.5.').kind).toBe('terminal-refusal');
   });
 
   it('partitions only measurable supported edits and keeps conflict, cap, and guarded shapes terminal', () => {
