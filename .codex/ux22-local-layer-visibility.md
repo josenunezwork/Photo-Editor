@@ -74,3 +74,40 @@ One writer at a time in the attached `agent-engine-ux` checkout:
 
 Scratch evidence: `/private/tmp/ux22-qualification/`. Architecture review confirms the non-additive clause-qualified route. Runtime
 tests and changes are pending. The previous UX21 tree remains qualified on local main.
+
+### Implementation correction — compound alias safety
+
+The initial phrase-qualified matcher could classify a compound goal from one
+new visibility clause and take the direct path, dropping a neighboring clause.
+The implementation therefore identifies only clauses that need the new
+supplement: an exact normalized visibility command whose corresponding legacy
+term score is zero (`hidden`/`off` or `visible`/`on`). A compound goal containing
+such a clause returns the existing ambiguous result when another intent is
+recognized, so preflight preserves the reviewed synthesis route; a sole
+visibility signal remains unmatched and reaches the existing refusal path. Legacy `hide`, `show`,
+`conceal`, `reveal`, `unhide`, and `invisible` matching keeps its prior route.
+
+Opposing visibility directions are refused during synthesis and fenced again in
+partitioning, including when a third clause is unserved. An alias plus an
+unknown clause currently refuses rather than proposing a partial one-step
+visibility plan: the reviewed plan grammar cannot honestly add an inspection
+step for a property edit that has no inspection group. This retains the
+no-silent-drop invariant without widening authority.
+
+The proposed mounted unit fixture failed after local consent with its own
+`Cannot read properties of undefined (reading 'name')` error, independent of
+this matcher path. Its failing attempts are retained below; the serial browser
+case owns the native approval/history/Undo acceptance instead. Fast tests cover
+preflight and exact local planner proposals without provider traffic.
+
+### Evidence
+
+- Baseline red: `original-product-red.log` — seven new alias expectations failed
+  while 83 existing tests passed.
+- Intermediate focused failures are preserved as `focused-all-attempt-3.log`,
+  `focused-all-attempt-4.log`, `focused-all-attempt-5.log`,
+  `workspace-off-debug.log`, `planner-safety.log`, and `safety-attempt-2.log`.
+- Latest safety candidate: `safety-attempt-5.log` — 2 files, 186 tests passed.
+
+All paths are under `/private/tmp/ux22-qualification/engine-lane/`. Final
+focused and quick qualification remain pending.

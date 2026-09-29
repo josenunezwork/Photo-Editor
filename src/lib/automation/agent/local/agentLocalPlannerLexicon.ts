@@ -673,10 +673,28 @@ export function matchAgentLocalPlannerGoalV1(goal: unknown): AgentLocalPlannerMa
   const words = new Set(goalWords(goal));
   const unsafe = AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1.filter((term) => words.has(term));
   if (unsafe.length > 0) return freeze({ kind: 'unsafe-shape', matchedTerms: freeze(unsafe) });
+  const visibilityClauses = segmentAgentLocalPlannerGoalClausesV1(goal);
+  const supplementDirections = visibilitySupplementDirectionsV1(goal);
+  const compoundQualifiedVisibility = visibilityClauses && visibilityClauses.length > 1 &&
+    (supplementDirections.hide || supplementDirections.show);
   const scored = AGENT_LOCAL_PLANNER_INTENTS_V1
-    .map((candidate) => ({ candidate, score: candidate.terms.filter((term) => words.has(term)).length }))
+    .map((candidate) => {
+      const termScore = candidate.terms.filter((term) => words.has(term)).length;
+      const exactClauseMatch = candidate.id === 'layer-visibility-hide'
+        ? matchesQualifiedLayerVisibilityClauseV1(goal, false)
+        : candidate.id === 'layer-visibility-show'
+          ? matchesQualifiedLayerVisibilityClauseV1(goal, true)
+          : false;
+      return { candidate, score: Math.max(termScore, exactClauseMatch ? 1 : 0) };
+    })
     .filter((entry) => entry.score > 0)
     .sort((left, right) => right.score - left.score || (left.candidate.id < right.candidate.id ? -1 : 1));
+  // A new alias inside a compound goal cannot take the direct path: synthesis
+  // or partition must account for every neighboring clause.
+  if (compoundQualifiedVisibility) {
+    if (scored.length > 1) return freeze({ kind: 'ambiguous', intentIds: freeze(scored.map((entry) => entry.candidate.id)) });
+    return freeze({ kind: 'unmatched' });
+  }
   if (scored.length === 0) return freeze({ kind: 'unmatched' });
   const top = scored[0]!;
   const tied = scored.filter((entry) => entry.score === top.score);
@@ -753,6 +771,35 @@ function readNumericBinding(goal: string, label: string, unit: string): number |
 }
 
 const ACTIVE_LAYER_TARGET = '(?:the\\s+)?(?:active|selected|current)(?:\\s+(?:top|bottom))?\\s+(?:layer|group)';
+
+function layerVisibilityPatternSourceV1(visible: boolean): string {
+  return visible
+    ? `(?:\\b(?:show|reveal)\\b\\s+${ACTIVE_LAYER_TARGET}|\\b(?:make|set|turn)\\b\\s+${ACTIVE_LAYER_TARGET}\\s+(?:to\\s+)?(?:visible|on)\\b)`
+    : `(?:\\b(?:hide|conceal)\\b\\s+${ACTIVE_LAYER_TARGET}|\\b(?:make|set|turn)\\b\\s+${ACTIVE_LAYER_TARGET}\\s+(?:to\\s+)?(?:hidden|invisible|off)\\b)`;
+}
+
+function visibilitySupplementDirectionsV1(goal: string): Readonly<{ hide: boolean; show: boolean }> {
+  const clauses = segmentAgentLocalPlannerGoalClausesV1(goal);
+  if (!clauses || goal.includes('?') || goalHasNegationTermV1(goal)) return freeze({ hide: false, show: false });
+  const needs = (clause: string, visible: boolean, legacyTerms: readonly string[]): boolean => {
+    const normalized = normalizeAgentLocalPlannerGoalTextV1(clause);
+    const pattern = new RegExp(`^\\s*(?:please\\s+)?${layerVisibilityPatternSourceV1(visible)}(?:\\s+please)?\\s*$`, 'u');
+    return pattern.test(normalized) && !legacyTerms.some((term) => goalWords(clause).includes(term));
+  };
+  return freeze({
+    hide: clauses.some((clause) => needs(clause, false, ['hide', 'conceal', 'invisible'])),
+    show: clauses.some((clause) => needs(clause, true, ['show', 'reveal', 'unhide'])),
+  });
+}
+
+function matchesQualifiedLayerVisibilityClauseV1(goal: string, visible: boolean): boolean {
+  if (goal.includes('?') || goalHasNegationTermV1(goal)) return false;
+  const clauses = segmentAgentLocalPlannerGoalClausesV1(goal);
+  if (!clauses) return false;
+  const pattern = new RegExp(`^\\s*(?:please\\s+)?${layerVisibilityPatternSourceV1(visible)}(?:\\s+please)?\\s*$`, 'u');
+  return clauses.some((clause) =>
+    !goalHasNegationTermV1(clause) && pattern.test(normalizeAgentLocalPlannerGoalTextV1(clause)));
+}
 
 function spacedParamName(name: string): string {
   return name.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US');
@@ -888,9 +935,7 @@ function buildLayerVisibility(
   if (!context.activeLayerHandle || !context.activeLayer || context.activeLayer.locked) {
     return buildFailure('target-unavailable');
   }
-  const pattern = visible
-    ? new RegExp(`(?:\\b(?:show|reveal)\\b\\s+${ACTIVE_LAYER_TARGET}|\\b(?:make|set|turn)\\b\\s+${ACTIVE_LAYER_TARGET}\\s+(?:to\\s+)?(?:visible|on)\\b)`, 'u')
-    : new RegExp(`(?:\\b(?:hide|conceal)\\b\\s+${ACTIVE_LAYER_TARGET}|\\b(?:make|set|turn)\\b\\s+${ACTIVE_LAYER_TARGET}\\s+(?:to\\s+)?(?:hidden|invisible|off)\\b)`, 'u');
+  const pattern = new RegExp(layerVisibilityPatternSourceV1(visible), 'u');
   if (!pattern.test(goal)) return buildFailure('incomplete-command');
   if (context.activeLayer.visible === visible) return buildFailure('no-op');
   return freeze({
@@ -1059,6 +1104,16 @@ export function synthesizeAgentLocalPlannerGoalV1(goal: unknown): AgentLocalPlan
     // unsafe-containing goals through the ADR 0024 amendment's partition
     // instead, which lists the clause as unserved rather than planning it.
     if (match.kind !== 'matched') return freeze({ kind: 'clause-unmatched', clauseText: text });
+    const conflictsVisibility = matched.some((entry) =>
+      (entry.intent.id === 'layer-visibility-hide' && match.intent.id === 'layer-visibility-show') ||
+      (entry.intent.id === 'layer-visibility-show' && match.intent.id === 'layer-visibility-hide'));
+    if (conflictsVisibility) {
+      return freeze({
+        kind: 'clause-ambiguous',
+        clauseText: text,
+        intentIds: freeze(['layer-visibility-hide', 'layer-visibility-show']),
+      });
+    }
     matched.push(freeze({ text, intent: match.intent }));
   }
   return freeze({ kind: 'synthesized', clauses: freeze(matched) });
@@ -1142,6 +1197,8 @@ export function partitionAgentLocalPlannerGoalClausesV1(goal: unknown): AgentLoc
       unserved.push(freeze({ text, reason: match.kind }));
     }
   }
-  if (supported.length === 0 || unserved.length === 0) return freeze({ kind: 'not-applicable' });
+  const hasVisibilityConflict = supported.some((entry) => entry.intent.id === 'layer-visibility-hide') &&
+    supported.some((entry) => entry.intent.id === 'layer-visibility-show');
+  if (supported.length === 0 || unserved.length === 0 || hasVisibilityConflict) return freeze({ kind: 'not-applicable' });
   return freeze({ kind: 'partitioned', supported: freeze(supported), unserved: freeze(unserved) });
 }

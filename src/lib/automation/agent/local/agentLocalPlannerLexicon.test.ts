@@ -504,6 +504,51 @@ describe('matchAgentLocalPlannerGoalV1', () => {
     expect(matchAgentLocalPlannerGoalV1('sharpen then export it').kind).toBe('unsafe-shape');
   });
 
+  it.each([
+    ['Make the active layer hidden.', 'layer-visibility-hide'],
+    ['Make the active layer visible.', 'layer-visibility-show'],
+    ['Turn the active layer off.', 'layer-visibility-hide'],
+    ['Turn the active layer on.', 'layer-visibility-show'],
+    ['Set the active layer to hidden please.', 'layer-visibility-hide'],
+    ['Please turn the selected layer off.', 'layer-visibility-hide'],
+    ['Set the active layer to visible please.', 'layer-visibility-show'],
+  ] as const)('matches complete visibility aliases: %s', (goal, id) => {
+    const match = matchAgentLocalPlannerGoalV1(goal);
+    expect(match.kind).toBe('matched');
+    if (match.kind === 'matched') {
+      expect(match.intent.id).toBe(id);
+      expect(match.ranking[0]).toEqual({ id, score: 1 });
+    }
+  });
+
+  it('keeps visibility aliases clause-qualified and unsafe-first', () => {
+    for (const goal of [
+      'Explain how to make the active layer hidden.',
+      'Make the background layer visible.',
+      'Do not make the active layer hidden.',
+      'Make the active layer hidden?',
+    ]) {
+      expect(matchAgentLocalPlannerGoalV1(goal).kind, goal).toBe('unmatched');
+    }
+    expect(matchAgentLocalPlannerGoalV1('Make the active layer hidden and crop it.')).toEqual({
+      kind: 'unsafe-shape',
+      matchedTerms: ['crop'],
+    });
+  });
+
+  it('keeps the alias score non-additive and surfaces conflicting complete directions', () => {
+    expect(matchAgentLocalPlannerGoalV1('Make the active layer hidden and sharpen it.')).toEqual({
+      kind: 'ambiguous', intentIds: ['adjust-sharpen', 'layer-visibility-hide'],
+    });
+    expect(matchAgentLocalPlannerGoalV1('Make the active layer invisible and sharpen it.')).toEqual({
+      kind: 'ambiguous', intentIds: ['adjust-sharpen', 'layer-visibility-hide'],
+    });
+    expect(matchAgentLocalPlannerGoalV1('Turn the active layer off and set exposure to 0.5 stops.')).toEqual({
+      kind: 'ambiguous', intentIds: ['adjust-exposure', 'layer-visibility-hide'],
+    });
+    expect(matchAgentLocalPlannerGoalV1('Turn the active layer off and make the active layer visible.').kind).toBe('ambiguous');
+  });
+
   it('fails closed on non-goals', () => {
     expect(matchAgentLocalPlannerGoalV1(42).kind).toBe('unmatched');
     expect(matchAgentLocalPlannerGoalV1('').kind).toBe('unmatched');
@@ -826,6 +871,17 @@ describe('buildAgentLocalPlannerProposalV1 — layer properties', () => {
     expect(
       buildAgentLocalPlannerProposalV1(intentById('layer-visibility-show'), 'Show the active layer.', activeContext),
     ).toEqual({ ok: false, reason: 'no-op' });
+  });
+
+  it('keeps new visibility aliases behind locked and no-op target checks', () => {
+    const locked: AgentLocalPlannerBuildContextV1 = Object.freeze({
+      activeLayerHandle: 'layer-1',
+      activeLayer: Object.freeze({ visible: true, locked: true, opacityBps: 8000, blendMode: 'normal' }),
+    });
+    expect(buildAgentLocalPlannerProposalV1(intentById('layer-visibility-hide'), 'Turn the active layer off.', locked))
+      .toEqual({ ok: false, reason: 'target-unavailable' });
+    expect(buildAgentLocalPlannerProposalV1(intentById('layer-visibility-hide'), 'Turn the active layer off.', hiddenLayerContext))
+      .toEqual({ ok: false, reason: 'no-op' });
   });
 
   it('keeps exact opacity and visibility edits independent of whole-image inspection metrics', () => {

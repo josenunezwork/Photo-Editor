@@ -577,6 +577,15 @@ describe('Agent goal preflight — run source', () => {
     }
   });
 
+  it('reports a complete local visibility alias as likely supported', () => {
+    const keyless = inspectAgentGoalPreflightV1('Turn the active layer off.', {
+      runSource: 'local-planner',
+    });
+    expect(keyless.admissibility).toBe('likely-supported');
+    expect(keyless.reason).toBe('local-planner-match');
+    expect(keyless.decidingCapabilityId).toBe('layer-visibility-hide');
+  });
+
   it('carries the matched lexicon intent when the planner recognizes the goal', () => {
     const goal = 'Brighten the photo.';
     const keyless = inspectAgentGoalPreflightV1(goal, {

@@ -337,6 +337,53 @@ describe('planLocalTurn — machine order', () => {
     },
   );
 
+  it('proposes an off alias as an exact local visibility edit without an inspection', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Turn the active layer off.' }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      phase: 'act',
+      envelope: {
+        proposal: {
+          kind: 'tool-call',
+          tool: 'gimpshop.set_layer_properties',
+          args: { layer: 'layer-1', visible: false },
+        },
+      },
+    });
+  });
+
+  it('keeps a complete visibility alias with its exposure clause in one reviewed plan', async () => {
+    const turn = await planLocalTurn(input({
+      goal: 'Turn the active layer off and set exposure to 0.5 stops.',
+    }));
+    expect(turn).toMatchObject({ kind: 'turn', phase: 'observe' });
+    if (turn.kind !== 'turn' || turn.envelope.proposal.kind !== 'plan-proposal') return;
+    expect(turn.envelope.proposal.steps).toEqual([
+      { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+      { tool: 'gimpshop.set_layer_properties', targetKind: 'active-layer' },
+      { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'exposure' },
+    ]);
+  });
+
+  it('refuses an alias with an unknown clause instead of dropping the remainder', async () => {
+    const turn = await planLocalTurn(input({ goal: 'Make the active layer hidden and make it glowing.' }));
+    expect(turn.kind).toBe('refusal');
+  });
+
+  it('refuses contradictory complete visibility aliases before a plan can be approved', async () => {
+    const turn = await planLocalTurn(input({
+      goal: 'Turn the active layer off and make the active layer visible.',
+    }));
+    expect(turn).toMatchObject({ kind: 'refusal', reasonCode: 'goal-clause-ambiguous', detail: 'make the active layer visible' });
+  });
+
+  it('refuses contradictory aliases even when another clause is unserved', async () => {
+    const turn = await planLocalTurn(input({
+      goal: 'Turn the active layer off and make the active layer visible and make it glowing.',
+    }));
+    expect(turn).toMatchObject({ kind: 'refusal', reasonCode: 'goal-clause-ambiguous' });
+  });
+
   it('verifies after a committed mutation without visual evidence', async () => {
     const turn = await planLocalTurn(
       input({ readResults: [luminanceRead()], journal: [journalEntry({ actionId: 'mutation-1' })] }),
