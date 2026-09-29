@@ -1003,3 +1003,14 @@ No new authority or remote publication is included; the heartbeat stays active.
 header privacy description compressed beside Compare/Refresh. Inspect a responsive
 header arrangement while retaining every action and storage behavior. The separate
 refusal-focus audit finds no proven defect; no focus change is included.
+
+
+## UX35 — Responsive Run History Header (2026-09-29) 🔵
+
+At clean 0d67bbe6, UX34's native phone screenshot shows History's privacy
+sentence compressed beside Compare/Refresh. The header is an unwrapped flex
+row inside an inherited-width panel. Use intrinsic wrapping so the description
+keeps useful width and controls move below it when needed; preserve copy, focus,
+buttons and storage semantics. [The UX35 spec](.codex/ux35-responsive-run-history-header.md)
+records class-only scope, exclusive ownership, native baseline/acceptance and
+the unchanged shared gate. Implementation and qualification are pending.
