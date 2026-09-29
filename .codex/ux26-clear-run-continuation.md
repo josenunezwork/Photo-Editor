@@ -1,7 +1,7 @@
 # UX26 — Clear Run Continuation
 
 Date: 2026-09-28
-Status: resumed — implemented and reviewed; repaired combined tree awaiting full landing gate
+Status: complete — frozen qualification passed; local landing recorded in evidence
 Baseline: `8e7353b1de1530e1feade637f0c861a08a01771b`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -226,5 +226,40 @@ the scoped checkpoint message.
 
 Evidence: `/private/tmp/ux26-resumed-qualification-c8a6b77c/` contains the first
 gate, baseline attribution and `owner-fix/` focused logs and screenshots. The
-repaired combined tree will be frozen for a new shared full gate; the failed
-attempt is preserved. Main has not received UX26 and nothing is published.
+repaired combined tree was frozen for the shared gate below; the failed
+attempt is preserved.
+
+## Frozen qualification and local landing
+
+Frozen `4189cc2156754e6f9ef3377f07795db02fbc4ce7` passes the shared gate under
+Node 24.20.0 / npm 11.16.0 in 17m49s:
+
+- Verification/build: 57 seconds; complete unit corpus: 3m37s, 1,549 files,
+  19,724 tests passed and 32 existing skips.
+- Editor browser suite: 200 passed in 3m52s.
+- Agent Run browser suite: 271 passed in 7m41s, including the real needs-input
+  continuation after a native edit.
+- Five-viewport census: pass in 1m41s; no baseline or budget was changed.
+- Bundle checks: entry 214.64/340 kB, boot 551.49/700 kB, install-precache
+  1123.68/1126 kB, Agent Run on demand 641.07/642 kB, other on demand
+  349.78/356 kB gzip. Shape, WASM and install-precache checks pass.
+- Standalone privacy inspection passes. The owned dev server returns HTTP 200
+  with a 2,601-byte body. An initial curl invocation omitted its URL and is
+  preserved as a probe diagnostic; the corrected invocation passed. Owned
+  servers were stopped and no test/server processes remained.
+
+Independent source review cleared the exact fourth marker owner and scoped
+checkpoint copy. Final desktop/390px phone review found no clipping or wrapping
+regression and confirmed the status no longer contradicts the applied edit.
+Screenshots do not independently qualify assistive-technology announcements.
+
+The closeout changes documentation only. Local main receives the qualified
+executable tree by fast-forward after clean-state and executable-parity checks;
+`landing.txt` records the actual final refs and main quick result. No push or
+deployment occurs. The resumed heartbeat remains active for the separate local
+compound-goal planner investigation.
+
+Durable evidence on the primary checkout:
+`.artifacts/test-results/ux26-qualification-4189cc21/`. It includes the green gate,
+privacy and dev logs, census, the earlier failed gate and baseline attribution,
+focused evidence, screenshots, review summary and landing record.

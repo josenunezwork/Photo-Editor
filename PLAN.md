@@ -1710,7 +1710,7 @@ in `.artifacts/test-results/ux25-qualification-d5307eac/` on the primary checkou
 Nothing is pushed or deployed. The heartbeat remains active for the separate
 continuation-layout follow-up.
 
-## UX26 — Clear Run Continuation (2026-09-28) — Qualification in Progress
+## UX26 — Clear Run Continuation (2026-09-28) ✅
 
 An eligible finished run should present its Continue action without a redundant
 disabled Ask action. Preserve the existing closed continuation seed, retained
@@ -1733,6 +1733,13 @@ the new Continue card. Baseline reproduction passed; candidate reproduction
 failed. `5804ddb5` updates the exact owner set, retaining the runtime single-action
 checks. `625caaaa` also scopes checkpoint-save messages so they do not contradict
 an already-applied edit. Focused checks and the post-mutation browser case pass.
-The repaired tree awaits its shared gate. Main remains at qualified UX25 commit
-`8e7353b1`; nothing was pushed or deployed. Full failure and repair evidence are
-recorded in the specification.
+Frozen `4189cc21` passes the shared Node 24.20.0 gate in 17m49s: 1,549 unit files,
+19,724 tests passed / 32 existing skips, 200 editor browsers, 271 Agent Run
+browsers, five viewport census and unchanged bundle limits. Standalone privacy
+inspection and local dev/HTTP smoke pass; owned servers are stopped. Independent
+source and final desktop/phone reviews are clear. The closeout is documentation
+only; local main receives the same executable tree by fast-forward. Durable
+evidence and actual landing refs are in
+`.artifacts/test-results/ux26-qualification-4189cc21/` on the primary checkout.
+Nothing was pushed or deployed. The resumed heartbeat remains active for a
+separate investigation into supported clauses dropped by local goal matching.
