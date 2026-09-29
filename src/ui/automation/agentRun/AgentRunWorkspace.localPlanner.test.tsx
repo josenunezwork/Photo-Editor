@@ -182,6 +182,48 @@ function outcomeCanvasActions(): CanvasActions {
   return actions;
 }
 
+/** Checked measurements for the two authored adjustments in the compound-plan case. */
+function compoundOutcomeCanvasActions(): CanvasActions & {
+  inspectImage: ReturnType<typeof vi.fn>;
+} {
+  const actions = canvasActions() as CanvasActions & {
+    inspectImage: ReturnType<typeof vi.fn>;
+  };
+  let reads = 0;
+  actions.inspectImage = vi.fn(async () => {
+    reads += 1;
+    return {
+      version: 'agent-image-inspection-v1' as const,
+      scope: 'document' as const,
+      sampleCount: 4096,
+      metrics: [
+        {
+          'edge-sharpness': { adjacentRgbDelta: 1200 },
+          'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },
+          contrast: { p01ToP99: 5000 },
+        },
+        {
+          'edge-sharpness': { adjacentRgbDelta: 1200 },
+          'luminance-percentiles': { p01: 500, p50: 4500, p99: 9500 },
+          contrast: { p01ToP99: 5400 },
+        },
+        {
+          'edge-sharpness': { adjacentRgbDelta: 1200 },
+          'luminance-percentiles': { p01: 500, p50: 4500, p99: 9500 },
+          contrast: { p01ToP99: 5400 },
+        },
+        {
+          'edge-sharpness': { adjacentRgbDelta: 1800 },
+          'luminance-percentiles': { p01: 500, p50: 4500, p99: 9500 },
+          contrast: { p01ToP99: 5400 },
+        },
+      ][Math.min(reads - 1, 3)]!,
+      digest: 'e'.repeat(64),
+    };
+  });
+  return actions;
+}
+
 /**
  * CR1/CR2b — a Canvas that can actually accept a speculative frame, so the
  * lease lifecycle is exercised rather than short-circuited by the missing
@@ -1126,6 +1168,75 @@ describe('Agent Run local planner wiring', () => {
     expect(settings.textContent).toContain('Edits 0/2');
     expect(screen.queryByText(/You declined this plan/)).toBeNull();
     expect(screen.queryByText(/outside the local planner/i)).toBeNull();
+  });
+
+  it('keeps both authored adjustments in the default plan until their checked milestone outcome', async () => {
+    const goal = 'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a sharpen adjustment to the whole image with std dev 0.9.';
+    installDocument();
+    installLocalToolExecution({
+      'edge-sharpness': { adjacentRgbDelta: 1200 },
+      'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },
+      contrast: { p01ToP99: 5000 },
+    });
+    const actions = compoundOutcomeCanvasActions();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    const before = {
+      history: useEditorStore.getState().history.undoStack.length,
+      revision: useEditorStore.getState().document?.revision,
+    };
+    await typeGoalAndPrepare(user, goal);
+    await user.click(screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }));
+
+    const planReview = await screen.findByTestId('agent-run-plan-review');
+    const rows = planReview.querySelectorAll('li[data-agent-plan-step-tool]');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.getAttribute('data-agent-plan-step-tool')).toBe('gimpshop.inspect_image');
+    expect(rows[0]?.textContent).toContain('read only');
+    expect(rows[1]?.getAttribute('data-agent-plan-step-tool')).toBe('gimpshop.add_adjustment');
+    expect(rows[1]?.textContent).toContain('Brightness Contrast');
+    expect(rows[2]?.getAttribute('data-agent-plan-step-tool')).toBe('gimpshop.add_adjustment');
+    expect(rows[2]?.textContent).toContain('Sharpen');
+    expect(within(planReview).getByTestId('agent-run-plan-allowance').textContent).toContain('authorizes 2 listed edits');
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document?.revision).toBe(before.revision);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history);
+
+    await user.click(within(planReview).getByTestId('agent-run-plan-preview-consent'));
+    await user.click(within(planReview).getByRole('button', { name: 'Approve Plan' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(localExecution.execute.mock.calls.filter(
+      ([input]) => (input as { tool: string }).tool === 'gimpshop.add_adjustment',
+    )).toHaveLength(2));
+    expect(localExecution.execute.mock.calls.map(
+      ([input]) => (input as { tool: string }).tool,
+    )).toEqual([
+      'gimpshop.inspect_image',
+      'gimpshop.add_adjustment',
+      'gimpshop.add_adjustment',
+    ]);
+    const milestone = await screen.findByRole('region', { name: 'Milestone review' });
+    expect(milestone.textContent).toContain('brightness: 0.2');
+    expect(milestone.textContent).toContain('contrast: 0.1');
+    expect(milestone.textContent).toContain('stdDev: 0.9');
+    expect(within(milestone).getAllByRole('button', { name: 'Keep Edit' })).toHaveLength(2);
+    expect(milestone.querySelectorAll('[data-agent-outcome-verdict="pass"]')).toHaveLength(2);
+    expect(actions.inspectImage).toHaveBeenCalledTimes(4);
+    await user.click(within(milestone).getAllByRole('button', { name: 'Keep Edit' })[0]!);
+    await waitFor(() => expect(within(milestone).getAllByRole('button', { name: 'Keep Edit' })).toHaveLength(1));
+    expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('finished');
+    await user.click(within(milestone).getByRole('button', { name: 'Keep Edit' }));
+    expect(localExecution.execute.mock.calls.filter(
+      ([input]) => (input as { tool: string }).tool === 'gimpshop.add_adjustment',
+    ).map(([input]) => (input as { args: unknown }).args)).toEqual([
+      { action: 'add', target: 'document', op: 'brightness-contrast', params: { brightness: 0.2, contrast: 0.1 } },
+      { action: 'add', target: 'document', op: 'sharpen', params: { stdDev: 0.9 } },
+    ]);
+    expect(useEditorStore.getState().document?.revision).toBe((before.revision ?? 0) + 2);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history + 2);
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
+    expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
   // ── CR2: direction words become visible shipped values ──────────────────

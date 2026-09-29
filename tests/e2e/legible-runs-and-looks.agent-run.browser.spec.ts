@@ -1735,6 +1735,133 @@ async function expectPlanReviewCard(
   return card;
 }
 
+test('runs the exact local brightness-contrast and sharpen plan through two retained edits', async ({
+  baseURL,
+  page,
+}, testInfo) => {
+  if (!baseURL) throw new Error('The Agent Run config always sets baseURL; a missing one means the wrong config is running.');
+  const browserErrors = collectBrowserErrors(page);
+  const appOrigin = new URL(baseURL).origin;
+  const outbound: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.protocol === 'data:' || url.protocol === 'blob:') return;
+    if (url.origin !== appOrigin) {
+      outbound.push(request.url());
+      return;
+    }
+    if (!url.pathname.startsWith('/__gimpshop/')) return;
+    if (url.pathname === PLANNING_STATUS_PATH || url.pathname === STATUS_PATH) return;
+    outbound.push(request.url());
+  });
+  const goal = 'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a sharpen adjustment to the whole image with std dev 0.9.';
+  await openAgentRun(page, 'UX27 two adjustment local plan', 'compact-raster');
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  const before = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return {
+      effects: state.document?.layers.flatMap((layer) => layer.effects.map((effect) => ({ params: effect.params, type: effect.type }))) ?? [],
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+
+  await chooseLocalPlanner(workspace);
+  await selectAgentIntakePace(workspace, 'plan');
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByTestId('agent-run-interactive-s-consent').check();
+  await waitForAgentRunQuietGround(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const card = workspace.getByTestId('agent-run-plan-review');
+  await expect(card).toBeVisible();
+  const rows = card.locator('[data-agent-plan-step-tool]');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveAttribute('data-agent-plan-step-tool', 'gimpshop.inspect_image');
+  await expect(rows.nth(0)).toContainText('read only');
+  await expect(rows.nth(1)).toHaveAttribute('data-agent-plan-step-tool', 'gimpshop.add_adjustment');
+  await expect(rows.nth(1)).toContainText('Brightness Contrast');
+  await expect(rows.nth(2)).toHaveAttribute('data-agent-plan-step-tool', 'gimpshop.add_adjustment');
+  await expect(rows.nth(2)).toContainText('Sharpen');
+  await expect(card.getByTestId('agent-run-plan-allowance')).toContainText('authorizes 2 listed edits');
+  await expect(workspace.getByRole('button', { name: 'Stop' })).toBeVisible();
+  expect(await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return { revision: state.document?.revision ?? null, undo: state.history.undoStack.length };
+  })).toEqual({ revision: before.revision, undo: before.undo });
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('ux27-plan-desktop.png') });
+  await workspace.getByRole('button', { name: 'Stop' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('ux27-plan-controls-desktop.png') });
+  await page.setViewportSize({ height: 720, width: 390 });
+  await card.scrollIntoViewIfNeeded();
+  await expect(card).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('ux27-plan-phone.png') });
+  await card.getByRole('button', { name: 'Approve Plan' }).scrollIntoViewIfNeeded();
+  await expect(card.getByRole('checkbox', { name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY })).toBeInViewport();
+  await expect(card.getByRole('button', { name: 'Approve Plan' })).toBeInViewport();
+  await expect(card.getByRole('button', { name: 'Decline Plan' })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('ux27-plan-controls-phone.png') });
+  await page.setViewportSize({ height: 1000, width: 1440 });
+
+  await card.getByRole('checkbox', { name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY }).check();
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+  await approvePendingAgentProposal(page, workspace);
+  const milestone = workspace.getByRole('region', { name: 'Milestone review' });
+  await expect(milestone).toBeVisible();
+  await expect(milestone).toContainText('brightness: 0.2');
+  await expect(milestone).toContainText('contrast: 0.1');
+  await expect(milestone).toContainText('stdDev: 0.9');
+  await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toHaveCount(2);
+  await milestone.scrollIntoViewIfNeeded();
+  await expect(milestone).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('ux27-milestone-desktop.png') });
+  const sharpenDetail = milestone.getByText('stdDev: 0.9', { exact: true });
+  await sharpenDetail.scrollIntoViewIfNeeded();
+  await expect(sharpenDetail).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('ux27-milestone-parameters-desktop.png') });
+  expect(await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return {
+      effects: state.document?.layers.flatMap((layer) => layer.effects.map((effect) => ({ params: effect.params, type: effect.type }))) ?? [],
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  })).toEqual({
+    effects: [
+      ...before.effects,
+      { params: { brightness: 0.2, contrast: 0.1 }, type: 'brightness-contrast' },
+      { params: { scale: 0.6, stdDev: 0.9, threshold: 0 }, type: 'sharpen' },
+    ],
+    revision: (before.revision ?? 0) + 2,
+    undo: before.undo + 2,
+  });
+  await milestone.getByRole('button', { name: 'Keep Edit' }).first().click();
+  await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toHaveCount(1);
+  await milestone.getByRole('button', { name: 'Keep Edit' }).click();
+  await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('ux27-result-desktop.png') });
+  expect(outbound).toEqual([]);
+
+  const restored = await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().undo();
+    editor.useEditorStore.getState().undo();
+    const state = editor.useEditorStore.getState();
+    return {
+      effects: state.document?.layers.flatMap((layer) => layer.effects.map((effect) => ({ params: effect.params, type: effect.type }))) ?? [],
+      revision: state.document?.revision ?? null,
+      undo: state.history.undoStack.length,
+    };
+  });
+  expect(restored).toEqual(before);
+  browserErrors.assertClean();
+});
+
 test('runs the R2 local plan with one plan approval and per-generation consent', async ({
   page,
 }) => {
