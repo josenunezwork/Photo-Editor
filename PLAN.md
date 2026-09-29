@@ -1756,3 +1756,13 @@ The [UX27 specification](.codex/ux27-supported-compound-goals.md) records the
 bounded design, duplicate-intent refusal, safety matrix and ownership. One
 writer and serial integration precede the shared frozen landing gate. Main
 remains at the qualified UX26 landing while this separate slice is developed.
+
+Engine commit `2d687d62` preserves distinct supported clauses through the
+existing reviewed plan and exact partition paths. The original example lacked
+a required contrast value; the corrected baseline proves the first exact edit
+and visual check previously completed the run while dropping sharpen. The
+builders and argument binding remain unchanged. Four focused files / 247 tests,
+the 1,638-test quick check and independent source review pass. Canonical single
+edits with parameter continuations remain direct; ambiguous repeated anchors
+plus parameter fragments refuse. Mounted/browser acceptance and the frozen
+landing gate remain pending, including the unchanged tight Agent bundle limit.

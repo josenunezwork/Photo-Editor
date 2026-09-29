@@ -1,24 +1,33 @@
 # UX27 — Preserve Supported Compound Goals
 
 Date: 2026-09-29
-Status: scoped hypothesis; behavioral baseline reproduction pending
+Status: engine implemented and reviewed; mounted/browser acceptance and landing pending
 Checkout: attached agent-engine-ux; baseline is qualified UX26 commit
 `4b6ba1e0643168f80e69bc15853f9beb1a616871`.
 Read AGENTS.md, PLAN.md and the UX22 compound-safety record first.
 
 ## Evidence
 
-Independent architecture and safety reviews traced this input on UX26:
+Independent architecture and safety reviews traced a dominant whole-goal match
+on UX26. The corrected, independently buildable reproduction is:
 
-> Add a brightness contrast adjustment to the whole image with brightness 0.2,
+> Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1,
 > then add a sharpen adjustment to the whole image with std dev 0.9.
 
 The public matcher gives brightness/contrast two term hits and sharpen one.
 The unique top match bypasses synthesis in planLocalTurn. The direct builder
-reads only brightness, and the direct journal completion check can finish after
-that add_adjustment plus visual evidence. Both clauses independently describe
-existing supported edits. Reproduce the missing second step before editing
-product code; static analysis is not the final behavioral proof.
+reads brightness and contrast, and the direct journal completion check finishes
+after that add_adjustment plus visual evidence, omitting sharpen. An independent
+baseline diagnostic proves both clauses build separately with exact arguments,
+then proves the whole goal completes after only the first edit.
+
+> **DEVIATION (implementation, 2026-09-29):** The original example omitted the
+> contrast value even though its operation name contained “contrast”. The
+> existing buildAdjustment correctly refused that first clause as incomplete;
+> the initial red proved only a missing plan offer, not successful completion
+> with a lost second edit. The corrected fixture supplies contrast 0.1. No
+> proposal builder, argument extraction or execution policy was changed to
+> accommodate the original fixture. Both diagnostics remain in the evidence.
 
 ## Intended behavior and limits
 
@@ -33,9 +42,13 @@ extra baseline reads to satisfy plan structure.
 
 Preserve fixed composite precedence, negative composite refusals, visibility
 alias behavior, clause limits, budgets and all plan admission/cursor/drift gates.
-The ordinary same-intent-only route stays direct, so brightness and contrast
-parameters joined by 'and' still form one node. Repeated independent commands
-for the same intent remain outside this repair and must be recorded as a limit.
+The ordinary same-intent-only route stays direct when there is no unserved text
+and either no parameter residue or exactly one supported anchor. A residue is
+an entire clause proven to contain only an in-range numeric binding for a
+registered parameter. One anchor and its parameter continuations still form
+one node. Multiple anchors plus a residue refuse so a later explicit value
+cannot disappear. Repeated independent commands for the same intent without a
+parameter residue remain outside this repair and retain legacy behavior.
 Preserve the raw clause cap before any filtering. A standalone normalized
 'please' fragment may be ignored; no broader filler removal is permitted. Delimiter-free competing vocabulary keeps its existing
 meaning.
@@ -87,7 +100,7 @@ History, dependency or bundle-limit changes. No publication beyond local main.
   dominant route exists. Preserve fixture errors separately.
 - Matcher ranking remains unchanged; first plan contains baseline inspection,
   brightness/contrast, sharpen in order. No execution before approval.
-- Full pure lifecycle: approval, real baseline evidence, exact brightness 0.2,
+- Full pure lifecycle: approval, baseline evidence, exact brightness 0.2 and contrast 0.1,
   visual proof, exact sharpen stdDev 0.9, visual proof, then completion. A first
   successful add_adjustment alone must not complete the two-edit goal.
 - A different-tool compound (brightness then posterize) also retains both edits.
@@ -111,12 +124,39 @@ History, dependency or bundle-limit changes. No publication beyond local main.
   inspection and owned dev smoke before local-main integration. Preserve first
   failures and reproduce against baseline before attribution or retries.
 
-## Remaining uncertainty
+## Implementation and evidence (2026-09-29)
 
-The classifier and grammar reuse above are a suggested design. Implementation
-must falsify assumptions against current code, especially segmentation of
-parameter conjunctions, courteous fragments, clause caps, inspection row count
-and preflight readiness. Record justified deviations here. No behavioral proof
-or implementation has been performed while UX26 qualification owns the tree.
+Engine commit `2d687d62` adds the closed classifier shared by runtime and
+preflight. It routes distinct supported clauses through the existing reviewed
+plan and exact partition paths. Terminal refusal precedes direct fallback.
+The public matcher, builders, numeric extraction, policy and plan execution
+remain unchanged. Grammar pins cover the exact policy normalization and guards;
+fullwidth question punctuation is vetoed after normalization.
+
+> **DEVIATION (implementation, 2026-09-29):** An initial broad same-intent
+> exception could discard an explicit second value when several anchors also
+> contained a parameter continuation. The final exception requires no residue
+> or exactly one supported anchor. Parameter residues use existing slider/angle
+> definitions and anchored numeric syntax; no span parser, text reconstruction,
+> clause coalescing or widened builder was introduced. Residue plus unserved
+> text refuses in either order. Zero independently supported anchors refuse.
+
+Baseline evidence at `baseline/` uses clean UX26 `4b6ba1e0` in the separate
+agent-intake-clarity checkout. The corrected offer and two lifecycle regressions
+fail there (3 failures, 95 unselected); a separate dominant-route diagnostic
+passes and proves exact first-edit execution followed by premature completion.
+The temporary test overlay was restored byte-for-byte; that checkout is clean.
+`engine/baseline-red.log` preserves the original incomplete-fixture diagnostic.
+
+Final focused evidence: four files, 247 tests pass in
+`engine/focused-frozen-source.log` and `engine/focused-root-decision.log`.
+Pinned Node 24.20.0/npm 11.16.0 `verify:quick` passes 102 files / 1,638 tests in
+`engine/verify-quick-green.log`. Earlier fixture, grammar and lint failures remain
+separate. Independent source review cleared production/test diff SHA-256
+`41aa74961d245cd6e1890a7511262dea7272a869e51fc75977bf94f1a16c0461`.
+
+Mounted and native browser acceptance, bundle measurement, final visual review
+and the shared frozen landing gate remain pending. UX26's Agent chunk has only
+0.93 kB headroom; no limit increase is authorized. Main remains qualified UX26.
 
 Scratch evidence: `/private/tmp/ux27-qualification/`.

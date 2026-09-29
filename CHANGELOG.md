@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Complete supported Agent goals (2026-09-29)
+
+- The on-device planner carries distinct supported edits in a compound request into one reviewed plan, instead of finishing after the strongest keyword match. Each edit retains its exact arguments and approval checks.
+- Unsupported clauses remain visible in a partial plan or cause a refusal. Ambiguous parameter continuations refuse before any edit is proposed.
+
 ### Agent Run continuation clarity (2026-09-29)
 
 - Finished runs that can safely continue show Continue in a New Run as the single primary action. The retained goal stays editable, and the next segment still needs a new exact preview and consent.
