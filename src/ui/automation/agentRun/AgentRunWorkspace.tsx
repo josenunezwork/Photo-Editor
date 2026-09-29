@@ -359,6 +359,7 @@ import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportReq
 import {
   createProposalPreviewCoordinator,
   previewImageDataUrl,
+  proposalStrengthContinuousEligibleV2,
   proposalStrengthVariantMatchesSource,
   type ProposalPreviewCoordinator,
   type ProposalPreviewableRequestV1,
@@ -11518,6 +11519,7 @@ export function AgentRunWorkspace({
     // The device fuse's source half, checked before a lease is opened or the
     // rail module is imported — an oversized document pays for neither.
     if (!agentProposalStrengthSourceAdmissibleV1(pending.document)) return null;
+    if (!proposalStrengthContinuousEligibleV2(offer.request)) return null;
     const operationClass = agentProposalStrengthOperationClassV1(offer.request.family);
     if (!operationClass) return null;
     const captured = strengthReleasePlanCaptureRef.current;

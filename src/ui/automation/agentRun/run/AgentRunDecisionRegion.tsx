@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from 'react';
 
+import { proposalStrengthFixedEligibleV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
@@ -745,29 +746,15 @@ export function AgentRunDecisionRegion({
             </AgentRunDeferredSurface>
           ) : (
             <>
-              {/*
-                CR3 — the staged retirement, at its one route site. For an
-                eligible keyless proposal the rail IS the strength control, so
-                the Preview / Compare Options block is hidden rather than left
-                beside it offering a second, weaker way to choose the same
-                number. Every fallback — provider seats, non-scalable
-                proposals, an oversized or slow device, an occupied slot or
-                host, a rail under 160 px — keeps today's exact controls and
-                copy, because `strengthBinding` is null for all of them and the
-                rail withdraws itself for the rest.
-              */}
+              {/* Eligible local proposals use the rail; other requests retain only applicable preview controls. */}
               {pendingProposalReview.previewRequest && strengthBinding === null ? (
                 <AgentRunDeferredSurface>
                   <ProposalPreviewControls
                     busy={proposalPreviewBusy}
                     compareOptionsRef={focus.bind('compareOptionsButton')}
                     image={proposalPreviewImage}
-                    // CR1 — on the keyless seat the proposal is already on the
-                    // canvas, so the branch affordance and its "disposable
-                    // branch … restored" sentence are removed rather than left
-                    // saying something false. Compare Options stays until CR3
-                    // provides reviewed readback of a derived document.
                     localCanvasRoute={canvasReply !== null}
+                    comparisonAvailable={proposalStrengthFixedEligibleV1(pendingProposalReview.previewRequest)}
                     notice={proposalPreviewNotice}
                     onCompareOptions={compareProposalOptions}
                     onPreview={previewPendingProposal}

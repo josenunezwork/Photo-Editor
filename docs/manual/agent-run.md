@@ -1111,8 +1111,11 @@ Again** only when those same limits allow it.
 
 ### Previewing the proposal, and comparing exact options
 
-Where the change is previewable, a **Local proposal preview** section offers two buttons,
-**Preview** and **Compare Options**:
+Where the change is previewable, **Preview** shows its exact result. On-device proposals
+already shown on the canvas use **Show on Canvas** to return to that view. **Compare Options**
+appears when the proposal has at least two distinct, valid adjustable options.
+Continuous strength is available only when the entire edit has an adjustable amount;
+visibility, blend-mode and parameterless edits keep their exact review without a strength control.
 
 > Previews render locally in a disposable branch that is restored before anything else happens. They
 > apply nothing and consume no run budget.

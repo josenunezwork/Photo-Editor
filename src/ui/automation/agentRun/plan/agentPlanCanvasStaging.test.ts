@@ -157,6 +157,32 @@ describe('CR3c plan rail seat rule', () => {
     expect(staging!.strength!.operationClass).toBe('non-destructive-effects');
   });
 
+  it('keeps the exact parameterless edit frame without offering a strength seat', () => {
+    const document = observedDocument();
+    const step = {
+      tool: 'gimpshop.manage_effect',
+      targetKind: 'document',
+      operation: 'invert-perceptual',
+    } as const;
+    const resolution = resolutionFor('invert-colors', step);
+    const { state, view } = proposedPlan([INSPECT_STEP, step], [null, resolution]);
+
+    const staging = agentPlanCanvasStagingV1('invert-action', view, [null, resolution], document, state);
+
+    expect(staging).not.toBeNull();
+    expect(staging!.document).toBe(document);
+    expect(staging!.requests).toEqual([
+      proposalPreviewableRequest({
+        kind: 'tool-call',
+        tool: resolution.act.tool,
+        args: resolution.act.args,
+      } as AgentProposalV1, document),
+    ]);
+    expect(staging!.title).toBe(resolution.display.label);
+    expect(staging!.target).toBe(view.steps[1]!.targetLabel);
+    expect(staging!.strength).toBeNull();
+  });
+
   it('stages the frame but refuses the seat when two steps mutate', () => {
     const document = observedDocument();
     const brighten = resolutionFor('exposure-brighten', {

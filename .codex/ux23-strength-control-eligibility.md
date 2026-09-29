@@ -1,7 +1,7 @@
 # UX23 — Relevant Agent Strength Controls
 
 Date: 2026-09-28
-Status: scoped; implementation pending
+Status: implementation and focused checks complete; browser review and landing gate pending
 Baseline: `0347ffba24ad24091815edb07ef7d882c187df0e`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -83,8 +83,8 @@ One writer at a time in the integration checkout:
 - Fast-forward clean local main only after qualification, then prove executable
   tree parity and run main's quick check. No push or deployment.
 
-Scratch evidence: `/private/tmp/ux23-qualification/`. Baseline, implementation,
-independent reviews and qualification remain pending.
+Scratch evidence: `/private/tmp/ux23-qualification/`. Independent review,
+responsive browser acceptance and final qualification remain pending.
 
 ### Scope refinement — fixed comparison fallback
 
@@ -105,3 +105,59 @@ Extend the sole engine builder's ownership to `AgentRunDecisionRegion.tsx`,
 `ProposalPreviewControls.tsx` and their focused tests for this narrow presentation
 input. The coordinator remains the single source of both eligibility rules.
 Record the final helper/extraction shape after architecture review.
+
+## Implementation and focused evidence
+
+The coordinator exports `proposalStrengthContinuousEligibleV2` for the continuous
+rail and `proposalStrengthFixedEligibleV1` for fixed comparison. One private
+`collectFixedStrengthDraftsV1` performs the existing V1 preparation and is shared
+by the eligibility predicate and asynchronous derivation. Hashing retains the
+original raw canonical string, fingerprint domain and option order. Runtime V2
+derivation and all release/execution checks remain unchanged.
+
+The proposal binding checks continuous eligibility. The plan staging producer
+sets only its optional strength seat to null when ineligible. The decision
+region derives fixed availability directly, and `ProposalPreviewControls` hides
+only the unavailable comparison. A provider proposal retains exact Preview;
+the local canvas route omits an empty fallback section. Real busy/notice content
+remains visible. This applies the same fixed eligibility to every source while
+retaining valid mixed-field comparison.
+
+> **DEVIATION (implementation, 2026-09-28):** a layer-property preset requires an
+> observed active-layer binding and the existing plan staging producer already
+> refuses its unresolved frame. The producer regression therefore uses the real,
+> admitted parameterless `invert-colors` preset. Its frame, request, title and
+> target remain exact while the inappropriate strength seat disappears. The
+> coordinator matrix and real phone regression cover visibility separately.
+
+The initial partial implementation was revised to share fixed candidate
+preparation, place the plan gate at its producer and preserve original source
+formatting. Root completed that slice after the builder released the checkout.
+The original partial diff is retained as scratch evidence, not qualified code.
+
+Under `engine-lane/`:
+
+- `plan-fixture-operation-error.log`: the first added fixture named `invert`
+  instead of the preset's actual `invert-perceptual` operation; it is a fixture
+  error and supplies no defect proof.
+- `plan-baseline-red.log`: the unchanged staging producer retains the exact
+  preview but incorrectly assigns a strength seat; 1 added assertion fails,
+  6 existing tests pass.
+- `focused-root.log`: 75 tests across coordinator, staging and controls pass.
+  The 19-case matrix compares both eligibility predicates with actual derivation,
+  including mixed numeric/boolean/enum, invalid, neutral and one-survivor cases.
+- `verify-quick-root.log`: a leftover quote-format mismatch fails lint before
+  unit tests; corrected without suppressions or unrelated source reformatting.
+- `verify-quick-root-final.log`: 32 files, 732 tests pass, including existing
+  mounted opacity-rail and execution/review coverage.
+
+### ADR 0068 closure evidence
+
+`measure-closure-ports.ts` compares the original and candidate workspace over the
+same logical range, from the CR3 strength-binding marker through the next
+interactive-checkpointing marker. Both report 44 identifiers read and 42 residual
+ports; the identifier sets are unchanged. Exact bounds and results live in
+`engine-lane/closure-baseline.json` and `closure-candidate.json`. This is the
+current matched measurement; it does not reuse the historical 46-port count.
+The only new workspace dependency is a module-level pure admission function.
+No new closure state, ref, hook, setter or outward prop is introduced.

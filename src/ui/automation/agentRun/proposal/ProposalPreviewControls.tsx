@@ -34,6 +34,7 @@ export function ProposalPreviewControls({
   compareOptionsRef,
   image,
   localCanvasRoute = false,
+  comparisonAvailable = true,
   notice,
   onCompareOptions,
   onPreview,
@@ -42,19 +43,15 @@ export function ProposalPreviewControls({
   /** Focus-registry binder for the Compare Options button. */
   readonly compareOptionsRef: (node: HTMLButtonElement | null) => void;
   readonly image: ProposalPreviewImage | null;
-  /**
-   * CR1 — true only on the keyless seat, where the exact proposal is already
-   * rendering on the live canvas. The disposable-branch Preview button, its
-   * thumbnail, and the sentence describing a branch that no longer runs are
-   * removed rather than left saying something false. Compare Options stays
-   * until CR3 gives it reviewed readback of a derived document. Provider seats
-   * pass `false` and are byte-identical.
-   */
+  /** A live canvas preview replaces the disposable branch button and thumbnail. */
   readonly localCanvasRoute?: boolean;
+  /** The coordinator must admit at least two exact fixed variants. */
+  readonly comparisonAvailable?: boolean;
   readonly notice: string | null;
   readonly onCompareOptions: () => unknown;
   readonly onPreview: () => unknown;
 }) {
+  if (localCanvasRoute && !comparisonAvailable && !busy && !notice) return null;
   return (
     <section
       aria-label="Local proposal preview"
@@ -71,15 +68,17 @@ export function ProposalPreviewControls({
             Preview
           </button>
         )}
-        <button
-          className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={busy}
-          onClick={() => void onCompareOptions()}
-          ref={compareOptionsRef}
-          type="button"
-        >
-          Compare Options
-        </button>
+        {comparisonAvailable ? (
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+            disabled={busy}
+            onClick={() => void onCompareOptions()}
+            ref={compareOptionsRef}
+            type="button"
+          >
+            Compare Options
+          </button>
+        ) : null}
       </div>
       {localCanvasRoute ? null : (
         <p className="mt-2 text-[12px] leading-5 text-muted">

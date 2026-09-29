@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Relevant Agent strength controls (2026-09-28)
+
+- Agent reviews offer a strength control only when the entire edit has a meaningful adjustable amount. Visibility, blend-mode and parameterless edits keep their exact preview without a misleading document-change notice.
+- Compare Options appears only when at least two exact options are available. Provider proposals retain their exact Preview, and valid numeric comparisons remain available.
+
 ### Ordinary Agent layer visibility requests (2026-09-28)
 
 - The on-device planner understands exact requests such as “Make the active layer hidden” and “Turn the active layer on,” using the existing preview, consent and approval flow.

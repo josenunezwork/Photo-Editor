@@ -89,3 +89,23 @@ describe('ProposalPreviewControls local canvas route', () => {
     expect(screen.getByRole('button', { name: 'Compare Options' })).toBeTruthy();
   });
 });
+
+describe('ProposalPreviewControls fixed comparison availability', () => {
+  it('keeps exact Preview without an unavailable comparison on a provider route', () => {
+    renderControls({ comparisonAvailable: false });
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
+    expect(screen.getByText(AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Compare Options' })).toBeNull();
+  });
+
+  it('omits the empty fallback section when the canvas already shows the exact proposal', () => {
+    renderControls({ localCanvasRoute: true, comparisonAvailable: false });
+    expect(screen.queryByRole('region', { name: 'Local proposal preview' })).toBeNull();
+  });
+
+  it('retains a real preview notice even when no comparison is available', () => {
+    renderControls({ localCanvasRoute: true, comparisonAvailable: false, notice: 'preview-notice' });
+    expect(screen.getByRole('status').textContent).toBe('preview-notice');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

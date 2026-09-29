@@ -14,6 +14,8 @@ import {
   deriveProposalStrengthVariants,
   fingerprintProposalStrengthSourceV2,
   previewImageDataUrl,
+  proposalStrengthContinuousEligibleV2,
+  proposalStrengthFixedEligibleV1,
   proposalStrengthVariantMatchesSource,
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_REJECTED_FAMILIES,
@@ -381,6 +383,53 @@ function adjustmentRequest(params: Record<string, number>): AgentProposalPreview
   };
 }
 
+describe('proposal strength presentation admission', () => {
+  const layerRequest = (properties: Record<string, unknown>): AgentProposalPreviewRequestV1 => ({
+    family: 'set-layer-properties',
+    layerBinding: LAYER_BINDING,
+    proposal: { layer: 'layer-1', ...properties },
+  });
+  const effectAction = (action: 'remove' | 'toggle'): AgentProposalPreviewRequestV1 => ({
+    family: 'manage-effect',
+    documentBinding: DOCUMENT_BINDING,
+    layerBinding: LAYER_BINDING,
+    proposal: {
+      action, target: 'layer', layer: 'layer-1', effectIndex: 0, op: 'vibrance',
+      ...(action === 'toggle' ? { enabled: false } : {}),
+    },
+  });
+  const cases: readonly (readonly [string, AgentProposalPreviewRequestV1, boolean, boolean])[] = [
+    ['opacity', opacityProposal(6_000), true, true],
+    ['exposure', adjustmentRequest({ exposure: 2 }), true, true],
+    ['numeric effect', effectRequest('vibrance', { vibrance: 0.4 }), true, true],
+    ['clamped exposure', adjustmentRequest({ exposure: 8 }), true, true],
+    ['one surviving fixed option', opacityProposal(9_999), false, true],
+    ['neutral opacity', opacityProposal(10_000), false, false],
+    ['neutral exposure', adjustmentRequest({ exposure: 0 }), false, false],
+    ['visibility', layerRequest({ visible: false }), false, false],
+    ['blend mode', layerRequest({ blendMode: 'multiply' }), false, false],
+    ['mixed visibility', layerRequest({ opacityBps: 6_000, visible: true }), true, false],
+    ['mixed blend mode', layerRequest({ opacityBps: 6_000, blendMode: 'multiply' }), true, false],
+    ['mixed registry boolean', effectRequest('channel-mixer', { rr: 1.5, monochrome: false }), true, false],
+    ['mixed registry choice', effectRequest('radial-blur', { amount: 40, mode: 'zoom' }), true, false],
+    ['parameterless effect', effectRequest('invert-perceptual', {}), false, false],
+    ['remove', effectAction('remove'), false, false],
+    ['toggle', effectAction('toggle'), false, false],
+    ['invalid proposal', layerRequest({}), false, false],
+    ['rejected family', { family: 'export' }, false, false],
+    ['unknown family', { family: 'unknown' } as unknown as AgentProposalPreviewRequestV1, false, false],
+  ];
+
+  it.each(cases)('keeps %s eligibility aligned with actual derivation', async (_name, request, fixed, continuous) => {
+    expect(proposalStrengthFixedEligibleV1(request)).toBe(fixed);
+    expect(proposalStrengthContinuousEligibleV2(request)).toBe(continuous);
+    const fixedResult = await deriveProposalStrengthVariants(request);
+    expect(fixedResult.code === 'derived').toBe(fixed);
+    const continuousResult = await deriveProposalStrengthVariants(request, { strengthsPermille: [1_000] });
+    expect(continuousResult.code === 'derived').toBe(continuous);
+  });
+});
+
 describe('proposal strength variants', () => {
   it('scales the proposed delta against registry-neutral baselines, strictly inside validated ranges', async () => {
     const derivation = await deriveProposalStrengthVariants(adjustmentRequest({ exposure: 2 }));
@@ -435,6 +484,19 @@ describe('proposal strength variants', () => {
     expect(effect.code).toBe('derived');
     if (effect.code !== 'derived') throw new Error('expected derived variants');
     expect(effect.variants.map((variant) => (variant.proposal as AgentManageEffectV1).params?.vibrance)).toEqual([0.2, 0.4, 0.6]);
+  });
+
+  it('admits only non-neutral magnitude-pure continuous strength sources', () => {
+    expect(proposalStrengthContinuousEligibleV2(opacityProposal(6_000))).toBe(true);
+    expect(proposalStrengthContinuousEligibleV2(adjustmentRequest({ exposure: 0.5 }))).toBe(true);
+    expect(proposalStrengthContinuousEligibleV2({
+      family: 'set-layer-properties', layerBinding: LAYER_BINDING,
+      proposal: { layer: 'layer-1', visible: false },
+    })).toBe(false);
+    expect(proposalStrengthContinuousEligibleV2({
+      family: 'set-layer-properties', layerBinding: LAYER_BINDING,
+      proposal: { layer: 'layer-1', opacityBps: 10_000 },
+    })).toBe(false);
   });
 
   it('skips variants that collapse to the identity edit and fails closed when nothing scalable remains', async () => {

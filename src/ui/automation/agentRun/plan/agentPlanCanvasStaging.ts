@@ -1,4 +1,7 @@
-import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
+import {
+  proposalStrengthContinuousEligibleV2,
+  type ProposalPreviewableRequestV1,
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import type { AgentPlanStepV1, AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentRunPlanStateV1, AgentRunPlanViewV1 } from '@/lib/automation/agent/run/agentRunPlan';
@@ -125,10 +128,9 @@ export function agentPlanCanvasStagingV1(
     target ??= step.targetLabel;
   }
   if (requests.length === 0) return null;
-  // CR3c — the handle seat. Exactly one mutating step, a class the closed
-  // family map knows, and the exact step object of the plan the card renders.
+  // The continuous handle needs one scalable edit and the exact reviewed step.
   const seatStepIndex = agentPlanRailSeatStepIndexV1(requests, mutatingStepIndices);
-  const seatClass = seatStepIndex >= 0
+  const seatClass = seatStepIndex >= 0 && proposalStrengthContinuousEligibleV2(requests[0])
     ? agentProposalStrengthOperationClassV1(families[0])
     : null;
   const seatStep = planProposed && seatStepIndex >= 0

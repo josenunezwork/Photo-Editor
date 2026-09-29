@@ -760,6 +760,53 @@ function resolveStrengthScaler(request: AgentProposalPreviewRequestV1): Strength
   }
 }
 
+/** Presentation admission only; runtime derivation still validates each release. */
+export function proposalStrengthContinuousEligibleV2(request: AgentProposalPreviewRequestV1): boolean {
+  const resolved = resolveStrengthScaler(request);
+  if (resolved.code !== 'resolved' || !resolved.magnitudePure) return false;
+  const proposed = resolved.scaledFor(1);
+  return proposed !== null && !proposed.identity;
+}
+
+type FixedStrengthDraftV1 = Readonly<{
+  scalePercent: ProposalStrengthVariantScalePercentV1;
+  canonical: string;
+  proposal: unknown;
+}>;
+
+/** Shared fixed-option admission keeps display eligibility and derivation in agreement. */
+function collectFixedStrengthDraftsV1(
+  resolved: Extract<StrengthScalerResolution, { code: 'resolved' }>,
+): readonly FixedStrengthDraftV1[] | null {
+  const { previewable, scaledFor } = resolved;
+  const drafts: FixedStrengthDraftV1[] = [];
+  const seen = new Set<string>();
+  for (const scalePercent of PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT) {
+    const draft = scaledFor(scalePercent / 100);
+    if (!draft) return null;
+    if (draft.identity) continue;
+    let canonical: string;
+    try {
+      canonical = canonicalStableJson({ family: previewable.family, proposal: draft.raw }, VARIANT_CANONICAL_BUDGET);
+    } catch {
+      continue;
+    }
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    // V1 fingerprints the raw draft; closed reparsing still admits each candidate.
+    const proposal = reparseProposal(previewable.family, draft.raw);
+    if (proposal === null) continue;
+    drafts.push(frozen({ scalePercent, canonical, proposal }));
+  }
+  return drafts.length >= 2 ? Object.freeze(drafts) : null;
+}
+
+/** Fixed options can retain orthogonal fields; continuous magnitude purity does not apply. */
+export function proposalStrengthFixedEligibleV1(request: AgentProposalPreviewRequestV1): boolean {
+  const resolved = resolveStrengthScaler(request);
+  return resolved.code === 'resolved' && collectFixedStrengthDraftsV1(resolved) !== null;
+}
+
 /**
  * Validates a caller's scale list before any classification or hashing work:
  * a dense array of 1–`PROPOSAL_STRENGTH_MAX_REQUESTED_VARIANTS_V2` uncoerced
@@ -922,25 +969,11 @@ export async function deriveProposalStrengthVariants(
   }
   const resolved = resolveStrengthScaler(request);
   if (resolved.code !== 'resolved') return resolved;
-  const { previewable, scaledFor } = resolved;
+  const { previewable } = resolved;
+  const drafts = collectFixedStrengthDraftsV1(resolved);
+  if (!drafts) return frozen({ code: 'no-scalable-delta' as const });
   const variants: ProposalStrengthVariantV1[] = [];
-  const seen = new Set<string>();
-  for (const scalePercent of PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT) {
-    const draft = scaledFor(scalePercent / 100);
-    if (!draft) return frozen({ code: 'no-scalable-delta' as const });
-    if (draft.identity) continue;
-    let canonical: string;
-    try {
-      canonical = canonicalStableJson({ family: previewable.family, proposal: draft.raw }, VARIANT_CANONICAL_BUDGET);
-    } catch {
-      continue;
-    }
-    if (seen.has(canonical)) continue;
-    seen.add(canonical);
-    // Fail closed per variant: a scaled proposal the closed parser refuses is
-    // dropped rather than previewed or handed back.
-    const proposal = reparseProposal(previewable.family, draft.raw);
-    if (proposal === null) continue;
+  for (const { scalePercent, canonical, proposal } of drafts) {
     const fingerprint = await sha256Text(canonical, { domain: PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN });
     variants.push(frozen({
       scalePercent,
@@ -954,7 +987,6 @@ export async function deriveProposalStrengthVariants(
       request: variantRequest(previewable, proposal),
     }));
   }
-  if (variants.length < 2) return frozen({ code: 'no-scalable-delta' as const });
   return frozen({ code: 'derived' as const, family: previewable.family, variants: Object.freeze(variants) });
 }
 
