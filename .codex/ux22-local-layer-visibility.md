@@ -1,7 +1,7 @@
 # UX22 — Ordinary Layer Visibility Requests
 
 Date: 2026-09-28
-Status: approved scope; implementation pending
+Status: implementation and focused checks complete; shared landing gate pending
 Baseline: `189550fbe12872d6d00ded443fafa2bdd39613d5`
 
 ## Evidence and intended behavior
@@ -72,8 +72,9 @@ One writer at a time in the attached `agent-engine-ux` checkout:
 
 ## Evidence and remaining work
 
-Scratch evidence: `/private/tmp/ux22-qualification/`. Architecture review confirms the non-additive clause-qualified route. Runtime
-tests and changes are pending. The previous UX21 tree remains qualified on local main.
+Scratch evidence: `/private/tmp/ux22-qualification/`. The engine and browser slices
+are committed as `9fd9e7dd` and `90afc1a2`. The previous UX21 tree remains qualified
+on local main until the combined tree passes the shared landing gate.
 
 ### Implementation correction — compound alias safety
 
@@ -94,11 +95,12 @@ visibility plan: the reviewed plan grammar cannot honestly add an inspection
 step for a property edit that has no inspection group. This retains the
 no-silent-drop invariant without widening authority.
 
-The proposed mounted unit fixture failed after local consent with its own
-`Cannot read properties of undefined (reading 'name')` error, independent of
-this matcher path. Its failing attempts are retained below; the serial browser
-case owns the native approval/history/Undo acceptance instead. Fast tests cover
-preflight and exact local planner proposals without provider traffic.
+The added mounted unit fixture failed after local consent with
+`Cannot read properties of undefined (reading 'name')`. Its failing attempts are
+retained below; this failure has no baseline attribution. The added fixture was
+removed, and the real browser case owns native approval/history/Undo acceptance
+instead. All existing mounted tests remain. Fast tests cover preflight and exact
+local planner proposals without provider traffic.
 
 ### Evidence
 
@@ -107,10 +109,35 @@ preflight and exact local planner proposals without provider traffic.
 - Intermediate focused failures are preserved as `focused-all-attempt-3.log`,
   `focused-all-attempt-4.log`, `focused-all-attempt-5.log`,
   `workspace-off-debug.log`, `planner-safety.log`, and `safety-attempt-2.log`.
-- Latest safety candidate: `safety-attempt-5.log` — 2 files, 186 tests passed.
+- Final engine/preflight: `final-focused-core.log` — 3 files, 238 tests passed.
+- Final engine quick: `verify-quick-final.log` — 101 files, 1,609 tests passed.
 
-All paths are under `/private/tmp/ux22-qualification/engine-lane/`. Final
-focused and quick qualification remain pending.
+These paths are under `/private/tmp/ux22-qualification/engine-lane/`.
+
+The browser and presentation evidence is under
+`/private/tmp/ux22-qualification/browser-lane/`:
+
+- `list.log` discovers the one normal Agent Run browser case.
+- `humanization-focused.log`: 2 files, 15 tests passed.
+- `focused-final.log`: 1 phone browser case passed in 11.3 seconds.
+- `verify-quick-final.log`: 42 files, 737 tests passed.
+- `docs-check-final.log`: documentation checks passed.
+
+The browser selects a visible, unlocked sample layer before resizing to 390 ×
+720, then uses the local source and “Turn the active layer off.” It checks
+positive preflight, exact preview consent, focused proposal review and unchanged
+document, active layer, revision and history before approval. Approval hides the
+same layer with one revision and one History entry. Native store Undo restores
+visibility, revision and history. The companion turn counter stays at zero.
+This covers the off direction in the browser; both directions have unit coverage.
+
+The initial browser attempts are preserved as logs: `focused-first.log` timed
+out selecting the Layers row behind the phone sheet; `focused-second.log`
+expected the wrong label while the existing UI showed `visible: false`;
+`focused-polish.log` failed a result-heading visibility assertion. Their trace
+and screenshot paths appear in the logs, but those artifacts were overwritten by
+later Playwright runs. Only the final review/result screenshots remain. No
+baseline or intermittent-failure claim is made for these added-test attempts.
 
 ### Presentation follow-up — review-visible layer state
 

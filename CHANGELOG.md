@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Ordinary Agent layer visibility requests (2026-09-28)
+
+- The on-device planner understands exact requests such as “Make the active layer hidden” and “Turn the active layer on,” using the existing preview, consent and approval flow.
+- Compound requests preserve their supported steps or refuse when they cannot form a complete reviewed plan. Opposing hide/show directions refuse.
+- Proposal details, comparison captions and retained values display **Visibility: Visible** or **Visibility: Hidden**.
+
 ### Agent Stop and Start Over (2026-09-28)
 
 - Stop immediately revokes the current browser-provider consent grant from every Stop control, while preserving fresh preparation and consent for another run.

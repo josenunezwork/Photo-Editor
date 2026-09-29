@@ -607,6 +607,12 @@ Both lists only ever write draft text. Neither starts a run, grants consent, or 
 The note beneath is the whole storage story: "Goals are stored on this device only. Delete them in
 Run History at the bottom of this panel."
 
+For layer visibility, you can also say **“Make the active layer hidden”**, **“Make the active layer
+visible”**, **“Turn the active layer off”** or **“Turn the active layer on.”** These use the same
+preview, consent and approval flow. The exact proposal shows **Visibility: Hidden** or
+**Visibility: Visible**, and applying it adds one reversible History entry. A request containing
+opposing visibility directions refuses; revise it to name the state you want.
+
 Beyond the fifteen single-step starters, the on-device planner also recognises a small fixed set of
 multi-step "look" recipes — for example "Give this a warm vintage look.", "Give this a punchy
 contrast look.", "Convert this portrait to black-and-white with a tone adjustment.", "Give this

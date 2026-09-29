@@ -1597,3 +1597,10 @@ unsafe-term precedence, mixed-goal ambiguity, preview/consent/approval, and nati
 history. Source findings, ownership and regression evidence live in
 [the UX22 specification](.codex/ux22-local-layer-visibility.md). One writer and
 serial integration precede the frozen shared gate; publication remains local.
+
+Implementation and focused checks are complete: 238 engine/preflight tests,
+15 shared presentation tests, and a 390 × 720 browser flow covering exact review,
+approval, one native History entry and Undo. The review now names the state as
+Visibility: Hidden or Visible. Engine review found and closed compound-goal
+silent-drop and opposing-direction paths. The shared landing gate is pending;
+local main remains the qualified UX21 tree until it passes.
