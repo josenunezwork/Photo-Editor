@@ -2788,6 +2788,72 @@ for (const viewport of [
   await expect(storedRow).toContainText(AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY);
   await expect(storedRow).toContainText(goal);
   await expect(storedRow).toContainText('0 proven edits');
+
+  const historyHeader = historyPanel.locator(':scope > div').first();
+  const historyCopy = historyHeader.locator(':scope > div').first().locator('p');
+  const compareRuns = historyPanel.getByRole('button', { name: 'Compare Runs' });
+  const refresh = historyPanel.getByRole('button', { name: 'Refresh' });
+  await expect(historyCopy).toBeVisible();
+  await expect(compareRuns).toBeVisible();
+  await expect(refresh).toBeVisible();
+  await historyPanel.screenshot({
+    path: testInfo.outputPath(`local-refusal-history-header-${viewport.width}.png`),
+  });
+
+  const [headerBox, copyBox, compareBox, refreshBox] = await Promise.all([
+    historyHeader.boundingBox(),
+    historyCopy.boundingBox(),
+    compareRuns.boundingBox(),
+    refresh.boundingBox(),
+  ]);
+  expect(headerBox).not.toBeNull();
+  expect(copyBox).not.toBeNull();
+  expect(compareBox).not.toBeNull();
+  expect(refreshBox).not.toBeNull();
+  if (!headerBox || !copyBox || !compareBox || !refreshBox)
+    throw new Error('The Agent Run History header did not produce measurable controls.');
+  expect(copyBox.x).toBeGreaterThanOrEqual(headerBox.x - 1);
+  expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(headerBox.x + headerBox.width + 1);
+  for (const box of [compareBox, refreshBox]) {
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(headerBox.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(headerBox.x + headerBox.width + 1);
+    expect(box.y).toBeGreaterThanOrEqual(headerBox.y - 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+  }
+  expect(
+    compareBox.x + compareBox.width <= refreshBox.x + 1
+      || refreshBox.x + refreshBox.width <= compareBox.x + 1
+      || compareBox.y + compareBox.height <= refreshBox.y + 1
+      || refreshBox.y + refreshBox.height <= compareBox.y + 1,
+  ).toBe(true);
+  if (viewport.width === 390) {
+    expect(copyBox.width).toBeGreaterThanOrEqual(headerBox.width - 2);
+    expect(compareBox.y).toBeGreaterThanOrEqual(copyBox.y + copyBox.height - 1);
+    expect(refreshBox.y).toBeGreaterThanOrEqual(copyBox.y + copyBox.height - 1);
+  } else {
+    expect(compareBox.x).toBeGreaterThanOrEqual(copyBox.x + copyBox.width - 1);
+    expect(refreshBox.x).toBeGreaterThan(compareBox.x);
+    expect(compareBox.y).toBeLessThanOrEqual(copyBox.y + 1);
+    expect(refreshBox.y).toBeLessThanOrEqual(copyBox.y + 1);
+  }
+  await expect
+    .poll(() => historyCopy.evaluate((element) => element.scrollWidth <= element.clientWidth))
+    .toBe(true);
+
+  await compareRuns.focus();
+  await expect(compareRuns).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(compareRuns).toBeFocused();
+  await page.keyboard.press('Enter');
+  const exitCompare = historyPanel.getByRole('button', { name: 'Exit Compare' });
+  await expect(exitCompare).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Enter');
+  await expect(compareRuns).toHaveAttribute('aria-pressed', 'false');
+
   await storedRow.click();
   await expect(ledger).toContainText(AGENT_LOCAL_PLANNER_REFUSAL_COPY['goal-unmatched']);
   await expect(ledger).not.toContainText(AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY);

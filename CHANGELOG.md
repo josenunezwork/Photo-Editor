@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Responsive Agent Run History (2026-09-29)
+
+- Agent Run History keeps its privacy explanation readable alongside Compare and Refresh on narrow screens.
+
 ### Clear local-planner refusals (2026-09-29)
 
 - Agent Run now explains when the on-device planner finds no safe next action instead of showing an internal status code.

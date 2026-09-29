@@ -739,8 +739,8 @@ export function AgentRunHistoryPanel({
       className="rounded border border-border bg-panel p-4"
       data-agent-run-history
     >
-      <div className="flex items-start justify-between gap-2">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-64">
           <h3
             className="text-[15px] font-medium text-primary focus:outline-none"
             ref={headingRef}
@@ -753,7 +753,7 @@ export function AgentRunHistoryPanel({
             browser and can be deleted at any time.
           </p>
         </div>
-        <div className="flex shrink-0 items-start gap-2">
+        <div className="flex max-w-full flex-wrap items-start gap-2">
           <button
             aria-pressed={compareMode}
             className="focus-ring min-h-11 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover aria-pressed:bg-active"
