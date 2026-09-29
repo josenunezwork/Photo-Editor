@@ -999,13 +999,12 @@ under this plan's size rule. Exact parity, local landing refs and final main qui
 are retained in primary .artifacts/test-results/ux34-qualification-d7377008/.
 No new authority or remote publication is included; the heartbeat stays active.
 
-**Next bounded finding:** the same phone screenshot shows the existing History
-header privacy description compressed beside Compare/Refresh. Inspect a responsive
-header arrangement while retaining every action and storage behavior. The separate
-refusal-focus audit finds no proven defect; no focus change is included.
+**Follow-up status:** UX35 below resolves the phone History header's compressed
+privacy description. The separate refusal-focus audit finds no proven defect;
+no focus change is included.
 
 
-## UX35 — Responsive Run History Header (2026-09-29) 🔵
+## UX35 — Responsive Run History Header (2026-09-29) ✅
 
 At clean 0d67bbe6, UX34's native phone screenshot shows History's privacy
 sentence compressed beside Compare/Refresh. The header is an unwrapped flex
@@ -1017,5 +1016,17 @@ the unchanged shared gate. Implementation 725e6bab changes three class strings.
 The native baseline passes desktop and fails phone at 76px copy width in a 245px
 header; the initial changed-label locator diagnostic is retained separately.
 Existing History units pass 44 cases and final quick passes 20 files / 374 cases.
-Review is clear. Shared frozen gate, final native screenshots and local landing
-remain pending; main stays qualified at 0d67bbe6.
+Review is clear. Frozen 5c0d573b passes the shared gate in 17m30s: 1,550 unit
+files / 19,773 passes / 32 existing skips, 200 editor browser cases, 278 Agent Run
+browser cases, five viewport checks and every unchanged bundle limit. Agent Run
+remains 641.38/642.00 kB gzip. Root and independent UX review clear the actual
+desktop/phone header and detail captures; phone copy uses the panel width and
+actions wrap below it. Privacy inspection and the owned dev HTTP smoke pass;
+qualification listeners are stopped. Only this plan and the UX35 spec change
+after qualification. Exact parity, local landing refs and main quick evidence
+are retained in primary .artifacts/test-results/ux35-qualification-5c0d573b/.
+Publication remains local and the continuation heartbeat stays active.
+
+**Next evidence question:** a long unbroken stored goal may overflow a narrow
+History Compare row. This is a source-only hypothesis; native browser geometry
+must establish a failure before a further fix is selected.

@@ -59,7 +59,8 @@ Implementation 725e6bab changes exactly the three approved header class strings.
 No source behavior or copy changes. The final reviewed diff SHA-256 is
 fb975a4976b32d33b1189e07b124d505fca0d30bae6c3d048e12b2d327db2d4d.
 Source review clears intrinsic wrapping, unchanged semantics and the scoped native
-acceptance. Root adds the verifier-requested pairwise button nonintersection check.
+acceptance. The final diff includes the verifier-requested pairwise button
+nonintersection check.
 
 The corrected original-product native run passes at 1280px and fails at 390px:
 privacy copy is 76px wide inside a 245px header, below the 243px acceptance bound.
@@ -75,5 +76,43 @@ Existing History behavior passes 2 files / 44 unit cases. Final verify:quick pas
 cases and preserve exact refusal, retained goal, stored detail, zero edits/provider
 turns and unchanged document/history assertions. They add full-row phone copy,
 inline desktop controls, contained 44px buttons, nonintersection, keyboard order,
-Compare activation/exit and header screenshots. Source is ready for the shared
-frozen gate; final browser, visual and bundle qualification remain pending.
+Compare activation/exit and header screenshots.
+
+## Qualification and local landing
+
+Frozen candidate 5c0d573b14f807c863621acbaffb72aab2c1aecf passes the shared
+standalone gate in 17m30s. The launch binds the exact clean SHA and integration
+cwd; independent verification also checks the running process cwd. Results:
+1,550 unit files / 19,773 passes / 32 existing skips, 200 editor browser cases,
+278 Agent Run browser cases and five viewport census checks. Both responsive
+History cases pass their geometry, keyboard, refusal and unchanged-state oracles.
+
+Root and independent UX review clear all four actual header/detail screenshots.
+Phone copy now uses the panel width, with Compare/Refresh below it; desktop keeps
+the actions inline. The phone detail extends below its captured frame, so the
+image does not establish simultaneous full-text visibility or scroll behavior.
+No alternate narrow-container desktop embedding was measured.
+
+Every existing bundle limit passes: entry 214.69 kB, boot 551.55 kB,
+install-precache 1123.73/1126.00 kB, Agent Run 641.38/642.00 kB and non-Agent
+on-demand 349.75/356.00 kB gzip. Final startup inventory is 822.69 kB gzip;
+WASM remains 18702.12 kB raw / 5697.77 kB gzip, with 96 precache URLs and clean
+shape/path guards. Node 24.20.0, npm 11.16.0 and zlib 1.3.2.1-motley-42c2f19
+remain pinned, both build-mode flags are unset and package-lock.json is unchanged.
+
+Privacy inspection passes. The owned dev smoke returns HTTP 200 with 2,601 bytes;
+its process group stops and all recorded qualification ports are absent. Only this
+spec and PLAN.md change after the frozen gate. Local landing requires exact
+documentation-only parity, clean main fast-forward and a main quick check.
+Durable evidence, final refs and checksums live in primary
+.artifacts/test-results/ux35-qualification-5c0d573b/. Publication remains local;
+the continuation heartbeat stays active.
+
+## Next evidence question
+
+A read-only review identifies a possible narrow Compare-row overflow when a
+stored goal contains a long unbroken token. The visible prefix is capped at
+80 characters, but the flex row and its button lack an explicit shrinking floor.
+This is a hypothesis only: no browser reproduction or additional fix is included.
+First measure a native phone Compare row with an admitted long goal before
+choosing another implementation slice.
