@@ -1984,6 +1984,7 @@ test('revoking standing preview consent restores the next generation acknowledge
     exact: true,
     name: 'Interactive Agent Run',
   });
+  const before = await editorMutationState(page);
   await startPlanEligibleLocalGoal(page, workspace);
   const card = await expectPlanReviewCard(workspace);
   await card
@@ -1994,20 +1995,40 @@ test('revoking standing preview consent restores the next generation acknowledge
   // The rendered card (asserted above) is the quiet ground for this click;
   // the primary action is legitimately disabled while the plan pauses the run.
   await card.getByRole('button', { name: 'Approve Plan' }).click();
-  // The plan's leading inspection is a read and reads never defer (see the
-  // R2 single-approval spec above): approve it so the run reaches its next
-  // preview generation, where revocation becomes observable.
-  await approvePendingAgentProposal(page, workspace);
+  // The plan's leading inspection pauses on its ordinary review before any
+  // automatic plan work starts. Revoke the live standing consent in that
+  // quiet decision so the next generation must ask again.
+  const conversation = workspace.getByRole('region', {
+    exact: true,
+    name: 'Agent Run Conversation',
+  });
+  const leadingReadApprove = conversation.getByRole('button', { name: 'Approve' });
+  await expect(leadingReadApprove).toBeVisible();
+  const leadingReadActionId = await leadingReadApprove.getAttribute(
+    'data-agent-proposal-action-id',
+  );
+  expect(leadingReadActionId).toBeTruthy();
+  if (!leadingReadActionId) {
+    throw new Error('Leading inspection approval did not publish an action identity.');
+  }
   const chip = workspace.getByTestId('agent-run-plan-preview-consent-chip');
   const stopSharing = chip.getByRole('button', {
     name: 'Stop using reviewed previews',
   });
-  await expect.poll(async () => stopSharing.count()).toBe(1);
+  await expect(chip).toBeVisible();
+  await expect(stopSharing).toBeVisible();
   await stopSharing.click();
   await expect(chip).toHaveCount(0);
+  expect(await editorMutationState(page)).toEqual(before);
+  await expect(leadingReadApprove).toHaveAttribute(
+    'data-agent-proposal-action-id',
+    leadingReadActionId,
+  );
+  await approvePendingAgentProposal(page, workspace);
   await expect
     .poll(async () => workspace.getByTestId('agent-run-interactive-s-consent').count())
     .toBe(1);
+  await expect(workspace.locator("[data-agent-run-stage='finished']")).toHaveCount(0);
 });
 
 test('tears down an operation-drifting plan before that operation executes', async ({
