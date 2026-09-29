@@ -1,7 +1,7 @@
 # UX26 — Clear Run Continuation
 
 Date: 2026-09-28
-Status: paused at user request — implemented and reviewed; full landing gate pending
+Status: resumed — implemented and reviewed; repaired combined tree awaiting full landing gate
 Baseline: `8e7353b1de1530e1feade637f0c861a08a01771b`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -165,9 +165,9 @@ captures are in `number-copy-browser-v1-artifacts/`.
 
 ## Stopping point (2026-09-29)
 
-The user requested a stopping point before the full landing gate. The heartbeat
-`improve-photo-editor-ux` is paused. No further implementation, gate or local-main
-integration is scheduled.
+The user requested a stopping point before the full landing gate. At that point,
+the heartbeat was paused and no further work was scheduled. The resumption below
+supersedes this historical pause.
 
 - Scope commit: `159270b9be7a887043fb7c9bdd013cf31c13cf97`.
 - Presentation and focus commit: `756a6b63375d6788c9e49f98bd3264fc114ea543`.
@@ -194,3 +194,37 @@ counterfactual failures, fixture diagnostics, screenshots, the closure-port
 measurement, final source-review summary and stopping-state record. Resuming
 requires explicit user direction, a fresh checkout/process audit, and the
 repository's shared gate before landing this candidate.
+
+## Resumption and first gate (2026-09-29)
+
+The user explicitly resumed continuous work. Checkout/process inspection found
+clean main at `8e7353b1` and clean integration at `c8a6b77c`, with no active test
+or server process. The existing heartbeat is active again. Independent visual
+review signed off the corrected singular-count desktop and phone captures.
+
+The first frozen Node 24.20.0 gate at `c8a6b77c` passed verification/build, then
+stopped at one static membership test: the exact primary-action owner list
+omitted the newly marked `RunContinuationCard`. The complete unit run reported
+1,548 passing files and one failing file; 19,723 tests passed, one failed and
+32 existing tests were skipped. Later gate stages did not run. The matched
+serial membership test passed 2/2 on main `8e7353b1` and failed 1/2 on the
+candidate, attributing the mismatch to this change. The initial baseline
+parallel invocation was rejected before collection and remains diagnostic only.
+
+Commit `5804ddb5` registers exactly that fourth owner. The scanner universe,
+exact owner equality and runtime single-primary assertions remain unchanged.
+The focused membership/marker suites pass 18/18, and quick verification passes.
+
+Visual review also found an ambiguous checkpoint status beside an applied edit:
+the message said nothing in the document changed, without scoping that claim to
+the save. Commit `625caaaa` scopes the saved/refused/failed messages to the
+checkpoint save attempt. Storage, resume, consent and document behavior remain
+unchanged. Existing checkpoint/park tests pass 8/8, quick passes 1,213 tests
+across 79 files, and the real needs-input browser case passes in 11.2 seconds.
+New desktop/phone captures retain the applied-edit and History evidence beside
+the scoped checkpoint message.
+
+Evidence: `/private/tmp/ux26-resumed-qualification-c8a6b77c/` contains the first
+gate, baseline attribution and `owner-fix/` focused logs and screenshots. The
+repaired combined tree will be frozen for a new shared full gate; the failed
+attempt is preserved. Main has not received UX26 and nothing is published.
