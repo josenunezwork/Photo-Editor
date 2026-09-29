@@ -1,7 +1,7 @@
 # UX28 — Readable Adjustment Review
 
 Date: 2026-09-29
-Status: implemented; frozen qualification pending
+Status: qualified on frozen ed026c30; documentation-only local landing
 Baseline: qualified UX27 local main and attached agent-engine-ux at
 `903721e80b418cb81f5d0bf387bf3edf1287d63a`, both clean.
 Read AGENTS.md, PLAN.md and UX27's acceptance and qualification record first.
@@ -50,6 +50,50 @@ checkout's `.artifacts/test-results/` at closeout. UX27's actual screenshot
 already proves the previous raw label; this copy-only polish needs no synthetic
 failure or additional test that restates its implementation.
 
-Independent source review and one shared frozen full gate precede landing.
-The gate's native compound case also captures the displayed Radius caption.
-No new engine or authority defect is claimed by this presentation-only polish.
+Independent source review is clear. Patch SHA-256 for
+`git diff --binary 03c5bd62..f7c2afb7`:
+`3ee9421af8f7535368f14d9d457da3df1cd9962b72a9482ccd6707cab7fb0392`.
+The review confirms both registry uses, unchanged fallback/scalar formatting,
+no production import change, and preserved raw arguments/History assertions.
+The actual frozen-gate screenshot independently shows Radius: 0.9, contained
+without clipping. Keep Edit and Undo Edit remain distinct; the verdict stays
+advisory. No phone milestone or offscreen-control claim is made.
+
+## Qualification and local landing
+
+Frozen source: `ed026c30d958de1c92600e3552273d399f28ae99`.
+Pinned Node 24.20.0 / npm 11.16.0 / zlib 1.3.2.1-motley-42c2f19.
+Install passed with no tracked or lockfile changes. The full gate passed in
+17m15s: verify 53s; unit corpus 3m20s (1,550 files, 19,735 passed and 32
+existing skips); 200 editor browsers 3m35s; 272 Agent Run browsers 7m44s;
+five-viewport census 1m41s; bundle check 1s. No gate was weakened or repriced.
+
+Gzip kB: entry 214.64/340, boot 551.49/700, install 1123.67/1126,
+Agent Run 641.75/642, other on-demand 349.76/356. WASM remains approved at
+18,702.12 kB raw / 5,697.77 kB gzip. All 96 precache URLs pass residency rules.
+The census covers desk1440, desk1280, tablet1024touch, phone375 and short1280x560.
+Reported improvements against its older baseline are not attributed to this alias.
+
+Standalone privacy inspection passed. The owned development server returned
+HTTP 200 with 2,601 bytes, then stopped; port 5499 has no listener. All owned
+test/server processes are stopped. The verifier released a clean frozen tree.
+Durable logs, seven screenshots, census and review summary are under the primary
+checkout's `.artifacts/test-results/ux28-qualification-ed026c30/`.
+The gate log SHA-256 is
+`c34d93ee148cc66cc68c240cba50f2f47b29967bb723be9c3dbb4732a14285da`.
+Only this spec and PLAN.md change for closeout; executable-tree parity is checked
+before local main fast-forward. Final refs and main quick evidence belong in
+that artifact directory's landing.txt. No push, deployment or remote fetch.
+
+## Next bounded candidate
+
+Actual milestone frames show both edits as Add Non-destructive Adjustment,
+while the plan distinguishes Brightness Contrast and Sharpen. A later slice can
+make `proposalReviewDetails` headings distinguish closed operation names, with
+the generic fallback retained. The shared title feeds immediate review and
+persisted deferred cards. Verify operation validation at the presentation seam;
+do not assume the proposal envelope alone validates arbitrary args.op values.
+Avoid adding an engine dependency to obtain display labels, and preserve card
+order, scalar values, verdicts, actions and all execution behavior. This candidate
+is evidence-backed but unimplemented; the continuous-work heartbeat stays active.
+No new engine or authority defect is claimed by the completed copy polish.

@@ -1791,7 +1791,7 @@ the observed stdDev caption can use the registry's existing Radius label
 without changing the value, units, proposal grammar or execution behavior.
 
 
-## UX28 — Readable Adjustment Review (2026-09-29) 🔵
+## UX28 — Readable Adjustment Review (2026-09-29) ✅
 
 Use the registry's familiar Radius label for stdDev in the shared proposal
 copy helper, preserving exact values, raw arguments and all execution behavior.
@@ -1803,4 +1803,17 @@ independent review and the shared frozen gate precede local-only landing.
 Implementation `f7c2afb7` changes the exact display alias and existing consumer
 copy expectations. The 62 focused tests and 753-test quick check pass; raw
 arguments, native defaults, History and Undo assertions remain intact.
-Independent review and frozen full qualification are next.
+Independent source review and frozen full qualification are complete.
+
+Frozen `ed026c30` passes the pinned Node 24.20.0 gate in 17m15s: 1,550 unit
+files, 19,735 tests passed / 32 existing skips, 200 editor browsers, 272 Agent
+Run browsers, five viewports and unchanged bundle limits. Agent Run is
+641.75/642 kB gzip. Independent visual review confirms Radius: 0.9 without
+clipping and distinct Keep/Undo actions. Privacy inspection and local dev/HTTP
+smoke pass; owned processes are stopped. The closeout changes only documentation
+and local main receives the qualified executable tree by fast-forward. Durable
+evidence and final refs are in `.artifacts/test-results/ux28-qualification-ed026c30/`
+on the primary checkout. Nothing is pushed or deployed. The heartbeat remains
+active; a later bounded candidate is operation-specific review headings, since
+the actual milestone cards currently give both distinct adjustments one generic
+title. That follow-up is recorded in the specification and is unimplemented.
