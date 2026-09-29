@@ -1789,3 +1789,13 @@ tree by fast-forward. Durable evidence and actual landing refs are in
 Nothing is pushed or deployed. The heartbeat stays active for bounded polish;
 the observed stdDev caption can use the registry's existing Radius label
 without changing the value, units, proposal grammar or execution behavior.
+
+
+## UX28 — Readable Adjustment Review (2026-09-29) 🔵
+
+Use the registry's familiar Radius label for stdDev in the shared proposal
+copy helper, preserving exact values, raw arguments and all execution behavior.
+The [UX28 specification](.codex/ux28-readable-adjustment-review.md) records the
+observed milestone caption and the small presentation-only scope. Existing
+mounted/native acceptance will retain value and Undo assertions. One writer,
+independent review and the shared frozen gate precede local-only landing.

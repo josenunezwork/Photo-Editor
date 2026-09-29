@@ -1,0 +1,41 @@
+# UX28 — Readable Adjustment Review
+
+Date: 2026-09-29
+Status: scoped; implementation pending
+Baseline: qualified UX27 local main and attached agent-engine-ux at
+`903721e80b418cb81f5d0bf387bf3edf1287d63a`, both clean.
+Read AGENTS.md, PLAN.md and UX27's acceptance and qualification record first.
+
+## Evidence and scope
+
+UX27's real milestone screenshot displays `stdDev: 0.9`. The adjustment
+registry names that parameter Radius for both Sharpen and Unsharp Mask.
+The shared `agentProposalParameterLabel` falls through to a formatter that
+only replaces separators, leaving this internal camelCase name visible.
+
+Add the exact stdDev-to-Radius display alias in that shared copy helper.
+Keep the stored key, scalar value and formatting, arguments, receipts,
+proposal grammar, operation registry and execution behavior unchanged.
+Unknown keys retain their existing fallback. Gaussian Size X/Size Y and
+other operation-specific parameter names are outside this bounded change.
+No new dependency, UI control, unit conversion or execution authority.
+
+## Ownership and verification
+
+One writer at a time in the attached integration checkout. Root owns this
+specification, its index, PLAN.md and landing. The intake builder owns the
+shared humanization helper and existing mounted/browser caption expectations.
+Reuse those behavioral tests; no new test suite or test that merely mirrors
+the alias is needed for this reversible copy change. Import the shared label
+helper in consumer expectations while retaining exact raw argument assertions.
+Run the related existing checks and verify:quick before the implementation
+commit. Reviewer checks the tiny diff and value preservation. Verifier owns
+the shared frozen landing gate, privacy inspection and local startup smoke.
+Existing bundle limits remain fixed; current Agent headroom is 0.28 kB.
+Use the existing compound browser case's screenshot to inspect the caption.
+Root integrates locally only after green qualification and records artifacts.
+
+## Results
+
+Pending. UX27 evidence proves the existing displayed label; no new engine
+or authority defect is claimed by this presentation-only polish.
