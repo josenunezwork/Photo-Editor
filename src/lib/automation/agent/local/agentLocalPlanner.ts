@@ -69,6 +69,7 @@ import {
 import {
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   buildAgentLocalPlannerProposalV1,
+  classifyAgentLocalPlannerMatchedCompoundV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
@@ -1002,6 +1003,18 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
     // `clause-unmatched` / `not-applicable`: synthesis adds nothing over the
     // whole-goal diagnosis, so the original honest refusal stands.
     return refusal(match.kind === 'ambiguous' ? 'goal-ambiguous' : 'goal-unmatched');
+  }
+  const compound = classifyAgentLocalPlannerMatchedCompoundV1(input.goal);
+  if (compound.kind === 'terminal-refusal') return refusal('no-safe-action');
+  if (compound.kind === 'route-existing-plan' || compound.kind === 'route-existing-partition') {
+    return planSteppedLocalTurn(
+      input,
+      observation,
+      budget,
+      synthesizedStepSpecs(compound.clauses),
+      clauseInspectionGroups(compound.clauses),
+      compound.kind === 'route-existing-partition' ? compound.unserved : undefined,
+    );
   }
   const intent = match.intent;
 

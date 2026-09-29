@@ -6,6 +6,7 @@ import {
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1,
   buildAgentLocalPlannerProposalV1,
+  classifyAgentLocalPlannerMatchedCompoundV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
@@ -458,6 +459,59 @@ describe('partitionAgentLocalPlannerGoalClausesV1 — ADR 0024 amendment (partit
   it('is deterministic: identical goals produce identical partitions', () => {
     const goal = 'Warm it up by temperature 0.2 and crop it square.';
     expect(partitionAgentLocalPlannerGoalClausesV1(goal)).toEqual(partitionAgentLocalPlannerGoalClausesV1(goal));
+  });
+});
+
+describe('classifyAgentLocalPlannerMatchedCompoundV1', () => {
+  it('routes distinct explicit then clauses without changing whole-goal ranking', () => {
+    const goal = 'Add a brightness contrast adjustment to the whole image with brightness 0.2, then add a sharpen adjustment to the whole image with std dev 0.9.';
+    expect(matchAgentLocalPlannerGoalV1(goal)).toMatchObject({ kind: 'matched', intent: { id: 'adjust-brightness-contrast' } });
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(goal)).toMatchObject({
+      kind: 'route-existing-plan',
+      clauses: [{ intent: { id: 'adjust-brightness-contrast' } }, { intent: { id: 'adjust-sharpen' } }],
+    });
+  });
+
+  it('refuses question, modal, meta, unsafe, and unknown promoted shapes', () => {
+    for (const goal of [
+      'Could you set brightness to 0.2, then sharpen with std dev 0.9?',
+      'Explain how to set brightness to 0.2, then sharpen with std dev 0.9.',
+    ]) expect(classifyAgentLocalPlannerMatchedCompoundV1(goal).kind, goal).toBe('terminal-refusal');
+  });
+
+  it('keeps exact same-intent parameter continuations direct and refuses mixed repeats', () => {
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and contrast to 0.1.').kind).toBe('not-compound');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and brighten the image.').kind).toBe('not-compound');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Add a clarity effect with amount 0.3 and radius 40.').kind).toBe('not-compound');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Add a vignette effect with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.').kind).toBe('not-compound');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and contrast to 0.1, then sharpen with std dev 0.9.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2 and make it brighter with brightness 0.3 and contrast to 0.1.').kind).toBe('terminal-refusal');
+  });
+
+  it('partitions only measurable supported edits and keeps conflict, cap, and guarded shapes terminal', () => {
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then make it glowing.')).toMatchObject({
+      kind: 'route-existing-partition',
+      unserved: [{ text: 'make it glowing', reason: 'unmatched' }],
+    });
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then crop it.')).toMatchObject({
+      kind: 'route-existing-partition',
+      unserved: [{ text: 'crop it', reason: 'unsafe-term:crop' }],
+    });
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then sharpen with std dev 0.9, then make it glowing.')).toMatchObject({
+      kind: 'route-existing-partition',
+      clauses: [{ intent: { id: 'adjust-brightness-contrast' } }, { intent: { id: 'adjust-sharpen' } }],
+      unserved: [{ text: 'make it glowing', reason: 'unmatched' }],
+    });
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Make it glowing, then set brightness to 0.2 and contrast to 0.1.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then make it glowing, and contrast to 0.1.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2？ then sharpen with std dev 0.9.').kind).toBe('terminal-refusal');
+    expect(matchAgentLocalPlannerGoalV1('brightness 0.2 sharpen 0.9 and contrast 0.1 sharpen 0.9').kind).toBe('matched');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('brightness 0.2 sharpen 0.9 and contrast 0.1 sharpen 0.9').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Add a posterize effect with levels 4, then make it glowing.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Turn the active layer off and make the active layer visible.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Turn the active layer off and make the active layer visible and make it glowing.').kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(Array.from({ length: AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1 + 1 }, () => 'please').join(' and ')).kind).toBe('terminal-refusal');
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('If needed, set brightness to 0.2, then sharpen with std dev 0.9.').kind).toBe('terminal-refusal');
   });
 });
 

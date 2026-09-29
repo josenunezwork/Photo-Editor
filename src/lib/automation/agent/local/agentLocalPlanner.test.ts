@@ -1063,6 +1063,141 @@ describe('planLocalTurn — ADR 0027 synthesized plans', () => {
     });
   });
 
+  it('retains both authored adjustments when one whole-goal score would otherwise dominate', async () => {
+    const goal =
+      'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a sharpen adjustment to the whole image with std dev 0.9.';
+    const turn = await planLocalTurn(input({ goal }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      envelope: {
+        proposal: {
+          kind: 'plan-proposal',
+          steps: [
+            { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+            {
+              tool: 'gimpshop.add_adjustment',
+              targetKind: 'document',
+              operation: 'brightness-contrast',
+            },
+            {
+              tool: 'gimpshop.add_adjustment',
+              targetKind: 'document',
+              operation: 'sharpen',
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it.each([
+    [
+      'brightness-contrast then sharpen',
+      'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a sharpen adjustment to the whole image with std dev 0.9.',
+      'gimpshop.add_adjustment',
+      {
+        action: 'add',
+        target: 'document',
+        op: 'sharpen',
+        params: { stdDev: 0.9 },
+      },
+    ],
+    [
+      'brightness-contrast then posterize',
+      'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a posterize effect to the whole image with levels 4.',
+      'gimpshop.manage_effect',
+      {
+        action: 'add',
+        target: 'document',
+        op: 'posterize',
+        params: { levels: 4 },
+      },
+    ],
+  ] as const)(
+    'walks the approved %s compound without completing after its first mutation',
+    async (_name, goal, secondTool, secondArgs) => {
+      const approved = approvedLocalPlan();
+      const readResults: AgentReadResultV1[] = [
+        {
+          actionId: 'compound-read',
+          observationDigest: OBSERVATION_DIGEST,
+          documentRevision: 3,
+          result: {
+            version: 'agent-image-inspection-v1',
+            scope: 'document',
+            sampleCount: 1024,
+            metrics: {
+              'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },
+              contrast: { p01ToP99: 5000 },
+              'edge-sharpness': { adjacentRgbDelta: 1200 },
+            },
+            digest: 'e'.repeat(64),
+          },
+        },
+      ];
+      expect(
+        await planLocalTurn(input({ goal, turn: 2, journal: [approved] })),
+      ).toMatchObject({ kind: 'turn', phase: 'observe' });
+      const observed = [approved, localInspectEntry(2)];
+      expect(
+        await planLocalTurn(
+          input({ goal, turn: 3, journal: observed, readResults }),
+        ),
+      ).toMatchObject({
+        kind: 'turn',
+        phase: 'act',
+        envelope: {
+          proposal: {
+            kind: 'tool-call',
+            args: {
+              action: 'add',
+              target: 'document',
+              op: 'brightness-contrast',
+              params: { brightness: 0.2, contrast: 0.1 },
+            },
+          },
+        },
+      });
+      const afterFirst = [
+        ...observed,
+        localRecipeMutation('gimpshop.add_adjustment', 3),
+      ];
+      expect(
+        await planLocalTurn(
+          input({ goal, turn: 4, journal: afterFirst, readResults }),
+        ),
+      ).toMatchObject({ kind: 'turn', phase: 'verify' });
+      const beforeSecond = [...afterFirst, localVisualReview(4)];
+      expect(
+        await planLocalTurn(
+          input({ goal, turn: 5, journal: beforeSecond, readResults }),
+        ),
+      ).toMatchObject({
+        kind: 'turn',
+        phase: 'act',
+        envelope: {
+          proposal: { kind: 'tool-call', tool: secondTool, args: secondArgs },
+        },
+      });
+      const afterSecond = [...beforeSecond, localRecipeMutation(secondTool, 5)];
+      expect(
+        await planLocalTurn(
+          input({ goal, turn: 6, journal: afterSecond, readResults }),
+        ),
+      ).toMatchObject({ kind: 'turn', phase: 'verify' });
+      expect(
+        await planLocalTurn(
+          input({
+            goal,
+            turn: 7,
+            journal: [...afterSecond, localVisualReview(6)],
+            readResults,
+          }),
+        ),
+      ).toMatchObject({ kind: 'turn', phase: 'complete' });
+    },
+  );
+
   it('walks an approved synthesized plan: observe, act each clause in stated order, verify, complete', async () => {
     const goal = 'Warm it up by temperature 0.2 and sharpen with sharpness std dev 0.9.';
     const approved = approvedLocalPlan();

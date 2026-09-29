@@ -597,6 +597,15 @@ describe('Agent goal preflight — run source', () => {
     expect(keyless.guidance).toContain('not a promise');
   });
 
+  it('describes a routed supported compound as a reviewed plan', () => {
+    const result = inspectAgentGoalPreflightV1(
+      'Add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1, then add a sharpen adjustment to the whole image with std dev 0.9.',
+      { runSource: 'local-planner' },
+    );
+    expect(result.admissibility).toBe('likely-supported');
+    expect(result.reason).toBe('local-planner-plan-match');
+  });
+
   it('describes every fixed composite as a reviewed multi-step plan', () => {
     for (const recipe of AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1) {
       const keyless = inspectAgentGoalPreflightV1(recipe.exampleGoal, {

@@ -1054,6 +1054,134 @@ export function segmentAgentLocalPlannerGoalClausesV1(goal: unknown): readonly s
  */
 export type AgentLocalPlannerSupportedClauseV1 = Readonly<{ text: string; intent: AgentLocalPlannerIntentV1 }>;
 
+export type AgentLocalPlannerMatchedCompoundV1 =
+  | Readonly<{ kind: 'not-compound' }>
+  | Readonly<{ kind: 'route-existing-plan'; clauses: readonly AgentLocalPlannerSupportedClauseV1[] }>
+  | Readonly<{
+      kind: 'route-existing-partition';
+      clauses: readonly AgentLocalPlannerSupportedClauseV1[];
+      unserved: readonly AgentLocalPlannerUnservedClauseV1[];
+    }>
+  | Readonly<{ kind: 'terminal-refusal' }>;
+
+function compoundGoalHasInterrogativeModalV1(normalizedGoal: string): boolean {
+  return /(?:^|[.;:!?\u2026\u2013\u2014]\s*)(?:please\s+)?(?:should|would|could|can|may)\s+(?:i|we|you)\b/u.test(normalizedGoal)
+    || /(?:^|[.;:!?\u2026\u2013\u2014]\s*)(?:is|are)\s+(?:it|this|that)\s+(?:okay|safe|possible)\s+to\b/u.test(normalizedGoal);
+}
+
+function compoundGoalHasMetaInstructionV1(normalizedGoal: string): boolean {
+  return /\b(?:explain|describe|document|tell|teach|demonstrate|example|tutorial|guide|hypothetical|manual|documentation|instructions?|learning|lesson|exercise|quote|pretend|simulate|simulation)\b/u.test(normalizedGoal)
+    || /\bwhat\s+would\b/u.test(normalizedGoal)
+    || /\bshow\s+(?:me\b|(?:an?\s+)?example\b|(?:the\s+)?(?:user\s+)?how\b)/u.test(normalizedGoal)
+    || /\b(?:manual\s+says|user\s+can|instructions?\s+(?:say|to)|quote|pretend|simulate|learning\s+(?:how|to)|describe)\b/u.test(normalizedGoal);
+}
+
+function compoundGoalHasDisallowedNegativeV1(normalizedGoal: string): boolean {
+  return /\b(?:do\s+not|don['’]t|dont|never|avoid|without|no|not|cannot|can['’]t|cant|except|unless|if|or|refuse|refused|refusing|decline|declined|declining|prohibit|prohibited|prohibiting|forbid|forbade|forbidden|forbidding|reject|rejected|rejecting)\b/u.test(normalizedGoal);
+}
+
+function numericParameterNamesV1(text: string, intent: AgentLocalPlannerIntentV1): ReadonlySet<string> {
+  const operation = intent.adjustmentOp ?? intent.effectOp;
+  if (!operation) return new Set();
+  const normalized = normalizeAgentLocalPlannerGoalTextV1(text);
+  const names = new Set<string>();
+  for (const spec of getOpDefinition(operation).params) {
+    if (spec.kind !== 'slider' && spec.kind !== 'angle') continue;
+    const label = spacedParamName(spec.name);
+    const unit = spec.name === 'exposure' ? '(?:stops?)' : '';
+    const value = readNumericBinding(normalized, label, unit);
+    if (value !== null && value >= spec.min && value <= spec.max) names.add(spec.name);
+  }
+  return names;
+}
+
+function parameterResidueNameV1(
+  text: string,
+  intent: AgentLocalPlannerIntentV1,
+  boundNames: ReadonlySet<string>,
+): string | null {
+  const operation = intent.adjustmentOp ?? intent.effectOp;
+  if (!operation) return null;
+  const normalized = normalizeAgentLocalPlannerGoalTextV1(text);
+  for (const spec of getOpDefinition(operation).params) {
+    if ((spec.kind !== 'slider' && spec.kind !== 'angle') || boundNames.has(spec.name)) continue;
+    const label = escapePattern(spacedParamName(spec.name)).replace(/\s+/gu, '\\s+');
+    const unit = spec.name === 'exposure' ? '(?:\\s*(?:stops?))?' : '';
+    const forward = new RegExp(`^(?:with\\s+)?${label}\\s*(?:(?:is|=|:|to|at|of)\\s*)?${NUMBER}${unit}\\s*[.!]?$`, 'u');
+    const backward = new RegExp(`^${NUMBER}${unit}\\s*(?:(?:for|of|at)\\s*)?${label}\\s*[.!]?$`, 'u');
+    if (!forward.test(normalized) && !backward.test(normalized)) continue;
+    const value = readNumericBinding(normalized, spacedParamName(spec.name), spec.name === 'exposure' ? '(?:stops?)' : '');
+    if (value !== null && value >= spec.min && value <= spec.max) return spec.name;
+  }
+  return null;
+}
+
+/** Classifies closed segmented compounds before direct planning. */
+export function classifyAgentLocalPlannerMatchedCompoundV1(goal: unknown): AgentLocalPlannerMatchedCompoundV1 {
+  const raw = segmentAgentLocalPlannerGoalClausesV1(goal);
+  if (!raw || raw.length < 2) return freeze({ kind: 'not-compound' });
+  if (raw.length > AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1) return freeze({ kind: 'terminal-refusal' });
+  if (typeof goal !== 'string') return freeze({ kind: 'not-compound' });
+  const normalized = normalizeAgentLocalPlannerGoalTextV1(goal);
+  if (normalized.includes('?') || compoundGoalHasInterrogativeModalV1(normalized)
+    || compoundGoalHasMetaInstructionV1(normalized) || compoundGoalHasDisallowedNegativeV1(normalized)) {
+    return freeze({ kind: 'terminal-refusal' });
+  }
+  const clauses = raw.filter((text) => normalizeAgentLocalPlannerGoalTextV1(text) !== 'please');
+  if (clauses.length < 2) return freeze({ kind: 'not-compound' });
+  const matched = clauses.map((text) => ({ text, match: matchAgentLocalPlannerGoalV1(text) }));
+  const whole = matchAgentLocalPlannerGoalV1(goal);
+  const supported: AgentLocalPlannerSupportedClauseV1[] = [];
+  const unserved: AgentLocalPlannerUnservedClauseV1[] = [];
+  const boundNames = new Set<string>();
+  let hasWholeSupport = false;
+  let hasParameterResidue = false;
+  for (const { text, match } of matched) {
+    const residue = hasWholeSupport && whole.kind === 'matched'
+      ? parameterResidueNameV1(text, whole.intent, boundNames)
+      : null;
+    if (residue) {
+      hasParameterResidue = true;
+      boundNames.add(residue);
+      continue;
+    }
+    if (match.kind === 'matched') {
+      supported.push(freeze({ text, intent: match.intent }));
+      if (whole.kind === 'matched' && match.intent.id === whole.intent.id) {
+        hasWholeSupport = true;
+        for (const name of numericParameterNamesV1(text, whole.intent)) boundNames.add(name);
+      }
+      continue;
+    }
+    if (match.kind === 'unsafe-shape') {
+      unserved.push(freeze({ text, reason: `unsafe-term:${match.matchedTerms[0]!}` as const }));
+    } else if (match.kind === 'ambiguous' || match.kind === 'unmatched') {
+      unserved.push(freeze({ text, reason: match.kind }));
+    }
+  }
+  if (supported.length === 0) {
+    return whole.kind === 'matched' ? freeze({ kind: 'terminal-refusal' }) : freeze({ kind: 'not-compound' });
+  }
+  const ids = supported.map((entry) => entry.intent.id);
+  const duplicate = new Set(ids).size !== ids.length;
+  const allSupportedMatchWhole = whole.kind === 'matched' && supported.every((entry) => entry.intent.id === whole.intent.id);
+  if (allSupportedMatchWhole && unserved.length === 0 && (!hasParameterResidue || supported.length === 1)) return freeze({ kind: 'not-compound' });
+  if (duplicate || (hasParameterResidue && (supported.length > 1 || unserved.length > 0))) {
+    return freeze({ kind: 'terminal-refusal' });
+  }
+  const visibilityConflict = ids.includes('layer-visibility-hide') && ids.includes('layer-visibility-show');
+  if (visibilityConflict) return freeze({ kind: 'terminal-refusal' });
+  if (unserved.length > 0) {
+    const rowCount = supported.length + (supported.some((entry) => entry.intent.inspectionGroups.length > 0) ? 1 : 0);
+    return rowCount >= 2 && supported.length <= AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1
+      ? freeze({ kind: 'route-existing-partition', clauses: freeze(supported), unserved: freeze(unserved) })
+      : freeze({ kind: 'terminal-refusal' });
+  }
+  return supported.length > 1
+    ? freeze({ kind: 'route-existing-plan', clauses: freeze(supported) })
+    : freeze({ kind: 'not-compound' });
+}
+
 export type AgentLocalPlannerSynthesisV1 =
   | Readonly<{
       kind: 'synthesized';

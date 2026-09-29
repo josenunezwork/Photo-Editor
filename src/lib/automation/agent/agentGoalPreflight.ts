@@ -39,6 +39,7 @@ import {
   type AgentCapabilityStarterV1,
 } from './capability/agentCapabilityStarters';
 import {
+  classifyAgentLocalPlannerMatchedCompoundV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
@@ -619,6 +620,13 @@ export function inspectAgentGoalPreflightV1(
     }
     const planned = matchAgentLocalPlannerGoalV1(analyzed.text);
     if (planned.kind === 'matched') {
+      const compound = classifyAgentLocalPlannerMatchedCompoundV1(analyzed.text);
+      if (compound.kind === 'route-existing-plan' || compound.kind === 'route-existing-partition') {
+        return preflight('local-planner-plan-match', { ...shared, decidingCapabilityId: planned.intent.id });
+      }
+      if (compound.kind === 'terminal-refusal') {
+        return preflight('local-planner-no-match', { ...shared, starters: suggestedStarters(analyzed.text) });
+      }
       return preflight('local-planner-match', {
         ...shared,
         decidingCapabilityId: planned.intent.id,
