@@ -503,6 +503,7 @@ import {
 } from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
+import { scheduleAgentRunProposalRevisionFocus } from '@/ui/automation/agentRun/run/scheduleAgentRunProposalRevisionFocus';
 import {
   PendingDecisionNotice,
   usePendingDecisionNotice,
@@ -3156,6 +3157,20 @@ export function AgentRunWorkspace({
       resolvePendingPlanReview('decline');
       const pending = pendingProposalReviewRef.current;
       if (!pending) return;
+      let revisionSettled = false;
+      if (decision === 'revise') {
+        scheduleAgentRunProposalRevisionFocus({
+          eligible: () =>
+            revisionSettled &&
+            stageRef.current === 'idle' &&
+            controllerRef.current === null &&
+            runIdRef.current === null &&
+            pendingProposalReviewRef.current === null &&
+            useEditorStore.getState().document === pending.document,
+          focus,
+          goalInput: 'goalInput',
+        });
+      }
       pendingProposalReviewRef.current = null;
       // A staged strength-variant swap belongs to this review alone.
       if (decision !== 'approve') approvedProposalOverrideRef.current = null;
@@ -3178,9 +3193,9 @@ export function AgentRunWorkspace({
       setProposalOutcomeMemory(null);
       setPendingProposalReview(null);
       setFeedbackNotice(null);
-      pending.resolve(decision);
+      revisionSettled = pending.resolve(decision);
     },
-    [clearCanvasReplyFrame, resolvePendingPlanReview, teardownProposalPreview],
+    [clearCanvasReplyFrame, focus, resolvePendingPlanReview, teardownProposalPreview],
   );
 
   const awaitProposalReview = useCallback(
@@ -3197,10 +3212,11 @@ export function AgentRunWorkspace({
       new Promise((resolve) => {
         let settled = false;
         const finish = (decision: ProposalDecision) => {
-          if (settled) return;
+          if (settled) return false;
           settled = true;
           signal.removeEventListener('abort', abort);
           resolve(decision);
+          return true;
         };
         const abort = () => finish('stop');
         // Install this before rendering the actionable review UI. Abort/Stop wins

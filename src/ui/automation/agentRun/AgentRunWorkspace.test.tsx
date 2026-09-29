@@ -1644,15 +1644,13 @@ describe('Agent Run operational authority', () => {
     // A late/double click against the detached review control cannot revive it.
     await user.click(revise);
 
-    await waitFor(() =>
-      expect(
-        (
-          screen.getByRole('textbox', {
-            name: 'Agent Run goal',
-          }) as HTMLTextAreaElement
-        ).value,
-      ).toBe(oldGoal),
-    );
+    const goalInput = screen.getByRole('textbox', {
+      name: 'Agent Run goal',
+    }) as HTMLTextAreaElement;
+    await waitFor(() => expect(goalInput.value).toBe(oldGoal));
+    await waitFor(() => expect(document.activeElement).toBe(goalInput));
+    expect(goalInput.readOnly).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Decide' })).toBeNull();
     expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
     expect(
       screen.queryByRole('button', { name: /Ask Gemini For A Proposal/i }),
@@ -1677,6 +1675,92 @@ describe('Agent Run operational authority', () => {
         .getAttribute('data-agent-run-primary-action'),
     ).toBe('true');
     expect(companion.requestTurn).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the goal alone when an abort settles the proposal before a stale Start Over click', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    const revise = await screen.findByRole('button', { name: 'Start Over' });
+    const requestOptions = companion.requestTurn.mock.calls[0]?.[1] as {
+      readonly signal: AbortSignal;
+    };
+
+    act(() => {
+      requestOptions.signal.dispatchEvent(new Event('abort'));
+      fireEvent.click(revise);
+    });
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Watch' }),
+      ),
+    );
+    expect(document.activeElement).not.toBe(
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+    );
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
+  it('retires a prior read receipt when Start Over resets the next proposal', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecutionWithReads();
+    companion.requestTurn
+      .mockImplementationOnce((request) =>
+        Promise.resolve(
+          responseFor(request, {
+            args: { metrics: ['contrast'], scope: 'document' },
+            kind: 'tool-call',
+            tool: 'gimpshop.inspect_image',
+          }),
+        ),
+      )
+      .mockImplementationOnce((request) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+      );
+    renderWorkspace();
+
+    const oldGoal = 'Inspect contrast, then set layer opacity to 50%.';
+    await prepareAndApprove(user, oldGoal);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(2));
+    const revise = await screen.findByRole('button', { name: 'Start Over' });
+    expect(
+      screen.getByRole('region', { name: 'Run receipt handoff' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Decide' })).toBeTruthy();
+
+    await user.click(revise);
+
+    const goalInput = screen.getByRole('textbox', {
+      name: 'Agent Run goal',
+    }) as HTMLTextAreaElement;
+    await waitFor(() => expect(document.activeElement).toBe(goalInput));
+    expect(goalInput.value).toBe(oldGoal);
+    expect(goalInput.readOnly).toBe(false);
+    expect(
+      screen.queryByRole('region', { name: 'Run receipt handoff' }),
+    ).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Decide' })).toBeNull();
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(companion.requestTurn).toHaveBeenCalledTimes(2);
+    expect(localExecution.execute).toHaveBeenCalledOnce();
+    expect(localExecution.execute.mock.calls[0]?.[0]).toMatchObject({
+      tool: 'gimpshop.inspect_image',
+    });
   });
 
   it.each([

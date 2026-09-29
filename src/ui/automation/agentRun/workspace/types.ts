@@ -93,7 +93,8 @@ export interface PendingProposalReview {
    * absence removes every Preview affordance from the review card.
    */
   readonly previewRequest: ProposalPreviewableRequestV1 | null;
-  readonly resolve: (decision: ProposalDecision) => void;
+  /** True only for the caller that settles this review first. */
+  readonly resolve: (decision: ProposalDecision) => boolean;
 }
 
 /**
