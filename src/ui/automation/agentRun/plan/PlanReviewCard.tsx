@@ -338,7 +338,7 @@ export function PlanReviewCard({
           </p>
         </div>
       ) : null}
-      <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary hover:bg-hover">
+      <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary hover:bg-hover">
         <input
           checked={sharePreviews}
           className="focus-ring h-4 w-4 shrink-0 accent-accent"
