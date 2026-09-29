@@ -1,7 +1,7 @@
 # UX23 — Relevant Agent Strength Controls
 
 Date: 2026-09-28
-Status: implementation and focused browser checks complete; landing gate pending
+Status: complete — qualified locally; landing refs are recorded in durable evidence
 Baseline: `0347ffba24ad24091815edb07ef7d882c187df0e`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -83,8 +83,8 @@ One writer at a time in the integration checkout:
 - Fast-forward clean local main only after qualification, then prove executable
   tree parity and run main's quick check. No push or deployment.
 
-Scratch evidence: `/private/tmp/ux23-qualification/`. Final frozen-tree
-qualification remains pending; focused evidence is recorded below.
+Scratch evidence: `/private/tmp/ux23-qualification/`. Durable evidence is copied
+to the primary checkout under `.artifacts/test-results/ux23-qualification-0bb8ea52/`.
 
 ### Scope refinement — fixed comparison fallback
 
@@ -209,3 +209,42 @@ Independent visual review confirms the exact visibility card, canvas return
 control and result layout remain coherent, with no empty chrome or horizontal
 clipping in the captured phone states. Focus and native lifecycle behavior are
 proved by the browser assertions, not inferred from screenshots.
+
+## Frozen qualification and local landing
+
+Frozen `0bb8ea5276729c3b3102d090fecac530cf8df117` passes the shared gate under
+Node 24.20.0 / npm 11.16.0 in 17m11s. The tree remains unchanged throughout:
+
+- Verify and production build: 54 seconds.
+- Complete unit corpus: 1,549 files, 19,692 passed and 32 existing skips; 3m18s.
+- Editor browsers: 200 passed; 3m35s.
+- Agent Run browsers: 269 passed; 7m40s, including the exact visibility flow
+  and the existing numeric opacity strength case.
+- Five-viewport census: PASS; 1m44s. Existing color-panel improvement notices
+  are outside this slice and are not attributed to its changes.
+- Bundle budgets and shape guards: PASS; 1 second, all limits unchanged.
+
+Gzip sizes are entry 214.65/340 kB, boot 551.50/700 kB, install-precached
+1123.73/1126 kB, Agent Run 639.92/642 kB and other on-demand 349.76/356 kB.
+Standalone privacy inspection passes. The local dev server returns HTTP 200
+and 2,601 bytes, then stops; port 5499 has no listener. No separate agentic
+artifact suite or live external provider was run in this slice.
+
+Independent source and visual reviews are clear. The closeout changes only this
+specification and PLAN.md; local main receives the qualified executable tree by
+fast-forward after its own quick check. `landing.txt` records actual qualified
+and final refs, parity and clean status. Logs, baseline failures, traces, screenshots,
+closure measurements and the census report remain in the durable directory.
+Nothing is pushed or deployed, and the heartbeat continues.
+
+## Next bounded candidate
+
+The visibility review's confidence explanation conflates a missing numeric visual
+prediction with the executor's exact layer-value check. Investigate precise
+conditional copy while preserving `expectationOk`, confidence reasons and bands,
+outcome grammar, repair, consent and native execution. A replacement neutral
+reason is not score-neutral: removing the existing undermining reason can raise
+the band. Any follow-up should prove band and reason parity and keep provider,
+malformed, opacity and blend requests outside this visibility-only explanation.
+Read-only findings are preserved in `next-candidate.txt`; no implementation or
+additional engine defect is claimed in UX23.

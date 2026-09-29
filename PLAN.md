@@ -1612,14 +1612,10 @@ screenshots and final landing refs are in
 The final closeout is documentation only; local main receives the same executable
 tree by fast-forward. Nothing is pushed or deployed. The heartbeat stays active.
 
-Next bounded candidate: the phone review exposes an inaccurate strength-preview
-notice for visibility-only proposals. Existing family-level eligibility mounts
-the strength rail, whose magnitude check refuses visibility and is rendered as
-document drift. Source tracing explains the notice without any document change;
-the browser proves the unchanged pre-approval snapshot. Qualify a shared
-eligibility repair separately, retaining opacity/effect strength controls.
+The inaccurate strength-preview notice found in the phone review is resolved
+and qualified in UX23 below.
 
-## UX23 — Relevant Agent Strength Controls (2026-09-28) 🔵
+## UX23 — Relevant Agent Strength Controls (2026-09-28) ✅
 
 Remove the misleading strength-preview notice for valid edits that have no
 numeric strength. Share the coordinator's existing eligibility rules across
@@ -1627,13 +1623,30 @@ proposal and plan presentation, retaining exact preview, review, Stop and native
 history. Keep meaningful opacity/effect strength controls and their runtime
 fences. The measured UX22 screenshot, bounded ownership and qualification plan
 are in [the UX23 specification](.codex/ux23-strength-control-eligibility.md).
-One writer and serial integration precede one frozen landing gate; local main
-remains UX22 until the new tree qualifies. Publication remains local.
+One writer and serial integration precede one frozen landing gate. Publication
+remains local.
 
 
 Implementation and focused acceptance are complete: 75 coordinator/staging/control
 tests, 732 affected quick tests and two phone browser cases pass. The phone flow
 retains exact approval, Keep, Stop and native Undo without the irrelevant rail,
 notice or empty comparison card; numeric opacity strength remains operable.
-Independent source review is clear. The combined tree is ready for the one shared
-landing gate; the specification records baseline evidence and scope limits.
+Independent source and visual reviews are clear. The exact phone test fails on
+the prior implementation at its stale notice, proving the negative assertion
+catches the defect; the specification records baseline evidence and scope limits.
+
+
+Frozen `0bb8ea52` passes the shared Node 24.20.0 gate in 17m11s: 1,549 unit files,
+19,692 tests passed / 32 existing skips, 200 editor browsers, 269 Agent Run
+browsers, five viewport census and unchanged bundle limits. Standalone privacy
+inspection and local dev/HTTP smoke pass. The closeout is documentation only;
+local main receives the same executable tree by fast-forward. Durable logs,
+baseline failures, trace, screenshots, closure measurements, census report and
+actual landing refs are in `.artifacts/test-results/ux23-qualification-0bb8ea52/`
+on the primary checkout. Nothing is pushed or deployed. The heartbeat stays active.
+
+Next bounded candidate: explain exact layer-value checks distinctly from numeric
+visual predictions in the confidence card, preserving its current scoring,
+reason list, consent and execution behavior. Read-only discovery found that a
+neutral replacement reason could still raise the band by removing negative
+evidence; any copy refinement must prove score and reason parity.
