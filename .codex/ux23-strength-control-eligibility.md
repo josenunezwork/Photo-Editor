@@ -187,3 +187,25 @@ and the misleading notice and empty fallback are absent. The browser separately
 checks approval reachability before scrolling to the details screenshot.
 No manual desktop review is claimed; the landing gate includes the existing
 five-viewport census and complete editor and Agent Run suites.
+
+### Browser baseline proof
+
+Final review required proving that the new absence assertions catch the old
+lazy strength failure. The exact `c9c241f9` test file was applied alone to the
+clean secondary checkout at pre-UX23 `17d1ba82`, then listed and run once under
+the same Node runtime and port band. It fails at the strength-notice assertion:
+expected zero, received one across all 34 observations during the 15-second
+assertion window. The preceding rail absence passes because the old rail has
+already refused. No waits or production changes were added to this probe.
+The final test therefore catches the measured defect on the baseline and passes
+on the candidate. The secondary checkout was restored clean at `17d1ba82`.
+
+`browser-baseline/` preserves the list, failure log, screenshot, error context
+and trace. The shell wrapper used zsh's reserved `status` name after Playwright
+returned, so no explicit numeric exit-code file was saved; the complete log
+records the one intended assertion failure. No qualification gate had started.
+
+Independent visual review confirms the exact visibility card, canvas return
+control and result layout remain coherent, with no empty chrome or horizontal
+clipping in the captured phone states. Focus and native lifecycle behavior are
+proved by the browser assertions, not inferred from screenshots.
