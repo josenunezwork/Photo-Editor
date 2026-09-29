@@ -1650,3 +1650,13 @@ visual predictions in the confidence card, preserving its current scoring,
 reason list, consent and execution behavior. Read-only discovery found that a
 neutral replacement reason could still raise the band by removing negative
 evidence; any copy refinement must prove score and reason parity.
+
+
+## UX24 — Exact Layer Review Guidance (2026-09-28) 🔵
+
+Distinguish missing numeric visual predictions from the exact layer-value check
+performed when a local visibility edit is applied. Preserve all confidence
+reasons and scoring, exact review, consent, Stop and native history. The bounded
+scope and tests are in [the UX24 specification](.codex/ux24-exact-layer-review-guidance.md).
+One writer and serial integration precede the shared frozen gate. Local main
+remains UX23 until this slice qualifies; publication remains local.
