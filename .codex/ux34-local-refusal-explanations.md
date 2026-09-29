@@ -124,3 +124,50 @@ retained goal, zero proven edits and provider-turn POSTs, and unchanged document
 revision/history before and after opening History. Their screenshots are saved
 through Playwright's output path. Browser and full-gate qualification remain
 pending; main is still the qualified 26bf2837 baseline.
+
+## Qualification and local closeout
+
+Frozen d7377008e1e5436639d1de551c6a73e91ffc5865 passes the shared standalone gate
+on Node 24.20.0 in 17m33s: verify 54s, complete unit corpus 3m22s, default browser
+3m38s, Agent Run browser 7m55s, five-viewport census 1m43s and bundle gate 1s.
+All 1,550 unit files pass (19,773 cases, 32 existing skips), all 200 editor
+browser cases pass, and all 278 Agent Run browser cases pass. Both new native
+refusal-history cases pass at 1280 × 720 and 390 × 720. Root and independent UX
+review confirm readable exact detail and no card clipping at either size.
+
+Same-runtime gzip measurements, with all existing limits unchanged:
+
+| Group | UX33 baseline | UX34 | Limit |
+|---|---:|---:|---:|
+| Entry | 214.70 kB | 214.70 kB | 340.00 kB |
+| Boot | 551.55 kB | 551.57 kB | 700.00 kB |
+| Install-precache | 1123.67 kB | 1123.81 kB | 1126.00 kB |
+| Agent on demand | 641.22 kB | 641.38 kB | 642.00 kB |
+| Non-Agent on demand | 349.75 kB | 349.78 kB | 356.00 kB |
+
+The source routing and loading policy are unchanged. Shape checks pass; WASM
+remains 18702.12 kB raw / 5697.77 kB gzip and install precache remains 96 URLs.
+The standalone privacy inspection passes. The owned port-5499 dev smoke returns
+HTTP 200 (2,601 bytes); its process group is stopped and qualification listeners
+are absent. npm install preserves the package-lock hash
+4af503f626e6225eca35fdf164400000e424ec103d8024fee272fd3fe75b10f4.
+An independent verifier confirms live process cwd and the frozen SHA/runtime.
+
+The post-gate change is documentation only. PLAN's completed PERF1–UX14 history
+moves to archive 19 under its size rule, preserving all 26 sections and historical
+text except required relative-link rebasing. Combined quick/docs checks and exact
+executable parity precede local main fast-forward; the durable record contains
+final refs and the final main quick result. No remote publication is included.
+Evidence: primary .artifacts/test-results/ux34-qualification-d7377008/.
+Optional agentic, live-provider, native VoiceOver and physical-touch qualification
+are not included. The heartbeat remains active.
+
+### Remaining evidence-backed follow-up
+
+The new phone screenshot exposes a pre-existing History header problem: its
+privacy description shrinks to near word-by-word wrapping beside the fixed-width
+Compare/Refresh group. AgentRunHistoryPanel's header flex row is unchanged in
+UX34 and confirms the source boundary. Review a responsive header arrangement
+in a separate bounded slice, retaining all actions, accessibility and storage
+behavior. The local-refusal focus audit finds no proven defect; existing decision
+departure focus and retained intake semantics remain unchanged.

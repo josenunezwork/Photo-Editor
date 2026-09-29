@@ -1,0 +1,1106 @@
+# Performance and UX Rounds (2026-09-11–22)
+
+> Archived from `PLAN.md` on 2026-09-29. Headings, dated outcomes, acceptance
+> evidence, and qualification limits are retained. Read the [live plan](../../PLAN.md)
+> for current work; historical results are not current checkout or deployment proof.
+
+
+## PERF1 — the performance dimension: heavy kernels off the main thread (2026-09-11) ✅
+
+The GR1/GR2 grades both held Performance at B+, naming synchronous CPU kernels as the blocker and
+adding two PLAUSIBLE, explicitly unmeasured concerns. Three Opus lanes; all three merged cleanly.
+
+**Worker output routing (the unblocker).** A prior round stopped here rather than ship a guardrail
+violation. Vite bundles workers through a separate `config.worker.rollupOptions.output` that this
+repo never configured, and — the detail that made it dangerous — the repo config is *spread over*
+Vite's defaults, so configuring fewer than all three filename kinds silently leaves the omitted one
+on `assets/`. The lane reproduced the violation rather than asserting it: a throwaway worker
+importing the 22 kernels shipped **14.30 kB into install-precache with the gate reporting OK**, on
+2.99 kB of headroom. It also established that **worker bundles duplicate rather than relocate**, and
+that a dead worker reference still emits and precaches. Reuse of `whole-layer-filters-lazy/` was
+assessed first and declined (the worker pass has one filename policy for every worker in the repo,
+so reuse would route a future decode or segmentation worker into the filters' directory). New
+`worker-lazy/` root, registered in all four places, two independent gate arms — configured patterns
+and real emitted `new Worker(...)` references — with zero budget movement.
+
+**The migration.** `deferHeavyWork` painted a spinner across two animation frames and then ran the
+kernel synchronously, so 22 filters each froze the tab for the ~2e8-iteration budget the registry
+admits by design. Measured, dev build, M-series:
+
+| Filter | Before (longest block) | After (longest gap) | Frames during |
+|---|---|---|---|
+| Non-local means denoise 2048² | 1747.3 ms, 1 frame | 17.9 ms | 219 |
+| Anisotropic Kuwahara 4096×3072 | 857.6 ms, 1 frame | 68.0 ms | 107 |
+| Total-variation denoise 2048² | 661.8 ms, 1 frame | 23.6 ms | 82 |
+
+Cancel during a running NLM kernel settles at 213.7 ms against an 1834 ms full run, exactly once.
+Cancellation is `terminate()` and a generation bump, never a message — a cancel message cannot be
+read by a worker whose event loop is occupied by a synchronous kernel. The publication fence
+compares the exact document **object**, captured revision, layer, compositor and bridge identity, GL
+health, worker generation and `hasActiveRasterEditSession`, because the store's resource-only commit
+cannot apply its exact-predecessor check after GPU mutation — the fence must prevent the upload, not
+rely on rejection afterwards. A source-level test asserts no `await` exists between the fence and the
+checked transaction.
+
+**No budget was retuned.** The naive migration measured 351.79 / 351.00 kB — red by 0.79. The lane
+removed duplications it had introduced (a worker-local defaults table, then 22 label/toast strings to
+a main-thread catalogue, then parameters resolved at the boundary) to reach **350.47 / 351.00**, with
+`whole-layer-filters-lazy` gone from the main graph and `worker-lazy` at 13.20 kB.
+
+**The two PLAUSIBLE items, split by measurement.** The image probe was *rejected*: an `<img>` load is
+3.7–49 ms against a 240–727 ms decode, ten loaded 8000×6000 images added 20 MiB RSS (the encoded
+size, not rasters), and `img.decode()` never settles while hidden — Chromium parses the header and
+rasterises at paint, so no pre-admission decode happens. The proposed header-parser fix was also
+found to be a correctness hazard: EXIF orientations 5–8 swap dimensions, which would produce wrong
+admission decisions. `open.ts` untouched. The FBO pool was *confirmed*: driving the real compositor,
+10 idle document-sized framebuffers hold 240 MiB at 2048×1536 and 960 MiB at 4096×3072, and one
+measured session sat at 966 MiB idle. Now bounded by 256 MiB LRU byte eviction with a 128-acquisition
+reuse window, because re-creating one 4096×3072 target costs 0.63 ms and a frame needs ten — a naive
+byte cap would have cost ~6 ms/frame. Steady state: 200 acquisitions over 20 composites touched 7
+framebuffers and created none.
+
+**Found by running the real app.** React 18 StrictMode's dev mount/unmount/mount left a teardown flag
+set, so every filter refused with "the active document changed". No unit test would have surfaced it.
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,418 passed / 0 failed** ·
+Playwright default **148** · agent-run **235** · agentic **24**. 24 lane mutations (23 red, one
+equivalent mutant disclosed with its both-arms neutralisation shown red) plus orchestrator audits of
+the cancel-terminates guard and the FBO byte eviction; all restores byte-identical. One regression —
+a stroke changing GPU pixels without advancing the revision — is proven **structurally only**;
+`strokeRef` could not be driven from the automation bridge and synthetic pointer-drag is a known
+blind spot. Landed by fast-forward.
+
+**Follow-ups recorded at the PERF1 handoff.** `MANUAL_CHUNK_SOURCE_PINS` still pins `whole-layer-filters` to the registry and
+its 21 kernels, but the main build no longer emits that chunk — the pins are inert and an owner may
+retire them. `wholeLayerFilterActions.ts` carries a stale comment claiming the chunk is
+install-precached. Parameterised photo actions still return `invoked` rather than `completed` through
+`runEditorCommand`, which is why only `editor.image.equalize` could be measured end-to-end headlessly.
+
+*Status note (2026-09-12):* `wholeLayerFilterActions.ts` now describes Worker
+execution correctly. The exact chunk pins remain in `vite.config.ts`; this
+editorial cleanup does not remove them or claim a measured bundle improvement.
+
+## PERF2 — the performance re-grade's findings, verified then implemented (2026-09-11) ✅
+
+A single-dimension Performance re-grade of `e3eca540` held the grade at **B+** and returned ten findings.
+All ten were independently verified and adversarially reviewed before any code was written (45 agents:
+one reader per finding, then three refuting lenses each — is the defect real, would the fix break
+correctness, is it worth doing at all). Nine survived; implementation ran as four waves of Opus lanes in
+isolated worktrees under verified file-ownership lists.
+
+**Why the verification pass mattered.** It killed one finding on merit and corrected two others. Autosave
+(F3) is real but was measured at ~40 ms on a typical document and ~0.3–0.6 s only on the largest document
+the recovery budget admits, fired at most once per 2.5 s after editing stops — and the fix is impossible as
+specified, because **no sound "these pixels are unchanged" predicate exists in the document model**:
+`bumpRevision` replaces only the wrapper, so a brush stroke leaves every `Layer` object identical while a
+rename does the reverse. The authors already elide the readback everywhere they can prove it sound, and a
+test pins their refusal to trust `revision`. The pass also found the grade had *overstated* the wand's
+computation rate (omitting the rAF/dedupe/in-flight bounding that exists) while *undercounting* its bytes
+(156 MiB claimed, ~252 MiB real).
+
+**Measured outcomes.**
+
+| Finding | Before | After |
+|---|---|---|
+| Content-aware scale enlargement (`1000²→4096×1000`) | 2.89e9 pixel visits, **40.4 s** | 4.26e7 visits, **0.53 s** |
+| Idle overlay, editor untouched | 40 full-canvas clears / 40 frames | **1**, settling to 0 |
+| Obsolete idle FBO set after size churn | **2,198 MiB retained indefinitely** | 255 MiB, trimmed 15 s after last use |
+| Whole-layer filter Cancel clicked pre-admission | silently ignored, full cost paid | honoured; 1 readback, ~96 MB, 12 M pixel visits avoided |
+| Match Color scratch at 4096×3072 | 480 MiB (ceiling 4 GiB) | **0 MiB**, at +32 % wall time |
+
+The content-aware-scale item was a correctness-adjacent bug, not a tuning miss: the working cap derived
+from source dimensions only, so an enlargement past the source's long edge reached carving at full target.
+Shrinks and in-cap cases are byte-identical (13,424,000 bytes compared, 0 diffs). Match Color is recorded
+honestly as a **memory fix that costs time**, chosen because an unbounded main-thread 4 GiB transient is a
+crash hazard; its budget constant is isolated if the owner prefers the old trade.
+
+**Also shipped.** Clone bounded to the stroke's cumulative dirty rect with a preview-only wand readback
+cache; both one-pixel inspections bounded (the eyedropper now follows the bounded-rectangle pattern that
+already existed in the sibling merged branch of the same function); scan-resistant effect-cache admission;
+stroke staging released and the mask backup billed at its real format; the duplicated image-dimension probe
+removed; a startup-residency inventory added to the bundle gate.
+
+**Deliberately not built, each with a stated reason.** PNG/archive encode offload (the win is ~20 % of a
+minority of a `zlibSync`-dominated save, against a byte-exact encoder the project format depends on);
+sparse brush coverage (changes the paint model's data structure, and constant-opacity accumulation and undo
+semantics could not be preserved); autosave incrementality (above).
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,494 passed / 0 failed** · Playwright
+default **148**, agent-run **235**, agentic **24**. The corpus first went 1 red: the idle-FBO retirement
+deadline gave the render callback a `nowMs` parameter, breaking a source-text delimiter in a test no lane
+owned that searched for the literal `const render = () => {`. Re-pinned by declaration rather than by
+signature, and proved still non-vacuous. One lane disclosed three of its own mutants as **equivalent and
+therefore vacuous** rather than hiding them, and documented in the source which single arm is load-bearing;
+another disclosed a surviving mutant (nothing pins that `CanvasView` uses `planCarveWorking`) and named the
+contract test that would close it. The overlay lane established that a naive probe measures 0.002 ms and
+would have said "do nothing" — Skia discard-coalesces consecutive full clears, and only a per-iteration
+flush reveals the real 0.3042 ms/frame.
+
+**Follow-ups recorded at the PERF2 handoff.** A `.contract` pin for the `CanvasView`↔`planCarveWorking` wiring; a `CHANGELOG` entry
+for the user-visible content-aware-scale trade; `pngWriter.ts`'s header claims archives store entries
+uncompressed while three callers pass `{ level: 6 }`, so archives re-deflate already-deflated PNG bytes;
+`wholeLayerFilterRegistry.ts:70` cites `CARVE_CAP`, now renamed `CARVE_WORKING_CAP`. Non-Agent on-demand
+sits at **350.51 / 351.00 kB** — 0.49 kB of headroom for whatever lands next in that root.
+
+*Status note (2026-09-12):* HUNT1 corrected archive recompression; HUNT2 records
+the existing `CanvasView.deferredPixelWork.contract.test.ts` wiring check; the
+Unreleased changelog now describes the scale corrections. The cleanup round
+updates the remaining `CARVE_CAP` comment to `CARVE_WORKING_CAP`. These later
+changes supersede the corresponding historical follow-ups above.
+
+## HUNT1 — a defect-class sweep, and the thirteen defects it found (2026-09-11) ✅
+
+Rather than grade the codebase again, this round hunted the *shapes* that had actually proved real in the
+GR1/GR2/PERF rounds. Ten independent lenses swept the tree blind to each other — wrong-dimension bounds,
+swallowed user intent, retention without retirement, pixel math, toothless tests, doc-vs-code, error
+swallowing, ordering/identity, declared-not-implemented, hot-path waste — calibrated with real examples
+(the 40 s content-aware-scale cap, the Cancel that bumped a generation and ran anyway, the 131,072×
+ICC retention, `typeof null === 'object'`). 21 unique candidates, adversarially reviewed by three lenses
+each (is it real / can a user reach it / does it matter, defaulting to refuted when uncertain), then fixed
+in thirteen mutually disjoint lanes that merged with **zero conflicts**.
+
+**The best finding came from asking what the sweep could not see.** A critic was tasked with naming a
+defect *shape* the ten lenses structurally miss, and it did: **inverse-pair asymmetry across a persistence
+seam** — "the writer learned the new field, the reader never did." Every lens is single-site; here neither
+site is wrong, and the defect exists only in the difference between their field sets, introduced by the
+shape of a commit rather than a function. Its instance: crash recovery restored a `Document` with
+`annotations === undefined`. The writer persists it (`sessionRecovery.ts` `cloneDocumentMetadata`), the
+migration defaulted only `layers` and `layoutFrames`, `isStoredTiledSession` contains zero references to
+`annotations` so a stale record is **admitted** rather than rejected, and `restoreTiledSession` never calls
+`createDocument`, so none of its defaults apply. Eight consumers then call `.some`/`.find`/`.map`/`.filter`
+on it unguarded — one optional-chaining the *document* rather than the field. Git shows the asymmetry
+exactly: tiled-v2 shipped 2026-07-12; `Document.annotations` landed 2026-08-11 and that commit's entire
+change to `sessionRecovery.ts` is the one writer line. **Restoring a pre-August checkpoint threw.**
+
+The fix is the class, not the field: every omittable field is defaulted, and the new guard derives its
+field list from `createDocument` **at runtime**, so a future `Document` field joins the sweep automatically
+with no list to maintain. That lane also corrected this round's brief twice with evidence rather than
+argument — `lutAssets` is already normalised on every load path (proved by it *passing* the totality sweep
+against unfixed source while 12 siblings went red, which is what shows the sweep is not vacuously failing),
+and `guides` is undefined-capable by type but unreachable because it shipped in the original writer. It
+declined to default `colorSettings`, requiring it at admission instead, because inventing sRGB for a
+document that had another profile is a colour-fidelity change — and wrote the resulting rule into both
+files: *a field may be required only if it predates the format; anything added after must be defaulted*,
+since rejecting an older checkpoint destroys it, a worse bug than the crash. Its root-cause note: the old
+type asserted `annotations: Annotation[]` on data predating the field, "which is precisely why typecheck
+was green over a crash."
+
+**Also fixed.** Save Version wrote stale document metadata over freshly-captured pixels (data loss on an
+explicit save, duplicated in the fallback dialog); Surface Blur bled hidden RGB from `alpha === 0`
+neighbours — the fourth straight-alpha instance, narrowed by reviewers from the reporter's claim since for
+0<alpha<255 the stored RGB *is* the genuine colour; selection fill read pixels before the busy yield; the
+Agent Run publication map pinned every closed document; `closeBundle` fired on vite-node shutdown (the root
+cause an earlier round only contained); the agent GPU budget charged effect-cache units by canvas rather
+than layer pixels; region-mask refinement repainted the whole mask per pointermove; the inspector histogram
+re-read the GPU every frame during effect drags; archives deflated already-deflated PNG bytes, contradicting
+`pngWriter`'s own header; Quick Mask was announced as a lone radio option; and a disposed layer leaked its
+`maskGenerations` entry.
+
+**A whole GPU parity suite was proved to be doing nothing.** `lut3d.parity.test.ts` sat behind
+`describe.skipIf(gl === null)` where `gl` was always null in the runner — it read as coverage and asserted
+nothing, the same shape as the `fakeDecode` seam found in GR2. It now runs, which is why skips fell 33 → 32.
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,574 passed / 0 failed** (+80) ·
+Playwright default **148**, agentic **24**, agent-run **235**.
+
+**Open — a genuinely intermittent spec, recorded rather than dismissed.**
+`canvas-reply-project-rollout.agent-run.browser.spec.ts:340` timed out at 120 s waiting for
+`Change Series Intent`. It passes alone in 11.1 s. Attribution was run rather than assumed: it also failed
+once during the PERF round on a tree with none of these changes; the full suite passes on pre-fix `main`
+(235) and on the fix tree when rerun (235). So one red on each of two unrelated trees, green on every
+rerun — **intermittent, not caused by this round**. It is not filed as a known flake: a 120 s timeout that
+only appears under suite load is either a real race in the app or a spec waiting on the wrong signal, and
+it deserves its own investigation.
+
+**Other follow-ups reported by lanes, not owned.** `resampleBilinear` (`src/lib/seamCarving.ts`)
+interpolates all four channels straight with no premultiply, so oversized layers are contaminated before
+Surface Blur runs — a fifth straight-alpha site. All eleven `clearRecoverySession` call sites discard its
+new failure return, and `discardRecoverySessions` clears the UI list optimistically before the deletes
+resolve, so a hard failure tells the user a record is gone and re-offers it next launch. A new
+`DiagnosticCode` would be needed to report a failed discard.
+
+## HUNT2 — confirmed defects with mutation-proven regressions (2026-09-12) ✅
+
+The fresh hunt started from clean `main` at `c960b8a9`, with HUNT1 already included.
+Independent read-only discovery and review covered the owner's ten defect shapes; each accepted
+fix has a reachable production path, a counterexample, and a deliberately broken implementation
+that makes its new guard fail. Full findings, historical writer/reader evidence, source restoration
+hashes, rejected suspicions and command receipts live in
+[`hunt2-confirmed-defects.md`](../../.codex/hunt2-confirmed-defects.md).
+
+**Corrected behavior.** Bilinear resampling and seam insertion now interpolate linear-premultiplied
+color while preserving exact source texels and hidden RGB. Recovery Discard waits for deletion and
+retains failures for retry; its pending dialog exposes no ineffective Close control. Older Library
+snapshots migrate missing annotations before either reader publishes them. Clear Recent Files
+honors both IndexedDB and localStorage outcomes. Annotation gesture origins follow the lifetime of
+their actual History commands through a WeakMap, preserving Undo after an intervening edit.
+Cull uses a shared 96 MiB cache accounted by backing-buffer bytes, deduplicates loads, retires stale
+requests, and handles StrictMode setup/cleanup correctly. Content-Aware Scale rechecks its exact
+source after the busy yield and disposes a layer when History refuses publication.
+
+These close HUNT1's explicit resampling and recovery-Discard follow-ups. The other automatic
+`clearRecoverySession` callers were not changed without an identified false success promise.
+
+**An additional artifact defect was reproduced at baseline.** The normal build and its existing
+55 config/privacy tests were green while the separate privacy inspector rejected the worker map's
+27 embedded application source bodies. The worker Rollup output now excludes sources just as the
+main output does. Removing only that worker flag makes the new production-config guard fail.
+Both rebuilt artifacts have 29 worker source paths and zero embedded bodies; privacy inspection
+passes under their respective policies.
+
+**Tests were tested too.** Restoring straight-channel interpolation, optimistic deletion, missing
+migration, the strong annotation Map, missing cache fences or the worker omission makes the relevant
+regression red. Review rejected a console-warning-only unmount oracle and a compile-breaking scale
+mutation; the accepted replacements detect missing real cache disposal and a compiling identity
+comparison defect. All fixed sources were restored byte-identically after mutation. No existing
+test was weakened, no `eslint-disable` was deleted, and no gate budget or timeout was raised.
+
+**Measured limits.** Ten 4096×3072 previews previously retained 480 MiB. The new settled-cache cap
+is 96 MiB; the visible preview and already-started IO remain separate owners. Correct resampling
+costs more: isolated 1000×1000 → 2048×2048 took about 40 ms with the old incorrect math and
+290–301 ms in the warmed exact lookup implementation (409.67 ms in its first measured run).
+The lookup matches all 2,852 bytes of the direct corrected comparison fixture. This is a pixel
+correctness change, with no whole-operation speedup claim.
+
+**Settled-source verification at `e195e91b`.** `npm run verify` exit 0; full serial Vitest
+**17,614 passed / 0 failed, 32 skipped across 1,401 files**, 497.47 s; Playwright default
+**148** (3.7 min), Agent Run **235** (7.5 min), shipped standalone **21** (1.9 min), agentic
+**24** (1.6 min). Both artifact privacy checks pass. Bundle gates pass unchanged: boot
+535.83/700 kB, install 1115.25/1126 kB, Agent on demand 637.14/642 kB, non-Agent on demand
+350.91/351 kB gzip. The latter has only 0.09 kB headroom. Recovery also passed a real Chromium
+smoke with injected IndexedDB deletion failures and a successful retry.
+
+A worker-config edit landed on main during the first serial run despite isolated-checkout routing.
+That provisional green run was discarded; the entire serial corpus was repeated on frozen source,
+and all four browser suites then ran sequentially without edits. No final executed check remains
+red. Existing skips and the explicitly empty/ungated provider cassette corpus remain distinct from
+the completed checks; coverage instrumentation and billed live-provider evaluation were not run.
+HUNT1's intermittent series-intent cases passed this full run, but their earlier mechanism remains
+undiagnosed. All changes are local; no push or deployment was performed.
+
+## PERF3 — application performance and cancellable exact scaling (2026-09-12) ✅
+
+Implementation and final qualification are complete. See
+[the measured performance record](../../.codex/perf3-application-performance.md) and
+[accepted receipts](../../.codex/perf3-evidence/manifest.json).
+
+Exact energy reuse makes complete Node seam helper calls approximately 2.3–3.4× faster;
+cooperative Content-Aware Scale turns multi-second frame stalls into bounded CPU
+slices while retaining exact pixels and History. The matched 1 MP action improves
+from 3.90 s to 2.38 s through stable visible completion; longest frame gap falls
+from 3.34 s to 75 ms. Corrected browser resampling improves 201 → 110 ms warmed,
+without using HUNT2's incorrect old pixels as a target. PNG filter work is reduced
+exactly, but full save/export gains are workload-dependent and smaller.
+
+Cancellation, document/resource/epoch fences, byte accounting and exact History
+publication are tested with mutations. The old CAS +1-revision confirmation bug is
+fixed; retained witness receipts cannot pin retired command pixels. Real browser
+cases cover odd/small/large/enlarged/shrunk inputs and inputs near the 16,384-pixel
+dimension limit (not a newly qualified 512 MiB retained-byte ceiling), masked layers,
+Undo/Redo, cancellation, Escape ownership, narrow layout and reduced motion.
+
+No test-runner optimization, resolution/quality reduction, unsafe pixel cache,
+budget increase, new WASM, provider transport or upload authority is introduced.
+A shared CAS worker was rejected at the unchanged bundle gate. Atomic readback,
+DP, recovery transfers and compression remain explicit bottlenecks.
+
+Final executable source `c462b17d` remained byte-identical across all required gates:
+`npm run verify` passed; coverage **17,658 passed, 32 existing skips / 1,404 files**,
+with every unchanged floor satisfied; hosted functions **76/76**; browser suites
+default **148**, Agent Run **235**, shipped standalone **21**, agentic **24**.
+Both artifact privacy checks and all bundle/shape/WASM/install-precache guards pass.
+Final gzip budgets: entry **209.54/340**, boot **537.46/700**, install
+**1116.92/1126**, Agent **637.11/642**, non-Agent **350.94/351 kB**. The last
+mechanical cleanup removes redundant worker-reachable wrappers, resolving the
+prior 4-byte overrun without changing routing, pixels or a budget.
+
+Cassette commands explicitly replayed no provider corpus; no live-provider or
+deployment proof is claimed. Dedicated CAS VoiceOver, 200% zoom, coarsened-clock
+latency and the 512 MiB retained-byte ceiling were not newly qualified. Earlier
+failed attempts, corrected mutation-test gaps and surviving exploratory mutants
+are retained in the performance record. No final executed gate remains red.
+All delivery is local on `main`; no push or deployment was requested or performed.
+
+## Code and documentation cleanup (2026-09-12) ✅
+
+Revised maintained guides, all 28 manual files, and all 14 existing plan archives
+for clearer wording and source-backed status. Historical headings, detailed manual
+workflows, algorithm formulas, decisions, and evidence remain intact. Archive 15
+now holds the completed September 8–10 rounds, leaving recent work and explicit
+follow-ups in this live plan. Provider sharing and opt-in Cloud backup are described
+separately; stale counts, status contradictions, and broken heading links are corrected.
+
+The documentation checker now includes maintained root guides and every configured
+index, and requires this plan to index all archives. Its 34 focused tests include
+regressions that fail when root-guide coverage or archive-index coverage is removed.
+Source cleanup also corrects a stale Content-Aware Scale cap comment; executable
+editor behavior, algorithms, dependencies, and bundle limits are unchanged.
+
+Integrated validation passed `npm run verify`, the complete serial unit suite
+(**17,663 passed, 32 skipped, 1,404 files**), default Playwright (**148 passed**),
+Agent Run Playwright (**235 passed**), and standalone privacy inspection. The
+development servers booted for both browser suites. Final documentation checks pass.
+
+The additional bundle check remains red under the tested Node 24 runtime and
+reproduces on the starting revision; the matched-runtime results are recorded in
+the open follow-up above. This is completion of the cleanup scope, not a passing
+`verify:full` or release qualification. Coverage floors, live providers, hosted
+services, and manual accessibility were not newly qualified. Work is committed
+locally on `main`; no push or deployment was requested or performed.
+
+Full decisions and validation evidence:
+[cleanup record](../../.codex/cleanup-docs-20260912.md).
+
+## UI and UX improvements (2026-09-12) ✅
+
+Five independent implementation lanes improved Home, narrow editor navigation,
+Layers, shared inputs/dialogs and phone controls, with separate review and
+verification agents. Changes were integrated serially from isolated worktrees.
+Open File now leads the Start screen; secondary actions stay compact on desktop
+and readable on phones. Continue editing keeps all open documents in one row.
+Tool Options exposes overflow navigation and resets its position on tool changes.
+The compact Layers controls leave three complete rows visible at 1280 × 720,
+compared with one before this round, while keeping active filters and recovery
+focus understandable. Name dialogs open ready to type; numeric drafts preserve
+external updates; narrow text-alignment choices and close actions remain reachable.
+
+The full serial unit suite at `ebd1300c` passed **17,684 tests, 32 skipped across
+1,407 files**, in 582.34 seconds. A later CSS layout fix in `faf62fea` passed all
+**16 affected tests**; `npm run verify` was repeated and passed on that revision.
+Default Playwright passed **149 cases** in 5.0 minutes, followed by Agent Run
+Playwright with **235 cases** in 11.5 minutes. Both ran against the same executable
+source and exited 0 without reruns. Final documentation checks passed.
+
+Real browser checks cover the Home hierarchy, Tool Options scrolling, Layers
+filter focus and visible-row count. A separate fixture using actual dialog
+components verifies narrow action labels, initial focus and every alignment
+choice at 320/375px, plus the compact 1280px layout.
+
+The additional Node 24 bundle gate remains red at **351.53/351.00 kB**, compared
+with **351.50 kB** on this round's unchanged source baseline. Budgets were not
+raised. Native VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage
+floors, shipped-artifact browser suites and live services were not newly qualified.
+All delivery is local on `main`; no push or deployment was requested or performed.
+
+Full scope, decisions and evidence:
+[UI improvement record](../../.codex/ux-20260912-editor-experience.md).
+
+## UI and UX workflow clarity, round 2 (2026-09-12) ✅
+
+Five isolated implementation lanes improved Library discovery, command explanations,
+document-tab navigation, panel focus and save/export behavior, with separate audits,
+integration review and browser verification. Library search now includes recent
+files, stale project filters recover, and import progress is announced accurately.
+Unavailable command shortcuts explain their prerequisites to keyboard users.
+Document tabs retain coherent focus after asynchronous switches and closes, and
+expose overflow and busy state on narrow screens. Explicit Focus Panel commands
+reach Pro headers or Essentials tabs, including closed narrow drawers. Save Project
+As retains the filename after failure and manages pending/retry focus; export
+dimensions preserve drafts until Enter or blur and revert on Escape.
+
+Browser review also corrected palette dismissal overriding panel focus and a
+pending Save As outside-click focus loss. The latter uses a local opt-in callback;
+the rejected shared recapture approach and its nested-dialog regression are
+recorded in the full report. Automation keeps its distinct workspace route and
+existing availability. The document-tab cap remains 24.
+
+Final executable source `bb65e6b9` passed Node 24 `npm run verify` and the complete
+serial unit corpus: **17,731 passed, 32 skipped across 1,413 files**, in 520.49
+seconds. `89ea728f` changes only the browser test for export-draft commitment;
+scoped lint and scripts typecheck passed. Final default Playwright **150 passed in 4.1 minutes** and
+Agent Run Playwright **235 passed in 9.6 minutes** ran sequentially with two workers,
+both exiting 0. The initial
+unit menu-pin drift and default-browser stale draft assertion were corrected and
+their failed-run evidence retained. Standalone privacy inspection passed.
+
+Real browser observations cover both workspaces, narrow drawer focus, command
+search return behavior and recent-only search. The actual Save As component and
+Radix Dialog also passed pointer, keyboard, pending and retry checks at 320, 375
+and 1280px, with a matched negative control reproducing the prior focus loss.
+Final documentation and whitespace checks passed.
+
+The additional Node 24 bundle gate remains red at **351.52/351.00 kB**, matching
+this round's baseline at the reported precision; budgets and routing are unchanged.
+Native VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage floors,
+shipped-artifact and opt-out Agent Run browser suites, and live services were not
+newly qualified. Work is committed locally on `main`; no push or deployment was
+requested or performed. All five turn-owned worktrees were removed cleanly, with
+pre-existing performance worktrees preserved.
+
+Full scope, corrections and evidence:
+[workflow clarity record](../../.codex/ux2-20260912-workflow-clarity.md).
+
+## Autopilot — one prompt to an editable output (2026-09-12) ✅
+
+The owner requested a hands-off AI mode that accepts a direct or ambiguous task
+and returns an output without intermediate questions. Autopilot uses the existing
+Agent Run tools and configured model, with a separate initial task grant and a
+new unsaved editable output tab. The original document remains intact. Creative
+parameter choices and automatic continuation are bounded by the native executor,
+operation policy, fixed attempt and preview limits, and a task-wide Stop control.
+
+Parallel implementation and independent reviews are integrated. The compact
+surface carries one initial prompt through model choices, native edits and fresh
+visual checks without Prepare, per-step approval, review continuation or Keep.
+Missing-model setup is explicit before starting; View Output reveals retained
+work, and eligible retries preserve the unsuccessful prompt. Stop includes output
+preparation and late publication without reviving a stopped task.
+
+At final executable snapshot `99a2d3a0`, Node 24 `npm run verify`, all 150 default
+browser cases, all 253 Agent cases, 21 standalone artifact cases and 24 agentic
+artifact cases pass. The integrated full unit corpus at `f295d402` passed 17,839
+tests with 32 skips; subsequent changes have affected-suite evidence recorded in
+the implementation record. Both production modes pass privacy, shape, precache,
+WASM and unchanged byte budgets. Production minification also resolves the older
+Node 24 non-Agent budget failure: standalone is now **346.03/351.00 kB**.
+
+Desktop/narrow visual and keyboard checks are complete. Live model quality,
+native VoiceOver/OS IME, a fresh full coverage-floor run and deployed hosted
+service qualification remain separately unrun. The scheduling deviation and
+native GPU proof limits are recorded with the evidence. No push or deployment
+was performed for this round.
+
+Scope and acceptance requirements:
+[Autopilot implementation record](../../.codex/autopilot1-one-prompt-mode.md).
+
+## UI round 3 — menus, floating chrome, and editor legibility (2026-09-13) ✅
+
+The owner asked for a UI/UX upgrade through Opus workflows. Nine read-only reviewers
+surveyed the app by dimension (menus, panels, floating chrome, editor bars, responsive
+layouts, dialogs, design-system consistency, keyboard and accessibility, first-run
+guidance); a designer-judge deduped, screened and bucketed the 60 proposals into eight
+lanes with strict file ownership; eight Opus lanes implemented them in isolated
+worktrees and merged with zero conflicts. Full scope, ground truth, 37 lane deviation
+records and the integration record:
+[UI round 3 record](../../.codex/ux3-20260913-editor-chrome.md).
+
+**What changed for a user.** The Image, Filter and Edit menus are grouped into named
+submenus (19, 6 and 18 top-level rows instead of 60, 36 and 42) and every dropdown now
+sizes itself to the space below its trigger and scrolls instead of clipping; the menu
+bar pages its own overflow on narrow windows. The floating Jobs launcher sits inside the
+canvas's bottom-right control stack instead of over the Layers rows, the Inspector, the
+Ask composer or the status bar, and takes the plain corner on the Hub. The strip left
+after closing Ask says what is actually missing. Every tool has its own icon and the Pro
+tool rail cues its vertical overflow. Dialogs open on their first real field, Escape
+reverts a numeric draft instead of closing the dialog, size fields clamp on commit, and
+dialog actions reach 44 px on phones. Colour entry moved above the palettes, layer rows
+spend their line on what distinguishes a layer, panel headers stay visible and describe
+the gesture they perform, and the dock cues its overflow. The status bar's hint finishes
+its sentence at 1280 px, Tool Options gives phones its controls, tool shortcuts announce
+the tool, the command palette announces its result state, and the cheat sheet gained a
+Canvas and Pointer section. The control-border token gets one spelling that emits CSS,
+enforced by a new contract rule, and nine controls adopt the shared focus rings.
+
+**Found only by the merged-tree hunt.** Lane B's launcher seat never resolved in the
+browser (its CSS variables were declared on a grid the fixed launcher renders outside
+of), its desktop manual-strip inset fed a pre-existing effect that rescaled the photo on
+every resize, and lane H's re-anchor was correct arithmetic against the wrong first box:
+the initial fit is taken against the hub's full-bleed box before the lazy chrome mounts.
+Root replaced the rule with one a user can predict — a view the user has not taken hold
+of keeps fitting the box it is given; a hand-held view keeps its zoom and only translates,
+against the last measured box — so the sample now opens fitted inside the editor box
+instead of overflowing it, follows the Ask column and the dock, and fits a phone.
+
+**Verification.** Final executable source `451814ee` on Node 24.20.0: `npm run verify` exit 0; full serial Vitest **18025 passed, 32 skipped across 1437 files** in 541.10s; Agent Run Playwright **253 passed** in 10.6m and default Playwright **162 passed** in 5.9m, two workers, run sequentially and never concurrently; bundle gate on the Node 24 build: `Bundle-size budget OK: entry index-DRq_bj4Q.js 203.43 kB, boot 524.48 kB, install-precached 1096.60 kB, on-demand Agent Run 628.79 kB [agent-lazy 566.64 kB, agent-brief-lazy 5.05 kB, agent-review-lazy 5.14 kB, agent-project-lazy 32.81 kB, agent-learn-lazy 10.49 kB, agent-look-lazy 8.65 kB], non-Agent on-demand 346.05 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1126.00 kB, on-demand Agent Run <= 642.00 kB, non-Agent on-demand <= 351.00 kB gzip); shape guard clean.`. Logs: `/private/tmp/photo-ux3-evidence-20260913/`.
+
+Two red cases during the gate were diagnosed rather than retried. The radial-symmetry
+canary was a real product race — Radix restores a Select's focus to its trigger when the
+content unmounts, after the pop-out animation, so a field focused in that window lost it
+and the next Enter reopened the list; it reproduced 1 in 6 at this round's HEAD and 0 in
+6 at `c77d5f7e`, and the guard now restores focus only when focus is still inside the
+closing list or on the body. The tool-rail paging case was spec timing: each press starts
+a smooth scroll and the spec pressed again mid-animation, so it now waits for the scroll
+position to advance. Two touch-consent source-text assertions were red before this round
+(reproduced at `c77d5f7e`) and are repaired: the shell's Autopilot callback prop is
+declared, and the 44 px floor counts either spelling, mutation-proven.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom,
+coverage floors, the shipped-artifact and agentic browser suites, and live provider or
+hosted services. Delivery is local on `main`; no push or deployment was requested or
+performed.
+
+## UI round 6 — check the thing itself, and never spend the user's work in silence (2026-09-14) ✅
+
+The final UI round of the programme. Ten read-only Opus reviewers surveyed nine dimensions
+plus a re-screen of everything rounds 4 and 5 carried forward, returning 70 proposals; a
+designer-judge screened them against the shipping tree, dropped seven, and bucketed 63 into
+nine lanes with strict file ownership. Full scope, ground truth, 77 dated deviation records,
+the browser contradiction hunt and the integration record: [UI round 6
+record](../../.codex/ux6-20260914-check-the-thing-itself.md).
+
+**The round's rule.** Two families. First, the repo is unusually good at writing a rule down
+and then asserting something adjacent to it: a contrast table that measures token pairs and
+never asks a component which pair it renders, a 44 px floor guarded by "at least one file
+imports this constant", an eviction that computes a warning flag whose name appears nowhere
+else in the tree, twenty-six refusal sentences handed to a tooltip a disabled button can never
+open. Second, and sharper, the product quietly risked the user's work: a permanent danger strip
+whose only control reloaded the page, a Close dialog offering no save route to every Firefox
+and Safari user, the word "durable" printed over storage the app never asked the browser to
+persist, undo steps evicted with no announcement.
+
+**Measured before anyone looked.** The orchestrator's runtime tour killed four candidate
+defects before a reviewer saw the tree — the tool rail is not clipped, thumbnails are correctly
+decorative, nothing is explained only by a hover title, and 28 of 33 small targets already pass
+WCAG's spacing exception — and they are recorded as negative ground truth so no lane could
+re-propose them. Eight anchor claims were then re-verified in source and in Chromium, and all
+eight held.
+
+**Found by the hunt, not by a lane.** Two live defects, both inside the work of the lane that
+had just fixed the same class. The new three-link skip row kept its hit box at the top-left
+corner while showing nothing — 331 × 30 px over the home button and the File menu, so the way
+back to the Project Hub could not be clicked. And the new focus restore never fired: Radix
+keeps a closing dialog focused for its whole exit animation, so the guard that yields to a
+deliberate hand-off could not tell that apart from a real claim. Every unit test for both had
+passed.
+
+**Verification.** Final executable source `fcf04738` on Node 24.20.0: `npm run verify`
+exit 0; full serial Vitest **18,626 passed, 32 skipped across 1,474 files**; default and Agent
+Run Playwright run sequentially and never concurrently; every byte, shape, WASM and precache
+gate green.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage
+floors, the shipped-artifact and agentic browser suites, and live provider or hosted services.
+Two dialogs still open on their header close button, and two lazily mounted dialogs restore
+focus to the canvas workspace rather than to their opener. The carried-forward list in the round
+record is a handover rather than a queue, since this is the last round.
+
+**Programme note.** This closes the UI programme that ran 2026-09-13 to 2026-09-14: four rounds,
+thirty-five lanes, 166 items. Round 3 stopped the chrome lying about itself, round 4 made it name
+the thing it acts on, round 5 made every accepted gesture finishable, and round 6 made the repo's
+own rules meet the thing they govern and stopped the product spending the user's work in silence.
+
+
+## UI round 5 — finish what you start, or say why you cannot (2026-09-14) ✅
+
+Ten read-only Opus reviewers surveyed the product for gestures it accepts but will not
+let the user complete, stop, or understand. A designer-judge screened and bucketed their
+proposals; nine Opus lanes implemented 32 items in isolated worktrees and merged with
+zero conflicts. Full scope, ground truth, 46 dated deviation records, the browser
+contradiction hunt and the integration record: [UI round 5
+record](../../.codex/ux5-20260914-finish-what-you-start.md).
+
+**The round's rule.** Every accepted gesture has an ending the user can reach; a refusal
+is an answer rather than an absence; and a control must be reachable by the hand the
+device has. A multi-file export closed every exit for the length of the batch and
+reported no count. Autopilot replaced the reviewed workspace and rendered no way back.
+“Close Ask” was a second copy of the button beside it and closed nothing. The Clone
+Stamp could never do anything on a tablet, and each of its refusals named a key the
+hardware does not emit. Twenty-one selection and mask commands greyed out saying only
+“unavailable” while their reasons sat computed one file away. Shift+[ had been published
+in three documents and had never once fired.
+
+**Also shipped.** Geometry commands name themselves instead of sharing one sentence. The
+canvas reports itself busy and announces the job by name. A Smart Object is called one
+everywhere the product names a layer. Add Layer opens the collapsed group it drops into,
+and a layer inside a hidden group is marked Group off rather than showing an open eye. A
+second pointer landing mid-stroke no longer orphans the first stroke's pixels. The
+brush-tip picker carries the chosen tip in its accessible name. Command chords survive
+clicking a layer row. The palette hears the word “and”. Channels names the six tools its
+restriction governs and the six it does not, read from the tool registry rather than a
+list someone must remember to update.
+
+**Found by the browser hunt, not by a lane.** Five of the spec's six contradiction-hunt
+points confirmed the lanes' work. The sixth found eight dialog actions still below the
+44 px floor on a coarse pointer — six carrying the width-only rule that R5-H's own item
+was about, two with no floor at all — including the Stop button for the stoppable export
+this round shipped. A lane's report is a sample of a defect class, not its population:
+the same held for the Smart Object ladders and for the sentences naming only the Alt key.
+
+**Found by the gate, not by a lane.** Forwarding a refusal reporter into the menu broke
+one unit assertion that had pinned the call's single argument. The repair strengthened it
+to pin the reporter too — which is what would have caught the original defect, since a
+function of fewer parameters is assignable and the omission type-checked while the whole
+refusal chain was dead.
+
+**Verification.** Final executable source `1787251d` on Node 24.20.0: `npm run verify`
+exit 0; full serial Vitest **18,411 passed, 32 skipped across 1,464 files** in 488.74 s;
+default Playwright **166** and Agent Run Playwright **253**, run sequentially and never
+concurrently; every byte, shape, WASM and precache gate green (entry 206.15/340, boot
+535.56/700, install-precached 1102.24/1126, non-Agent on demand 346.08/351 kB gzip).
+Nine lanes of user-facing work cost 1.10 kB on the entry chunk.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom,
+coverage floors, the shipped-artifact and agentic browser suites, and live provider or
+hosted services. The Channels restriction sentence could not be reached in the browser —
+the panel is neither a tab nor a Window-menu entry in this layout — and stands on its
+jsdom guards. The Move / Transform guide pill still calls a Smart Object a raster layer,
+and selector controls below the dialog-action family remain at 24–28 px on a coarse
+pointer; both are recorded as carried forward with their reasons. Delivery is local on
+`main`; no push or deployment was requested or performed.
+
+## UI round 4 — say what you are acting on, and open on what matters (2026-09-14) ✅
+
+Ten read-only Opus reviewers surveyed the surfaces round 3 never touched — the
+Inspector, the precision panels, the Project Hub in depth, saving and interchange,
+canvas feedback, text and vector authoring, painting, empty and error states, the
+scheduled accessibility sweep, and a re-screen of round 3's fifteen carry-forward
+candidates. They returned 69 proposals; a designer-judge screened and bucketed them;
+nine Opus lanes implemented 42 items in isolated worktrees and merged with zero
+conflicts. Full scope, ground truth, 41 dated deviation records and the integration
+record: [UI round 4 record](../../.codex/ux4-20260914-name-the-thing.md).
+
+**The round's rule.** Round 3 stopped the chrome lying about itself; this round stopped
+it mis-stating the object it acts on. A live text layer's row tooltip said “Raster
+layer”. Five effect rows offered five identical Delete node buttons. The Healing Brush
+advertised Aligned, Flow and Spacing — three options the tool does not have and the code
+never reads. Delete Project promised that the original files stay on your device for a
+project whose snapshot tiles are the only copy. Cull opened the whole project in storage
+order after the user had narrowed the grid. In nearly every case the truthful helper
+already shipped one function away.
+
+**Also shipped.** Dragging a layer-style slider is one undoable gesture instead of one
+History entry per step, so Undo reaches the pre-drag look again. Inspector parameter
+fields hold a draft until commit. Export for Web states the size it is exporting instead
+of clipping it to `160(`, opens on the output rather than an empty preset picker, and
+fills all eight queue slots. The four effect brushes draw the on-canvas ring their tool
+family declares. A browser without WebGL2 is told the two things that fix it, and a lost
+context reads as a wait rather than a verdict. The Channels eyeball keeps the channel
+you are painting into. Forty-eight curated sentences moved onto hosts that can carry
+them, with a contract rule that ends the class — they had ridden on roleless elements
+where ARIA prohibits a name, so Chromium discarded them while jsdom and Playwright both
+reported them present.
+
+**Found by the gate, not by a lane.** The tool-registry contract caught a second per-
+tool set and prescribed its own fix; declaring a `quick-mask-paused` family also removed
+a duplicate that predates this round, which the scanner had always walked past because
+it was typed through the editor state rather than the tool id. Separately, `npm run
+verify` runs plain `eslint .`, and this project's own session hygiene puts lane
+worktrees inside the repo — a forgotten lane made the gate lint over a million problems
+outside the checkout and fail on untouched code, as it had in round 3. Both are fixed.
+
+**Verification.** Final executable source `6597505f` on Node 24.20.0: `npm run verify`
+exit 0; full serial Vitest **18,234 passed, 32 skipped across 1,454 files**; Agent Run
+Playwright **253**; default Playwright **165**; every byte, shape, WASM and precache
+gate green (install-precached 1099.55/1126 kB, non-Agent on demand 346.02/351 kB gzip).
+Root verified in a real browser the four things no harness here can settle, reading
+Chromium's own accessibility tree over CDP for the naming question.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom,
+coverage floors, the shipped-artifact and agentic browser suites, and live provider or
+hosted services. One theme canary reported an unsettled WebGL frame under two-worker
+load, passed alone and on rerun, and is recorded rather than filed as a flake. The
+export screenshot needs regenerating. Delivery is local on `main`; no push or deployment
+was requested or performed.
+
+
+## UX9 — close what the census left open (2026-09-16) ✅
+
+Spec `.codex/ux9-20260916-close-the-census.md` (root planned and measured; eight Opus lanes in
+worktrees implemented; root integrated, lowered the census baseline and ran the one gate). The nine
+items SHAPE1 recorded as still open, each with what the measurement actually said: the Ask
+`hOverflow` at 1024 was the status bar's hint field (a 380 px floor and an `sr-only` sentence escaping
+its clipper — lane A, both fixed, counter 1→0 on both Ask surfaces); the four `click-failed` phone
+panels were the census not opening the Inspector drawer, which is the phone layout (lane G; the tour
+now opens it, and the tablist loops are scoped to the dock, which also exposed that the "panel"
+called `layered-sample-project` was the document tab strip); the `unspaced` count was six real
+element classes plus two dock splitters (lane B closed all six — layer-row names to 24 px, group
+chevron, the Slider thumb's hit box, the rail's fold buttons, the swatch swap/reset, the hue strip —
+and the splitters stay counted on purpose); the Linux baseline needs one green CI run, which no run
+since 2026-08-24 had been — the audit step and the pgTAP suite were red on causes unrelated to any
+UI round, fixed directly (`c0334a86`, `4c262612`), and `ui-census.mjs --from-report` (lane G) turns
+the CI artifact into the baseline offline; the Jobs launcher now imports whole class strings from the
+seats module (lane H; boot −0.88 kB); rule 16 gained an AST arm that sees the noun after adjectives
+(lane H; 29 sites fixed, 4 backlogged with reasons); the fine-pointer strip/bar kiss is closed at
+`sm:bottom-14` (lane A, 2 px overlap → 6 px air); and round 7's remaining limits — Export's toggles
+(lane C: `ToggleGroup coarse="floor"`, ten dialog sites at 44 px on touch), the geometry pill (lane C:
+a middle-ellipsis on the name, the full sentence in the tooltip), Preferences' focus return (lane E:
+the opener is recorded at open intent, plus a StrictMode mount-open fix and a never-`<body>` guard),
+the Ask composer's name and the Agent Look `title` (lane D), the Pro selection HUD (lane A: one row,
+its own seat in both tiers), and the palette ranker (lane F: a scattered hit must be contiguous or on
+a word boundary; noise rows are gone, top results unchanged).
+
+## SHAPE1 — two owned seams in the canvas chrome, and one copy sweep (2026-09-15) ✅
+
+Spec `.codex/shape1-20260915-owned-seams-and-copy-sweep.md` (planned by root under ADR 0068 §4; Opus
+lanes implemented). **S-A** moved the bottom-right view bar into `src/ui/canvas/overlay/CanvasViewBar.tsx`
+and the corner's four seat insets into `canvasCornerSeats.ts` (one declaration, a strictly-increasing
+test on both pointer tiers; the contextual strip gained a coarse tier, closing the census's standing
+`bar×viewBar` overlap at 1024 × 768 touch) — empirical reader set 52 files, three class-B/C scanners
+rewritten first, hook-call sequence diffed, the bar's rendered subtree byte-identical to its baseline.
+**S-B** moved the contextual strip's mount, collapsed state and persistence into
+`ContextualActionBarMount.tsx` (reader set 30, zero rewrites needed). **S-C** replaced five private
+dimension helpers and six private plural helpers with `src/lib/shell/copyFormat.ts` (`dimensionText`,
+`gridText`, `arrowText`, `countNoun`), swept every `×`/`x`, `->` and naive-plural site to zero, and fenced
+them with UI-contract rules 14–16. The win is stated as ownership: a lane can now take the view bar, the
+corner seats or the strip without owning `CanvasView.tsx` or `MenuBar.tsx`, and one copy idea has one spelling.
+
+**Verification.** Final executable source `264a8d71` on Node 24.20.0 on the frozen merged tree:
+`npm run verify` exit 0; serial Vitest 18,819 passed, 32 skipped, 1,488 files; default Playwright 175 passed (2.9 min; pass 1 at c6a8f84b was 2 failed / 173 — see the integration record); Agent Run
+Playwright 253 passed (6.7 min); `npm run ui:census` PASS against the darwin baseline lowered at c6a8f84b (overlaps −6; no standing debt printed); bundle entry 206.66/340, boot 540.30/700,
+install-precached 1109.54/1126, Agent Run 629.71/642, non-Agent 346.27/351 kB gzip. Evidence
+`/private/tmp/photo-ux7-evidence-20260915/shape1/`.
+
+## UX8 — the tour becomes a gate, and the browser suites stop being probabilistic (2026-09-15) ✅
+
+Spec `.codex/ux8-20260915-census-gate-and-suite-hardening.md`. Three Opus lanes: **U8-A** the
+five-viewport UI census (`npm run ui:census`, `scripts/ui-census.mjs`, a committed darwin baseline,
+a CI step that prints the diff against the baseline and fails on any counter that rose, any new
+overlap pair, any page error or any dialog whose initial focus regressed; `docs/agents/ui-census.md`);
+**U8-B** `openLayeredSample` gates on the resolved editor chrome, every settle loop compares only the
+region its assertions read, and `E2E_PORT_BASE` moves both browser suites' ports as one band so a
+lane runs one spec on a private pair (`docs/agents/e2e-discipline.md` §1c); **U8-C** a real
+`EditorChromeSkeleton` behind the five editor-chrome Suspense sites, so the canvas has its final area
+on the first paint (52 × 38 was a grid auto-placement slide, not a missing track).
+
+**Verification.** Final executable source `7ea69117` on Node 24.20.0 on the frozen merged tree:
+`npm run verify` exit 0; serial Vitest 18,763 passed, 32 skipped, 1,484 files; default Playwright 175 passed (2.9 min); Agent Run
+Playwright 253 passed (6.5 min); `npm run ui:census` PASS against the committed darwin baseline (no counter moved; the standing pair bar×viewBar printed as debt); bundle entry 206.29/340, boot 539.87/700,
+install-precached 1108.77/1126, Agent Run 629.62/642, non-Agent 346.21/351 kB gzip. Evidence
+`/private/tmp/photo-ux7-evidence-20260915/ux8/`.
+
+## UI round 7 — feel finished: the first five minutes and the first hour (2026-09-15) ✅
+
+A polish round after the four correctness rounds. The orchestrator toured the product headlessly
+in Chromium at five viewports — 1440×900, 1280×720, 1024×768 touch, 375×812 phone and 1280×560 —
+on a fresh profile, opening the layered sample, every panel, every menu, nine dialogs, the command
+palette, Ask and the Pro workspace: 210 screenshots and a per-surface census of target sizes,
+truncation, clipping, tight inputs, contrast, live regions and the accessibility tree. Twelve
+read-only Opus reviewers then surveyed one dimension each against that ground truth, returning 188
+proposals; a designer-judge screened them against the shipping tree, dropped 85, merged 34 into the
+items that carry them, and bucketed 69 into ten lanes with strict file ownership. Full scope, the
+28 numbered ground-truth results, the anchors re-verified in source, 22 dated deviation records,
+the cross-lane hunt and the integration record: [UI round 7
+record](../../.codex/ux7-20260915-feel-finished.md).
+
+**The round's rule.** "A control must be able to show the thing it exists to show — its own value,
+its own sentence, its own reason — once, whole, and clear of whatever floats over it." Three defect
+classes ran through all twelve surveys. The value is squeezed out of the control that exists to
+state it: a native spin button and a fixed label column take 46 of an 82 px cell before a digit is
+drawn, so the Move tool's Position fields rendered blank and the Color panel printed "242" as "2".
+The chrome says one thing twice in two vocabularies and nothing where it matters: a text layer is a
+text layer in the status bar and "raster" in the options bar, the Inspector is "Properties" in three
+sentences, four adjacent Layer commands refuse in four wordings, and Ask offers a live Stop with
+nothing running. And four widgets float over one corner from four private constants with no shared
+reserve, so a narrowed viewport lands them on each other and a 556 px toast slab sits across the
+first image a user opens.
+
+**Primitives, where one rule paid for four lanes.** Suppressing the WebKit inner spin button is one
+CSS rule and the single root cause behind both blank-field findings; `NumberInput`'s label column
+now sizes to its own text, and its disabled stand-in draws the live field's box instead of
+collapsing to bare text. `SearchInput`'s frame is a label the whole field fills, so clicking
+anywhere in it focuses the input and it meets the coarse-pointer floor, and `Slider` gets a 40 px
+hit band and a 24 px thumb on touch. Four lanes were designed against the widths this hands back,
+which is why it merged first.
+
+**Menus, the palette and the dialogs that teach the app.** A menu row's unavailable reason prints
+on its own line instead of a 200 px chip cut mid-word; five Layer commands collapse to one short
+reason, six move into a Selected Layers submenu so Groups, Labels and Masks fit on screen, and a
+palette row that is unavailable stops dimming the sentence explaining why. The wordmark names the
+Project Hub as the page you are on rather than offering to open it. Preferences no longer opens
+with a card restating the settings beneath it; Preferences, Open Recent and Keyboard Shortcuts open
+on their first useful control; the shortcut sheet is wide enough to print its own sentences and
+publishes the pinch and two-finger gestures the canvas has always honoured; a dialog opened from a
+menu returns focus to that menu's trigger; and the controls below the action family — Canvas Size's
+anchor cells, Preferences' swatches and toggles, Export for Web's chips — reach the touch floor
+together, which is the half-landing this round's hunt existed to prevent. Export for Web keeps its
+preview in view while the settings column scrolls, announces the file it is encoding through a live
+region with a progress bar, and spells a dimension the way the rest of the product does.
+
+**The Layers panel and the precision panels.** The footer went from nine icon buttons to seven,
+with the two boundary moves living only on the Layer menu, and is pinned to the bottom of its
+stack group; the rename pencil is drawn over the row rather than in it, returning 24 px to every
+name; `layerRowMetaText` stops printing the colour-label word the row's stripe already shows, and
+the status bar stops printing a layer's default opacity and blend while still speaking both. In
+the Color panel the HEX actions, the Saved header and the Contrast readout stop drawing over their
+own content, and the hue rail is taller on touch. The History panel gives its memory figure a row
+of its own, names a marked state a snapshot in every sentence through `historyPanelCopy`, and draws
+its refused recipe action as a button rather than a sliver.
+
+**The tool rail, the options bar and the status line.** The Move and Free Transform readout reads
+`layerTypeLabel`, the one type ladder the Layers panel and status bar already share, so a text,
+shape, path or Smart Object layer is never called a raster one; three sentences that said
+"Properties" now say Inspector; the Crop bar drops the fragmentary echo of the sentence the Hint
+says whole; Gradient labels its Shape, Color and Space controls and deletes the chip that read them
+back; the Move tool's toggle carries a visible Auto-select label; the Essentials More-tools trigger
+is pinned to the bottom of its scroller so the route to the hidden tools survives a short window;
+and the rail's swap, reset and colour swatches are reachable by finger and visible to a keyboard.
+
+**The canvas's floating chrome, as one measured corner.** The view bar publishes its own height and
+no longer wraps, and the notification bell, the Jobs launcher and the suggestion strip stack on
+that measurement instead of on four private constants — no overlap at phone width, no bell over the
+strip at tablet width, and the strip's inset taken from the editor stage's own gutter so it clears
+the Ask column as well as the dock. A toast is as wide as its sentence, and
+`viewportActualSizeButtonLabel` names the Actual size control with the percentage it prints at
+all three of its sites. The lane's on-canvas Apply and Cancel for Free Transform did not ship:
+the e2e pass proved every transform mode already commits on pointer release, so the strip
+existed only while the finger was down and could never be reached by it (see the round record's
+integration section).
+
+**The hub and the first-hour column.** The hub's first sentences move off a token measuring 4.27
+against their card; Review answers an empty inbox with the card its siblings use and announces
+waiting work as it arrives rather than re-reading its own empty state; the rail draws Review with
+an icon of its own; Projects shows a card skeleton while the library loads; and the Start actions
+share one capitalisation, reading their labels from the constants the empty-canvas surface uses.
+In Ask, Stop appears only once there is an assignment to stop, the no-document sentence appears
+once rather than twice, Compare Two Treatments says why it is unavailable, the Conversation opens
+with what Ask can change and one example, an Autopilot run that finishes uncertain with no output
+offers Edit Request, and the Autopilot exit moved out of the header into Advanced Details beside
+the Agent Run exit.
+
+**Found by the hunt.** Two regressions the round itself introduced, both fixed by root before the
+gate: the canvas view bar, now one row that scrolls, right-aligned itself with `justify-end`, which
+spills a flex row's overflow off its unscrollable start edge — at phone width the Zoom out button
+and the zoom field sat off-screen — and the menus' unconditional second line for an unavailable
+command's reason grew Edit from 557 to 719 px, putting Preferences below the fold at 1280 × 720.
+The e2e pass then proved one lane's premise false: every Free Transform mode already commits on
+pointer release, so the new on-canvas Apply and Cancel existed only while the finger was down and
+could never be reached by it; the strip was removed. It also isolated a pre-existing Export for Web
+flake (one run in five at the base commit as well), a chrome-less first paint while the editor's
+lazy chunk resolves, and the mechanism behind canvas-parity failures on this machine — thirteen
+live lane worktrees under the repository widen the mount window — which is why the spec's rule to
+retire every worktree before the gate is load-bearing. The gate itself then found two more: the
+round's new browser spec ran its tablet cases at phone width, and a pre-existing probabilistic
+settle in the theme canvas spec — two identical whole-canvas frames inside ten seconds, on a region
+where the floating view bar's fractionally placed icons re-rasterise almost every frame at the
+base commit as much as after the round — timed out three runs in five under a full suite's load;
+that spec now settles on the quadrant it samples. It also caught eighteen Autopilot cases reaching
+the "End Ask & Open Autopilot" switch where the round had moved it from, because the lane grepped
+the sentence and the spec imports the constant; the spec's opener now goes through Advanced Details.
+
+**Verification.** Final executable source `ead97249` on Node 24.20.0, on the frozen merged tree with
+every lane worktree retired: `npm run verify` exit 0; full serial Vitest **18,740 passed, 32 skipped across
+1,483 files** (at `7ebc6367`, whose `src/` is byte-identical to the final source); default Playwright
+**175 passed** (at `bc20d1c5`, likewise identical `src/`); Agent Run Playwright **253 passed**; the two
+browser suites never ran concurrently; bundle gate exit 0 — entry 206.13/340, boot 539.70/700,
+install-precached 1108.59/1126, Agent Run on demand 629.62/642, non-Agent on demand 346.21/351 kB gzip,
+against the base at `1791a235` (209.09 / 539.58 / 1107.41 / 629.03 / 346.14) entry −2.96, boot +0.12, install-precached +1.18,
+Agent Run +0.59 and non-Agent +0.07 kB — all inside budget; the lanes' lower per-lane readings came from Node 26's
+compressor, and the Node 24 gate is the one that counts. Evidence `/private/tmp/photo-ux7-evidence-20260915/`.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch on real hardware, OS-level 200%
+zoom, the shipped-artifact and agentic browser suites, and live provider or hosted services — a
+round about what a control can show is exactly the round a real screen reader and a real finger
+would test hardest, and neither is in this gate. Recorded rather than done: the Move bar's Position
+boxes are still too narrow for four digits, six Agent Run numeric inputs keep their spinner, the
+hub's own search and one Project Mission field are still hand-rolled, two menu reasons and one
+Window reason still truncate, the export progress bar has no accessible name, the ASCII-arrow and
+×/x spellings outside Export for Web are unreconciled, rule 13 has four measured gaps, the Pro
+selection HUD still wraps, and four items in Ask's naming and live-region discipline remain open.
+The round record's *Limits* carries the full list.
+
+## SHAPE2 — owned seams in the four largest files, priced under ADR 0068 §4 (2026-09-16) ✅
+
+Spec `.codex/shape2-20260916-four-owned-seams.md` (planned by root under ADR 0068 §4 from direct
+reconnaissance; four Opus lanes in manual worktrees, one wave, zero merge conflicts). Owner instruction:
+"would you break apart largest non-test files … draft plans and get opus agents to do this in lanes."
+The round did not revisit ADR 0068's verdict that the files work better big; it ran under the ADR's own
+§4 with one added rule — a seam moves only if the extracted code reads at most twelve identifiers from
+its enclosing closure after the refs it exclusively owns move with it, and anything over that is priced
+and recorded instead.
+
+**What landed.** CanvasView's export/clipboard family (nine callbacks, 5 ports) and merge family (5
+ports) are `hooks/useCompositeExport.ts` and `hooks/useLayerMergeActions.ts`; inline text (10 ports, but
+only two of its seven refs exclusive), the whole-image family (19) and recovery (51) were priced and
+left. useCanvasInteraction's §5 pure helpers are `pixelOps/strokeSamples.ts` and `hooks/gestureGeometry.ts`
+and its three input sub-hooks have their own files, all at 0–1 closure reads, with 25 direct tests on
+helpers the ADR said jsdom could not cover; `circleItRingGestureFinishedV1` stayed because a spec
+records its mutation guard at that path. editorStore's layer-style (7 actions) and layer-placement (9)
+groups are slices at 2 ports each, with the store's 294-key public surface pinned by a fixture committed
+before anything moved. AgentRunWorkspace's four component seams measured 39–52 residual ports and none
+was extracted; its §1 module scope (eleven types, five `run/` modules) moved out with nine re-exports,
+and ADR 0068 §2 now carries every price. Reader sets were found empirically — 53, 38, 38 and 493 files
+against the inventory's 33, 14, 13 and 1 — and the round recorded the probe's blind spot (a reader that
+also imports the file fails at import, so its text assertion never runs) in `moving-files.md` §1 and ADR
+0068 §4.2. Hook-call sequences: CanvasView lost exactly the fourteen moved `useCallback`s, the other
+three files are identical before and after.
+
+**Verification.** Gated source `26e76785` on Node 24.20.0, worktrees retired: `npm run verify` exit 0;
+serial Vitest 18,940 passed / 32 skipped / 1,497 files; default Playwright 175; Agent Run 253; census
+PASS; bundle entry 207.28 / boot 541.30 / install-precached 1110.73 / Agent Run 629.72 / non-Agent
+346.27 kB gzip — boot +1.42 kB against UX9's base, the seams' own indirection, inside budget. Evidence
+`/private/tmp/photo-shape2-evidence-20260916/`. No CHANGELOG line: every string, label, history label and
+public surface is byte-identical.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, the shipped-artifact
+and agentic suites, live providers. Carried forward (in the spec's Outcome): inline text once its refs
+have one owner; `useDocumentIO`'s ~28 ports; the session-machine dedup; the instant window's twelve
+owned refs; a narrow `executeCommand` port for the two priced store actions (an ADR).
+
+## TRIM1 — comments that are wrong, duplicated or chronicled leave; a standard and six gates (2026-09-16) ✅
+
+Spec `.codex/trim1-20260916-comment-conventions.md`; audit record `docs/plan/17-comment-audit-2026-09-16.md`.
+Owner: "have some opus agents looking for code blocks with too many comments — I'd think our codebase is
+oversized by the amount of overly verbose or poorly worded comments" → "make best decision for me on
+comments and push the lanes work." Six read-only Opus readers and a judge found the tree is not
+oversized by comments (63,875 comment lines, 13.7 % of the tree; six lines in 1,546 files restate the
+code) and that the real defects were wrong comments, contracts restated at up to eight sites, round
+chronicle, eleven undefined house terms and 1,821 ungated `file:line` citations. Root decided: fix for
+correctness and regeneration, not size.
+
+**What landed.** Six Opus comment lanes in two waves removed 1,383 comment lines (611 of them relocated
+to `docs/plan/18-bundle-fence-history.md` and an e2e spec) and zero code lines, every reader and trap
+test unedited, five wrong comments fixed and three found; the seven-rule standard in `AGENTS.md`
+§ Comment conventions; eleven `docs/GLOSSARY.md` § Mechanical vocabulary rows; `npm run comments:check`
+(`scripts/check-comment-conventions.ts`, six rules over comment text only, per-file two-way backlogs:
+23 line citations, 19 stacked JSDoc, 2 bare tags, 2 narrations) appended to `verify` and CI; and a
+`docs:check` arm that resolves the 2,326 source citations in `.codex`, `docs/adr` and `docs/plan` to
+existing paths (250 dangling occurrences in 71 documents backlogged). The section-map reader-line
+check was measured unsound and not shipped (the spec records why).
+
+**Verification.** Landed with FIX1 under one gate — see that entry.
+
+## FIX1 — CI back to green, fence headroom, the source-text idiom, the dependency backlog and four standing defects (2026-09-16) ✅
+
+Spec `.codex/fix1-20260916-ci-fences-tooling.md`. Owner: "what else should we tackle that looks
+problematic" → "tackle all in lanes with opus workflows; use as many opus agents as needed", then a
+30-minute easy-fix hunt ("propose to you and then they fix if you agree"), then "up size budget".
+
+**What landed.** Eight Opus lanes through one Workflow, each audited by a second Opus agent, then a
+flake-fix lane, ten read-only finders whose 92 proposals root judged to 63 approved (59 shipped by four
+fixer lanes), and a last wave for the gates, the dependency backlog in the four largest files, and two
+CI follow-ups. CI's type-check step has its own 4 GB heap (it was dying at 2 GB on the runner); the
+pgTAP suite uses the storage schema's own delete bypass (179 tests pass on the runner again); the
+capacity step's `eval` never exported its variables (`set -a` now; the harness accepts the CLI's new
+key names). The agent's add-mask-from-selection allocates real mask pixels with exact undo and redo
+(TSP2's open repair). The series-intent intermittency was attributed to the product — a mount-time
+route probe overwriting a kept run status — and fixed with a regression test red on the base and 72 of
+72 browser repetitions under load. Ten whole-source negative bans read code only; the source-pin
+inventory resolves the reader forms tests use (CanvasView 33 → 48, editorStore 1 → 15);
+`scripts/measure-closure-ports.ts` and ADR 0068 §4.6 (the satellite rule); one colour-tag list for six
+copies; the vendored hosted bundle's provenance and digest; 74 `exhaustive-deps` disables → every
+retained one states its mechanism (CanvasView 17 → 5, useDocumentIO 23 → 1). Two shipped defects from
+the hunt: custom brush tips could not be re-selected and Library thumbnails were never downsized in any
+built artifact, both because the shipped CSP refuses `fetch(data:)`. The non-Agent on-demand fence is
+356 kB (owner decision; the argument is on the constant).
+
+**Verification.** Gated source `29dbc68f` on Node 24.20.0, worktrees retired: `npm run verify` exit 0
+(now ending in `comments:check`); serial Vitest 19,021 passed / 32 skipped / 1,503 files; default
+Playwright 175; Agent Run 253; census PASS; bundle entry 207.49 / boot 542.98 / install-precached
+1112.46 / Agent Run 630.22 / non-Agent 346.36 kB gzip, all inside budget (boot +1.68 kB against SHAPE2:
+the dependency lane's ref facades and the mask repair's resource path). CI on `fix1/CI` (run
+35139293215) proved the heap and pgTAP fixes on Linux and surfaced five Linux-only unit failures (a
+census test assuming a platform baseline, four heavy tests timing out under coverage on two cores)
+that lane CI3 addresses; the first green CI on `main` is the round's remaining proof.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, live providers. Carried
+forward: the Linux census baseline (produced from the first green CI report); the four low notes on the
+flake fix (no test reads the witness for a revoking code; the guard also holds the recapture warning
+after a Keep; a manual recheck after a Keep no longer shows `checking-companion`); the section-map
+reader-line check; `LOCAL_HOSTNAMES` never matched `[::1]` in the capacity harness; the 29 hunt
+proposals deferred as owned or design-level (`fix1/hunt-decisions.md` in the evidence directory).
+
+
+## OAS — One Agent Surface: the consent ladder moves into the grant (2026-09-16)
+
+Owner: "rung 1–3 aren't as good as 4 and 4 can replace them but inherit some qualities; they can be
+more cohesive and work with each other better, not needing their own workspace." Decision
+[ADR 0088](../adr/0088-one-agent-surface.md); program
+[north star](../../.codex/north-star-one-agent-surface.md), whose § Integration record carries each
+milestone's landing sha, audits and receipts.
+
+**What landed.** One Agent Run intake. The goal field is the one prompt; **Pace** beside it
+(**Don't stop** / **Review each edit**), **Mark a region** and **Steps** declare the run's proof
+rule — `task`, `each-mutation`, `marked-region`, `checked-local` — at the single minting site
+(M1: the grant declares it; the ceilings are one frozen table importing every bound by reference;
+the model's exact-call proof is refused under every rung but `task`). A run pauses in place for a
+region (M2: the Local Region Treatment lane re-hosted as `autopilot/regions/`, eight ports) or a
+step list (M3: the import and admission shell hosted as `autopilot/steps/`, nine ports; the pause
+settles only on the V3 runner's terminal proof); a pause spends no turn, request, observation or
+mutation attempt and mints its own one-use capability beside the grant. M4 removed the posture, the
+header toggle, the Procedure tab and profile radio, the "End Ask & Open Autopilot" door and the
+"Continue in Local Region Review" affordance; one door (`editor.window.agent-run`), one primary
+seat (**Make It**, or **Prepare Exact Preview** under the reviewed pace), a pre-run Mark, and
+reversal (checkpoints, rollback, newest-first Keep / Undo) on every run. M5 moved the steps rung's
+files home under the one surface, gave the rectangle bound its lib home, taught the bundle report to
+name the satellites, and rewrote the three manuals, the capability matrix, the automation reference,
+the glossary and the indexes into one vocabulary: Make It, Pace, Mark, Steps, Keep / Undo, pause,
+grant, proof rule. ADR 0089 was declined: no receipt writer changed.
+
+M4c re-homed the reviewed run's spatial path onto the same pause (the "Continue in Local Region
+Review" handoff is gone), removed the Procedure tab, the profile radio's Procedure M choice and the
+tab's mount, and made exactly one control the primary action at every stage. M6 folded the
+apply-edits choice and the Plan Mode checkbox into the one pace (**Don't stop** / **Review the
+plan, then run** / **Review each edit**; Instant is what Don't stop means on the keyless local seat,
+restore point first), put the prompt first with Mark and Steps beside it and the blocker and
+disclosure under the seat, and made the words follow the pace. ADR 0070 and ADR 0013 are amended
+accordingly.
+
+**Verification.** M1–M3 landed under the full local gate; from M4 the owner's direction was to test
+less and push sooner, so each later milestone landed under its audit, the fast tier, its scoped
+suites and CI. Receipts are named in the north star's integration record.
+
+**Not newly qualified.** Live providers, native VoiceOver, physical touch. Carried forward: a
+desktop first-screen pin at 1440 × 900; `AgentInstantPostureV1`'s removal from lib; the Linux
+browser canaries (CI7).
+
+## UX10 — Agent request and review clarity (2026-09-19)
+
+Owner asked to improve the agentic UI/UX with root design judgment and bounded Terra, Sol and
+Luna assistance. [The specification](../../.codex/ux10-agent-experience.md) records the recovered
+baseline, isolated ownership and verification evidence.
+
+Ask exposes the guarded Agent Run handoff in its conversation. Agent Run has equal Pace targets,
+a visible admitted-step state, an intake return that preserves the procedure and prompt, accurate
+empty-document copy, and one factual outcome card. Protected plan/proposal arrivals announce a
+waiting review and provide focus-only navigation. The existing task grants, Stop, recipient
+sharing, checked execution and history semantics remain the authority boundaries.
+
+**Complete.** The Node 24.20.0 landing gate passed on `6d1264f9`: 1518 unit files
+(19148 passed, 32 skipped), 175 editor browser cases, 259 Agent Run browser cases, the
+five-viewport UI census with no baseline differences, and every unchanged bundle limit.
+The gate also exposed and verified a region-review lifetime fix: unrelated canvas status
+updates preserve the phone review, while exact document replacement revokes it. Focused
+regressions and a failing guard-removal mutation prove the publication boundary. The
+specification records the manual-review scope and full receipt.
+
+## UX11 — Agent request follow-through (2026-09-19)
+
+Continuation after UX10. [The specification](../../.codex/ux11-agent-follow-through.md)
+records isolated ownership and verification. Missing-document and untracked-document Instant
+blockers now link to Start or Projects while preserving the request and Pace. Preparing an
+exact preview hands focus to its review heading; typing keeps focus and gains the existing
+Review waiting route. Preview-only disposal and mechanical failure recovery use one accurate
+action row, with compact disclosure when no references are included. Circle Region revokes
+pending semantic acceptance on redraw, cancellation, replacement and unmount.
+
+**Complete.** The combined Node 24.20.0 gate passes on frozen `97b3860c`:
+1,527 unit files (19,242 passed, 32 skipped), 184 editor browser cases, 262 Agent Run
+browser cases, five census viewports without baseline differences, and every unchanged
+bundle limit. The specification retains the earlier gate failures and their corrections.
+No push is requested.
+
+
+## UX12 — Parallel app experience improvements (2026-09-19)
+
+The owner requested independent app lanes with bounded subagents. Six UX leads examined
+Library, editor navigation, panels, canvas interaction, document I/O and agent workflows;
+eight exclusive implementation packets converge in the [specification](../../.codex/ux12-parallel-app-experience.md).
+The accepted changes cover Hub keyboard search, Quick Mask state, Inspector Add pickers,
+canvas HUD recovery and input isolation, durable Cull saving, exact Jobs navigation, provider
+locality disclosure, and truthful Open/Import outcomes.
+
+**Complete.** All eight packets pass lane review, focused regressions and the unchanged
+combined UX11/UX12 Node 24.20.0 gate on `97b3860c` (18 minutes 31 seconds):
+19,242 unit tests passed, 32 skipped; 184 editor and 262 Agent Run browser cases passed;
+the five-viewport census has no baseline differences and every bundle limit passes.
+The specification records the intermediate failures, test synchronization corrections,
+and remaining native-device and live-provider qualification limits. No push is requested.
+
+## UX13 — App-wide follow-through (2026-09-19)
+
+**Complete for the approved scope.** The owner approved the accepted packets from the
+twenty-lane audit after UX11/UX12 was pushed at `24e84017`. Nineteen exclusive implementation checkouts cover editing
+and planning drafts, recovery, command/Library search, output review, color, project identity,
+agent Steps, Cull, direct tools, History/Inspector, Ask, Studio, Cloud and workspace layout.
+[The specification](../../.codex/ux13-app-wide-follow-through.md) records scope, ownership, authority
+limits, deviations and final qualification. The unchanged Node 24.20.0 gate on `5476efc1` passed
+in 18 minutes 58 seconds: 19,394 unit tests passed with 32 existing skips, all 195 editor and
+264 Agent Run browser cases passed, the five-viewport census has no baseline differences,
+and every bundle limit passes. Three affected packaged-artifact journeys also passed with
+mocked provider replies. This round is local; no new publication is claimed. Persistent Cloud
+snapshot exclusions remain unapproved and outside the integrated scope.
+
+## UX14 — Active editing targets and unfinished input (2026-09-22)
+
+**Complete.** Four isolated GPT-6 Sol and Luna lanes improve active tool and
+layer visibility, unfinished Agent Run goal retention, IME-safe submission,
+and complete Hub search reachability with touch-friendly controls.
+[The specification](../../.codex/ux14-active-target-and-drafts.md) records ownership,
+review corrections and qualification. The unchanged Node 24.20.0 gate on
+`ea73d608` passes in 18 minutes: 19,415 unit tests with 32 existing skips,
+199 editor and 266 Agent Run browser cases, five census viewports with no
+baseline differences, and every bundle limit. The record retains the repaired
+retry regression, modal Escape fixture correction and unexplained native
+Clone timeout that did not recur. A final live browser check confirms tool
+reveal and canvas focus. This round is local; no push is requested.
+
