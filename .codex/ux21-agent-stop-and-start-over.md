@@ -145,3 +145,12 @@ the preserved request and Prepare are together in view. Independent browser
 assertion review is clear; an explicit Prepare visibility assertion strengthens
 the same oracle in the frozen gate. Ordinary Watch departure remains covered by
 the focused hook tests.
+
+Late visual review found that block-start scrolling clipped the visible goal
+label above the focused textarea. Root had already started the gate on `633a421d`
+and terminated its owned process group during static verification before any
+browser suite ran. That interrupted attempt is retained as evidence and is not
+qualification. A small textarea scroll margin keeps the label, full input and
+Prepare action together in view. The responsive tests now require full viewport
+intersection for all three and no horizontal overflow in the workspace/editor.
+Rerun the focused browser cases and quick check before freezing the repaired tree.

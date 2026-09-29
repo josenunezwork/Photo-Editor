@@ -1298,10 +1298,13 @@ for (const viewport of [
       await expect(goal).toHaveValue(goalText);
       await expect(goal).toBeEditable();
       await expect(goal).toBeFocused();
-      await expect(goal).toBeInViewport();
+      await expect(goal).toBeInViewport({ ratio: 1 });
+      await expect(workspace.locator('label[for="agent-run-goal"]')).toBeInViewport({ ratio: 1 });
       await expect(prepare).toBeVisible();
       await expect(prepare).toBeEnabled();
-      await expect(prepare).toBeInViewport();
+      await expect(prepare).toBeInViewport({ ratio: 1 });
+      expect(await workspace.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await expect(consent).toHaveCount(0);
       expect(requestCount()).toBe(requestsBeforeStartOver);
       expect(await editorMutationState(page)).toEqual(beforeStartOver);
