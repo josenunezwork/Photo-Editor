@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run focus restoration (2026-09-29)
+
+- Closing the narrow Agent Run sheet restores its original opener only while focus has not moved to a newer control or dialog.
+
 ### Plan preview consent alignment (2026-09-29)
 
 - Align the preview-consent checkbox with the first line of its explanation.

@@ -170,11 +170,20 @@ export function AgentWorkspaceModalFrame({
     const opener = openerRef.current;
     returnFocusRef.current = null;
     if (!modalActiveRef.current) return;
+    const restoreTargets = [
+      opener,
+      document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]'),
+      document.querySelector<HTMLElement>(`button[aria-label="${ASK_ENTRY_COPY.open}"]`),
+      document.querySelector<HTMLElement>('#canvas-workspace'),
+    ];
     window.requestAnimationFrame(() => {
-      (opener?.isConnected && !opener.closest('[inert]') ? opener
-        : document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')
-          ?? document.querySelector<HTMLElement>(`button[aria-label="${ASK_ENTRY_COPY.open}"]`)
-          ?? document.querySelector<HTMLElement>('#canvas-workspace'))?.focus({ preventScroll: true });
+      const focusLost = document.activeElement === document.body || document.activeElement === null;
+      const restoreTarget = restoreTargets.find(
+        (target): target is HTMLElement => Boolean(target?.isConnected && !target.closest('[inert]')),
+      );
+      if (focusLost && restoreTarget) {
+        restoreTarget.focus({ preventScroll: true });
+      }
     });
   }, [returnFocusRef]);
 

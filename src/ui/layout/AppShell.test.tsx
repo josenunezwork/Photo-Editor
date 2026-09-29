@@ -1260,6 +1260,60 @@ describe('AppShell focus handoff', () => {
     holder.remove();
   });
 
+  it('keeps a deliberate same-mount focus claim after the hub handoff queues', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    act(() => {
+      useEditorStore.setState({ hubOpen: false });
+    });
+    const holder = document.createElement('button');
+    holder.textContent = 'New focus claim';
+    document.body.append(holder);
+    holder.focus();
+    await flushFrames();
+
+    expect(document.activeElement).toBe(holder);
+    holder.remove();
+  });
+
+  it('cancels a hub handoff frame before a new tree can focus its canvas', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, showPanels: true, zenMode: false });
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      nextFrame += 1;
+      callbacks.set(nextFrame, callback);
+      return nextFrame;
+    });
+    const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame');
+    const closing = render(<AppShell />);
+
+    try {
+      act(() => {
+        useEditorStore.setState({ hubOpen: false });
+      });
+      const frameId = nextFrame;
+      const obsolete = callbacks.get(frameId);
+      expect(obsolete).toBeTruthy();
+      closing.unmount();
+      expect(cancelFrame).toHaveBeenCalledWith(frameId);
+      setViewportWidth(699);
+      render(<AppShell />);
+      const nextCanvas = document.getElementById('canvas-workspace');
+      expect(nextCanvas).toBeTruthy();
+      expect(document.activeElement).toBe(document.body);
+      obsolete?.(performance.now());
+      expect(document.activeElement).toBe(document.body);
+      expect(document.activeElement).not.toBe(nextCanvas);
+    } finally {
+      requestFrame.mockRestore();
+      cancelFrame.mockRestore();
+    }
+  });
+
   it('focuses the canvas workspace when entering Zen mode drops focus', async () => {
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });

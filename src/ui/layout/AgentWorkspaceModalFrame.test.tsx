@@ -211,4 +211,121 @@ describe('AgentWorkspaceModalFrame', () => {
     opener.remove();
     hubControl.remove();
   });
+
+  it('does not query a fallback from the next tree after its captured target disconnects', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Agent Run';
+    const capturedFallback = document.createElement('button');
+    capturedFallback.dataset.agentRunTopbarShortcut = '';
+    document.body.append(opener, capturedFallback);
+    opener.focus();
+    const view = render(<Frame><button type="button">Sheet action</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sheet action' })));
+
+    opener.remove();
+    view.unmount();
+    capturedFallback.remove();
+    const staleFallback = document.createElement('button');
+    staleFallback.dataset.agentRunTopbarShortcut = '';
+    const claimed = document.createElement('button');
+    claimed.textContent = 'Next tree control';
+    document.body.append(staleFallback, claimed);
+    claimed.focus();
+    try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(document.activeElement).toBe(claimed);
+    } finally {
+      staleFallback.remove();
+      claimed.remove();
+    }
+  });
+
+  it('preserves deliberate focus while its captured fallback remains connected', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Agent Run';
+    const fallback = document.createElement('button');
+    fallback.dataset.agentRunTopbarShortcut = '';
+    const claimed = document.createElement('button');
+    claimed.textContent = 'Next tree control';
+    document.body.append(opener, fallback, claimed);
+    opener.focus();
+    const view = render(<Frame><button type="button">Sheet action</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sheet action' })));
+
+    opener.remove();
+    view.unmount();
+    claimed.focus();
+    try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(document.activeElement).toBe(claimed);
+    } finally {
+      fallback.remove();
+      claimed.remove();
+    }
+  });
+
+  it('does not restore an inert captured fallback', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Agent Run';
+    const fallback = document.createElement('button');
+    fallback.dataset.agentRunTopbarShortcut = '';
+    document.body.append(opener, fallback);
+    opener.focus();
+    const view = render(<Frame><button type="button">Sheet action</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sheet action' })));
+
+    opener.remove();
+    view.unmount();
+    fallback.setAttribute('inert', '');
+    try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      fallback.remove();
+    }
+  });
+
+  it('restores an opener that leaves its inert branch before the cleanup frame', async () => {
+    const openerBranch = document.createElement('div');
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Agent Run';
+    const fallback = document.createElement('button');
+    fallback.dataset.agentRunTopbarShortcut = '';
+    openerBranch.append(opener);
+    document.body.append(openerBranch, fallback);
+    opener.focus();
+    const view = render(<Frame><button type="button">Sheet action</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sheet action' })));
+
+    openerBranch.setAttribute('inert', '');
+    view.unmount();
+    openerBranch.removeAttribute('inert');
+    try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      openerBranch.remove();
+      fallback.remove();
+    }
+  });
+
+  it('restores the fallback captured while the closing frame still owns the document', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Removed opener';
+    const fallback = document.createElement('button');
+    fallback.dataset.agentRunTopbarShortcut = '';
+    document.body.append(opener, fallback);
+    opener.focus();
+    const view = render(<Frame><button type="button">Sheet action</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sheet action' })));
+
+    opener.remove();
+    view.unmount();
+    try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(document.activeElement).toBe(fallback);
+    } finally {
+      fallback.remove();
+    }
+  });
 });

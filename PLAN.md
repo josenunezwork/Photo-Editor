@@ -1897,3 +1897,17 @@ independent review pass; one fresh gate remains. Desktop/phone visual acceptance
 and new refusal/consent interaction cases passed in the first gate. Optional
 agentic size attribution confirms the baseline already exceeds 668 kB at
 676.07; no limits change and that artifact remains unqualified.
+
+UX31 focus follow-up: frozen `63223476` has a timing-sensitive AppShell focus
+failure: `verify` passes in 54s, then `test:parallel` reports 1,549 files /
+19,745 passed, one failed, 32 skipped in 3m21s, and downstream stages do not
+run after 4m16s. At `63223476`, the full AppShell file reproduces narrow
+fail/pass/fail evidence; AppShell source is unchanged from `1fb31149`. A clean
+`519a1b62` baseline full-file run is fail/pass/pass, establishing a preexisting
+latent defect without a three-run frequency comparison. The initial modal repair remains an independent ordered-candidate restoration
+fix: it never queries a future tree and yields to newer focus. Trace confirms
+the shared-gate Inspector failure comes from `AppShell.tsx`'s hub/Zen handoff
+frame. The final AppShell repair snapshots its current canvas, rechecks lost
+focus and target eligibility, and cancels stale frames on cleanup; focused tests
+cover unmount/new-tree and same-mount deliberate-focus cases. A fresh shared
+gate remains required.

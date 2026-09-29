@@ -823,9 +823,17 @@ export function AppShell() {
     const focusIsLost =
       active === document.body || !(active instanceof HTMLElement) || !active.isConnected;
     if (!focusIsLost) return;
-    window.requestAnimationFrame(() => {
-      document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+    const canvas = document.getElementById('canvas-workspace');
+    if (!(canvas instanceof HTMLElement)) return;
+    const frame = window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const focusRemainsLost =
+        active === document.body || !(active instanceof HTMLElement) || !active.isConnected;
+      if (focusRemainsLost && canvas.isConnected && !canvas.closest('[inert]')) {
+        canvas.focus({ preventScroll: true });
+      }
     });
+    return () => window.cancelAnimationFrame(frame);
   }, [hubOpen, zenMode]);
 
   useEffect(() => {

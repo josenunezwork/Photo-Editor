@@ -178,3 +178,34 @@ candidate measures 676.12. This mode remains unqualified; standalone success
 does not qualify it. The source-map audit identifies no justified byte-saving
 change from existing artifacts alone. Keep the budget and record this for a
 later measured source analysis.
+
+## Focus-restoration repair scope
+
+Frozen `63223476` records a later shared-gate failure in an existing AppShell
+focus case. `verify` passes in 54 seconds; `test:parallel` then reports 1,549 files /
+19,745 tests passed, one failure, and 32 existing skips in 3m21s. The total
+reaches 4m16s before downstream stages are not run. At `63223476`, the full
+AppShell file reproduces the narrow focus result as fail/pass/fail under
+isolated-source threads; the AppShell source is unchanged from `1fb31149`. A
+clean detached `519a1b62` baseline runs the same full file as fail/pass/pass
+(53 passed/1 failed, then 54 passed twice), so the defect predates UX31 but
+the three-run samples do not support a frequency comparison. This is
+timing-sensitive gate evidence rather than a product regression claim.
+
+The initial modal-only repair did not explain the AppShell failure. It remains
+an independent restoration fix: unmount captures ordered opener, shortcut, Ask
+entry, and canvas candidates before scheduling, then restores the first target
+that is still connected and non-inert only while focus remains lost. It never
+queries a future document or overwrites a newer focus claim. Coverage pins a
+disconnected captured target, an inert candidate, a temporary inert opener that
+becomes eligible, and detached-modal active-element behavior.
+
+Temporary focus tracing on the candidate reproduces the narrow Inspector failure
+and records `AppShell.tsx`'s hub/Zen handoff frame as the canvas-focus caller.
+The final scope therefore has two bounded effects: `AppShell` snapshots its
+current canvas before scheduling, rechecks lost focus and target eligibility in
+the callback, and cancels the frame on cleanup; the modal frame preserves its
+separate ordered restoration boundary. Focused tests distinguish an obsolete
+unmount/new-tree callback from a same-mount deliberate focus claim while
+retaining ordinary hub-close and Zen-entry restoration. No authority, timeout,
+or bundle-limit change belongs in either effect.
