@@ -1674,3 +1674,14 @@ local main receives the same executable tree by fast-forward. Durable evidence
 and actual landing refs are in `.artifacts/test-results/ux24-qualification-028154fd/`
 on the primary checkout. Nothing is pushed or deployed. The heartbeat stays active
 for further bounded discovery; no additional engine defect is claimed here.
+
+
+## UX25 — Failed Plan Step Recovery (2026-09-28) — In Progress
+
+Investigate an approved plan whose final exact edit is refused after its cursor
+advances. Prove the real mounted sequence, then preserve that unfinished step
+without hiding failed attempts or widening retry authority. Scope, ownership
+and evidence live in [the UX25 specification](.codex/ux25-failed-plan-step-recovery.md).
+The independent Continue/disabled-Ask presentation finding remains a separate
+follow-up. One writer and serial review precede the shared frozen landing gate;
+publication stays local.
