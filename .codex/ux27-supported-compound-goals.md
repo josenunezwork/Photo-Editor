@@ -159,4 +159,32 @@ Mounted and native browser acceptance, bundle measurement, final visual review
 and the shared frozen landing gate remain pending. UX26's Agent chunk has only
 0.93 kB headroom; no limit increase is authorized. Main remains qualified UX26.
 
+## Bundle repair scope (2026-09-29)
+
+The first targeted production build at `f33d51c6` passed, but the unchanged
+bundle check failed at 642.20 kB against the 642.00 kB Agent limit. A clean
+UX26 build in the separate checkout measured 641.08 kB and passed under the
+same Node 24.20.0/npm 11.16.0 runtime. `9961f7d6` consolidated the new numeric
+parameter scanners and classifier bookkeeping with independent equivalence
+review, 247 focused tests and 1,637 quick tests passing. Its targeted build
+passed but the bundle still failed at 642.19 kB. Logs remain under `bundle/`,
+`bundle-baseline/` and `bundle-repair1/`; no failed measurement is qualification.
+
+> **DEVIATION (implementation, 2026-09-29):** Keeping execution policy source
+> byte-identical duplicated three exact positive-goal guard functions. The
+> next bounded repair may extract those functions, unchanged, to an import-free
+> core leaf used by policy and lexicon. Policy normalization, call sites and
+> dispositions stay unchanged. Root owns one exact pin into the existing
+> agent-run chunk. There is no new chunk or request, no heavy policy import
+> into preflight, and no Brief runtime change. Source pins must retain exact
+> grammar proof and shared-consumer wiring; the Brief negative-regex pin reads
+> the leaf instead. This supersedes only the earlier byte-identical-policy
+> constraint, not any behavior or authority constraint. A further same-runtime
+> measurement must prove the saving; no budget increase is permitted.
+
+Engine builder owns the import-free leaf, the two consumer imports/deletions
+and their grammar tests. Root owns the exact Vite pin, any binding pin fixture,
+this specification and PLAN. These edits occur serially. Review the extracted
+bodies against `9961f7d6`, including subset guard call sites, before committing.
+
 Scratch evidence: `/private/tmp/ux27-qualification/`.
