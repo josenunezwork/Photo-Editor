@@ -11,6 +11,7 @@ import {
   CAPABILITY_GAP_COPY,
   CHECKPOINT_STATUS_COPY,
   STATUS_COPY,
+  statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
@@ -1896,10 +1897,16 @@ for (const terminal of [
       CAPABILITY_GAP_COPY['unsupported-command'],
     statusCodePrefix: 'capability-gap-',
   },
+  {
+    name: 'needs input',
+    proposal: { kind: 'finish', outcomeCode: 'needs-user-input' },
+    finalCopy: statusMessage('agent-needs-user-input'),
+    continuation: true,
+  },
 ] as const) {
   test(`requires exact post-mutation evidence before ${terminal.name}`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     const browserErrors = collectBrowserErrors(page);
     const requestCount = await installReadyCompanion(page, (turn) => {
       if (turn === 1) {
@@ -1951,6 +1958,58 @@ for (const terminal of [
         : workspace;
     await expect(terminalStatus).toContainText(terminal.finalCopy);
     expect(requestCount()).toBe(2);
+
+    if ('continuation' in terminal) {
+      const continuation = workspace.getByTestId('agent-run-continuation-card');
+      const clear = workspace.getByRole('button', { name: 'Clear Run & Receipts' });
+      await continuation.scrollIntoViewIfNeeded();
+      await expect(continuation).toBeInViewport();
+      await page.screenshot({
+        path: testInfo.outputPath('needs-input-continuation-desktop.png'),
+      });
+      await clear.scrollIntoViewIfNeeded();
+      await expect(clear).toBeInViewport();
+      await page.screenshot({
+        path: testInfo.outputPath('needs-input-clear-desktop.png'),
+      });
+      await page.setViewportSize({ height: 720, width: 390 });
+      await continuation.scrollIntoViewIfNeeded();
+      await expect(continuation).toBeInViewport();
+      await page.screenshot({
+        path: testInfo.outputPath('needs-input-continuation-phone.png'),
+      });
+      await clear.scrollIntoViewIfNeeded();
+      await expect(clear).toBeInViewport();
+      await page.screenshot({
+        path: testInfo.outputPath('needs-input-clear-phone.png'),
+      });
+      const beforeContinuation = await page.evaluate(async () => {
+        const editor = await import('/src/state/editorStore.ts');
+        const state = editor.useEditorStore.getState();
+        return {
+          revision: state.document?.revision,
+          undo: state.history.undoStack.length,
+        };
+      });
+      expect(beforeContinuation).toEqual({ revision: 2, undo: 1 });
+
+      await workspace.getByRole('button', { name: 'Continue in a New Run' }).click();
+      await expect(
+        workspace.getByRole('textbox', { name: 'Agent Run goal' }),
+      ).toHaveValue('Reduce noise across the whole photo.');
+      await expect(
+        workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
+      ).toBeVisible();
+      expect(requestCount()).toBe(2);
+      expect(await page.evaluate(async () => {
+        const editor = await import('/src/state/editorStore.ts');
+        const state = editor.useEditorStore.getState();
+        return {
+          revision: state.document?.revision,
+          undo: state.history.undoStack.length,
+        };
+      })).toEqual(beforeContinuation);
+    }
     browserErrors.assertClean();
   });
 }

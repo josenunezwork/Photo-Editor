@@ -230,6 +230,7 @@ export function AgentRunStreamRegion({
       ) : null}
       {availableContinuationSeed ? (
         <RunContinuationCard
+          buttonRef={focus.bind('continuationAction')}
           onContinue={startContinuation}
           seed={availableContinuationSeed}
           unservedClauses={availableSegmentHandoff?.unservedClauses ?? null}
@@ -270,7 +271,7 @@ export function AgentRunStreamRegion({
               </button>
             </div>
           ) : null}
-          {rendererRecoveryRequired ? (
+          {rendererRecoveryRequired && !availableContinuationSeed ? (
             <div
               className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
               ref={focus.bind('rendererWarning')}
@@ -469,7 +470,7 @@ export function AgentRunStreamRegion({
           runIdRef.current ? (
             <div className="mt-2">
               <AgentRunFailureStory story={failureStory} />
-              <button
+              {availableContinuationSeed ? null : <button
                 aria-describedby={
                   failureStory
                     ? AGENT_RUN_FAILURE_RETRY_COST_ID
@@ -514,13 +515,13 @@ export function AgentRunStreamRegion({
                     ? AGENT_RUN_STREAM_COPY.prepareNewExactPreview
                     : primaryActionLabel}
                 </span>
-              </button>
-              {!failureStory ? <AgentRunPrimaryActionDetail
+              </button>}
+              {availableContinuationSeed || failureStory ? null : <AgentRunPrimaryActionDetail
                 pendingPlanReview={Boolean(pendingPlanReview)}
                 pendingProposalReview={Boolean(pendingProposalReview)}
                 rendererRecoveryRequired={rendererRecoveryRequired}
                 runSource={activeRunSource}
-              /> : null}
+              />}
               <div
                 className={
                   'mt-1 gap-1 ' +

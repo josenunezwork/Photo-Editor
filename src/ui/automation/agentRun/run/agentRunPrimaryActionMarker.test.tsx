@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import type { AgentRunCoreV1 } from './agentRunCoreContext';
 import { AgentRunCoreContext } from './agentRunCoreContext';
 import {
@@ -93,6 +94,25 @@ function core(stage: Stage): AgentRunCoreV1 {
 
 const budget = { maxMutations: 4, maxTurns: 8, maxVisualObservations: 5 };
 
+function continuationSeed(
+  outcomeCode: AgentRunContinuationSeedV1['outcomeCode'],
+): AgentRunContinuationSeedV1 {
+  return Object.freeze({
+    version: 'agent-run-continuation-v2' as const,
+    goal: 'Continue improving the photo.',
+    outcomeCode,
+    summaryCodes: Object.freeze([Object.freeze({ code: 'observed', count: 1 })]),
+    errorCodes: Object.freeze([]),
+    mutationCount: 1,
+    finalRevision: 4,
+    mutationDigest: Object.freeze([Object.freeze({
+      tool: 'gimpshop.manage_selection' as const,
+      summaryCode: 'executed' as const,
+      outcome: 'ok' as const,
+    })]),
+  });
+}
+
 function intakeProps(stage: Stage, pace: Pace): AgentRunIntakeRegionProps {
   const rendered = stage === 'idle' ? null : preview;
   return {
@@ -105,6 +125,7 @@ function intakeProps(stage: Stage, pace: Pace): AgentRunIntakeRegionProps {
     candidateSession: null,
     clearSegmentHandoff: vi.fn(),
     companionReady: false,
+    continuationActionAvailable: false,
     continuationSeed: null,
     continuationUnservedClauses: null,
     draftRunSource: 'openai-browser',
@@ -256,6 +277,63 @@ describe('one primary-action marker at every stage (decision 16)', () => {
     expect(markers.length).toBe(1);
     expect(markers[0]!.closest('[data-agent-one-intake]')).toBeNull();
   });
+
+  it.each(['budget-exhausted', 'needs-user-input'] as const)(
+    'shows only Continue as the forward action for a %s continuation',
+    (outcomeCode) => {
+      const { container } = render(
+        <AgentRunCoreContext.Provider value={core('terminal')}>
+          <AgentRunStreamRegion
+            {...streamProps('terminal')}
+            availableContinuationSeed={continuationSeed(outcomeCode)}
+            primaryActionLabel="Ask Gemini For A Proposal"
+          />
+        </AgentRunCoreContext.Provider>,
+      );
+      expect(screen.getByRole('button', { name: 'Continue in a New Run' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Ask Gemini For A Proposal' })).toBeNull();
+      expect(document.getElementById('agent-run-run-detail')).toBeNull();
+      expect(screen.getByRole('button', { name: AGENT_RUN_STREAM_COPY.clearRunAndReceipts })).toBeTruthy();
+      expect(container.querySelectorAll('[data-agent-run-primary-action]')).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: 'Continue in a New Run' }).getAttribute(
+          'data-agent-run-primary-action',
+        ),
+      ).toBe('true');
+    },
+  );
+
+  it.each(['review', 'dont-stop'] as const)(
+    'shows Continue as the only primary action for a %s eligible terminal with no preview',
+    (pace) => {
+      const { container } = render(
+        <AgentRunCoreContext.Provider value={core('terminal')}>
+          <AgentRunIntakeRegion
+            {...intakeProps('terminal', pace)}
+            canPrepare
+            continuationActionAvailable
+            continuationSeed={null}
+            renderedPreview={null}
+          />
+          <AgentRunStreamRegion
+            {...streamProps('terminal')}
+            availableContinuationSeed={continuationSeed('budget-exhausted')}
+            canPrepare
+            renderedPreview={null}
+          />
+        </AgentRunCoreContext.Provider>,
+      );
+      expect(screen.queryByRole('button', { name: 'Make It' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Prepare Exact Preview/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Continue in a New Run' })).toBeTruthy();
+      expect(container.querySelectorAll('[data-agent-run-primary-action]')).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: 'Continue in a New Run' }).getAttribute(
+          'data-agent-run-primary-action',
+        ),
+      ).toBe('true');
+    },
+  );
 
   it('discards a preview-only review through the existing clear handler and keeps the review heading above it', async () => {
     const user = userEvent.setup();

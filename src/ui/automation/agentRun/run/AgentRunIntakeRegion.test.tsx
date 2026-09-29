@@ -103,6 +103,7 @@ function intakeProps(
     candidateSession: null,
     clearSegmentHandoff: vi.fn(),
     companionReady: false,
+    continuationActionAvailable: false,
     continuationSeed: null,
     continuationUnservedClauses: null,
     draftRunSource: 'openai-browser',
@@ -793,6 +794,30 @@ describe('the one intake seat dispatches by the derived rung', () => {
       expect(prepareFromButton).not.toHaveBeenCalled();
     },
   );
+
+  it('keeps the task pace composer chord inert while Continue is offered', () => {
+    const makeIt = vi.fn();
+    const prepareFromButton = vi.fn();
+    const run = vi.fn(async () => undefined);
+    renderIntake(
+      intakeProps({
+        canPrepare: true,
+        canRun: true,
+        continuationActionAvailable: true,
+        goal: 'Continue improving the photo.',
+        oneIntake: oneIntake({ makeIt, pace: 'dont-stop', proofRule: 'task' }),
+        prepareFromButton,
+        run,
+      }),
+    );
+    expect(screen.queryByRole('button', { name: 'Make It' })).toBeNull();
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' });
+    fireEvent.keyDown(goal, { code: 'Enter', key: 'Enter', metaKey: true });
+    fireEvent.keyDown(goal, { code: 'Enter', ctrlKey: true, key: 'Enter' });
+    expect(makeIt).not.toHaveBeenCalled();
+    expect(prepareFromButton).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
 
   it('leaves the reviewed tempo verbatim under each-mutation', () => {
     const makeIt = vi.fn();

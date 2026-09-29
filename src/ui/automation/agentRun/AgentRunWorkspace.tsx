@@ -9398,7 +9398,16 @@ export function AgentRunWorkspace({
     })
       .then((prepared) => {
         if (!prepared) {
-          if (mountedRef.current) focus.now('prepareButton');
+          if (mountedRef.current) {
+            if (stageRef.current === 'finished') {
+              focus.afterFrame({
+                preventScroll: true,
+                target: ['continuationAction', 'prepareButton'],
+              });
+            } else {
+              focus.now('prepareButton');
+            }
+          }
           return;
         }
         if (
@@ -9882,6 +9891,7 @@ export function AgentRunWorkspace({
       outcomeCode,
     });
   }, [fullRawJournal, goal, stage, statusCode]);
+  const continuationActionAvailable = availableContinuationSeed !== null;
   /**
    * AX19 — the posture a continuation may carry, offered only beside a seed:
    * a handoff without a seed is never offered, and a seed whose handoff fails
@@ -13154,13 +13164,14 @@ export function AgentRunWorkspace({
         canPrepare &&
         !spatialGoal &&
         !rendererRecoveryRequired &&
+        !continuationActionAvailable &&
         statusCode !== 'profile-changed-recapture-required',
       // IMP35 (ux lens #2): mirrors the Prepare button's own primary-action
       // marker condition (the regions test pins that attribute to the render
       // tree, so it is not named here), so the layered Cmd/Ctrl+Enter chord
       // prepares only while Prepare is the primary pipeline action and can
       // never re-prepare over a live preview.
-      preparePrimary: !renderedPreview,
+      preparePrimary: !continuationActionAvailable && !renderedPreview,
       canStopRun: Boolean(controllerRef.current),
       dismissableSheetOpen: Boolean(proposalOptionComparison),
       // A pending review always projects approve/revise/stop plus the
@@ -13536,6 +13547,7 @@ export function AgentRunWorkspace({
               candidateSession={candidateSession}
               clearSegmentHandoff={() => setSegmentHandoff(null)}
               companionReady={companionReady}
+              continuationActionAvailable={continuationActionAvailable}
               continuationSeed={continuationSeed}
               continuationUnservedClauses={
                 segmentHandoff?.unservedClauses ?? null

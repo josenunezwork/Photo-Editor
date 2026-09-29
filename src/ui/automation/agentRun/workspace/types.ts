@@ -225,6 +225,7 @@ export type AgentRunFocusTarget =
   | 'capabilityBrowserButton'
   | 'checkpointStatus'
   | 'compareOptionsButton'
+  | 'continuationAction'
   | 'decisionHeading'
   // IMP15 lane H
   | 'feedbackField'

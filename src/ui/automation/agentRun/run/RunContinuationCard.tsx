@@ -1,3 +1,5 @@
+import type { Ref } from 'react';
+
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import {
   MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES,
@@ -88,7 +90,7 @@ export function RunContinuationUnservedClauses({ clauses }: { readonly clauses: 
 }
 
 /** Terminal-only invitation to draft a separate, fully fresh run. */
-export function RunContinuationCard({ onContinue, seed, unservedClauses = null }: { readonly onContinue: () => void; readonly seed: AgentRunContinuationSeedV1; readonly unservedClauses?: readonly AgentSegmentUnservedClauseV1[] | null }) {
+export function RunContinuationCard({ buttonRef, onContinue, seed, unservedClauses = null }: { readonly buttonRef?: Ref<HTMLButtonElement>; readonly onContinue: () => void; readonly seed: AgentRunContinuationSeedV1; readonly unservedClauses?: readonly AgentSegmentUnservedClauseV1[] | null }) {
   const outcome = seed.outcomeCode === 'budget-exhausted' ? 'The previous run reached its budget.' : 'The previous run needs more input.';
   return (
     <section aria-label="Continue in a new Agent Run" className="mt-2 rounded border border-accent-muted bg-accent-surface p-3" data-testid="agent-run-continuation-card">
@@ -96,7 +98,7 @@ export function RunContinuationCard({ onContinue, seed, unservedClauses = null }
       <p className="mt-2 text-[12px] leading-5 text-secondary">{outcome} This creates a new run with a fresh budget. Review a new exact preview and consent again before anything is sent.</p>
       <RunContinuationSummary seed={seed} />
       {unservedClauses ? <RunContinuationUnservedClauses clauses={unservedClauses} /> : null}
-      <button className="focus-ring mt-3 min-h-11 w-full rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[13px] font-medium text-white hover:bg-action-hover" onClick={onContinue} type="button">Continue in a New Run</button>
+      <button className="focus-ring mt-3 min-h-11 w-full rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[13px] font-medium text-white hover:bg-action-hover" data-agent-run-primary-action="true" onClick={onContinue} ref={buttonRef} type="button">Continue in a New Run</button>
     </section>
   );
 }

@@ -174,6 +174,8 @@ export interface AgentRunIntakeRegionProps {
   /** AX19 — dismissing the continuation clears its posture handoff with it. */
   readonly clearSegmentHandoff: () => void;
   readonly companionReady: boolean;
+  /** The current terminal continuation offer; separate from a carried draft. */
+  readonly continuationActionAvailable: boolean;
   readonly continuationSeed: AgentRunContinuationSeedV1 | null;
   /** AX19 — the previous segment's remainder, display-only, never wire. */
   readonly continuationUnservedClauses:
@@ -380,6 +382,7 @@ export function AgentRunIntakeRegion({
   candidateSession,
   clearSegmentHandoff,
   companionReady,
+  continuationActionAvailable,
   continuationSeed,
   continuationUnservedClauses,
   draftRunSource,
@@ -635,11 +638,12 @@ export function AgentRunIntakeRegion({
           ) : null
         }
         canSubmit={
-          rendererRecoveryRequired
+          !continuationActionAvailable &&
+          (rendererRecoveryRequired
             ? canPrepare
             : pendingPlanReview || pendingProposalReview
               ? true
-              : canRun || (!renderedPreview && canPrepare)
+              : canRun || (!renderedPreview && canPrepare))
         }
         describedById={
           /*
@@ -668,6 +672,7 @@ export function AgentRunIntakeRegion({
         paceExitOnly={instant?.windowLive ?? false}
         paceLocked={instant?.admitting ?? false}
         onSubmit={() => {
+          if (continuationActionAvailable) return;
           /*
             OAS M4 (decision 16). The chord means "do the current primary
             action", and under `task`, `marked-region` and `checked-local`
@@ -734,7 +739,7 @@ export function AgentRunIntakeRegion({
           data-agent-intake-entry={oneIntake.entry}
           data-agent-one-intake="true"
         >
-          {oneIntakeTaskSeat ? (
+          {oneIntakeTaskSeat && !continuationActionAvailable ? (
             <>
             <button
               aria-describedby={[
@@ -806,6 +811,7 @@ export function AgentRunIntakeRegion({
           {!rendererRecoveryRequired &&
           !admittedInstantChild &&
           !oneIntakeTaskSeat &&
+          !continuationActionAvailable &&
           !hasFailureStory ? (
             <button
               aria-describedby={
@@ -842,7 +848,7 @@ export function AgentRunIntakeRegion({
             sentence is rung B's truth and renders under the reviewed seat
             only; under Make It the Output line beside it says what happens.
           */}
-          <AgentRunPrepareGuidance
+          {!continuationActionAvailable ? <AgentRunPrepareGuidance
             describedElsewhere={
               prerequisiteAtSeat ||
               (!companionReady && activeRunSource === 'gemini')
@@ -850,7 +856,7 @@ export function AgentRunIntakeRegion({
             reason={prepareReason}
             rendererRecoveryRequired={rendererRecoveryRequired}
             teachingVisible={prepareTeachingVisible && !oneIntakeTaskSeat}
-          />
+          /> : null}
         </>
       ) : null}
       {/*

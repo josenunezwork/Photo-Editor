@@ -61,6 +61,7 @@ import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   STATUS_COPY,
+  statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 const companion = vi.hoisted(() => {
@@ -4634,10 +4635,92 @@ describe('turn-budget exhaustion disclosure', () => {
     expect(localExecution.execute).toHaveBeenCalledTimes(19);
   }, 60000);
 
+  it('continues through a fresh preview when recovery reaches the visual budget', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecutionWithReads();
+    const actions = inspectingCanvasActions(2000);
+    let providerRequest = 0;
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) => {
+      providerRequest += 1;
+      if (providerRequest === 1) {
+        return Promise.resolve(responseFor(request, {
+          kind: 'plan-proposal',
+          steps: [plannedLayerStep, { targetKind: 'none', tool: 'gimpshop.inspect_image' }],
+        }, {
+          actionDigest: providerRequest.toString(16).padStart(64, '0'),
+          actionId: `recovery-budget-${providerRequest}`,
+        }));
+      }
+      if (providerRequest === 2) return Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL, {
+        actionDigest: providerRequest.toString(16).padStart(64, '0'),
+        actionId: `recovery-budget-${providerRequest}`,
+      }));
+      if (providerRequest === 3) return Promise.reject(new companion.Failure('rate-limited'));
+      throw new Error(`unexpected provider request ${providerRequest}`);
+    });
+    renderWorkspace(actions);
+
+    await approvePlan(user, 'Inspect the image, then adjust the active layer opacity.');
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(3));
+    await waitFor(() => {
+      expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('stopped');
+      expect(document.querySelector('[data-agent-run-status-code]')?.getAttribute('data-agent-run-status-code')).toBe('rate-limited');
+    });
+    const milestoneReview = await screen.findByRole('region', { name: 'Milestone review' });
+    await user.click(within(milestoneReview).getByRole('button', { name: 'Keep Edit' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Milestone review' })).toBeNull());
+    const recovery = await screen.findByRole('button', { name: 'Prepare Recovery Preview' });
+    expect((recovery as HTMLButtonElement).disabled).toBe(false);
+
+    recovery.focus();
+    expect(document.activeElement).toBe(recovery);
+    await user.click(recovery);
+    const exhausted = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-agent-run-status-code="visual-budget-exhausted"]',
+      );
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(exhausted.textContent).toContain('used all of its visual checks');
+    await waitFor(() => expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Continue in a New Run' }),
+    ));
+    expect(screen.queryByRole('button', { name: 'Prepare Recovery Preview' })).toBeNull();
+    expect(screen.queryByText(statusMessage('renderer-unavailable-after-commit'))).toBeNull();
+    expect(screen.getByTestId('agent-run-continuation-card')).toBeTruthy();
+    expect(document.querySelectorAll('[data-agent-run-primary-action]')).toHaveLength(1);
+    expect(vi.mocked(actions.snapshotComposite)).toHaveBeenCalledTimes(2);
+    expect(companion.requestTurn).toHaveBeenCalledTimes(3);
+    expect(localExecution.execute).toHaveBeenCalledOnce();
+
+    const documentBeforeContinuation = useEditorStore.getState().document;
+    const revisionBeforeContinuation = documentBeforeContinuation?.revision;
+    const historyBeforeContinuation = useEditorStore.getState().history.undoStack.length;
+    await user.click(screen.getByRole('button', { name: 'Continue in a New Run' }));
+    expect(useEditorStore.getState().document).toBe(documentBeforeContinuation);
+    expect(useEditorStore.getState().document?.revision).toBe(revisionBeforeContinuation);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyBeforeContinuation);
+    expect(screen.queryByRole('button', { name: 'Prepare Recovery Preview' })).toBeNull();
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' });
+    expect((prepare as HTMLButtonElement).disabled).toBe(false);
+    const snapshotsBeforeFreshPrepare = vi.mocked(actions.snapshotComposite).mock.calls.length;
+    await user.click(prepare);
+    await waitFor(() => expect(vi.mocked(actions.snapshotComposite)).toHaveBeenCalledTimes(
+      snapshotsBeforeFreshPrepare + 1,
+    ));
+    expect((await screen.findByTestId('agent-run-interactive-s-consent')) as HTMLInputElement).toHaveProperty('checked', false);
+    expect(companion.requestTurn).toHaveBeenCalledTimes(3);
+    expect(localExecution.execute).toHaveBeenCalledOnce();
+  }, 30000);
+
   it('names turn exhaustion when the final visual review is required on the last turn', async () => {
     const user = userEvent.setup();
     installDocument();
     installCommittedExecutionWithReads();
+    const actions = inspectingCanvasActions(2000);
     let providerRequest = 0;
     companion.requestTurn.mockImplementation(
       (request: Parameters<typeof responseFor>[0]) => {
@@ -4662,7 +4745,7 @@ describe('turn-budget exhaustion disclosure', () => {
         );
       },
     );
-    renderWorkspace();
+    renderWorkspace(actions);
 
     // The two reviewed plan mutations consume the plan's remaining visual
     // slots. The last-turn visual check therefore reaches local final review;
@@ -4699,6 +4782,30 @@ describe('turn-budget exhaustion disclosure', () => {
     ).toBeTruthy();
     expect(localExecution.execute).toHaveBeenCalledTimes(5);
     expect(companion.requestTurn).toHaveBeenCalledTimes(7);
+
+    expect(screen.getByRole('button', { name: 'Continue in a New Run' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview|Make It/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ask Gemini For A Proposal/ })).toBeNull();
+    expect(document.getElementById('agent-run-run-detail')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear Run & Receipts' })).toBeTruthy();
+    expect(document.querySelectorAll('[data-agent-run-primary-action]')).toHaveLength(1);
+
+    const snapshotCalls = vi.mocked(actions.snapshotComposite).mock.calls.length;
+    const providerCalls = companion.requestTurn.mock.calls.length;
+    const executionCalls = localExecution.execute.mock.calls.length;
+    fireEvent.keyDown(screen.getByLabelText('Agent Run goal'), {
+      code: 'Enter',
+      key: 'Enter',
+      metaKey: true,
+    });
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Interactive Agent Run' }), {
+      altKey: true,
+      code: 'KeyP',
+      key: 'π',
+    });
+    expect(vi.mocked(actions.snapshotComposite)).toHaveBeenCalledTimes(snapshotCalls);
+    expect(companion.requestTurn).toHaveBeenCalledTimes(providerCalls);
+    expect(localExecution.execute).toHaveBeenCalledTimes(executionCalls);
   }, 30000);
 });
 

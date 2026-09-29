@@ -15,18 +15,28 @@ clear forward action while preserving the retained goal and fresh review path.
 
 ## Bounded scope
 
-- Use the existing non-null `availableContinuationSeed` as the presentation
-  guard. Its producer already requires a finished run, an eligible needs-input
-  or budget outcome, and a valid closed seed.
+- Use non-null `availableContinuationSeed` as the presentation guard. The
+  domain seed builder, view eligibility and wire contract stay unchanged. A
+  terminal visual-budget outcome may retain a renderer recovery flag after its
+  current preview was invalidated; Continue is the safe escape because it
+  revokes that preview and starts a fresh, separately consented segment. The
+  recovery action remains when no continuation seed exists.
 - In `AgentRunStreamRegion`, omit only the generic action and its
   `AgentRunPrimaryActionDetail` when the seed exists.
 - Mark the existing Continue button in `RunContinuationCard` as the primary
   action. Preserve exactly one marker across intake and stream.
+- Pass the view availability boolean to Intake. While Continue is offered,
+  omit its Make It/Prepare seats and Prepare guidance, disable composer submit
+  and guard its submit callback. Disable the global prepare keyboard routes too.
+  No new continuation shortcut is introduced; the focused native button works
+  normally. This also covers eligible terminals whose preview was exhausted.
 - Keep card placement, Clear Run & Receipts, authority explanation, status,
   preview, budget HUD, journal, History and Undo. Use existing design tokens.
-- Do not change the seed producer, `startContinuation`, goal/focus behavior,
+- Do not change the domain seed builder, `startContinuation`, goal/focus behavior,
   consent, provider transport, Stop, execution authority, fixed budgets or
-  accounting. No Workspace closure growth, dependency or bundle-limit change.
+  accounting. Workspace changes are limited to the availability selector and
+  view/keyboard wiring; measure and record its ADR 0068 seam. No dependency or
+  bundle-limit change.
 - Completed, stopped, ineligible, malformed-seed and mechanical-failure states
   retain their existing recovery controls. Independent review must verify that
   a continuation cannot hide a required failure/recovery action.
@@ -34,14 +44,19 @@ clear forward action while preserving the retained goal and fresh review path.
 ## Ownership and qualification
 
 Root owns this spec, index, PLAN and final local landing. One builder owns the
-two presentation modules, existing primary-marker and segment-train tests,
-the geometry/review browser acceptance and changelog. Read-only UX and safety
+presentation modules, bounded Workspace view/keyboard wiring, existing marker,
+intake, Workspace and segment-train tests, the geometry/review browser acceptance
+and changelog. Read-only UX and safety
 specialists review before and after implementation. No concurrent writers.
 
 1. Prove baseline duplicate action behavior with a focused meaningful regression
    before product edits; retain fixture errors separately from defect evidence.
 2. Cover needs-input and budget continuation, single marker, absent generic
    detail, retained Clear, and unchanged ineligible/failure behavior.
+   Include no-preview terminals under both intake paths, actual composer/global
+   shortcut suppression, and overlapping recovery/budget state where Continue
+   retires the invalid recovery preview before requiring a fresh preview and
+   consent.
 3. Extend existing mounted continuation coverage to retain its fresh preview,
    fresh consent, closed wire context and accounting assertions.
 4. Browser acceptance uses the real post-mutation needs-input path. Prove the
@@ -58,3 +73,74 @@ specialists review before and after implementation. No concurrent writers.
    Keep publication local. The heartbeat continues unless the user says stop.
 
 Scratch evidence: `/private/tmp/ux26-qualification/`.
+
+## Pre-implementation review refinement
+
+The Stream-only hypothesis is insufficient. `prepareExactPreview` invalidates
+the preview before refusing a consumed visual budget, so an eligible terminal
+can still show Intake's Prepare or Make It seat. The goal composer also has its
+own submit chord in addition to the global keymap. Both routes must yield while
+Continue is offered.
+
+Recovery preparation deliberately retains the old visual budget. At its limit,
+it can leave renderer recovery required while the terminal budget status admits
+a continuation seed. The initial recovery-precedence hypothesis was overbroad:
+renderer recovery identifies an invalid current preview, while the valid seed
+continues through the existing fresh-preview and fresh-consent boundary. The
+Stream, Auxiliary narration and continuation handler consume the unchanged
+seed selector. Architecture and safety review require these boundaries before
+product edits.
+
+The retained-preview baseline fails for both eligible outcomes in
+`builder/baseline-duplicate-primary-red.log`. The initial no-preview fixture's
+Make It observation is diagnostic, not a passing regression of the intended
+Continue-only behavior. Convert it to the desired contract after the scope
+refinement and retain its pre-change failure evidence.
+
+## Implementation and qualification
+
+`availableContinuationSeed !== null` now supplies the single presentation
+availability value to the Stream, Intake and keyboard wiring. The existing
+continuation builder and handoff remain unchanged. When the value is present,
+Continue is the only primary marker; Intake omits its ordinary preparation
+seats and guidance, its composer and submit callback yield, and the global
+prepare chords do not start a capture. Clear, retained outcome evidence,
+authority disclosure, History and Undo remain available.
+
+The renderer-recovery/budget fixture confirms the corrected state precedence:
+a recovery preparation can exhaust the retained visual budget, then Continue
+retires the invalid recovery action without changing the document or History.
+It exposes fresh Prepare, capture and consent before any later dispatch.
+
+A focused accessibility proof starts with keyboard focus on Prepare Recovery
+Preview. The finished null-preview transition removes that button and places
+focus on Continue through the existing after-frame focus registry. The fallback
+uses `continuationAction` before `prepareButton` only in that finished branch;
+ordinary preparation failures retain their immediate Prepare focus behavior.
+With only that fallback disabled and all other UX26 presentation changes kept,
+the mounted test leaves focus on `body` (`recovery-focus-ux26-without-focus-red.log`).
+
+The recovery fixture initially raced a post-mutation Milestone review. The
+settled third provider failure is `stopped` / `rate-limited` with one execution
+and two captures; it requires the visible Keep Edit before recovery becomes
+available (`workspace-order-diagnostic-v2.log`). The final regression waits for
+that state and resolves the review explicitly, so it does not depend on render
+timing.
+
+Qualification evidence under `/private/tmp/ux26-qualification/builder/`:
+
+- Baseline duplicate-primary and no-preview Continue-only failures:
+  `baseline-duplicate-primary-red.log` and
+  `baseline-no-preview-continue-only-red.log`.
+- Narrow focus baseline and restored candidate:
+  `recovery-focus-ux26-without-focus-red.log` and
+  `recovery-focus-candidate-v10.log`.
+- Related mounted coverage: `continuation-related-full-v4.log` (159 tests).
+- Focused browser proof: `needs-input-browser-v3.log` (one test), with desktop
+  and phone continuation/Clear captures in `needs-input-browser-v3-artifacts/`.
+
+The focused browser test uses the real post-mutation needs-input path. It
+preserves the native edit and History before Continue, verifies Continue makes
+no request or mutation, then verifies the retained goal and fresh Prepare are
+available. The four captures scroll the continuation card and Clear control
+into their independent workspace viewport before screenshotting.
