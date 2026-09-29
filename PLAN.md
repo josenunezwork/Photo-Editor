@@ -1867,7 +1867,7 @@ primary checkout. Nothing is pushed or deployed. Parameterless repeated effects
 and repeated bindings in one unsegmented clause remain outside UX30's scope.
 The heartbeat stays active for further evidence-backed improvements.
 
-## UX31 — Explicit Repeated Effects and Plan Consent (2026-09-29) 🔵
+## UX31 — Explicit Repeated Effects and Plan Consent (2026-09-29) ✅
 
 Align the plan preview-consent checkbox with its first text line; qualified
 desktop and phone captures show the existing control midway down its detail.
@@ -1883,8 +1883,7 @@ planning, preserves single/restatement controls, and reuses exact shared
 imperative grammar. Four original-product regressions fail; candidate focused
 310 tests and quick 1,989 tests pass. Source review is clear. Correct standalone
 preflight passes at 641.94/642 kB Agent Run; an accidental optional-agentic
-measurement is retained for separate baseline attribution. One frozen gate,
-native interaction/visual acceptance and local landing remain. The spec records
+measurement is retained for separate baseline attribution. Final combined qualification is recorded below. The spec records
 the distinct one-clause followed-by candidate for later reproduction.
 
 First frozen gate `1fb31149` is red on one existing consent-revocation pointer
@@ -1893,7 +1892,7 @@ and fail one. The exact old test passes three baseline and three candidate
 repetitions, leaving timing attribution inconclusive. Test-only `8ee585f5`
 revokes during the pending inspection decision, pins its action identity and
 requires fresh consent while unfinished. Three native repetitions, quick and
-independent review pass; one fresh gate remains. Desktop/phone visual acceptance
+independent review pass; combined qualification follows below. Desktop/phone visual acceptance
 and new refusal/consent interaction cases passed in the first gate. Optional
 agentic size attribution confirms the baseline already exceeds 668 kB at
 676.07; no limits change and that artifact remains unqualified.
@@ -1904,10 +1903,26 @@ failure: `verify` passes in 54s, then `test:parallel` reports 1,549 files /
 run after 4m16s. At `63223476`, the full AppShell file reproduces narrow
 fail/pass/fail evidence; AppShell source is unchanged from `1fb31149`. A clean
 `519a1b62` baseline full-file run is fail/pass/pass, establishing a preexisting
-latent defect without a three-run frequency comparison. The initial modal repair remains an independent ordered-candidate restoration
+latent defect without a three-run frequency comparison. The initial modal
+repair remains an independent ordered-candidate restoration
 fix: it never queries a future tree and yields to newer focus. Trace confirms
 the shared-gate Inspector failure comes from `AppShell.tsx`'s hub/Zen handoff
 frame. The final AppShell repair snapshots its current canvas, rechecks lost
 focus and target eligibility, and cancels stale frames on cleanup; focused tests
-cover unmount/new-tree and same-mount deliberate-focus cases. A fresh shared
-gate remains required.
+cover unmount/new-tree and same-mount deliberate-focus cases.
+
+
+Final frozen `78566449` qualifies the combined changes on Node 24.20.0 in
+17m26s: 1,550 unit files / 19,753 tests passed with 32 existing skips, 200 editor
+browsers, 274 Agent Run browsers, five viewport census and unchanged bundle
+limits. Agent Run measures 641.97/642 kB gzip. Native repeated-effect refusal,
+consent activation/revocation and normal focus restoration pass; fresh desktop
+and phone visual review is clear. Privacy inspection and local HTTP smoke pass;
+all owned processes are stopped. Earlier red gates and their actual diagnoses
+remain preserved. Documentation-only closeout retains frozen executable parity
+for local main fast-forward and quick verification. Durable evidence and final
+landing refs live in the primary checkout's
+`.artifacts/test-results/ux31-qualification-1fb31149/`.
+Publication remains local and the heartbeat stays active. The separate
+optional-agentic artifact remains over its prior baseline budget and unqualified;
+the followed-by one-clause candidate still needs a decisive runtime reproduction.

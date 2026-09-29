@@ -16,7 +16,7 @@ checkbox centered beside the middle of its multi-line explanation. Align it
 with the title's first line, preserving the label's full-row target, unchecked
 default, copy, focus order and consent semantics. Commit `8dd25192` changes one
 layout class and its changelog entry; pinned quick checks pass 394 tests.
-Native visual acceptance remains pending.
+Final native visual acceptance is recorded below.
 
 Source inspection identifies a separate possible false completion:
 “Apply an invert filter to the whole image, then apply another invert filter
@@ -131,8 +131,7 @@ awaiting a decisive mounted reproduction with valid luminance observations.
 It is outside UX31. A future repair must preserve the closed grammar and avoid
 silently inventing a second executable step.
 
-The combined tree is ready to freeze for the shared gate, native refusal and
-consent interaction checks, desktop/phone visual review, privacy and dev smoke.
+The frozen gate history and final native, privacy and dev-smoke evidence follow.
 
 ## First frozen gate and bounded test repair
 
@@ -209,3 +208,51 @@ separate ordered restoration boundary. Focused tests distinguish an obsolete
 unmount/new-tree callback from a same-mount deliberate focus claim while
 retaining ordinary hub-close and Zen-entry restoration. No authority, timeout,
 or bundle-limit change belongs in either effect.
+
+
+## Final qualification and local handoff
+
+Commit `78566449` completes the two focus repairs. Original modal source fails
+one new regression; original AppShell source fails both deterministic new
+regressions and the existing intermittent Inspector case. The fixed AppShell
+passes 56 tests in each of three serial runs; combined AppShell/modal checks
+pass 71 tests. Quick checks pass five files / 111 tests and docs checks pass.
+Independent production/test review is clear, patch SHA-256 against `63223476`:
+`8c5561e25135537eaedbdb60426050c3d5d6cf9fa3a46e16f99f9fa98d9afba5`.
+
+The combined frozen `78566449` qualifies on Node 24.20.0, npm 11.16.0 and
+zlib 1.3.2.1-motley-42c2f19. After an unchanged npm install, the shared gate
+passes in 17m26s: verify 55s; all 1,550 unit files / 19,753 tests with 32 existing
+skips in 3m21s; 200 editor browsers in 3m37s; 274 Agent Run browsers in 7m52s;
+five viewport census in 1m41s; bundle checks in 1s. The two earlier red gates
+remain preserved. Final gate log SHA-256:
+`85d3b2e5ce5ab4a2cebd88394795c9e6581520f974cf46e81ef5242571c9e23e`.
+
+Standalone bundle checks pass with unchanged limits: entry 214.71, boot 551.58,
+install-precache 1123.84, Agent Run 641.97/642 and other on-demand 349.77 kB gzip.
+Shape, approved WASM and 96-URL precache checks pass. The separate optional
+agentic artifact remains unqualified under its previously measured budget
+excess; this standalone gate does not qualify that artifact.
+
+The native repeated-invert refusal, repeated-adjustment refusal, consent
+label/Space interaction, standing-consent revocation and normal sheet focus
+restoration all pass. Fresh independent visual review uses ux27-plan-desktop.png
+for complete desktop consent/actions and ux27-plan-controls-phone.png for 390px.
+Both show first-line checkbox alignment, readable wrapping, contained rows and
+visible Approve/Decline actions. The controls-desktop frame shows upper status
+context instead and does not prove final-control visibility. Static frames
+provide layout evidence only.
+
+Standalone privacy inspection passes. Vite boots locally on owned port 5499
+and returns HTTP 200; the listener and all owned verification processes are
+stopped. Durable logs, baseline failures, trace probes, review receipts and
+seven final visual frames live in the primary checkout at
+`.artifacts/test-results/ux31-qualification-1fb31149/`. The directory name retains
+the first freeze; the final gate is in its frozen-78566449 subdirectory.
+
+This documentation-only closeout preserves the frozen executable tree for
+local main fast-forward and a final quick check. Final refs, parity and clean
+state are recorded in the artifact directory's landing receipt. Nothing is
+pushed or deployed. The heartbeat remains active. The one-clause followed-by
+case and optional-agentic byte work remain bounded follow-ups, not accepted
+capability or artifact claims.
