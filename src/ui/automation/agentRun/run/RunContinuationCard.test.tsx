@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
-import { RunContinuationCard } from './RunContinuationCard';
+import { countNoun } from '@/lib/shell/copyFormat';
+import {
+  AGENT_RUN_CONTINUATION_SUMMARY_COPY,
+  RunContinuationCard,
+} from './RunContinuationCard';
 
 const seed: AgentRunContinuationSeedV1 = Object.freeze({
   version: 'agent-run-continuation-v2',
@@ -29,6 +33,37 @@ describe('RunContinuationCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue in a New Run' }));
     expect(onContinue).toHaveBeenCalledOnce();
     expect(screen.queryByText(/resumes|remembers|picks up/i)).toBeNull();
+  });
+
+  it('uses singular and plural labels for retained summary counts', () => {
+    const { rerender } = render(<RunContinuationCard onContinue={vi.fn()} seed={seed} />);
+    const summary = screen.getByTestId('agent-run-continuation-summary');
+    expect(summary.textContent).toContain(
+      countNoun(2, AGENT_RUN_CONTINUATION_SUMMARY_COPY.observed),
+    );
+    expect(summary.textContent).toContain(
+      countNoun(1, AGENT_RUN_CONTINUATION_SUMMARY_COPY['budget-exhausted']),
+    );
+    expect(summary.textContent).toContain(
+      countNoun(1, 'local edit remains in History', 'local edits remain in History'),
+    );
+
+    rerender(
+      <RunContinuationCard
+        onContinue={vi.fn()}
+        seed={{
+          ...seed,
+          errorCodes: [{ code: 'budget-exhausted', count: 2 }],
+          mutationCount: 2,
+        }}
+      />,
+    );
+    expect(summary.textContent).toContain(
+      countNoun(2, AGENT_RUN_CONTINUATION_SUMMARY_COPY['budget-exhausted']),
+    );
+    expect(summary.textContent).toContain(
+      countNoun(2, 'local edit remains in History', 'local edits remain in History'),
+    );
   });
 
   it('renders nothing about a remainder when none is handed over', () => {

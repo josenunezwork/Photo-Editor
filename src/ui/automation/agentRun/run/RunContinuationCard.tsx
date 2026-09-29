@@ -1,23 +1,24 @@
 import type { Ref } from 'react';
 
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
+import { countNoun } from '@/lib/shell/copyFormat';
 import {
   MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES,
   type AgentSegmentUnservedClauseV1,
 } from '@/lib/automation/agent/run/agentSegmentTrain';
 
-const SUMMARY_COPY: Readonly<Record<string, string>> = Object.freeze({
-  observed: 'observations',
-  proposed: 'proposals',
-  executed: 'executions',
-  validated: 'validations',
-  'review-required': 'review checkpoints',
-  'no-safe-action': 'safe-stop findings',
-  'invalid-observation': 'invalid observations',
-  'budget-exhausted': 'budget limits',
-  'validation-failed': 'validation failures',
-  'execution-failed': 'execution failures',
-  'capability-gap': 'capability gaps',
+export const AGENT_RUN_CONTINUATION_SUMMARY_COPY: Readonly<Record<string, string>> = Object.freeze({
+  observed: 'observation',
+  proposed: 'proposal',
+  executed: 'execution',
+  validated: 'validation',
+  'review-required': 'review checkpoint',
+  'no-safe-action': 'safe-stop finding',
+  'invalid-observation': 'invalid observation',
+  'budget-exhausted': 'budget limit',
+  'validation-failed': 'validation failure',
+  'execution-failed': 'execution failure',
+  'capability-gap': 'capability gap',
 });
 
 const MUTATION_COPY: Readonly<Record<string, string>> = Object.freeze({
@@ -39,7 +40,7 @@ const MUTATION_COPY: Readonly<Record<string, string>> = Object.freeze({
 function mutationDigestCopy(seed: AgentRunContinuationSeedV1): string | null {
   if (seed.mutationDigest.length === 0) return null;
   const edits = seed.mutationDigest.map((entry) => MUTATION_COPY[entry.tool] ?? 'edit');
-  return `Previous segment: ${edits.length} ${edits.length === 1 ? 'edit' : 'edits'} — ${edits.join(', ')}.`;
+  return `Previous segment: ${countNoun(edits.length, 'edit')} — ${edits.join(', ')}.`;
 }
 
 export function RunContinuationSummary({ seed }: { readonly seed: AgentRunContinuationSeedV1 }) {
@@ -51,12 +52,12 @@ export function RunContinuationSummary({ seed }: { readonly seed: AgentRunContin
       <ul className="mt-2 flex flex-wrap gap-2" data-testid="agent-run-continuation-summary">
         {entries.map((entry) => (
           <li className="numeric rounded border border-border px-2 py-1 text-[11px] text-secondary" key={entry.code}>
-            {entry.count} {SUMMARY_COPY[entry.code]}
+            {countNoun(entry.count, AGENT_RUN_CONTINUATION_SUMMARY_COPY[entry.code] ?? 'entry')}
           </li>
         ))}
         {seed.mutationCount > 0 ? (
           <li className="numeric rounded border border-border px-2 py-1 text-[11px] text-secondary">
-            {seed.mutationCount} local {seed.mutationCount === 1 ? 'edit remains in History' : 'edits remain in History'}
+            {countNoun(seed.mutationCount, 'local edit remains in History', 'local edits remain in History')}
           </li>
         ) : null}
       </ul>

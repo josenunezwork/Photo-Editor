@@ -144,3 +144,19 @@ preserves the native edit and History before Continue, verifies Continue makes
 no request or mutation, then verifies the retained goal and fresh Prepare are
 available. The four captures scroll the continuation card and Clear control
 into their independent workspace viewport before screenshotting.
+
+### Final count grammar follow-up
+
+Visual review of the continuation card found plural-only summary labels in the
+single-count path. The card now derives its known summary labels and local
+History phrase through `countNoun`, retaining the existing words for plural
+counts while rendering singular labels such as “1 execution” and “1 review
+checkpoint”. Focused card coverage pins singular and plural summary and
+History phrases. The earlier text mismatch is preserved in
+`number-copy-baseline-red.log`; the corrected focused card test is
+`number-copy-focused-v1.log`.
+
+The count follow-up passed `number-copy-verify-quick-v1.log` (445 tests),
+`number-copy-docs-check-v1.log`, and the focused needs-input browser case in
+`number-copy-browser-v1.log`. Its final desktop and phone continuation/Clear
+captures are in `number-copy-browser-v1-artifacts/`.
