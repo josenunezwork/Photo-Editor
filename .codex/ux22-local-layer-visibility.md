@@ -73,7 +73,7 @@ One writer at a time in the attached `agent-engine-ux` checkout:
 ## Evidence and remaining work
 
 Scratch evidence: `/private/tmp/ux22-qualification/`. The engine and browser slices
-are committed as `9fd9e7dd` and `90afc1a2`. The previous UX21 tree remains qualified
+are committed as `9fd9e7dd`, `90afc1a2` and `64250b9c`. The previous UX21 tree remains qualified
 on local main until the combined tree passes the shared landing gate.
 
 ### Implementation correction — compound alias safety
@@ -119,25 +119,40 @@ The browser and presentation evidence is under
 
 - `list.log` discovers the one normal Agent Run browser case.
 - `humanization-focused.log`: 2 files, 15 tests passed.
-- `focused-final.log`: 1 phone browser case passed in 11.3 seconds.
+- `focused-result-review-final.log`: 1 phone browser case passed in 11.5 seconds.
 - `verify-quick-final.log`: 42 files, 737 tests passed.
+- `verify-quick-result-review-final.log`: final browser-only quick check passed;
+  no changed Vitest files matched.
 - `docs-check-final.log`: documentation checks passed.
 
 The browser selects a visible, unlocked sample layer before resizing to 390 ×
 720, then uses the local source and “Turn the active layer off.” It checks
 positive preflight, exact preview consent, focused proposal review and unchanged
 document, active layer, revision and history before approval. Approval hides the
-same layer with one revision and one History entry. Native store Undo restores
-visibility, revision and history. The companion turn counter stays at zero.
+same layer with one revision and one History entry. The applied canvas-marks
+preview is explicitly checked; Keep returns to the visible result review without
+changing native state. Stop settles the run without another edit. Native store
+Undo restores the same document and layer, visibility, revision and history.
+The companion turn counter stays at zero.
 This covers the off direction in the browser; both directions have unit coverage.
 
 The initial browser attempts are preserved as logs: `focused-first.log` timed
 out selecting the Layers row behind the phone sheet; `focused-second.log`
 expected the wrong label while the existing UI showed `visible: false`;
-`focused-polish.log` failed a result-heading visibility assertion. Their trace
+`focused-polish.log` failed a result-heading visibility assertion while the
+phone was in the applied canvas peek, which hides the ordinary review sheet.
+Their trace
 and screenshot paths appear in the logs, but those artifacts were overwritten by
 later Playwright runs. Only the final review/result screenshots remain. No
 baseline or intermittent-failure claim is made for these added-test attempts.
+
+The strengthened result-review oracle reproduces that hidden-sheet failure and
+preserves full traces, screenshots and error contexts under
+`/private/tmp/ux22-qualification/browser-result-review-red/`. Subsequent attempts
+establish that the applied peek uses Keep rather than the proposal's Back control,
+and that Stop remains available after returning. The final regression follows
+that real lifecycle instead of relying on the vacuous absence of controls within
+an aria-hidden sheet. This required test changes only.
 
 ### Presentation follow-up — review-visible layer state
 
