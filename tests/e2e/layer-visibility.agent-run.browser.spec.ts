@@ -3,6 +3,11 @@ import {
   agentProposalParameterLabel,
   agentProposalScalarValue,
 } from '@/ui/automation/agentRun/agentProposalHumanization';
+import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
+import {
+  AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
+  AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 import {
   collectBrowserErrors,
   getStatus,
@@ -135,14 +140,44 @@ test('reviews and commits a local active-layer visibility change on a phone befo
       undo: before.undo + 1,
       visible: false,
     });
+  await expect(peekSheet).toHaveCount(1);
+  const appliedControls = page.getByRole('region', {
+    exact: true,
+    name: 'Agent Preview Controls',
+  });
+  await expect(appliedControls).toContainText(AGENT_LOOK_MARKS_PEEK_SUMMARY_COPY);
+  await appliedControls
+    .getByRole('button', { exact: true, name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY })
+    .click();
+  await expect(peekSheet).toHaveCount(0);
+  expect(await activeLayerState(page)).toEqual({
+    activeLayerId: before.activeLayerId,
+    documentId: before.documentId,
+    redo: 0,
+    revision: (before.revision ?? 0) + 1,
+    undo: before.undo + 1,
+    visible: false,
+  });
+  const resultHeading = workspace.getByRole('heading', {
+    name: AGENT_RUN_STREAM_COPY.reviewResult,
+  });
+  await expect(resultHeading).toBeVisible();
+  await resultHeading.scrollIntoViewIfNeeded();
+  await expect(resultHeading).toBeInViewport();
   await page.screenshot({
     fullPage: true,
     path: testInfo.outputPath('local-layer-visibility-result-phone.png'),
   });
-
-  // A one-step local run has already settled after its result, so it exposes
-  // no live Stop authority before the native history proof below.
-  await expect(workspace.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  await workspace.getByRole('button', { name: 'Stop' }).click();
+  await expect(workspace.locator('[data-agent-run-stage="stopped"]')).toBeVisible();
+  expect(await activeLayerState(page)).toEqual({
+    activeLayerId: before.activeLayerId,
+    documentId: before.documentId,
+    redo: 0,
+    revision: (before.revision ?? 0) + 1,
+    undo: before.undo + 1,
+    visible: false,
+  });
   const restored = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().undo();
@@ -151,6 +186,8 @@ test('reviews and commits a local active-layer visibility change on a phone befo
       (layer) => layer.id === state.document?.activeLayerId,
     );
     return {
+      activeLayerId: state.document?.activeLayerId ?? null,
+      documentId: state.document?.id ?? null,
       redo: state.history.redoStack.length,
       revision: state.document?.revision ?? null,
       undo: state.history.undoStack.length,
@@ -158,6 +195,8 @@ test('reviews and commits a local active-layer visibility change on a phone befo
     };
   });
   expect(restored).toEqual({
+    activeLayerId: before.activeLayerId,
+    documentId: before.documentId,
     redo: before.redo + 1,
     revision: before.revision,
     undo: before.undo,
