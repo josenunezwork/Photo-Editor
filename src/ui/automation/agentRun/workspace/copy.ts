@@ -457,14 +457,14 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'The checkpoint was not continued and nothing was changed. It was saved against a different goal, exact source, catalog, or engine than the one you just reviewed. It is still in Jobs, unchanged — re-enter the matching goal and prepare a preview of the same source.',
   'checkpoint-saving': 'Saving a local recovery checkpoint…',
   'checkpoint-saved':
-    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
+    "The recovery checkpoint in Jobs now covers this run's progress. Saving it made no additional change to your document. Continuing it later always starts with a fresh reviewed preview and consent.",
   // Two ways for one write to not happen: the local store declined it, or it
   // threw. The person's next move is the same, so only the reason clause
   // differs — but a shared sentence would hide which one occurred in a log.
   'checkpoint-save-refused':
-    'The recovery checkpoint was not saved: the local Jobs store turned the write down. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.',
+    'The recovery checkpoint was not saved: the local Jobs store turned the write down. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
   'checkpoint-save-failed':
-    'The recovery checkpoint could not be saved. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.',
+    'The recovery checkpoint could not be saved. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
   'checkpoint-resume-blocked-by-live-run':
     'The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.',
   'checkpoint-resumed-redacted':

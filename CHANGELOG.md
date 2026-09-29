@@ -19,6 +19,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Finished runs that can safely continue show Continue in a New Run as the single primary action. The retained goal stays editable, and the next segment still needs a new exact preview and consent.
 - When a recovery preview reaches its visual-check limit, focus moves from the removed recovery action to Continue in a New Run.
 - Continuation summaries use singular count labels such as “1 execution” and “1 review checkpoint”.
+- Recovery-checkpoint status now distinguishes a save attempt from applied document edits.
 
 ### Failed Agent plan steps (2026-09-28)
 
