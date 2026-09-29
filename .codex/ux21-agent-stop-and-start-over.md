@@ -154,3 +154,72 @@ qualification. A small textarea scroll margin keeps the label, full input and
 Prepare action together in view. The responsive tests now require full viewport
 intersection for all three and no horizontal overflow in the workspace/editor.
 Rerun the focused browser cases and quick check before freezing the repaired tree.
+
+## Qualification repair: unavailable on-device preview
+
+The full gate on `fc752c01` passed static/build checks, all 1,549 unit files
+(19,649 passed; 32 existing skips), and 200 editor browser cases. The Agent Run
+suite ended with 267 passed and one failed desktop prerequisite-viewport case;
+census and bundle phases did not run. The trace shows the lazy Ghost storyboard
+mounting after Make It was in view and pushing the missing-document action below
+the fold. Its generic refusal asks for a new preview although no document exists.
+
+Matched original-case runs pass in isolation on both `10ce3a9f` (9.8s) and
+`fc752c01` (9.7s). A diagnostic using the real Ghost-mounted signal instead of
+a fixed delay reproduces the same blocker viewport failure on both (22.8s and
+23.2s). Their settled screenshots are byte-identical. This establishes a latent
+baseline layout condition, not a regression from the new textarea scroll margin.
+The probe source, traces, screenshots and logs are retained under
+`/private/tmp/ux21-qualification/layout-repro/`; both checkouts are restored clean.
+
+Accepted bounded repair: require a live open document in `GoalComposer`'s existing
+Ghost eligibility predicate. Keep the current Make It prerequisite and its action;
+add no replacement message. The same predicate must govern the dynamic import,
+storyboard mount and load-unavailable fallback. Opening a document with the same
+settled goal restores eligibility; closing it removes the unusable preview.
+Provider routing, goal matching, focus, consent, run execution and history remain
+unchanged. The UI builder owns only `GoalComposer.tsx` and its co-located test.
+
+Prove the lifecycle with a positive mounted Ghost, document closure removing it,
+and re-opening restoring it, plus initial no-document and provider cases. This
+avoids a negative assertion that passes before lazy loading could occur. Save a
+red proof on the original predicate, run focused/quick verification, and release
+the writer slot. Root strengthens the existing responsive prerequisite browser
+cases without scrolling past the defect, reruns the bounded browser cases, and
+freezes the corrected combined tree for the full landing gate.
+
+Repair `5332d67a` adds only the live document predicate and honest document
+fixtures. Its lifecycle regression fails on the original predicate, then passes
+with the repair. Focused coverage passes 75/75 and the quick check passes 20
+files / 427 tests. The browser prerequisite case now waits for settled goal
+preflight, verifies no missing-document Ghost, and confirms Ghost becomes
+available after the actual Create Document action with the preserved goal.
+
+### Qualification follow-up: defer local positive preflight without a document
+
+The repaired focused browser run passes the Ghost assertion but still fails the
+1280 × 720 prerequisite viewport case: a settled positive local-planner
+preflight card alone pushes the existing missing-document action below the
+fold. The same positive card is advisory until a document exists, while the
+current action already states the concrete prerequisite and owns the path to
+meet it. Defer only `local-planner-match` and `local-planner-plan-match` display
+while no document is open. Keep their classification unchanged, and retain
+provider, unsupported, unsafe, ambiguous and negated-plan feedback. The shared
+`showPreflight` condition also removes `GOAL_VERDICT_ID` from
+`aria-describedby`, so the textarea has no dangling description. A mounted
+cycle proves a positive card and Ghost appear after opening a document, leave
+on close, and return on reopen without moving focus or sending a request.
+
+Follow-up `a6ad9856` passes 77 composer tests and quick verification (20 files /
+429 tests). Both positive local reasons fail on the original `fc752c01` source
+and pass through no-document, open, close and reopen states with the repair.
+The browser regression now transitions from a visible unsafe verdict to the
+positive goal and waits for the verdict to clear. This is a real settled signal,
+not a fixed delay or an absence assertion that could pass before debounce.
+After document creation, it requires the positive verdict and Ghost to return.
+
+The corrected responsive browser checks pass all four cases in 20.6 seconds.
+They retain the original unscrolled prerequisite viewport assertions at both
+sizes, then cover pointer and keyboard Start Over and a newly consented edit.
+The first Ghost-only repair's browser attempt (3 passed / 1 failed) remains in
+`focused-browser-repaired.log`, with its failing desktop screenshot and trace.

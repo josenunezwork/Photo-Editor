@@ -18,6 +18,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Stop immediately revokes the current browser-provider consent grant from every Stop control, while preserving fresh preparation and consent for another run.
 - Start Over returns keyboard focus to the preserved, editable request and scrolls it into view. A newer focused control or open dialog keeps focus.
+- Positive on-device guidance and its preview wait for an open document, keeping missing-document guidance and its action in view.
 
 ### Agent review guidance and read outcomes (2026-09-28)
 

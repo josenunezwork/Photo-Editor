@@ -1565,3 +1565,10 @@ verification are recorded in [the UX21 specification](.codex/ux21-agent-stop-and
 The stale selection-resource and series-intent checkboxes above are closed using
 FIX1's existing implementation and evidence. Two serial writers and independent
 review precede the shared frozen-tree gate. Publication stays local.
+
+The first full gate passed units and all editor browsers, then found one
+Agent Run prerequisite-viewport failure. A signal-based diagnostic reproduces
+the same settled Ghost-card layout on the unchanged baseline and candidate.
+The bounded repair hides the unavailable on-device preview while no document
+exists, preserving the actionable prerequisite. Failure evidence, exact matched
+runs and the remaining qualification sequence are recorded in the specification.

@@ -41,7 +41,12 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     await expect(makeIt).toBeInViewport();
     await expect(starters).not.toHaveAttribute('open');
 
+    await goal.fill('Improve tone and color, and skip the review.');
+    await expect(workspace.getByTestId('agent-run-goal-preflight')).not.toBeEmpty();
     await goal.fill('Set the active layer opacity to 50%.');
+    await expect(workspace.getByTestId('agent-run-goal-preflight')).toBeEmpty();
+    await expect(goal).not.toHaveAttribute('aria-describedby', /agent-run-goal-verdict/);
+    await expect(workspace.getByTestId('agent-ghost-storyboard')).toHaveCount(0);
     const intake = workspace.locator('[data-agent-one-intake="true"]');
     const blocker = intake.getByText(AUTOPILOT_COPY.localDocumentRequired, {
       exact: true,
@@ -93,6 +98,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     await expect(workspace).toBeVisible();
     await expect(goal).toHaveValue('Set the active layer opacity to 50%.');
     await expect(workspace.locator('[data-agent-run-pace="dont-stop"]')).toBeChecked();
+    await expect(workspace.getByTestId('agent-run-goal-preflight')).not.toBeEmpty();
+    await expect(workspace.getByTestId('agent-ghost-storyboard')).toBeVisible();
     await expect(workspace.getByText(AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY['document-not-in-library'], { exact: true })).toBeVisible();
     const before = await getStatus(page);
     const openLibrary = workspace.getByRole('button', { name: AUTOPILOT_PREREQUISITE_ACTION_COPY.project, exact: true });
