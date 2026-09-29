@@ -170,6 +170,7 @@ function rejected(
 }
 function inspectionFence(
   input: ExecuteAgentLocalToolInputV1,
+  expectedRevision: number,
 ): AgentLocalToolExecutionResultV1 | null {
   const revision = currentRevision(input);
   if (!active(input))
@@ -179,7 +180,7 @@ function inspectionFence(
     current === null ||
     current !== input.observedDocument ||
     current.id !== input.observedDocument.id ||
-    current.revision !== input.observedDocument.revision
+    current.revision !== expectedRevision
   )
     return frozen({ kind: 'stale' as const, code: 'stale-document' as const, revision });
   try {
@@ -335,14 +336,14 @@ export async function executeAgentLocalToolV1(
           ...request,
         });
       } catch {
-        return inspectionFence(input) ?? rejected(input, 'image-inspection-unavailable');
+        return inspectionFence(input, revisionBefore) ?? rejected(input, 'image-inspection-unavailable');
       }
       // A renderer can truthfully return no measurable inspection for an
       // exact document (for example, a fully transparent canvas). Keep that
       // distinct from real object/revision/status drift so the UI never
       // invents a document-change failure. The exact-state fences remain the
       // first authority check after the asynchronous readback.
-      const fence = inspectionFence(input);
+      const fence = inspectionFence(input, revisionBefore);
       if (fence) return fence;
       if (!inspection) return rejected(input, 'image-inspection-unavailable');
       return frozen({ kind: 'read', revision: revisionBefore, inspection });

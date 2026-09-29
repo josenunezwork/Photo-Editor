@@ -524,6 +524,34 @@ describe('agent local tool execution', () => {
     digest: 'e'.repeat(64),
   };
 
+  it.each(inspectionCases.flatMap(({ tool, args }) => [
+    { tool, args, rejection: false },
+    { tool, args, rejection: true },
+  ] as const))('retains the captured revision when $tool settles with rejection $rejection', async ({ tool, args, rejection }) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const history = useEditorStore.getState().history;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const execution = executeAgentLocalToolV1(input(document, {
+      actions: {
+        inspectImage: async () => {
+          await pending;
+          if (rejection) throw new Error('renderer unavailable');
+          return inspection;
+        },
+      } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      getStatus: () => status(document),
+      tool,
+      args,
+    }));
+    document.revision = 5;
+    release();
+    await expect(execution).resolves.toEqual({ kind: 'stale', code: 'stale-document', revision: 5 });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
   it.each(inspectionCases)('classifies fulfilled $tool revision drift as stale instead of mutation attention', async ({ tool, args }) => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
