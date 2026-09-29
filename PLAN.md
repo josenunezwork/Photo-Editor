@@ -1817,3 +1817,13 @@ on the primary checkout. Nothing is pushed or deployed. The heartbeat remains
 active; a later bounded candidate is operation-specific review headings, since
 the actual milestone cards currently give both distinct adjustments one generic
 title. That follow-up is recorded in the specification and is unimplemented.
+
+
+## UX29 — Distinct Adjustment Reviews (2026-09-29) 🔵
+
+Name the closed adjustment operation in shared review titles so a compound
+run's Keep/Undo cards are easy to distinguish. Retain the generic fallback
+and all execution, parameters and review controls. The actual UX28 frames and
+bounded acceptance are recorded in [the UX29 spec](.codex/ux29-distinct-adjustment-reviews.md).
+One writer and independent source/visual review precede the frozen landing gate.
+Publication remains local.
