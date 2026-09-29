@@ -22,6 +22,11 @@ import {
   type AgentAutopilotCallProofInputV1,
 } from './trust/agentAutopilotTaskGrant';
 import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
+import {
+  goalHasDisallowedNegativeConstruction,
+  goalHasInterrogativeModal,
+  goalHasMetaInstruction,
+} from '@/lib/automation/core/agentPositiveGoalGrammar';
 
 /**
  * The one seat the reviewed-region exception is reachable from.
@@ -752,20 +757,6 @@ function normalizedPositiveTextGoal(goal: unknown, content: string): string | nu
   return normalizedPositiveGoal(reduced);
 }
 
-/** A punctuation-free question or modal request is never mutation authority. */
-function goalHasInterrogativeModal(normalizedGoal: string): boolean {
-  return /(?:^|[.;:!?\u2026\u2013\u2014]\s*)(?:please\s+)?(?:should|would|could|can|may)\s+(?:i|we|you)\b/u.test(normalizedGoal)
-    || /(?:^|[.;:!?\u2026\u2013\u2014]\s*)(?:is|are)\s+(?:it|this|that)\s+(?:okay|safe|possible)\s+to\b/u.test(normalizedGoal);
-}
-
-/** Help, documentation, examples, and hypotheticals describe an edit; they do not request one. */
-function goalHasMetaInstruction(normalizedGoal: string): boolean {
-  return /\b(?:explain|describe|document|tell|teach|demonstrate|example|tutorial|guide|hypothetical|manual|documentation|instructions?|learning|lesson|exercise|quote|pretend|simulate|simulation)\b/u.test(normalizedGoal)
-    || /\bwhat\s+would\b/u.test(normalizedGoal)
-    || /\bshow\s+(?:me\b|(?:an?\s+)?example\b|(?:the\s+)?(?:user\s+)?how\b)/u.test(normalizedGoal)
-    || /\b(?:manual\s+says|user\s+can|instructions?\s+(?:say|to)|quote|pretend|simulate|learning\s+(?:how|to)|describe)\b/u.test(normalizedGoal);
-}
-
 function goalHasConflictingNonnumericValues(normalizedGoal: string): boolean {
   const closedDomains: readonly (readonly string[])[] = [
     ['visible', 'hidden', 'invisible', 'on', 'off'],
@@ -793,9 +784,6 @@ function hasDirectCommandClause(normalizedGoal: string, verbs: readonly string[]
   return new RegExp(`(?:^|[.!?;\\n]+\\s*|\\bthen\\s+)(?:please\\s+)?(?:${alternatives})\\b`, 'u').test(normalizedGoal);
 }
 
-function goalHasDisallowedNegativeConstruction(normalizedGoal: string): boolean {
-  return /\b(?:do\s+not|don['’]t|dont|never|avoid|without|no|not|cannot|can['’]t|cant|except|unless|if|or|refuse|refused|refusing|decline|declined|declining|prohibit|prohibited|prohibiting|forbid|forbade|forbidden|forbidding|reject|rejected|rejecting)\b/u.test(normalizedGoal);
-}
 
 function hasWholeToken(value: string, token: string): boolean {
   return new RegExp(`\\b${phrasePattern(token)}\\b`, 'u').test(value);

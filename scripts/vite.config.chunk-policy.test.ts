@@ -133,6 +133,15 @@ const HUB_RECIPE_SOURCES = [
 ] as const;
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('keeps shared Agent goal grammar in the existing optional run chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/core/agentPositiveGoalGrammar.ts', mode))
+        .toBe('agent-run');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/core/agentPositiveGoalGrammarExtra.ts', mode))
+        .toBeUndefined();
+    }
+  });
+
   it('keeps the PSD encoder adapter in the existing install-precached vendor chunk', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapter.ts'))
       .toBe('photoshop-vendor');

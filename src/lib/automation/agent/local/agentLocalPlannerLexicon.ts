@@ -35,6 +35,11 @@ import type { AgentImageInspectionMetric } from '@/lib/automation/agent/agentIma
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '@/lib/automation/agent/layer/agentLayerMask';
 import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
+import {
+  goalHasDisallowedNegativeConstruction as compoundGoalHasDisallowedNegativeV1,
+  goalHasInterrogativeModal as compoundGoalHasInterrogativeModalV1,
+  goalHasMetaInstruction as compoundGoalHasMetaInstructionV1,
+} from '@/lib/automation/core/agentPositiveGoalGrammar';
 
 const MAX_GOAL_LENGTH = 2_000;
 const freeze = <T,>(value: T): T => Object.freeze(value);
@@ -1067,21 +1072,8 @@ export type AgentLocalPlannerMatchedCompoundV1 =
 const NOT_COMPOUND = freeze({ kind: 'not-compound' } as const);
 const TERMINAL_REFUSAL = freeze({ kind: 'terminal-refusal' } as const);
 
-function compoundGoalHasInterrogativeModalV1(normalizedGoal: string): boolean {
-  return /(?:^|[.;:!?\u2026\u2013\u2014]\s*)(?:please\s+)?(?:should|would|could|can|may)\s+(?:i|we|you)\b/u.test(normalizedGoal)
-    || /(?:^|[.;:!?\u2026\u2013\u2014]\s*)(?:is|are)\s+(?:it|this|that)\s+(?:okay|safe|possible)\s+to\b/u.test(normalizedGoal);
-}
 
-function compoundGoalHasMetaInstructionV1(normalizedGoal: string): boolean {
-  return /\b(?:explain|describe|document|tell|teach|demonstrate|example|tutorial|guide|hypothetical|manual|documentation|instructions?|learning|lesson|exercise|quote|pretend|simulate|simulation)\b/u.test(normalizedGoal)
-    || /\bwhat\s+would\b/u.test(normalizedGoal)
-    || /\bshow\s+(?:me\b|(?:an?\s+)?example\b|(?:the\s+)?(?:user\s+)?how\b)/u.test(normalizedGoal)
-    || /\b(?:manual\s+says|user\s+can|instructions?\s+(?:say|to)|quote|pretend|simulate|learning\s+(?:how|to)|describe)\b/u.test(normalizedGoal);
-}
 
-function compoundGoalHasDisallowedNegativeV1(normalizedGoal: string): boolean {
-  return /\b(?:do\s+not|don['’]t|dont|never|avoid|without|no|not|cannot|can['’]t|cant|except|unless|if|or|refuse|refused|refusing|decline|declined|declining|prohibit|prohibited|prohibiting|forbid|forbade|forbidden|forbidding|reject|rejected|rejecting)\b/u.test(normalizedGoal);
-}
 
 function numericParameterNamesV1(
   text: string,

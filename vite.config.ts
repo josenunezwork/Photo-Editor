@@ -641,6 +641,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/review/agentCriticCalibrationV1.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentMutationCheckpoint.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/core/agentPositiveGoalGrammar.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts' },

@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+const GRAMMAR = readFileSync(fileURLToPath(new URL('../../core/agentPositiveGoalGrammar.ts', import.meta.url)), 'utf8');
 const POLICY = readFileSync(fileURLToPath(new URL('../agentExecutionPolicy.ts', import.meta.url)), 'utf8');
 const LEXICON = readFileSync(fileURLToPath(new URL('./agentLocalPlannerLexicon.ts', import.meta.url)), 'utf8');
 
@@ -12,8 +14,12 @@ function sourceAfter(source: string, declaration: string): string {
   return source.slice(start, source.indexOf('\n}', start) + 2);
 }
 
+function sourceHash(source: string, declaration: string): string {
+  return createHash('sha256').update(sourceAfter(source, declaration)).digest('hex');
+}
+
 describe('local compound positive grammar pin', () => {
-  it('mirrors execution policy normalization and every positive-screen guard without importing policy at runtime', () => {
+  it('uses the exact shared positive grammar without importing execution policy', () => {
     const policyPositive = sourceAfter(POLICY, 'function normalizedPositiveGoal(');
     const localClassifier = sourceAfter(LEXICON, 'export function classifyAgentLocalPlannerMatchedCompoundV1(');
     expect(localClassifier).toContain('normalizeAgentLocalPlannerGoalTextV1(goal)');
@@ -33,14 +39,24 @@ describe('local compound positive grammar pin', () => {
     expect(policyPositive).toContain('goalHasInterrogativeModal');
     expect(policyPositive).toContain('goalHasMetaInstruction');
     expect(policyPositive).toContain('goalHasDisallowedNegativeConstruction');
-    for (const [policyName, localName] of [
-      ['function goalHasInterrogativeModal(', 'function compoundGoalHasInterrogativeModalV1('],
-      ['function goalHasMetaInstruction(', 'function compoundGoalHasMetaInstructionV1('],
-      ['function goalHasDisallowedNegativeConstruction(', 'function compoundGoalHasDisallowedNegativeV1('],
-    ]) {
-      const policyGuard = sourceAfter(POLICY, policyName);
-      const localGuard = sourceAfter(LEXICON, localName);
-      expect(localGuard.replace(localName, policyName)).toBe(policyGuard);
+    expect(GRAMMAR).not.toContain('import ');
+    const policyImports = POLICY.match(/import\s*\{([^}]*)\}\s*from '@\/lib\/automation\/core\/agentPositiveGoalGrammar';/u)?.[1];
+    for (const [name, hash] of [
+      ['goalHasInterrogativeModal', '09d2d8a2e978762a434109e17addb51ae77afcb2531864d73f6798061d7de533'],
+      ['goalHasMetaInstruction', 'eeb40556ac3ec1bc54ebb1b3c3152afe2400ff3df11809eac3c332de362ff8f7'],
+      ['goalHasDisallowedNegativeConstruction', 'd7b1b21c52600ee6d61c65539ca5771999dd793d7583af164dfa0c5f9ae8575a'],
+    ] as const) {
+      expect(sourceHash(GRAMMAR, `export function ${name}(`)).toBe(hash);
+      expect(policyImports).toContain(`  ${name},`);
+      expect(POLICY).not.toContain(`function ${name}(`);
+    }
+    expect(LEXICON).toContain('from \'@/lib/automation/core/agentPositiveGoalGrammar\'');
+    expect(LEXICON).toContain('goalHasInterrogativeModal as compoundGoalHasInterrogativeModalV1');
+    expect(LEXICON).toContain('goalHasMetaInstruction as compoundGoalHasMetaInstructionV1');
+    expect(LEXICON).toContain('goalHasDisallowedNegativeConstruction as compoundGoalHasDisallowedNegativeV1');
+    for (const name of ['compoundGoalHasInterrogativeModalV1', 'compoundGoalHasMetaInstructionV1', 'compoundGoalHasDisallowedNegativeV1']) {
+      expect(localClassifier).toContain(`${name}(normalized)`);
+      expect(LEXICON).not.toContain(`function ${name}(`);
     }
     expect(LEXICON).not.toContain("from '@/lib/automation/agent/agentExecutionPolicy'");
   });
