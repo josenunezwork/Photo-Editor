@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent review guidance and read outcomes (2026-09-28)
+
+- Review navigation names the visible Decide section and Start Over action, with a clear distinction between approving the proposal and changing the request.
+- Image-inspection errors stay read failures. Stop and changed-document readings keep their own outcomes instead of being reported as partial or uncertain edits.
+
 ### Agent queued Stop and review status (2026-09-28)
 
 - Stop cancels layer creation that is waiting for the editing lock immediately, with no change to the document or undo history. An edit already committed still reports its result.

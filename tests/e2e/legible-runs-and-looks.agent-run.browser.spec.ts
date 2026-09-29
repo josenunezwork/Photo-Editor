@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
   parseAgentProposalV1,
@@ -1757,6 +1758,16 @@ test('runs the R2 local plan with one plan approval and per-generation consent',
   await expect(reviewStatus).toBeVisible();
   await expect(reviewStatus).toHaveAttribute('data-agent-run-stage', 'paused');
   await expect(reviewStatus).toContainText(STATUS_COPY['plan-review-ready']);
+  await expect(workspace.locator('#agent-run-run-detail')).toHaveText(
+    AGENT_RUN_STREAM_COPY.planReviewWayfinder,
+  );
+  const beforeNavigation = await editorMutationState(page);
+  await workspace.getByRole('heading', { exact: true, name: 'Watch' }).focus();
+  await primaryAgentAction(workspace).click();
+  await expect(card.getByRole('heading', { name: 'Review This Plan' })).toBeFocused();
+  await expect(card.getByRole('button', { name: 'Approve Plan' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Decline Plan' })).toBeVisible();
+  expect(await editorMutationState(page)).toEqual(beforeNavigation);
   await expect(
     workspace.getByRole('button', { exact: true, name: 'Approve' }),
   ).toHaveCount(0);

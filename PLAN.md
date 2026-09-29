@@ -1529,3 +1529,15 @@ Next bounded follow-up: the proposal wayfinder still says “revise” although 
 card and keyboard action say Start Over. Align that helper with its real action
 through the copy module and verify that navigation only moves focus. The broader
 Agent execution-gate audit found no additional missing cancellation signal.
+
+
+## UX20 — Agent review guidance and read outcomes (2026-09-28) 🔵
+
+Align the plan/proposal navigation hint with the visible Decide region and
+Start Over action. Clarify which choice continues the current run while
+preserving the existing review and focus behavior. A separately reviewed engine
+slice gives read-only inspection failures and drift their own outcome path so
+they cannot enter mutation recovery. The generic mutation classifier stays intact.
+Main remains at qualified `ece674bd` until independent review and the combined
+frozen-tree gate pass.
+See [the UX20 specification](.codex/ux20-agent-review-guidance.md).

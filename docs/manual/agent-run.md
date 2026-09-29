@@ -1040,8 +1040,8 @@ appear here; it lives in the step journal in the Ledger, where it can be accurat
   **Ask Gemini For A Proposal**, **Planning Locally…** / **Waiting for Gemini…**, **Applying Local
   Action…**, **Review & Continue**, **Go to Proposal Review ↓**, **Prepare Recovery Preview**.
   While a proposal is waiting for your decision, **Go to Proposal Review ↓** stays enabled and
-  jumps you to the proposal card in Decide below — approving and revising happen there, next to
-  the exact values being approved.
+  moves focus to the proposal card in Decide below. It approves nothing and starts no new turn.
+  Choose **Approve** or **Start Over** beside the exact values being reviewed.
 - **Pause** appears while a run is in flight. "Pausing. The action already running will finish
   first."
 - **Stop** appears in the same row while running: "Stopping. Nothing new will start and any late
@@ -1167,7 +1167,8 @@ the next milestone"), **Expectation**, and **Source**. It approves nothing.
 The **Agent Run Conversation** card carries the decision buttons:
 
 - **Approve** — apply this one edit.
-- **Start Over** — reject and re-plan.
+- **Start Over** — reject this proposal and return to the editable request. The request stays in
+  the field; prepare a fresh exact preview before starting another run.
 - **Stop** — end the run.
 - **Reject with feedback** — a text field (1–500 characters) that steers the *next* turn instead of
   starting over, sent with **Send Feedback & Continue**. Under a provider run this is the one thing

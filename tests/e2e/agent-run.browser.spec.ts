@@ -17,6 +17,7 @@ import {
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { AGENT_INTAKE_REVIEWED_INTRO_COPY } from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
 import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   askEntryButton,
   canvasArtifact,
@@ -1249,6 +1250,26 @@ for (const viewport of [
     await expect(reviewStatus).toHaveAttribute('data-agent-run-stage', 'paused');
     await expect(reviewStatus).toContainText(STATUS_COPY['proposal-review-ready']);
     await expect(reviewStatus).not.toContainText(STATUS_COPY['provider-turn-requested']);
+    await expect(workspace.locator('#agent-run-run-detail')).toHaveText(
+      AGENT_RUN_STREAM_COPY.proposalReviewWayfinder,
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(`ux20-${viewport.width}-guidance.png`),
+      fullPage: true,
+    });
+    const beforeNavigation = await editorMutationState(page);
+    const requestsBeforeNavigation = requestCount();
+    const wayfinder = primaryAgentAction(workspace);
+    await expect(wayfinder).toHaveAccessibleName('Go to Proposal Review ↓');
+    await expect(wayfinder).toHaveAttribute('aria-describedby', 'agent-run-run-detail');
+    await streamHeading.focus();
+    await wayfinder.click();
+    await expect(proposalHeading).toBeFocused();
+    await expect(proposalHeading).toBeInViewport();
+    await expect(decision.getByRole('button', { exact: true, name: 'Approve' })).toBeVisible();
+    await expect(decision.getByRole('button', { exact: true, name: 'Start Over' })).toBeVisible();
+    expect(requestCount()).toBe(requestsBeforeNavigation);
+    expect(await editorMutationState(page)).toEqual(beforeNavigation);
     await page.screenshot({
       path: testInfo.outputPath(`ux18-${viewport.width}-review.png`),
       fullPage: true,
