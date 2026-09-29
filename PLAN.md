@@ -1660,3 +1660,10 @@ reasons and scoring, exact review, consent, Stop and native history. The bounded
 scope and tests are in [the UX24 specification](.codex/ux24-exact-layer-review-guidance.md).
 One writer and serial integration precede the shared frozen gate. Local main
 remains UX23 until this slice qualifies; publication remains local.
+
+
+UX24 implementation and focused acceptance are complete: 90 focused tests,
+403 affected quick tests and the existing phone visibility browser flow pass.
+Independent phone review is clear; source equality and promotion-sensitive tests
+confirm unchanged confidence scoring. The slice is ready for the shared frozen
+gate, with fixture diagnostics kept separately from the baseline copy failure.

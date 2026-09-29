@@ -1,7 +1,7 @@
 # UX24 — Exact Layer Review Guidance
 
 Date: 2026-09-28
-Status: scoped; implementation and qualification pending
+Status: implementation and focused acceptance complete; shared qualification pending
 Baseline: `cf7f6c927e8e030ebd31094df69fae846c315693`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -123,5 +123,38 @@ The conditional wording describes the execution contract without repeating the
 approval instructions. Keep the existing quiet card and authority sentence.
 Tests import its copy constant. The builder owns exactly the three product
 modules above, their existing confidence/presentation/mounted local-planner tests,
-and the existing visibility browser spec, plus this evidence record. Root's
-changelog addition below is part of the same serial slice.
+and the existing visibility browser spec, plus this evidence record. The changelog addition is part of the same serial slice.
+
+## Review and freeze evidence
+
+Implementation `14c41ebe` passes 90 focused tests, 20 affected quick-test files
+with 403 tests, and the one phone browser scenario in 11.7 seconds. Docs check
+passes. Classifier tests include both visibility values, all provider sources,
+an actually parsed numeric expectation, a rejected expectation, wrong tool,
+malformed/extra arguments and opacity/blend-only or mixed proposals. Presentation
+coverage keeps band, authority and quiet styling stable across all three bands,
+including the matched-plan plus kept-before case that would otherwise promote.
+
+`confidence-scoring-parity.txt` records exact baseline/candidate source equality
+from the supporting/undermining sets through the complete derivation function.
+No Workspace closure or outward state input changes. The source review of the
+implementation found no authority or scoring concern; final review is bound to
+its committed executable slice.
+
+The 390 × 720 screenshot passes independent visual review: the new sentence
+wraps to five compact lines, without horizontal clipping or an awkward fragment.
+The exact proposal and Show on Canvas retain precedence over the quiet confidence
+card. The applied-result screenshot remains coherent. Screenshots prove layout;
+the browser assertions separately prove focus and native state transitions.
+
+Fixture diagnostics are retained without treating them as product failures:
+`baseline-fixture-matcher-red.log` and `focused-units-gap-closure.log` use matchers
+this suite does not install; they were replaced with textContent/getAttribute.
+`focused-units-first.log` also retains the added mounted Approve query that did
+not match that fixture. The new mounted test stops at settled review text and
+zero provider calls; the existing real browser retains exact approval, Keep,
+Stop, History and Undo checks. No existing authority assertion was weakened.
+
+The shared gate has not run yet. Main remains at the UX23 qualified baseline
+until this frozen combined tree passes. No separate live provider or agentic
+artifact-suite result will be claimed for this presentation-only slice.
