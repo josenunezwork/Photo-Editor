@@ -112,6 +112,7 @@ export type AgentProposalScalar = string | number | boolean | null;
 export function agentProposalParameterLabel(parameter: string): string {
   if (parameter === 'opacityBps') return 'Opacity';
   if (parameter === 'visible') return 'Visibility';
+  if (parameter === 'stdDev') return 'Radius';
   return humanizeAgentCode(parameter);
 }
 

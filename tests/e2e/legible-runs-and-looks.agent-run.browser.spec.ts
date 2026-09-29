@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { agentProposalParameterLabel } from '@/ui/automation/agentRun/agentProposalHumanization';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
@@ -1814,12 +1815,13 @@ test('runs the exact local brightness-contrast and sharpen plan through two reta
   await expect(milestone).toBeVisible();
   await expect(milestone).toContainText('brightness: 0.2');
   await expect(milestone).toContainText('contrast: 0.1');
-  await expect(milestone).toContainText('stdDev: 0.9');
+  const sharpenParameter = `${agentProposalParameterLabel('stdDev')}: 0.9`;
+  await expect(milestone).toContainText(sharpenParameter);
   await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toHaveCount(2);
   await milestone.scrollIntoViewIfNeeded();
   await expect(milestone).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('ux27-milestone-desktop.png') });
-  const sharpenDetail = milestone.getByText('stdDev: 0.9', { exact: true });
+  const sharpenDetail = milestone.getByText(sharpenParameter, { exact: true });
   await sharpenDetail.scrollIntoViewIfNeeded();
   await expect(sharpenDetail).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('ux27-milestone-parameters-desktop.png') });

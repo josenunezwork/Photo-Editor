@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Readable adjustment reviews (2026-09-29)
+
+- Sharpen adjustment reviews label the standard-deviation setting as **Radius**, matching the editor control.
+
 ### Complete supported Agent goals (2026-09-29)
 
 - The on-device planner carries distinct supported edits in a compound request into one reviewed plan, instead of finishing after the strongest keyword match. Each edit retains its exact arguments and approval checks.
