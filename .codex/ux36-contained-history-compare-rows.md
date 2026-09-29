@@ -60,3 +60,21 @@ privacy inspection, owned dev HTTP smoke/cleanup, screenshot review, documentati
 parity, local main fast-forward and main quick. Copy durable evidence and hashes
 into primary .artifacts/test-results/. No optional-agentic, live-provider,
 native VoiceOver or physical-touch qualification is implied.
+
+## Reviewed candidate
+
+The native baseline at b5076b8e collects four cases: both ordinary-goal cases and
+the long-goal desktop case pass; long-goal phone fails. The overflowing element's
+right edge is 386px against a permitted History boundary of 362px (a position,
+not its width). baseline-browser.log, baseline-product-head.txt and
+baseline-artifacts/ preserve the original-source proof. The initial panel image
+frames the header while the row is below the visible area; final acceptance adds
+a row capture after native scrolling to make the fixed row inspectable.
+
+Implementation adds only min-w-0 to the row button. Independent source/test review
+is clear. Root then checks the final test-only additions for direct list/row bounds
+and row capture, plus the changelog. Final diff SHA-256:
+bda4ad440e495889f5ddc1c67d1200bc9ba901002691c76f0551a523d58c0374.
+Existing History behavior passes 2 files / 44 cases; final verify:quick passes
+20 files / 374 cases in 22.06s. No fixed-product native rerun is claimed before
+the shared frozen gate. Baseline servers have stopped and the writer is released.

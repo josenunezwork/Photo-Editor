@@ -1040,4 +1040,8 @@ requires a real local run and stored receipt before measuring native desktop/pho
 geometry. Product editing is contingent on a baseline failure; the suggested
 repair adds min-w-0 to the existing row button without changing goal text,
 selection, focus, storage or authority. Original short-goal acceptance remains.
-Main stays qualified at fd601e82 while this bounded investigation runs.
+The native baseline establishes a real long-goal phone failure: its right edge
+is 386px against the History boundary of 362px; the other three cases pass.
+The one-class implementation is reviewed, existing History units pass 44 cases,
+and final quick passes 20 files / 374 cases. Final browser screenshots and the
+shared frozen gate remain pending; main stays qualified at fd601e82.
