@@ -97,3 +97,30 @@ first failures and distinguish invalid checkout/runtime evidence from product
 failures. Stage evidence under /private/tmp/ux34-local-refusal-explanations/,
 then copy the bounded record to primary .artifacts/test-results/. No remote
 publication or live-provider qualification is included. The heartbeat stays active.
+
+## Reviewed candidate
+
+Implementation is committed at b7a3fca4. Product changes are confined to
+workspace/copy.ts and AgentRunHistoryPanel.tsx. The resolver uses Object.hasOwn
+on the existing closed refusal table, after explicit STATUS_COPY precedence.
+History keeps its tone, goal, edit count and focus behavior; recognized reasons
+receive the compact label and exact opened explanation. Earlier-edit context
+precedes the reason only when the stored receipt proves an edit.
+
+Original-source behavioral evidence is baseline-behavior-red-v2.log: two failures
+and 54 passes show raw live status and stored row text. The first baseline log
+contains an unsupported matcher diagnostic, and focused-wip.log contains an
+incorrect test expectation for a row label in opened detail. Neither is product
+qualification. Review also corrected a transient misplaced browser locator; no
+existing native scenario is changed in the accepted diff.
+
+Independent architecture, UX, adversarial and verification reviews are clear.
+The reviewed seven-file diff has SHA-256
+5907e9c8594ade235647c075ef7d040b628cdaace95226c125dbe4a51d172ba9.
+Focused tests pass 3 files / 118 cases; final verify:quick passes 79 files /
+1,228 cases. The existing browser file collects 47 cases, including the two new
+1280 × 720 and 390 × 720 History paths. They require exact refusal detail,
+retained goal, zero proven edits and provider-turn POSTs, and unchanged document
+revision/history before and after opening History. Their screenshots are saved
+through Playwright's output path. Browser and full-gate qualification remain
+pending; main is still the qualified 26bf2837 baseline.

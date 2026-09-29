@@ -2082,5 +2082,9 @@ and compact History row label, and restore the exact explanation in opened Histo
 Scope earlier-edit context explicitly without changing recorded reasons or state.
 [The UX34 spec](.codex/ux34-local-refusal-explanations.md) records the hypotheses,
 serial ownership, original-source regressions, native acceptance and unchanged
-limits. Architecture and UX reviews are complete; implementation is pending.
+limits. Implementation b7a3fca4 is reviewed: a closed own-key reason resolver,
+compact status and row copy, and exact opened details with prior-edit context.
+Original-source behavioral regressions fail; final focused tests pass 118 cases
+and the quick gate passes 79 files / 1,228 cases. Two new desktop/phone browser
+cases are collected; the shared frozen gate and visual review are pending.
 Main remains qualified at 26bf2837. No new authority or publication is included.
