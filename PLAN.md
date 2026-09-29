@@ -1604,3 +1604,10 @@ approval, one native History entry and Undo. The review now names the state as
 Visibility: Hidden or Visible. Engine review found and closed compound-goal
 silent-drop and opposing-direction paths. The shared landing gate is pending;
 local main remains the qualified UX21 tree until it passes.
+
+Next bounded candidate: the phone review exposes an inaccurate strength-preview
+notice for visibility-only proposals. Existing family-level eligibility mounts
+the strength rail, whose magnitude check refuses visibility and is rendered as
+document drift. Source tracing explains the notice without any document change;
+the browser proves the unchanged pre-approval snapshot. Qualify a shared
+eligibility repair separately, retaining opacity/effect strength controls.

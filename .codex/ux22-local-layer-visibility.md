@@ -150,3 +150,15 @@ unchanged. This is presentation only; proposal arguments remain booleans. The
 same formatter feeds proposal detail, diff captions and retained refine values,
 so its focused tests cover both directions and their existing consumers update
 together.
+
+### Follow-up found during visual review
+
+The exact phone review shows an inaccurate “The document changed” notice from
+the existing strength rail. Source tracing finds family-level eligibility admits
+all layer-property requests; the scaler then refuses a visibility-only request as
+`not-magnitude-pure`. The rail maps that result to `frame-lost`, producing the
+notice without document drift. The browser's pre-approval snapshot is unchanged.
+These strength modules are unchanged by UX22. A separate bounded eligibility
+repair should share the coordinator's scalar classification across proposal and
+plan bindings while retaining opacity/effect controls. No baseline browser
+reproduction or qualification of that future repair is claimed here.
