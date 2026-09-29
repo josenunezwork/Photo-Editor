@@ -1629,3 +1629,11 @@ fences. The measured UX22 screenshot, bounded ownership and qualification plan
 are in [the UX23 specification](.codex/ux23-strength-control-eligibility.md).
 One writer and serial integration precede one frozen landing gate; local main
 remains UX22 until the new tree qualifies. Publication remains local.
+
+
+Implementation and focused acceptance are complete: 75 coordinator/staging/control
+tests, 732 affected quick tests and two phone browser cases pass. The phone flow
+retains exact approval, Keep, Stop and native Undo without the irrelevant rail,
+notice or empty comparison card; numeric opacity strength remains operable.
+Independent source review is clear. The combined tree is ready for the one shared
+landing gate; the specification records baseline evidence and scope limits.

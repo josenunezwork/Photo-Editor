@@ -1,7 +1,7 @@
 # UX23 — Relevant Agent Strength Controls
 
 Date: 2026-09-28
-Status: implementation and focused checks complete; browser review and landing gate pending
+Status: implementation and focused browser checks complete; landing gate pending
 Baseline: `0347ffba24ad24091815edb07ef7d882c187df0e`
 Checkout: attached `agent-engine-ux`, branch `codex/agent-engine-ux`.
 
@@ -83,8 +83,8 @@ One writer at a time in the integration checkout:
 - Fast-forward clean local main only after qualification, then prove executable
   tree parity and run main's quick check. No push or deployment.
 
-Scratch evidence: `/private/tmp/ux23-qualification/`. Independent review,
-responsive browser acceptance and final qualification remain pending.
+Scratch evidence: `/private/tmp/ux23-qualification/`. Final frozen-tree
+qualification remains pending; focused evidence is recorded below.
 
 ### Scope refinement — fixed comparison fallback
 
@@ -161,3 +161,29 @@ ports; the identifier sets are unchanged. Exact bounds and results live in
 current matched measurement; it does not reuse the historical 46-port count.
 The only new workspace dependency is a module-level pure admission function.
 No new closure state, ref, hook, setter or outward prop is introduced.
+
+## Browser acceptance and review
+
+Product commit `14513f71` and browser commit `c9c241f9` retain the exact
+visibility review without a strength rail, strength refusal notice, Compare
+Options or empty local-preview section. The real 390 × 720 flow first observes
+local preflight, enters the proposal canvas peek and returns to focused exact
+review. Only then does it assert the unavailable controls are absent and Show
+on Canvas remains. Existing native oracles remain intact: unchanged document
+and history before approval, one exact visibility commit, presentation-only
+Keep, live Stop, native Undo and zero companion requests.
+
+The same focused run also passes the existing 375 × 812 opacity strength case,
+including touch release and native history. `browser-lane/list.log` confirms
+exactly two cases, and `focused-first.log` records 2 passed in 13.6 seconds.
+The builder's quick and docs checks pass. Review and result screenshots are
+preserved under `browser-lane/` before the shared gate can replace browser output.
+Provider fixed comparison remains covered by the coordinator matrix and mounted
+controls; this slice adds no live-provider or separate artifact-suite claim.
+
+Independent source review of `14513f71` finds no blockers. Root's screenshot
+inspection confirms that the exact visibility card and Show on Canvas remain,
+and the misleading notice and empty fallback are absent. The browser separately
+checks approval reachability before scrolling to the details screenshot.
+No manual desktop review is claimed; the landing gate includes the existing
+five-viewport census and complete editor and Agent Run suites.
