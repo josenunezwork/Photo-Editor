@@ -181,3 +181,36 @@ and alternatives, and baseline/ holds the mounted completion proof. Next work
 must establish a separate, evidence-backed size reduction before requalifying
 this candidate, keeping these limits and the reviewed behavior. Do not revive
 the larger nullable fold or tune strings merely to alter compression.
+
+## Size continuation — unused audit metadata
+
+Resume from clean daa1b889 on the same integration worktree; main remains
+95e2c810. A fresh pinned standalone build again measures 642.12/642.00 kB.
+Evidence lives in /private/tmp/ux32-size-continuation/baseline/ until closeout.
+Read-only specialist discovery finds that small UI and local-builder
+deduplications have no supported path to sufficient savings. They are not
+implemented; rollback, Stop and review lifecycles remain untouched.
+
+Root's production-reference census identifies
+AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 as unused exported audit metadata.
+Repository references contain only its declaration; operative consumers import
+other named exports. The fresh emitted Agent chunk retains a discarded freeze
+call containing the entire roughly 3 kB source table, including the distinctive
+non-destructive-adjustments id and declined-workflow reasons. The metadata is
+all fresh object/array literals and strings. It performs no registration or I/O.
+
+Independent review clears wrapping only this initializer in a parameterless
+PURE-annotated call. Preserve its export name, complete table body, inferred type
+and recursive freezing when imported. Do not annotate the shared freeze helper,
+change any operative table, move a module, alter a build setting or widen a
+budget. This is a separate dead-data finding, not another scanner rewrite.
+
+Root owns specification/PLAN and landing. One builder owns the initializer and
+co-located behavior/source tests after explicit handoff. Require direct-import
+keys/ids and deep-freeze checks, focused planner/grammar tests, quick verification,
+and a pinned production build showing the audit markers absent with every bundle
+check green. Preserve the first measurement even if it fails. An independent
+reviewer then checks the final diff. If this clears the size constraint, freeze
+the combined candidate, run npm install and the single shared landing gate,
+then privacy inspection and local HTTP smoke before local main integration.
+The existing UX32 browser regressions must run in that gate. Keep publication local.

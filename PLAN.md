@@ -1928,7 +1928,7 @@ optional-agentic artifact remains over its prior baseline budget and unqualified
 the followed-by one-clause defect is subsequently confirmed in UX32 below.
 
 
-## UX32 — Conflicting Parameter Bindings (2026-09-29) ⚠️
+## UX32 — Conflicting Parameter Bindings (2026-09-29) 🔵
 
 **Status note (2026-09-29):** repair retained locally; standalone Agent bundle
 642.12/642.00 kB prevents qualification and main integration. The heartbeat
@@ -1971,3 +1971,10 @@ Native cases are prepared but unrun; the shared frozen landing gate, privacy and
 dev smoke await a candidate that fits. Main stays clean at qualified 95e2c810;
 this round is not landed or published. Follow-up must establish a bounded,
 behavior-preserving size reduction rather than relaxing limits or hiding cost.
+
+Size continuation at daa1b889 confirms the same 642.12 kB baseline. Root finds
+the unused exported lexicon-breadth audit table still emitted as a discarded
+freeze call. Independent review clears a pure initializer around that fresh
+literal only, preserving its direct-import value and recursive freezing while
+allowing the unused production data to disappear. Exact artifact absence and
+unchanged bundle limits must be measured before combined qualification.
