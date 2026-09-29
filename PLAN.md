@@ -1583,13 +1583,11 @@ screenshots and the final local landing refs are in
 The closeout changes documentation only; local main receives the same executable
 tree by fast-forward. Nothing is pushed or deployed. The heartbeat stays active.
 
-The next source-audited candidate is exact active-layer visibility phrasing in
-the local planner. Its existing builder/policy already accepts ordinary
-hidden/visible and on/off forms, but intent matching omits them. Prove the gap
-and preserve mixed-goal ambiguity before implementation; it is not yet qualified.
+The exact active-layer visibility phrasing found during this round is addressed
+and qualified in UX22 below.
 
 
-## UX22 — Ordinary Layer Visibility Requests (2026-09-28) 🔵
+## UX22 — Ordinary Layer Visibility Requests (2026-09-28) ✅
 
 Repair the local intent route for exact active-layer hidden/visible and on/off
 phrases already accepted by the proposal builder and execution policy. Preserve
@@ -1602,8 +1600,17 @@ Implementation and focused checks are complete: 238 engine/preflight tests,
 15 shared presentation tests, and a 390 × 720 browser flow covering exact review,
 approval, one native History entry and Undo. The review now names the state as
 Visibility: Hidden or Visible. Engine review found and closed compound-goal
-silent-drop and opposing-direction paths. The shared landing gate is pending;
-local main remains the qualified UX21 tree until it passes.
+silent-drop and opposing-direction paths.
+
+Frozen `a5012e5a` passes the shared Node 24.20.0 gate in 17m05s: 1,549 unit files,
+19,668 tests passed / 32 existing skips, 200 editor browser cases, 269 Agent Run
+browser cases, five viewport census and unchanged bundle limits. Standalone
+privacy inspection and a local dev/HTTP smoke check pass. Independent engine,
+browser and visual reviews are complete. Durable logs, diagnostic failures,
+screenshots and final landing refs are in
+`.artifacts/test-results/ux22-qualification-a5012e5a/` on the primary checkout.
+The final closeout is documentation only; local main receives the same executable
+tree by fast-forward. Nothing is pushed or deployed. The heartbeat stays active.
 
 Next bounded candidate: the phone review exposes an inaccurate strength-preview
 notice for visibility-only proposals. Existing family-level eligibility mounts

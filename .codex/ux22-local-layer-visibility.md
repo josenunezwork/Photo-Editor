@@ -1,7 +1,7 @@
 # UX22 — Ordinary Layer Visibility Requests
 
 Date: 2026-09-28
-Status: implementation and focused checks complete; shared landing gate pending
+Status: complete; frozen qualification passed; local landing recorded in evidence
 Baseline: `189550fbe12872d6d00ded443fafa2bdd39613d5`
 
 ## Evidence and intended behavior
@@ -73,8 +73,10 @@ One writer at a time in the attached `agent-engine-ux` checkout:
 ## Evidence and remaining work
 
 Scratch evidence: `/private/tmp/ux22-qualification/`. The engine and browser slices
-are committed as `9fd9e7dd`, `90afc1a2` and `64250b9c`. The previous UX21 tree remains qualified
-on local main until the combined tree passes the shared landing gate.
+are committed as `9fd9e7dd`, `90afc1a2` and `64250b9c`. Frozen `a5012e5a` passes the
+combined landing gate. Durable evidence is on the primary checkout under
+`.artifacts/test-results/ux22-qualification-a5012e5a/`; `landing.txt` records the
+qualified tree, documentation-only closeout and local-main refs.
 
 ### Implementation correction — compound alias safety
 
@@ -177,3 +179,35 @@ These strength modules are unchanged by UX22. A separate bounded eligibility
 repair should share the coordinator's scalar classification across proposal and
 plan bindings while retaining opacity/effect controls. No baseline browser
 reproduction or qualification of that future repair is claimed here.
+
+## Frozen qualification and local landing
+
+Qualified SHA: `a5012e5a8511cb8f445b5f9e237b8f9580ae3d04`.
+Runtime: Node 24.20.0, npm 11.16.0. Install exits zero with no tracked changes.
+
+One serial `npm run gate` passes in 17m05s:
+
+| Stage | Result | Time |
+| --- | --- | --- |
+| Static verification and build | Pass | 52s |
+| Full unit corpus | 1,549 files; 19,668 passed, 32 existing skips | 3m18s |
+| Editor browsers | 200 passed | 3m33s |
+| Agent Run browsers | 269 passed, including the new phone case | 7m37s |
+| Viewport census | Five viewports pass | 1m43s |
+| Bundle budgets and shape guards | Pass | 1s |
+
+Gzip sizes and unchanged limits: entry 214.65/340 kB, boot 551.51/700 kB,
+install-precache 1123.74/1126 kB, Agent Run 639.76/642 kB, other on-demand
+349.76/356 kB. WASM and install-precache routing guards pass.
+
+Standalone privacy inspection passes. The local dev server returns HTTP 200
+with a 2,601-byte page; its owned process is stopped and port 5499 has no listener.
+No separate agentic-artifact or live external-provider suite was run for this
+local matcher and presentation slice. The existing npm audit/install-script
+notices and Vite chunk warnings remain non-blocking; no budget was raised.
+
+Independent source review binds the engine to `9fd9e7dd` and the final browser
+and presentation slice to `64250b9c`. Root and UX review inspect the saved phone
+images. The final closeout changes only this specification and PLAN. Recheck
+local main, fast-forward it to the closeout, prove executable-tree parity with
+the qualified SHA and run its quick check. Publish nothing remotely.
