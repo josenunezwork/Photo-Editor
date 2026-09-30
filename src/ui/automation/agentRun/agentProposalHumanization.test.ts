@@ -93,13 +93,35 @@ describe('agentProposalHumanization', () => {
   });
 
   it('summarizes a signed shortfall as short-of or past the expected change', () => {
-    expect(agentShortfallSummary(240)).toBe(
-      '2.4% short of the expected change',
-    );
-    expect(agentShortfallSummary(-500)).toBe(
-      '5% past the expected change',
-    );
-    expect(agentShortfallSummary(0)).toBe('0% short of the expected change');
+    for (const [bp, magnitude, direction] of [
+      [0, '0 percentage points', 'short'],
+      [1, '0.01 percentage points', 'short'],
+      [-1, '0.01 percentage points', 'past'],
+      [4, '0.04 percentage points', 'short'],
+      [-4, '0.04 percentage points', 'past'],
+      [5, '0.05 percentage points', 'short'],
+      [-5, '0.05 percentage points', 'past'],
+      [99, '0.99 percentage points', 'short'],
+      [-99, '0.99 percentage points', 'past'],
+      [100, '1 percentage point', 'short'],
+      [-100, '1 percentage point', 'past'],
+      [101, '1.01 percentage points', 'short'],
+      [-101, '1.01 percentage points', 'past'],
+      [125, '1.25 percentage points', 'short'],
+      [-125, '1.25 percentage points', 'past'],
+      [240, '2.4 percentage points', 'short'],
+      [-500, '5 percentage points', 'past'],
+      [-10_000, '100 percentage points', 'past'],
+      [20_000, '200 percentage points', 'short'],
+    ] as const) {
+      const summary = agentShortfallSummary(bp);
+      expect(summary.startsWith(`${magnitude} `)).toBe(true);
+      expect(summary.endsWith(
+        direction === 'short'
+          ? 'short of the expected change'
+          : 'past the expected change',
+      )).toBe(true);
+    }
   });
 
   it('owns the closed targeting-key omission set', () => {

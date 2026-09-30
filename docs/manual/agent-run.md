@@ -1244,8 +1244,9 @@ The card is headed **Undo This Attempt & Try Again?**:
 > approach — an undone attempt doesn't count against this run's edit limit. Nothing is undone until
 > you choose, and a new attempt still waits for your review.
 
-It shows **Attempt *n* of 3 for this expectation** and the measured per-metric shortfall in plain
-percent ("median brightness — 2.4% short of the expected change"). The exact basis-point telemetry
+It shows **Attempt *n* of 3 for this expectation** and the measured per-metric gap in exact
+percentage points (“median brightness — 2.4 percentage points short of the expected change”).
+Small nonzero gaps remain visible. The exact basis-point telemetry
 (comparator, observed value, target band, signed shortfall) sits behind the collapsed
 **Measurement details** disclosure and in the receipts — the audit trail stays basis-point exact.
 

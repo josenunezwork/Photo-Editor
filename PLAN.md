@@ -873,3 +873,29 @@ producer/caller semantics remain source evidence. Native comprehension/speech,
 narrow/zoom wrapping, actual Workspace decisions, typing/source/docs and fixed
 combined emitted fit remain unverified. UX43–81 remain local/unqualified;
 no acceptance or gate ran.
+
+## UX82 — Shortfall Precision (2026-09-30) 🔵
+
+[UX82](.codex/ux82-shortfall-precision.md) selects UX81's retained tiny-gap
+finding. The shortfall helper rounds signed 1–4 bp to 0% in repair offers
+and reverted-attempt rows. Use exact absolute percentage points, singular
+only at 100 bp magnitude, while preserving short/past directions and general
+expected-range formatting. Root is the sole writer; independent GPT-6.1 Sol
+architecture, product and adversarial designs are GO. Prepare helper/Card
+extensions and one real reverted-summary case in existing fixtures, with
+independent numeric/sign/raw witnesses, zero Card callbacks and collapsed
+details; migrate exact Workspace/manual readers. Preserve data/Undo, consent/
+Stop, providers, resource accounting, focus/disclosure and fixed limits.
+All tests/checks/builds/native inspection and gates remain deferred; qualified
+main stays unchanged and the combined candidate remains local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. The shortfall helper alone changes
+functional product behavior; general range formatting and renderer JSX remain
+unchanged. Nineteen helper values and five coherent Card pairs extend existing
+cases, and one actual reverted-summary case covers +1/-4 bp with raw and
+collapsed-detail witnesses. The Card fixture requires zero callbacks on render. Current
+Workspace/manual readers and one browser unit comment migrate; regex/actions
+and structural pins remain intact. All acceptance is unrun. Native speech/
+comprehension, longer-unit narrow/zoom wrapping, focus visibility, actual
+Workspace behavior, typing/source/docs and fixed combined emitted fit remain
+unverified. UX43–82 remain local/unqualified; no acceptance or gate ran.

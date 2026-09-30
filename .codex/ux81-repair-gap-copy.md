@@ -121,3 +121,9 @@ Staged product/changelog binary-diff SHA-256:
 The fingerprint covers AgentRepairOfferCard.tsx, agentRepairMeasurementCopy.ts
 and CHANGELOG only; the fixture and records are excluded. It identifies this
 reviewed local slice, not qualification evidence.
+
+## Follow-up disposition
+
+UX82 selects the retained per-metric precision finding after fresh GPT-6.1
+Sol caller/domain, product and reader review. Its implementation and deferred
+acceptance live in [ux82-shortfall-precision.md](ux82-shortfall-precision.md).

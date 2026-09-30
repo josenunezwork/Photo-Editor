@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
+import { agentShortfallSummary } from '@/ui/automation/agentRun/agentProposalHumanization';
 import { AgentRepairOfferCard } from './AgentRepairOfferCard';
 import { agentRepairDistanceSummary } from './agentRepairMeasurementCopy';
 import {
@@ -79,28 +80,55 @@ describe('AgentRepairOfferCard', () => {
     ).toBe('Attempt 2 of 3 for this expectation.');
   });
 
-  it('renders one signed shortfall row per failed metric, in percent', () => {
-    // The sign is the point: "that failed" cannot be turned into a parameter
-    // change, but "5% past" and "1.5% short" can. J1 deliberate presentation
-    // change: the visible row speaks percent in the photographer's
-    // vocabulary; the raw basis points stay in `data-*` attributes and behind
-    // the Measurement details disclosure below.
-    renderCard({ shortfall: [OVERSHOOT, UNDERSHOOT] });
-    const card = screen.getByTestId('agent-run-repair-offer');
-    const rows = card.querySelectorAll(
-      'ul[aria-label="Measured shortfall per metric"] [data-metric]',
-    );
-    expect(rows).toHaveLength(2);
-    const over = card.querySelector('[data-metric="luminance-p50"]');
-    expect(over?.getAttribute('data-shortfall-bp')).toBe('-500');
-    expect(over?.textContent).toContain('median brightness');
-    expect(over?.textContent).toContain('5% past the expected change');
-    const short = card.querySelector(
-      '[data-metric="alpha-nontransparent-coverage"]',
-    );
-    expect(short?.getAttribute('data-shortfall-bp')).toBe('150');
-    expect(short?.textContent).toContain('non-transparent area');
-    expect(short?.textContent).toContain('1.5% short of the expected change');
+  it('renders one signed shortfall row per failed metric, in percentage points', () => {
+    // Opposite signed gaps retain both their visible directions and exact
+    // governing values; tiny nonzero misses must remain distinguishable.
+    for (const [overBp, shortBp, overMagnitude, shortMagnitude] of [
+      [500, 150, '5 percentage points', '1.5 percentage points'],
+      [1, 1, '0.01 percentage points', '0.01 percentage points'],
+      [4, 4, '0.04 percentage points', '0.04 percentage points'],
+      [100, 100, '1 percentage point', '1 percentage point'],
+      [125, 125, '1.25 percentage points', '1.25 percentage points'],
+    ] as const) {
+      const props = renderCard({
+        shortfall: [
+          {
+            ...OVERSHOOT,
+            observedBp: 500 + overBp,
+            deltaBp: 500 + overBp,
+            shortfallBp: -overBp,
+          },
+          {
+            ...UNDERSHOOT,
+            observedBp: 200 - shortBp,
+            deltaBp: -(200 - shortBp),
+            shortfallBp: shortBp,
+          },
+        ],
+      });
+      const card = screen.getByTestId('agent-run-repair-offer');
+      const rows = card.querySelectorAll(
+        'ul[aria-label="Measured shortfall per metric"] [data-metric]',
+      );
+      expect(rows).toHaveLength(2);
+      const over = card.querySelector('[data-metric="luminance-p50"]');
+      expect(over?.getAttribute('data-shortfall-bp')).toBe(String(-overBp));
+      expect(over?.getAttribute('data-observed-bp')).toBe(String(500 + overBp));
+      expect(over?.textContent).toContain('median brightness');
+      expect(over?.textContent).toContain(agentShortfallSummary(-overBp));
+      expect(over?.textContent).toContain(`${overMagnitude} past`);
+      const short = card.querySelector(
+        '[data-metric="alpha-nontransparent-coverage"]',
+      );
+      expect(short?.getAttribute('data-shortfall-bp')).toBe(String(shortBp));
+      expect(short?.getAttribute('data-observed-bp')).toBe(String(200 - shortBp));
+      expect(short?.textContent).toContain('non-transparent area');
+      expect(short?.textContent).toContain(agentShortfallSummary(shortBp));
+      expect(short?.textContent).toContain(`${shortMagnitude} short of`);
+      expect(props.onUndoAndRetry).not.toHaveBeenCalled();
+      expect(props.onKeepReviewing).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it('keeps the raw basis-point telemetry behind a collapsed disclosure', () => {

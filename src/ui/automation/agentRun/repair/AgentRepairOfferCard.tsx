@@ -112,12 +112,8 @@ export function AgentRepairOfferCard({
       </p>
       {shortfall.length > 0 ? (
         <>
-          {/* J1 presentation split: the visible line speaks percent in the
-              photographer's vocabulary; the exact basis-point telemetry
-              (comparator, observed, target band, signed shortfall) moves
-              behind the collapsed Measurement details disclosure below. The
-              `data-*` attributes keep the raw bp values — they are the audit
-              dialect and never round. */}
+          {/* Visible signed gaps use agentShortfallSummary; raw basis points
+              stay in the collapsed measurement details and data attributes. */}
           <ul
             aria-label="Measured shortfall per metric"
             className="mt-2 space-y-2"

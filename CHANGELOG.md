@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Small measurement gaps (2026-09-30)
+
+- Repair offers and summaries of reverted attempts show exact signed gaps in percentage points, keeping tiny nonzero misses visible and consistent with the combined measurement total.
+
 ### Repair measurement clarity (2026-09-30)
 
 - Repair offers explain the total gap across measurements in percentage points, retaining small positive gaps and exact raw measurement totals.

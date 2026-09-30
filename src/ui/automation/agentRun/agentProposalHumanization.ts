@@ -76,9 +76,13 @@ export function agentBpAsPercent(bp: number): string {
  * the governing value still had to rise ("short"), negative that it went past
  * the expected band ("past") — the sign convention of
  * `AgentRepairFailureContextEntryV1.shortfallBp`.
+ * The magnitude retains every basis point as percentage points; rounding
+ * can make a failed measurement appear to have no gap.
  */
 export function agentShortfallSummary(shortfallBp: number): string {
-  const magnitude = agentBpAsPercent(Math.abs(shortfallBp));
+  const magnitudeBp = Math.abs(shortfallBp);
+  const unit = magnitudeBp === 100 ? 'point' : 'points';
+  const magnitude = `${magnitudeBp / 100} percentage ${unit}`;
   return shortfallBp >= 0
     ? `${magnitude} short of the expected change`
     : `${magnitude} past the expected change`;

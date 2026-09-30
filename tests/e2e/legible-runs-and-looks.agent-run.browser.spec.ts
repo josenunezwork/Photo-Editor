@@ -608,7 +608,7 @@ test('auto-undoes a milestone-deferred mutation whose expectation failed and sur
     STATUS_COPY['repair-attempt-reverted'],
   );
   // The repair pause surfaces the measured miss itself: per-metric shortfall
-  // in plain percent, with the basis-point telemetry behind the collapsed
+  // in percentage points, with the basis-point telemetry behind the collapsed
   // Measurement details disclosure — not a silent milestone batch, and not
   // the result-review verdict badge (that card belongs to the operator-owned
   // Keep/Undo flow, which the automatic milestone path replaced here).

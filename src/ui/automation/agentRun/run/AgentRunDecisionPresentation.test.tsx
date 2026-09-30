@@ -10,8 +10,12 @@ import {
 import {
   AgentRepairPreauthorizationOptIn,
   ProposalConfidenceChip,
+  RevertedAttemptShortfall,
   RunRefineCard,
 } from './AgentRunDecisionPresentation';
+import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
+import { agentShortfallSummary } from '@/ui/automation/agentRun/agentProposalHumanization';
+import { AGENT_REPAIR_MEASUREMENT_DETAILS_COPY } from '@/ui/automation/agentRun/repair/agentRepairMeasurementCopy';
 import {
   deriveProposalConfidenceV1,
   PROPOSAL_CONFIDENCE_EXACT_LOCAL_VISIBILITY_OUTCOME_COPY_V1,
@@ -21,6 +25,50 @@ import { AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY } from '@/ui/automation/agentR
 import type { RunRefineSeedV1 } from './runRefineSeed';
 
 afterEach(cleanup);
+
+describe('RevertedAttemptShortfall', () => {
+  it('retains tiny opposite signed gaps and exact raw measurements', () => {
+    const shortfall: readonly AgentRepairFailureContextEntryV1[] = [
+      {
+        metric: 'luminance-p50',
+        comparator: 'increase',
+        targetBp: [100, 500],
+        observedBp: 99,
+        deltaBp: 99,
+        shortfallBp: 1,
+      },
+      {
+        metric: 'alpha-nontransparent-coverage',
+        comparator: 'decrease',
+        targetBp: [100, 500],
+        observedBp: 504,
+        deltaBp: -504,
+        shortfallBp: -4,
+      },
+    ];
+    render(<RevertedAttemptShortfall shortfall={shortfall} />);
+    const list = screen.getByTestId('agent-run-repair-shortfall');
+    expect(list.querySelectorAll('[data-metric]')).toHaveLength(2);
+    const short = list.querySelector('[data-metric="luminance-p50"]');
+    expect(short?.textContent).toContain(agentShortfallSummary(1));
+    expect(short?.textContent).toContain('0.01 percentage points short of');
+    expect(short?.getAttribute('data-shortfall-bp')).toBe('1');
+    expect(short?.getAttribute('data-observed-bp')).toBe('99');
+    const over = list.querySelector(
+      '[data-metric="alpha-nontransparent-coverage"]',
+    );
+    expect(over?.textContent).toContain(agentShortfallSummary(-4));
+    expect(over?.textContent).toContain('0.04 percentage points past');
+    expect(over?.getAttribute('data-shortfall-bp')).toBe('-4');
+    expect(over?.getAttribute('data-observed-bp')).toBe('504');
+    const details = screen.getByText(AGENT_REPAIR_MEASUREMENT_DETAILS_COPY)
+      .closest('details');
+    expect(details).not.toBeNull();
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain('99 bp');
+    expect(details?.textContent).toContain('504 bp');
+  });
+});
 
 function ledgerWith(
   entries: number,

@@ -24,6 +24,7 @@ import {
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { agentShortfallSummary } from './agentProposalHumanization';
 
 /**
  * ADR 0026 at the workspace level: the run loop is the only execution layer
@@ -644,15 +645,12 @@ describe('ADR 0026 repair loop — Review Every Change posture', () => {
     expect(
       within(offer).getByTestId('agent-run-repair-offer-attempts').textContent,
     ).toBe('Attempt 1 of 3 for this expectation.');
-    // Signed shortfall: p50 rose 1000 bp against a 100–500 bp target, so the
-    // correction is 500 bp downward, not merely "that failed". J1 deliberate
-    // presentation change: the visible row speaks percent in the
-    // photographer's vocabulary; the exact bp stays in the data attribute and
-    // behind the Measurement details disclosure.
+    // A 1000 bp rise exceeds the 100–500 bp band by 500 bp. The visible
+    // signed gap and exact raw details must agree on that governing value.
     const row = offer.querySelector('[data-metric="luminance-p50"]');
     expect(row?.getAttribute('data-shortfall-bp')).toBe('-500');
     expect(row?.textContent).toContain('median brightness');
-    expect(row?.textContent).toContain('5% past the expected change');
+    expect(row?.textContent).toContain(agentShortfallSummary(-500));
     expect(within(offer).getByText('Measurement details')).toBeTruthy();
     expect(within(offer).getByText(/500 bp over/).textContent).toContain(
       'luminance-p50',

@@ -202,11 +202,8 @@ export function RevertedAttemptShortfall({
 }: RevertedAttemptShortfallProps) {
   return (
     <>
-      {/* J1 presentation split (matches AgentRepairOfferCard): the
-          visible line speaks percent; the raw basis-point telemetry
-          stays in the `data-*` attributes and behind the collapsed
-          Measurement details disclosure, because bp is the audit
-          dialect, not decision copy. */}
+      {/* Visible signed gaps use agentShortfallSummary; raw basis points
+          stay in the collapsed measurement details and data attributes. */}
       <ul
         aria-label="Reverted attempt shortfall"
         className="mt-2 space-y-1"
