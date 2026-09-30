@@ -55,6 +55,7 @@ import {
 } from './agentStoredJournalCopy';
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
 import { AGENT_RUN_HISTORY_RECEIPT_COPY } from './agentRunHistoryReceiptCopy';
+import { AGENT_RUN_HISTORY_REPLAY_LOADING_COPY } from './agentRunHistoryReplayCopy';
 import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
 import {
   AGENT_RUN_HISTORY_GOAL_COPY,
@@ -469,9 +470,8 @@ export function AgentRunHistoryPanel({
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
     null,
   );
-  // IMP15 lane B — the one stored run whose replay dialog is open, if any.
-  // Keying on the entry id (not a boolean) means selecting a different run
-  // closes the dialog without touching the panel's existing handlers.
+  // Detail navigation and reload retire the replay request so a returning
+  // entry needs a fresh gesture even if its lazy module is still loading.
   const [replayEntryId, setReplayEntryId] = useState<string | null>(null);
   const mountedRef = useRef(true);
   // Only the current store's latest read may replace History after a Refresh.
@@ -504,6 +504,7 @@ export function AgentRunHistoryPanel({
     const isCurrentLoad = () => mountedRef.current && loadGenerationRef.current === generation
       && currentStoreRef.current === store;
     receiptActionGenerationRef.current += 1;
+    setReplayEntryId(null);
     setFeedback(null);
     setView({ kind: 'loading' });
     try {
@@ -536,6 +537,7 @@ export function AgentRunHistoryPanel({
 
   const openDetail = (entryId: string) => {
     receiptActionGenerationRef.current += 1;
+    setReplayEntryId(null);
     selectedIdRef.current = entryId;
     setFeedback(null);
     setSelectedId(entryId);
@@ -546,6 +548,7 @@ export function AgentRunHistoryPanel({
 
   const closeDetail = () => {
     receiptActionGenerationRef.current += 1;
+    setReplayEntryId(null);
     selectedIdRef.current = null;
     setFeedback(null);
     setSelectedId(null);
@@ -1201,7 +1204,7 @@ export function AgentRunHistoryPanel({
             </button>
           </div>
           {replayEntryId === selectedEntry.id ? (
-            <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">Loading the run replay…</p>}>
+            <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">{AGENT_RUN_HISTORY_REPLAY_LOADING_COPY}</p>}>
               <AgentRunReplayDialog
                 onOpenChange={(open) => {
                   if (!open) setReplayEntryId(null);

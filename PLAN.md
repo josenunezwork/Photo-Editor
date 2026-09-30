@@ -671,3 +671,16 @@ The local candidate adds one existing wrapping class. Independent product and
 adversarial source reviews are CLEAR; defensive fixtures and source readers
 remain unchanged. Native long-text/near-cap containment, zoom and bundle fit
 are unrun. This candidate remains unqualified.
+
+## UX52 — Stored Replay Retirement (2026-09-30) 🔵
+
+[UX52](.codex/ux52-stored-replay-retirement.md) follows the source-supported
+revival of a pending Replay after leaving and returning to the same stored run.
+Retire its existing id on detail navigation and History reload, while preserving
+fresh explicit Replay, lazy loading and native focus. Root is the sole writer;
+independent architecture/product design is read-only. All testing and bundle
+qualification stay deferred; qualified main remains unchanged.
+The local candidate retires Replay at all three boundaries and prepares held
+navigation/Refresh/store-replacement assertions with reconstructed-entry
+witnesses and fresh reopening. Independent product and adversarial source
+reviews are CLEAR. No acceptance ran; this candidate remains unqualified.

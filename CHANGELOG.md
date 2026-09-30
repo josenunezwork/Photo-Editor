@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored Replay navigation (2026-09-30)
+
+- Leaving or refreshing a stored run while Replay loads retires that request, so returning to the run keeps the detail open until you choose Replay again.
+
 ### Receipt remainder readability (2026-09-30)
 
 - Long filenames and identifiers in unfinished goal text wrap within live and stored receipts so the full text stays readable.

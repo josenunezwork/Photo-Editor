@@ -14,6 +14,7 @@ import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
+import { AGENT_RUN_HISTORY_REPLAY_LOADING_COPY } from './agentRunHistoryReplayCopy';
 
 /*
   R6-H item 4 — a hold on the replay dialog's own module, so the Suspense
@@ -184,7 +185,7 @@ describe('AgentRunHistoryPanel — replay action (IMP15 lane B)', () => {
     const user = await openDetail([entry('run-one')]);
     await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
 
-    const loading = screen.getByText('Loading the run replay…');
+    const loading = screen.getByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY);
     // A transition, announced: not a silent gap and not a bare paragraph.
     expect(loading.getAttribute('role')).toBe('status');
     expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
@@ -192,8 +193,92 @@ describe('AgentRunHistoryPanel — replay action (IMP15 lane B)', () => {
     // And it is replaced by the thing it promised, not left standing.
     await act(async () => { replayGate.release(); await Promise.resolve(); });
     await screen.findByRole('dialog', { name: 'Replay Stored Run' });
-    expect(screen.queryByText('Loading the run replay…')).toBeNull();
+    expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
   });
+
+  it('retires pending replay when leaving a detail, including a return to the same run', async () => {
+    replayGate.hold();
+    const user = await openDetail([
+      entry('run-one'),
+      entry('run-two', { endedAt: NOW - 120_000, goalText: 'Second sky request' }),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+    expect(screen.getByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+    let rows = await screen.findAllByRole('button', { name: /Completed/ });
+    await user.click(rows[1] as HTMLElement);
+    expect(screen.getByText('Second sky request')).toBeTruthy();
+    expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+    rows = await screen.findAllByRole('button', { name: /Completed/ });
+    await user.click(rows[0] as HTMLElement);
+
+    expect(screen.getByText('Brighten the sky')).toBeTruthy();
+    expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+    await act(async () => { replayGate.release(); await Promise.resolve(); });
+    expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+    await screen.findByRole('dialog', { name: 'Replay Stored Run' });
+  });
+
+  it.each(['Refresh', 'store replacement'] as const)(
+    'retires pending replay through %s with a reconstructed same-id entry',
+    async (boundary) => {
+      replayGate.hold();
+      const user = userEvent.setup();
+      const store = fakeStore([entry('run-one')]);
+      const panel = render(
+        <TooltipProvider>
+          <AgentRunHistoryPanel now={() => NOW} store={store} />
+        </TooltipProvider>,
+      );
+      const rows = await screen.findAllByRole('button', { name: /Completed/ });
+      await user.click(rows[0] as HTMLElement);
+      await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+      expect(screen.getByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeTruthy();
+
+      type ListResult = Awaited<ReturnType<AgentRunHistoryPanelStore['list']>>;
+      let finishList: (result: ListResult) => void = () => undefined;
+      const pendingList = new Promise<ListResult>((resolveList) => {
+        finishList = resolveList;
+      });
+      const reconstructed = entry('run-one', { goalText: 'Refreshed sky request' });
+      const replacementStore = {
+        ...fakeStore([reconstructed]),
+        list: vi.fn(() => pendingList),
+      };
+      if (boundary === 'Refresh') {
+        vi.mocked(store.list).mockReturnValueOnce(pendingList);
+        await user.click(screen.getByRole('button', { name: 'Refresh' }));
+      } else {
+        panel.rerender(
+          <TooltipProvider>
+            <AgentRunHistoryPanel now={() => NOW} store={replacementStore} />
+          </TooltipProvider>,
+        );
+      }
+
+      expect(screen.queryByRole('button', { name: 'Back to Stored Runs' })).toBeNull();
+      expect(screen.queryByText('Refreshed sky request')).toBeNull();
+      await act(async () => { replayGate.release(); await Promise.resolve(); });
+      await act(async () => {
+        finishList({ status: 'listed', entries: [reconstructed], corruptCount: 0 });
+        await pendingList;
+      });
+      await screen.findByText('Refreshed sky request');
+      expect(boundary === 'Refresh' ? store.list : replacementStore.list)
+        .toHaveBeenCalledTimes(boundary === 'Refresh' ? 2 : 1);
+      expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+      await screen.findByRole('dialog', { name: 'Replay Stored Run' });
+    },
+  );
 
   it('offers Replay alongside the existing receipt actions on a stored run', async () => {
     await openDetail([entry('run-one')]);
