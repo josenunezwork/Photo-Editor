@@ -689,7 +689,9 @@ reviews are CLEAR. No acceptance ran; this candidate remains unqualified.
 
 **Status note (2026-09-30):** pending viewer retirement is implemented in the
 local UX54 candidate. Its acceptance remains unrun; pending removal across a
-store change remains a separate concern.
+store change remains a separate concern. UX55's independent source reads find
+replacement is currently a documented test seam; this is conditional hardening,
+and older native same-store reads are already fenced.
 
 [UX53](.codex/ux53-history-compare-selection.md) follows the source-supported
 count/action mismatch when a selected stored run is deleted or disappears in
@@ -722,3 +724,21 @@ Cancel assertions. Fresh comparisons have distinct pair-value witnesses.
 Independent architecture, product and adversarial source reviews are CLEAR.
 No acceptance ran. Native focus/modal/effect timing and bundle fit remain
 deferred; this candidate is unqualified.
+
+## UX55 — History Goal Handoff (2026-09-30) 🔵
+
+[UX55](.codex/ux55-history-goal-handoff.md) follows the source-supported
+duplicate brief admission when Use as New Goal is activated again during its
+pending live-run handoff. Retain the originating entry identity, disable repeat
+admission in the mounted panel, and preserve immediate callback invocation,
+feedback ownership and fresh gestures after settlement. Root is the sole writer;
+independent specialist review is read-only. All acceptance and bundle measurement
+remain deferred, and qualified main stays unchanged. Source inspection rejects
+same-store removal resurrection and leaves injected-store ownership as conditional
+hardening, with its complete confirmation lifecycle recorded in the spec.
+The local candidate adds one pending entry id, shared own/another action copy
+and held repeat/navigation/Refresh assertions with exact callback witnesses.
+Independent architecture, product and adversarial source reviews are CLEAR.
+No acceptance ran; typing, native behavior and bundle fit remain unverified.
+The candidate is unqualified. Disclosure collapse/remount remains a separate
+handoff-ownership follow-up.

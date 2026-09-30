@@ -4,6 +4,7 @@ import {
   agentProposalParameterLabel,
 } from '@/ui/automation/agentRun/agentProposalHumanization';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
+import { AGENT_RUN_HISTORY_GOAL_ACTION_COPY } from '@/ui/automation/agentRun/agentRunHistoryGoalCopy';
 import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
   parseAgentProposalV1,
@@ -1033,7 +1034,7 @@ test('stores a terminal run in history, drafts Use as New Goal without starting 
   // consent, no run.
   const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
   await goal.fill('Draft placeholder goal.');
-  await ledger.getByRole('button', { name: 'Use as New Goal' }).click();
+  await ledger.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }).click();
   await expect(goal).toHaveValue(storedGoal);
   await expect(goal).toBeFocused();
   await expect(

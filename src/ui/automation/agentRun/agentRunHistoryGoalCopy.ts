@@ -1,5 +1,11 @@
 export type AgentRunHistoryGoalOutcome = 'drafted' | 'queued' | 'refused';
 
+export const AGENT_RUN_HISTORY_GOAL_ACTION_COPY = Object.freeze({
+  idle: 'Use as New Goal',
+  adding: 'Adding Goal…',
+  addingAnother: 'Adding Another Goal…',
+});
+
 export const AGENT_RUN_HISTORY_GOAL_COPY = Object.freeze({
   drafted:
     'Goal text added to a new draft. No run started and no consent was granted.',

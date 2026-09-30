@@ -14,6 +14,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
+import { AGENT_RUN_HISTORY_GOAL_ACTION_COPY } from './agentRunHistoryGoalCopy';
 import type { AgentBrowserProviderBindingInputV1 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
@@ -3475,7 +3476,7 @@ describe('Agent Run operational authority', () => {
     );
     await user.click(row.closest('button') as HTMLButtonElement);
     await user.click(
-      await screen.findByRole('button', { name: 'Use as New Goal' }),
+      await screen.findByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }),
     );
 
     const goal = screen.getByRole('textbox', {

@@ -62,6 +62,7 @@ import {
   agentRunHistoryCompareSelectionCount,
 } from './agentRunHistoryCompareCopy';
 import {
+  AGENT_RUN_HISTORY_GOAL_ACTION_COPY,
   AGENT_RUN_HISTORY_GOAL_COPY,
   type AgentRunHistoryGoalOutcome,
 } from './agentRunHistoryGoalCopy';
@@ -471,6 +472,10 @@ export function AgentRunHistoryPanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copyEntryId, setCopyEntryId] = useState<string | null>(null);
   const copyBusy = copyEntryId !== null;
+  // Navigation retires feedback, but the admitted goal handoff keeps its lock
+  // until the callback settles so another detail cannot enqueue a duplicate.
+  const [goalEntryId, setGoalEntryId] = useState<string | null>(null);
+  const goalBusy = goalEntryId !== null;
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
     null,
   );
@@ -617,12 +622,13 @@ export function AgentRunHistoryPanel({
   };
 
   const applyAsGoal = async (entry: AgentRunHistoryEntryV1) => {
-    if (!onUseAsGoal) return;
+    if (!onUseAsGoal || goalBusy) return;
     const generation = ++receiptActionGenerationRef.current;
     const isCurrentAction = () =>
       mountedRef.current &&
       receiptActionGenerationRef.current === generation &&
       selectedIdRef.current === entry.id;
+    setGoalEntryId(entry.id);
     setFeedback(null);
     try {
       const outcome = await onUseAsGoal(entry.goalText);
@@ -634,6 +640,8 @@ export function AgentRunHistoryPanel({
       );
     } catch {
       if (isCurrentAction()) setFeedback(AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed);
+    } finally {
+      if (mountedRef.current) setGoalEntryId(null);
     }
   };
 
@@ -1201,13 +1209,18 @@ export function AgentRunHistoryPanel({
             </button>
             {onUseAsGoal && selectedEntry.goalText.trim().length > 0 ? (
               <button
-                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
+                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+                disabled={goalBusy}
                 onClick={() => {
                   void applyAsGoal(selectedEntry);
                 }}
                 type="button"
               >
-                Use as New Goal
+                {goalBusy
+                  ? goalEntryId === selectedEntry.id
+                    ? AGENT_RUN_HISTORY_GOAL_ACTION_COPY.adding
+                    : AGENT_RUN_HISTORY_GOAL_ACTION_COPY.addingAnother
+                  : AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle}
               </button>
             ) : null}
             <button

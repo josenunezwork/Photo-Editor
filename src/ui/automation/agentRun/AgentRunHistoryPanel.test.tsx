@@ -17,6 +17,7 @@ import {
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
 import {
+  AGENT_RUN_HISTORY_GOAL_ACTION_COPY,
   AGENT_RUN_HISTORY_GOAL_COPY,
   type AgentRunHistoryGoalOutcome,
 } from './agentRunHistoryGoalCopy';
@@ -651,7 +652,7 @@ describe('AgentRunHistoryPanel', () => {
         await screen.findByRole('list', { name: 'Stored Agent Runs' }),
       ).getByRole('button'),
     );
-    await user.click(screen.getByRole('button', { name: 'Use as New Goal' }));
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }));
 
     expect(onUseAsGoal).toHaveBeenCalledExactlyOnceWith(
       'Add gentle warmth to the portrait',
@@ -670,9 +671,158 @@ describe('AgentRunHistoryPanel', () => {
       store={store}
     />);
     await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
-    await user.click(screen.getByRole('button', { name: 'Use as New Goal' }));
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }));
     expect(await screen.findByText(AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed)).toBeTruthy();
   });
+
+  it.each(['queued', 'refused', 'reject'] as const)(
+    'admits one held goal gesture and unlocks after %s',
+    async (settlement) => {
+      const entry = makeEntry({ id: 'run-held-goal', endedAt: NOW - 60_000 });
+      const store = fakeStore([entry]);
+      const user = userEvent.setup();
+      let resolve!: (outcome: AgentRunHistoryGoalOutcome) => void;
+      let reject!: (error: unknown) => void;
+      const pending = new Promise<AgentRunHistoryGoalOutcome>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      const onUseAsGoal = vi.fn(async (_goalText: string): Promise<AgentRunHistoryGoalOutcome> => 'drafted');
+      onUseAsGoal.mockImplementationOnce(() => pending);
+      render(<AgentRunHistoryPanel now={() => NOW} onUseAsGoal={onUseAsGoal} store={store} />);
+      await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+      await user.dblClick(screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }));
+
+      const heldButton = screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.adding });
+      expect((heldButton as HTMLButtonElement).disabled).toBe(true);
+      await user.click(heldButton);
+      expect(onUseAsGoal).toHaveBeenCalledExactlyOnceWith(entry.goalText);
+      expect(screen.queryByRole('status')).toBeNull();
+
+      await act(async () => {
+        if (settlement === 'reject') reject(new Error('goal destination unavailable'));
+        else resolve(settlement);
+        await pending.catch(() => undefined);
+      });
+      const expected = settlement === 'reject'
+        ? AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed
+        : AGENT_RUN_HISTORY_GOAL_COPY[settlement];
+      expect(screen.getByRole('status').textContent).toBe(expected);
+      const freshButton = screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle });
+      expect((freshButton as HTMLButtonElement).disabled).toBe(false);
+      await user.click(freshButton);
+      expect(onUseAsGoal).toHaveBeenCalledTimes(2);
+      expect(onUseAsGoal).toHaveBeenLastCalledWith(entry.goalText);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_RUN_HISTORY_GOAL_COPY.drafted);
+      expect(store.deleteMock).not.toHaveBeenCalled();
+      expect(store.clearMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['resolve', 'reject'] as const)(
+    'keeps the goal handoff locked across detail navigation and preserves newer feedback on %s',
+    async (settlement) => {
+      const first = makeEntry({ id: 'run-goal-a', endedAt: NOW - 60_000, goalText: 'Warm the first portrait' });
+      const second = makeEntry({ id: 'run-goal-b', endedAt: NOW - 120_000, goalText: 'Cool the second portrait' });
+      const store = fakeStore([first, second]);
+      const user = userEvent.setup();
+      let resolve!: (outcome: AgentRunHistoryGoalOutcome) => void;
+      let reject!: (error: unknown) => void;
+      const pending = new Promise<AgentRunHistoryGoalOutcome>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      const onUseAsGoal = vi.fn(async (_goalText: string): Promise<AgentRunHistoryGoalOutcome> => 'drafted');
+      onUseAsGoal.mockImplementationOnce(() => pending);
+      render(<AgentRunHistoryPanel now={() => NOW} onUseAsGoal={onUseAsGoal} store={store} />);
+      await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[0]);
+      await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }));
+      expect(onUseAsGoal).toHaveBeenCalledExactlyOnceWith(first.goalText);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.adding }) as HTMLButtonElement).disabled).toBe(true);
+
+      await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+      await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[1]);
+      const anotherButton = screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.addingAnother });
+      expect((anotherButton as HTMLButtonElement).disabled).toBe(true);
+      await user.click(anotherButton);
+      expect(onUseAsGoal).toHaveBeenCalledOnce();
+
+      await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+      await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[0]);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.adding }) as HTMLButtonElement).disabled).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+      await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[1]);
+      await user.click(screen.getByRole('button', { name: 'Download Run Receipt' }));
+      expect(download).toHaveBeenCalledOnce();
+      expect(download.mock.calls[0]?.[1]).toBe('gimpshop-agent-run-receipt-run-goal-b.json');
+      expect(screen.getByRole('status').textContent).toBe(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.addingAnother }) as HTMLButtonElement).disabled).toBe(true);
+
+      await act(async () => {
+        if (settlement === 'resolve') resolve('queued');
+        else reject(new Error('Earlier goal handoff failed.'));
+        await pending.catch(() => undefined);
+      });
+      expect(screen.getByRole('status').textContent).toBe(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
+      const freshButton = screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle });
+      expect((freshButton as HTMLButtonElement).disabled).toBe(false);
+      expect(onUseAsGoal).toHaveBeenCalledOnce();
+      await user.click(freshButton);
+      expect(onUseAsGoal).toHaveBeenCalledTimes(2);
+      expect(onUseAsGoal).toHaveBeenLastCalledWith(second.goalText);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_RUN_HISTORY_GOAL_COPY.drafted);
+      expect(store.deleteMock).not.toHaveBeenCalled();
+      expect(store.clearMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['resolve', 'reject'] as const)(
+    'retains the pending goal identity after same-id Refresh and retires its feedback on %s',
+    async (settlement) => {
+      const entry = makeEntry({ id: 'run-refresh-goal', endedAt: NOW - 60_000, goalText: 'Warm the original portrait' });
+      const refreshedEntry = { ...entry, goalText: 'Cool the refreshed portrait' };
+      const store = fakeStore([entry]);
+      const user = userEvent.setup();
+      let resolve!: (outcome: AgentRunHistoryGoalOutcome) => void;
+      let reject!: (error: unknown) => void;
+      const pending = new Promise<AgentRunHistoryGoalOutcome>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      const onUseAsGoal = vi.fn(async (_goalText: string): Promise<AgentRunHistoryGoalOutcome> => 'drafted');
+      onUseAsGoal.mockImplementationOnce(() => pending);
+      render(<AgentRunHistoryPanel now={() => NOW} onUseAsGoal={onUseAsGoal} store={store} />);
+      await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+      await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }));
+      expect(onUseAsGoal).toHaveBeenCalledExactlyOnceWith(entry.goalText);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.adding }) as HTMLButtonElement).disabled).toBe(true);
+
+      store.listMock.mockResolvedValueOnce({ status: 'listed', entries: [refreshedEntry], corruptCount: 0 });
+      await user.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(await screen.findByText(refreshedEntry.goalText)).toBeTruthy();
+      expect(store.listMock).toHaveBeenCalledTimes(2);
+      const heldButton = screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.adding });
+      expect((heldButton as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.addingAnother })).toBeNull();
+      await user.click(heldButton);
+      expect(onUseAsGoal).toHaveBeenCalledOnce();
+
+      await act(async () => {
+        if (settlement === 'resolve') resolve('queued');
+        else reject(new Error('Earlier goal handoff failed.'));
+        await pending.catch(() => undefined);
+      });
+      expect(screen.queryByRole('status')).toBeNull();
+      const freshButton = screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle });
+      expect((freshButton as HTMLButtonElement).disabled).toBe(false);
+      await user.click(freshButton);
+      expect(onUseAsGoal).toHaveBeenCalledTimes(2);
+      expect(onUseAsGoal).toHaveBeenLastCalledWith(refreshedEntry.goalText);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_RUN_HISTORY_GOAL_COPY.drafted);
+      expect(store.deleteMock).not.toHaveBeenCalled();
+      expect(store.clearMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('discards a late goal outcome after navigating away from its run', async () => {
     let resolveGoal: ((outcome: AgentRunHistoryGoalOutcome) => void) | undefined;
@@ -683,7 +833,7 @@ describe('AgentRunHistoryPanel', () => {
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} onUseAsGoal={onUseAsGoal} store={store} />);
     await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
-    await user.click(screen.getByRole('button', { name: 'Use as New Goal' }));
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle }));
     expect(onUseAsGoal).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
     await act(async () => { resolveGoal?.('queued'); });
@@ -701,7 +851,7 @@ describe('AgentRunHistoryPanel', () => {
         await screen.findByRole('list', { name: 'Stored Agent Runs' }),
       ).getByRole('button'),
     );
-    expect(screen.queryByRole('button', { name: 'Use as New Goal' })).toBeNull();
+    expect(screen.queryByRole('button', { name: AGENT_RUN_HISTORY_GOAL_ACTION_COPY.idle })).toBeNull();
   });
 
   it('deletes one stored run only after an explicit confirmation', async () => {

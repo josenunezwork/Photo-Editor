@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored Goal handoff (2026-09-30)
+
+- Use as New Goal shows which handoff is pending and prevents another submission while it finishes in the open History panel. Browsing or refreshing History keeps that pending lock until settlement.
+
 ### Stored Run review handoff (2026-09-30)
 
 - Changing Compare choices or navigating History retires a loading comparison until you request it again. Choosing another viewer or deletion confirmation retires the older viewer request.

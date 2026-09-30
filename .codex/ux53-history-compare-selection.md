@@ -67,6 +67,14 @@ Store replacement during a pending removal is a separate History ownership
 concern. A repair must address view, selection and feedback together; this
 slice retains that existing settlement boundary.
 
+> **Discovery follow-up (2026-09-30):** UX55's independent architecture and
+> adversarial source reads find no production store replacement. Workspace
+> marks injection as a test seam and its native caller uses the default
+> singleton. Older same-store reads already fail the generation fence after a
+> newer view settles. Retain replacement ownership as conditional hardening,
+> including ConfirmDialog's completion callbacks if switching becomes supported.
+> This discovery is source evidence; native acceptance remains unrun.
+
 ## Local candidate and source reviews
 
 Both functional selection filters sit outside setView's updater, after the
