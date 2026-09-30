@@ -445,6 +445,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux40-continuation-focus.md`](ux40-continuation-focus.md) | UX40 — Return keyboard focus to the retained continuation goal (2026-09-29) |
 | [`ux41-preview-cancellation-recovery.md`](ux41-preview-cancellation-recovery.md) | UX41 — Preserve current recovery state when old preview preparation is revoked (2026-09-29) |
 | [`ux42-agent-closeout.md`](ux42-agent-closeout.md) | UX42 — Qualify the accumulated Agent Run improvements and close out for main publication (2026-09-29) |
+| [`ux43-preparation-focus.md`](ux43-preparation-focus.md) | UX43 — Preserve newer focus when preview preparation is cancelled (2026-09-29) |
+| [`ux44-result-saving.md`](ux44-result-saving.md) | UX44 — Make optional local result saving clear and inert while pending (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
 | [`trim1-20260916-comment-conventions.md`](trim1-20260916-comment-conventions.md) | TRIM1 — comments that are wrong, duplicated or chronicled leave; a seven-rule standard, eleven glossary rows and six gates stop them coming back (2026-09-16) |

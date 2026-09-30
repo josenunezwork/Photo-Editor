@@ -9417,12 +9417,19 @@ export function AgentRunWorkspace({
       .then((prepared) => {
         if (!prepared) {
           if (mountedRef.current) {
+            const canRestoreFocus = () => {
+              const active = document.activeElement;
+              return active === null || active === document.body || !active.isConnected;
+            };
             if (stageRef.current === 'finished') {
-              focus.afterFrame({
-                preventScroll: true,
-                target: ['continuationAction', 'prepareButton'],
+              focus.afterFrame(() => {
+                if (stageRef.current !== 'finished' || !canRestoreFocus()) return null;
+                return {
+                  preventScroll: true,
+                  target: ['continuationAction', 'prepareButton'],
+                };
               });
-            } else {
+            } else if (canRestoreFocus()) {
               focus.now('prepareButton');
             }
           }

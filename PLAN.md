@@ -966,3 +966,27 @@ Evidence, including original red regressions and complete browser/census output,
 is retained in primary .artifacts/test-results/ux42-qualification-58a42fee/.
 Only closeout documentation follows the frozen source. Main publication is
 authorized; retain final ancestry, remote SHA and clean-state receipts there.
+
+## UX43 — Preparation Focus (2026-09-29) 🔵
+
+The owner resumed tasteful UI and UX improvements until Stop and said to defer
+testing until the end. Published main and the attached worktree begin at clean
+b2ddd3c1. The heartbeat resumes with tests, quick checks, builds, browsers,
+installs and gates deferred. [UX43](.codex/ux43-preparation-focus.md) addresses
+the source-supported late preparation fallback stealing a newer control's focus.
+Use existing focus protection and recheck scheduled fallbacks; preserve run
+authority, preview/consent, Stop, undo and bundle limits. Source review guides
+local implementation. Record unrun acceptance and keep main unchanged.
+The null-result fallback preserves connected focus; the finished frame also
+checks the current stage. Independent source review has no concrete blocker.
+The existing source-switch fixture now asserts focus before and after release;
+it is unrun, and no runtime or bundle qualification is claimed.
+
+## UX44 — Result Saving (2026-09-29) 🔵
+
+[UX44](.codex/ux44-result-saving.md) follows the source-supported misleading
+repeat decisions while an opted-in local planning example is saving. Keep and
+Undo should be inert with a quiet saving label, the consumed checkbox retained,
+and Stop available. Reuse the existing one-use eligibility and identity to
+protect newer workspace state from late save completion. Root remains the sole
+writer, independent review checks the design, and all testing stays deferred.

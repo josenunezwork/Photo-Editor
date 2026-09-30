@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run preparation focus (2026-09-29)
+
+- A cancelled preview keeps keyboard focus on the control you selected while preparation was pending.
+
 ### Cancelled Agent Run preview recovery (2026-09-29)
 
 - Changing the document or editing the goal during preview preparation now clears the preparation state and leaves a fresh preview available.

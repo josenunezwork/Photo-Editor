@@ -1109,12 +1109,15 @@ describe('Agent Run local planner wiring', () => {
     // Source revocation wins while this initial exact capture is still pending.
     await user.click(screen.getByRole('button', { name: 'Prepare Exact Preview' }));
     await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledTimes(1));
-    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    const selectedSource = screen.getByTestId('agent-run-source-local-planner');
+    await user.click(selectedSource);
+    expect(document.activeElement).toBe(selectedSource);
     await waitFor(() => expect(runStatusCode()).toBe('source-changed-recapture-required'));
     await act(async () => { releaseCapture(); });
     actions.snapshotComposite = originalSnapshot;
     const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
+    expect(document.activeElement).toBe(selectedSource);
     expect(runStatusCode()).toBe('source-changed-recapture-required');
     expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('idle');
     expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
