@@ -1027,12 +1027,11 @@ after qualification. Exact parity, local landing refs and main quick evidence
 are retained in primary .artifacts/test-results/ux35-qualification-5c0d573b/.
 Publication remains local and the continuation heartbeat stays active.
 
-**Next evidence question:** a long unbroken stored goal may overflow a narrow
-History Compare row. This is a source-only hypothesis; native browser geometry
-must establish a failure before a further fix is selected.
+**Follow-up status:** UX36 below reproduces and resolves long unbroken goal
+overflow in narrow History Compare rows.
 
 
-## UX36 — Contained History Compare Rows (2026-09-29) 🔵
+## UX36 — Contained History Compare Rows (2026-09-29) ✅
 
 At clean fd601e82, inspect UX35's source-only question about long unbroken goals
 inside narrow History Compare rows. [The UX36 spec](.codex/ux36-contained-history-compare-rows.md)
@@ -1042,6 +1041,20 @@ repair adds min-w-0 to the existing row button without changing goal text,
 selection, focus, storage or authority. Original short-goal acceptance remains.
 The native baseline establishes a real long-goal phone failure: its right edge
 is 386px against the History boundary of 362px; the other three cases pass.
-The one-class implementation is reviewed, existing History units pass 44 cases,
-and final quick passes 20 files / 374 cases. Final browser screenshots and the
-shared frozen gate remain pending; main stays qualified at fd601e82.
+The one-class implementation 7eee793d is reviewed, existing History units pass
+44 cases, and final quick passes 20 files / 374 cases. Frozen c4726cf2 passes
+the shared gate in 17m37s: 1,550 unit files / 19,773 passes / 32 existing skips,
+200 editor browser cases, 280 Agent Run browser cases, five census viewports
+and every unchanged bundle limit. Agent Run measures 641.37/642.00 kB gzip.
+Native geometry and keyboard checks pass; root and independent UX review clear
+the actual desktop/phone Compare rows. Privacy inspection and owned dev HTTP
+smoke pass, with qualification listeners stopped. Only this plan and the UX36
+spec change after the gate. Exact parity, local landing refs and main quick
+evidence are retained in primary .artifacts/test-results/ux36-qualification-c4726cf2/.
+Publication remains local and the continuation heartbeat stays active.
+
+**Next engine question:** a mixed Invert and Brightness-Contrast request joined
+with plus may follow only the higher-ranked intent and later report completion.
+This is an untested source hypothesis; first reproduce the exact planner/policy
+sequence and compare then-separated and standalone controls. UX36 adds no engine
+or grammar change.

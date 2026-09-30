@@ -78,3 +78,48 @@ bda4ad440e495889f5ddc1c67d1200bc9ba901002691c76f0551a523d58c0374.
 Existing History behavior passes 2 files / 44 cases; final verify:quick passes
 20 files / 374 cases in 22.06s. No fixed-product native rerun is claimed before
 the shared frozen gate. Baseline servers have stopped and the writer is released.
+
+## Qualification and local landing
+
+Implementation 7eee793d is qualified in frozen candidate
+c4726cf2c404627e823502ffca5739c6f68a3464. The shared standalone gate passes in
+17m37s: 1,550 unit files / 19,773 passes / 32 existing skips, 200 editor browser
+cases, 280 Agent Run browser cases and five census viewports. All four native
+History cases pass, including both long-goal variants and their unchanged editor,
+provider, receipt, keyboard and full-goal retention assertions. Independent gate
+verification confirms runtime, live process cwd, clean candidate and final result.
+
+Root and independent UX review clear the actual row captures. At 390px, the
+bounded goal prefix wraps over three lines inside the card with the checkbox,
+title, time and metadata contained. At 1280px it stays on one line. The phone
+detail image ends before the stored-goal card; complete goal retention is proven
+by the browser text assertion, not that image. Twelve final screenshots are
+preserved in distinct case directories. The initial baseline image's framing
+limit remains recorded above; its geometry failure is the original proof.
+
+Every unchanged bundle limit passes: entry 214.69 kB, boot 551.54 kB,
+install-precache 1123.63/1126.00 kB, Agent Run 641.37/642.00 kB and non-Agent
+on-demand 349.73/356.00 kB gzip. Final startup inventory is 822.66 kB gzip;
+WASM remains 18702.12 kB raw / 5697.77 kB gzip, with 96 precache URLs and clean
+shape/path guards. Runtime stays Node24.20.0/npm11.16.0/zlib1.3.2.1-motley-42c2f19;
+both build-mode flags are unset and package-lock.json is unchanged. Small emitted
+byte differences are measurements, not an attributed optimization claim.
+
+Privacy inspection passes. Owned dev smoke returns HTTP200 with 2,601 bytes;
+its process group stops and all recorded qualification ports are absent. Only
+this spec and PLAN.md change after the gate. Local landing requires exact
+documentation-only parity, a clean main fast-forward and a main quick check.
+Durable evidence, final refs and checksums live in primary
+.artifacts/test-results/ux36-qualification-c4726cf2/. Publication remains local;
+the continuation heartbeat stays active.
+
+## Next engine question
+
+A separate read-only audit identifies an untested compound-goal risk: “Apply an
+invert filter to the whole image plus add a brightness contrast adjustment to
+the whole image with brightness 0.2 contrast 0.1.” The closed segmenter leaves
+plus unsplit and whole-goal matching favors Brightness-Contrast. The single-intent
+path may therefore complete after that adjustment while omitting Invert. First
+prove the full planner and policy sequence, with each standalone operation and
+then as controls, before selecting any fix. Source reasoning is not an execution
+reproduction; no engine change or expanded grammar is included in UX36.
