@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 
+import type { AgentOutputCoordinatorRuntime } from '@/automationRuntime/agentOutputCoordinator';
+import * as outputCoordinator from '@/automationRuntime/agentOutputCoordinator';
+import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { AgentExportRequestCard } from '@/ui/automation/agentRun/workspace/AgentExportRequestCard';
 import type { AgentRunCoreV1 } from './agentRunCoreContext';
 import { AGENT_INTAKE_PACE_CHOICES_V1 } from '@/ui/automation/agentRun/workspace/agentIntakePresentationCopy';
 import { AgentRunCoreContext } from './agentRunCoreContext';
@@ -12,6 +19,7 @@ import {
 import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
+  CHECKPOINT_STATUS_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AUTOPILOT_BLOCKER_DESCRIPTION_ID, AUTOPILOT_PREREQUISITE_ACTION_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
@@ -154,7 +162,419 @@ function renderIntake(props: AgentRunIntakeRegionProps) {
   );
 }
 
-afterEach(cleanup);
+const exportRequest: AgentExportRequestV1 = {
+  background: 'transparent',
+  count: 1,
+  filenamePattern: 'final-{index}.{format}',
+  filenamePrefix: 'final-',
+  format: 'png',
+  maxBytes: 1_000_000,
+  maxPixels: 1_000_000,
+  quality: 0.92,
+  scale: 1,
+  scope: 'document',
+};
+
+function exportRuntime(handlePrefix = 'prepared-export') {
+  const layer = createRasterLayer({ name: 'Export target', width: 20, height: 10 });
+  const target = createDocument({ name: 'Export target', width: 20, height: 10, layers: [layer], activeLayerId: layer.id });
+  target.revision = 2;
+  const handles = new Set<string>();
+  const filenames = new Map<string, string>();
+  let preparedCount = 0;
+  const preparedHandle = (index: number) => index === 1 ? handlePrefix : `${handlePrefix}-${index}`;
+  const digest = 'a'.repeat(64);
+  const runtime = {
+    actions: {
+      snapshotComposite: vi.fn<AgentOutputCoordinatorRuntime['actions']['snapshotComposite']>(async () => ({
+        blob: new Blob(['pixels'], { type: 'image/png' }),
+        dataUrl: 'data:image/png;base64,cGl4ZWxz',
+        height: 10,
+        sourceHeight: 10,
+        sourceWidth: 20,
+        width: 20,
+      })),
+      prepareReviewedExport: vi.fn<AgentOutputCoordinatorRuntime['actions']['prepareReviewedExport']>(async (request) => {
+        const handle = preparedHandle(++preparedCount);
+        const fileName = request.fileName ?? 'final-1.png';
+        handles.add(handle);
+        filenames.set(handle, fileName);
+        return {
+          byteLength: 6,
+          digest,
+          fileName,
+          format: 'png',
+          height: 10,
+          preview: null,
+          previewArtifactDigest: digest,
+          previewKind: 'exact-artifact',
+          receiptStatus: 'prepared',
+          handle,
+          width: 20,
+        };
+      }),
+      downloadPreparedExport: vi.fn<AgentOutputCoordinatorRuntime['actions']['downloadPreparedExport']>(async (handle, before) => {
+        if (!handles.delete(handle)) return { status: 'consumed' };
+        const fileName = filenames.get(handle);
+        filenames.delete(handle);
+        if (!fileName) throw new Error('The fixture artifact filename is missing.');
+        await before?.();
+        return { status: 'download-requested', fileName, digest };
+      }),
+      discardPreparedExport: vi.fn<AgentOutputCoordinatorRuntime['actions']['discardPreparedExport']>((handle) => {
+        handles.delete(handle);
+        filenames.delete(handle);
+      }),
+      placeDocumentCompositeCopy: vi.fn<AgentOutputCoordinatorRuntime['actions']['placeDocumentCompositeCopy']>(),
+    },
+    currentTarget: vi.fn<AgentOutputCoordinatorRuntime['currentTarget']>(() => ({
+      label: target.name,
+      witness: { document: target, documentId: target.id, revision: target.revision, generation: 3 },
+    })),
+    openTabs: () => [],
+  } satisfies AgentOutputCoordinatorRuntime;
+  return { handles, preparedHandle, runtime, target };
+}
+
+function ExportIntake({ runtime }: { readonly runtime: AgentOutputCoordinatorRuntime }) {
+  const [request, setRequest] = useState<AgentExportRequestV1 | null>(exportRequest);
+  const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
+  return (
+    <AgentRunCoreContext.Provider value={core}>
+      <AgentRunIntakeRegion {...intakeProps({
+        agentExportRequest: request,
+        outputRuntime: runtime,
+        setAgentExportRequest: setRequest,
+        setCheckpointStatus,
+      })} />
+      <p data-testid="export-terminal-feedback">{checkpointStatus}</p>
+    </AgentRunCoreContext.Provider>
+  );
+}
+
+async function approveExportEncoding(
+  subject: ReturnType<typeof exportRuntime>,
+  preparationCount = 1,
+  retainedHandles: readonly string[] = [],
+) {
+  const approve = await screen.findByRole('button', { name: 'Approve Encoding Locally' });
+  await waitFor(() => expect(approve).not.toBeDisabled());
+  expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledTimes(preparationCount - 1);
+  expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
+  fireEvent.click(approve);
+  const download = await screen.findByRole('button', { name: 'Request Browser Download' });
+  expect(download).not.toBeDisabled();
+  expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledTimes(preparationCount);
+  expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
+  expect(subject.handles).toEqual(new Set([...retainedHandles, subject.preparedHandle(preparationCount)]));
+  return download;
+}
+
+type ExportReplacement = 'run-id' | 'runtime' | 'request';
+
+function exportReplacementContext(
+  kind: ExportReplacement,
+  subject: ReturnType<typeof exportRuntime>,
+  replacement: ReturnType<typeof exportRuntime>,
+) {
+  return {
+    request: kind === 'request'
+      ? { ...exportRequest, filenamePattern: 'replacement-{index}.{format}', filenamePrefix: 'replacement-' }
+      : exportRequest,
+    runId: kind === 'run-id' ? 'export-run-b' : 'export-run-a',
+    subject: kind === 'runtime' ? replacement : subject,
+  };
+}
+
+async function waitForReplacementExportReview(
+  kind: ExportReplacement,
+  current: ReturnType<typeof exportRuntime>,
+) {
+  await waitFor(() => expect(current.runtime.actions.snapshotComposite).toHaveBeenCalledTimes(kind === 'runtime' ? 1 : 2));
+  const approve = screen.getByRole('button', { name: 'Approve Encoding Locally' });
+  await waitFor(() => expect(approve).not.toBeDisabled());
+  expect(screen.queryByRole('button', { name: 'Request Browser Download' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).not.toBeDisabled();
+  return screen.getByRole('status').textContent;
+}
+
+describe('Agent-requested export terminal feedback', () => {
+  it.each(['download-requested', 'refused', 'throw', 'stale-fence'] as const)(
+    'retains the real coordinator outcome after removing the card (%s)',
+    async (outcome) => {
+      const subject = exportRuntime();
+      let fencePassed = false;
+      subject.runtime.actions.downloadPreparedExport.mockImplementationOnce(async (handle, before) => {
+        if (!subject.handles.delete(handle)) return { status: 'consumed' };
+        await before?.();
+        fencePassed = true;
+        if (outcome === 'throw') throw new Error('Fixture browser handoff failed.');
+        if (outcome === 'refused') return { status: 'unavailable' };
+        return { status: 'download-requested', fileName: 'final-1.png', digest: 'a'.repeat(64) };
+      });
+      render(<ExportIntake runtime={subject.runtime} />);
+      const download = await approveExportEncoding(subject);
+      if (outcome === 'stale-fence') {
+        subject.runtime.currentTarget.mockReturnValue({
+          label: subject.target.name,
+          witness: { document: subject.target, documentId: subject.target.id, revision: subject.target.revision, generation: 4 },
+        });
+      }
+      fireEvent.click(download);
+      const expected = CHECKPOINT_STATUS_COPY[outcome === 'download-requested'
+        ? 'export-download-requested' : 'export-download-uncertain'];
+      await waitFor(() => expect(screen.getByTestId('export-terminal-feedback').textContent).toBe(expected));
+      expect(screen.queryByRole('heading', { name: 'Review Export Request' })).toBeNull();
+      expect(subject.runtime.actions.downloadPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export', expect.any(Function));
+      expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export');
+      expect(subject.handles.size).toBe(0);
+      expect(fencePassed).toBe(outcome !== 'stale-fence');
+      expect(subject.target.revision).toBe(2);
+      expect(subject.target.layers).toHaveLength(1);
+      expect(subject.runtime.currentTarget()?.witness.document).toBe(subject.target);
+      expect(subject.runtime.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])('rejects truthfully with prepared encoding=%s', async (encoded) => {
+    const subject = exportRuntime();
+    render(<ExportIntake runtime={subject.runtime} />);
+    if (encoded) await approveExportEncoding(subject);
+    const reject = await screen.findByRole('button', { name: 'Reject and Remove Request' });
+    await waitFor(() => expect(reject).not.toBeDisabled());
+    fireEvent.click(reject);
+    await waitFor(() => expect(screen.getByTestId('export-terminal-feedback').textContent)
+      .toBe(CHECKPOINT_STATUS_COPY['export-request-removed']));
+    expect(screen.queryByRole('heading', { name: 'Review Export Request' })).toBeNull();
+    expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledTimes(encoded ? 1 : 0);
+    expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledTimes(encoded ? 1 : 0);
+    if (encoded) expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledWith('prepared-export');
+    expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
+    expect(subject.handles.size).toBe(0);
+    expect(subject.target.revision).toBe(2);
+    expect(subject.target.layers).toHaveLength(1);
+    expect(subject.runtime.currentTarget()?.witness.document).toBe(subject.target);
+    expect(subject.runtime.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+  });
+
+  it.each(['unmount', 'run-id', 'runtime', 'request'] as const)(
+    'retires a held download acknowledgment after %s cleanup',
+    async (retirement) => {
+      const subject = exportRuntime();
+      const replacement = exportRuntime('replacement-export');
+      let finishDownload: () => void = () => { throw new Error('The fixture download gate is not initialized.'); };
+      const held = new Promise<void>((resolve) => { finishDownload = resolve; });
+      let fencePassed = false;
+      subject.runtime.actions.downloadPreparedExport.mockImplementationOnce(async (handle, before) => {
+        if (!subject.handles.delete(handle)) return { status: 'consumed' };
+        await before?.();
+        fencePassed = true;
+        await held;
+        return { status: 'download-requested', fileName: 'final-1.png', digest: 'a'.repeat(64) };
+      });
+      const actualDownload = outputCoordinator.requestApprovedAgentExportDownload;
+      const executions: Promise<outputCoordinator.AgentOutputResult>[] = [];
+      vi.spyOn(outputCoordinator, 'requestApprovedAgentExportDownload').mockImplementation((runtime, prepared) => {
+        const execution = actualDownload(runtime, prepared);
+        executions.push(execution);
+        return execution;
+      });
+      const resolved = vi.fn();
+      const view = render(<AgentExportRequestCard
+        request={exportRequest}
+        runId="export-run-a"
+        runtime={subject.runtime}
+        onResolved={resolved}
+      />);
+      try {
+        fireEvent.click(await approveExportEncoding(subject));
+        await waitFor(() => expect(fencePassed).toBe(true));
+        expect(subject.runtime.actions.downloadPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export', expect.any(Function));
+        expect(screen.getByRole('button', { name: 'Request Browser Download' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).toBeDisabled();
+        expect(executions).toHaveLength(1);
+        expect(resolved).not.toHaveBeenCalled();
+        let replacementStatus: string | null = null;
+
+        if (retirement === 'unmount') view.unmount();
+        else {
+          const next = exportReplacementContext(retirement, subject, replacement);
+          view.rerender(<AgentExportRequestCard
+            request={next.request}
+            runId={next.runId}
+            runtime={next.subject.runtime}
+            onResolved={resolved}
+          />);
+          replacementStatus = await waitForReplacementExportReview(retirement, next.subject);
+          expect(replacementStatus).toBeTruthy();
+        }
+        expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export');
+        await act(async () => {
+          finishDownload();
+          const result = await executions[0];
+          expect(result.code).toBe('download-requested');
+        });
+        expect(resolved).not.toHaveBeenCalled();
+        if (retirement === 'unmount') expect(screen.queryByRole('status')).toBeNull();
+        else expect(screen.getByRole('status').textContent).toBe(replacementStatus);
+        expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledTimes(2);
+        expect(subject.runtime.actions.discardPreparedExport.mock.calls).toEqual([
+          ['prepared-export'], ['prepared-export'],
+        ]);
+        expect(subject.handles.size).toBe(0);
+        expect(replacement.handles.size).toBe(0);
+        expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledOnce();
+        expect(subject.runtime.actions.downloadPreparedExport).toHaveBeenCalledOnce();
+        expect(replacement.runtime.actions.prepareReviewedExport).not.toHaveBeenCalled();
+        expect(replacement.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
+        expect(subject.target.revision).toBe(2);
+        expect(subject.target.layers).toHaveLength(1);
+        expect(subject.runtime.currentTarget()?.witness.document).toBe(subject.target);
+        expect(subject.runtime.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => { finishDownload(); await Promise.all(executions); });
+      }
+    },
+  );
+
+  it.each(['run-id', 'runtime', 'request'] as const)(
+    'requires fresh encoding approval after replacing a prepared request (%s)',
+    async (kind) => {
+      const subject = exportRuntime();
+      const replacement = exportRuntime('replacement-export');
+      const resolved = vi.fn();
+      const view = render(<AgentExportRequestCard
+        request={exportRequest}
+        runId="export-run-a"
+        runtime={subject.runtime}
+        onResolved={resolved}
+      />);
+      await approveExportEncoding(subject);
+      const next = exportReplacementContext(kind, subject, replacement);
+      view.rerender(<AgentExportRequestCard
+        request={next.request}
+        runId={next.runId}
+        runtime={next.subject.runtime}
+        onResolved={resolved}
+      />);
+      await waitForReplacementExportReview(kind, next.subject);
+      expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export');
+      expect(subject.handles.size).toBe(0);
+      expect(resolved).not.toHaveBeenCalled();
+      const preparationCount = kind === 'runtime' ? 1 : 2;
+      const download = await approveExportEncoding(next.subject, preparationCount);
+      expect(next.subject.runtime.actions.prepareReviewedExport).toHaveBeenLastCalledWith(expect.objectContaining({
+        expectedDocument: next.subject.target,
+        expectedRevision: 2,
+        fileName: kind === 'request' ? 'replacement-1.png' : 'final-1.png',
+      }));
+      fireEvent.click(download);
+      await waitFor(() => expect(resolved).toHaveBeenCalledExactlyOnceWith('approved'));
+      const handle = next.subject.preparedHandle(preparationCount);
+      expect(next.subject.runtime.actions.downloadPreparedExport).toHaveBeenCalledExactlyOnceWith(handle, expect.any(Function));
+      expect(next.subject.runtime.actions.discardPreparedExport).toHaveBeenLastCalledWith(handle);
+      expect(subject.handles.size).toBe(0);
+      expect(replacement.handles.size).toBe(0);
+      for (const candidate of [subject, replacement]) {
+        expect(candidate.target.revision).toBe(2);
+        expect(candidate.target.layers).toHaveLength(1);
+        expect(candidate.runtime.currentTarget()?.witness.document).toBe(candidate.target);
+        expect(candidate.runtime.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(['run-id', 'runtime', 'request'] as const)(
+    'releases a held encoding without replacing the new prepared review (%s)',
+    async (kind) => {
+      const subject = exportRuntime();
+      const replacement = exportRuntime('replacement-export');
+      let finishEncoding: () => void = () => { throw new Error('The fixture encoding gate is not initialized.'); };
+      const held = new Promise<void>((resolve) => { finishEncoding = resolve; });
+      const actualPrepare = subject.runtime.actions.prepareReviewedExport.getMockImplementation();
+      if (!actualPrepare) throw new Error('The fixture encoding port is missing.');
+      subject.runtime.actions.prepareReviewedExport.mockImplementationOnce(async (request) => {
+        const artifact = await actualPrepare(request);
+        await held;
+        return artifact;
+      });
+      const actualApprove = outputCoordinator.approvePendingAgentExportReview;
+      const executions: Promise<outputCoordinator.AgentOutputResult>[] = [];
+      vi.spyOn(outputCoordinator, 'approvePendingAgentExportReview').mockImplementation((runtime, pending) => {
+        const execution = actualApprove(runtime, pending);
+        executions.push(execution);
+        return execution;
+      });
+      const resolved = vi.fn();
+      const view = render(<AgentExportRequestCard
+        request={exportRequest}
+        runId="export-run-a"
+        runtime={subject.runtime}
+        onResolved={resolved}
+      />);
+      try {
+        const approve = await screen.findByRole('button', { name: 'Approve Encoding Locally' });
+        await waitFor(() => expect(approve).not.toBeDisabled());
+        expect(subject.runtime.actions.prepareReviewedExport).not.toHaveBeenCalled();
+        fireEvent.click(approve);
+        await waitFor(() => expect(subject.handles).toEqual(new Set(['prepared-export'])));
+        expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledOnce();
+        expect(approve).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).toBeDisabled();
+        expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
+        expect(executions).toHaveLength(1);
+        const next = exportReplacementContext(kind, subject, replacement);
+        view.rerender(<AgentExportRequestCard
+          request={next.request}
+          runId={next.runId}
+          runtime={next.subject.runtime}
+          onResolved={resolved}
+        />);
+        await waitForReplacementExportReview(kind, next.subject);
+        expect(subject.runtime.actions.discardPreparedExport).not.toHaveBeenCalled();
+        const preparationCount = kind === 'runtime' ? 1 : 2;
+        const retained = kind === 'runtime' ? [] : ['prepared-export'];
+        const download = await approveExportEncoding(next.subject, preparationCount, retained);
+        const replacementStatus = screen.getByRole('status').textContent;
+        expect(executions).toHaveLength(2);
+        await act(async () => {
+          finishEncoding();
+          const result = await executions[0];
+          expect(result.code).toBe('prepared');
+          if (result.code === 'prepared') expect(result.review.prepared[0]?.handle).toBe('prepared-export');
+        });
+        expect(subject.runtime.actions.discardPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export');
+        expect(resolved).not.toHaveBeenCalled();
+        expect(screen.getByRole('status').textContent).toBe(replacementStatus);
+        expect(screen.getByRole('button', { name: 'Request Browser Download' })).toBe(download);
+        expect(download).not.toBeDisabled();
+        const handle = next.subject.preparedHandle(preparationCount);
+        expect(next.subject.handles).toEqual(new Set([handle]));
+        expect(next.subject.runtime.actions.prepareReviewedExport).toHaveBeenLastCalledWith(expect.objectContaining({
+          expectedDocument: next.subject.target,
+          expectedRevision: 2,
+          fileName: kind === 'request' ? 'replacement-1.png' : 'final-1.png',
+        }));
+        fireEvent.click(download);
+        await waitFor(() => expect(resolved).toHaveBeenCalledExactlyOnceWith('approved'));
+        expect(next.subject.runtime.actions.downloadPreparedExport).toHaveBeenCalledExactlyOnceWith(handle, expect.any(Function));
+        expect(next.subject.runtime.actions.discardPreparedExport).toHaveBeenLastCalledWith(handle);
+        expect(subject.handles.size).toBe(0);
+        expect(replacement.handles.size).toBe(0);
+        for (const candidate of [subject, replacement]) {
+          expect(candidate.target.revision).toBe(2);
+          expect(candidate.target.layers).toHaveLength(1);
+          expect(candidate.runtime.currentTarget()?.witness.document).toBe(candidate.target);
+          expect(candidate.runtime.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+        }
+      } finally {
+        await act(async () => { finishEncoding(); await Promise.all(executions); });
+      }
+    },
+  );
+});
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 beforeEach(() => {
   providerKeyStore.forget.mockReset();

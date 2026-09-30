@@ -473,6 +473,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux68-working-status-announcements.md`](ux68-working-status-announcements.md) | UX68 — Match live announcements to current Agent Run work (2026-09-30) |
 | [`ux69-canvas-preview-action-name.md`](ux69-canvas-preview-action-name.md) | UX69 — Include the visible canvas-preview action in its accessible name (2026-09-30) |
 | [`ux70-run-source-summary-name.md`](ux70-run-source-summary-name.md) | UX70 — Include the visible effective source in the Run source summary name (2026-09-30) |
+| [`ux71-export-terminal-feedback.md`](ux71-export-terminal-feedback.md) | UX71 — Preserve uncertain export handoffs and truthful rejection feedback (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving UX16–UX30 history (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

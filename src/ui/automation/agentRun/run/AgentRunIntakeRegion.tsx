@@ -545,7 +545,9 @@ export function AgentRunIntakeRegion({
                 ? CHECKPOINT_STATUS_COPY['export-request-removed']
                 : outcome === 'approved'
                   ? CHECKPOINT_STATUS_COPY['export-download-requested']
-                  : CHECKPOINT_STATUS_COPY['export-request-unprepared'],
+                  : outcome === 'download-uncertain'
+                    ? CHECKPOINT_STATUS_COPY['export-download-uncertain']
+                    : CHECKPOINT_STATUS_COPY['export-request-unprepared'],
             );
           }}
         />

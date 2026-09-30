@@ -13,6 +13,7 @@ import {
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   AGENT_EXPORT_REQUEST_AUTHORITY_COPY,
+  AGENT_EXPORT_REQUEST_PREPARING_COPY,
   agentExportPreparedArtifactAuthoritySentenceV1,
 } from './copy';
 
@@ -36,9 +37,10 @@ export function AgentExportRequestCard({
   readonly request: AgentExportRequestV1;
   readonly runId: string;
   readonly runtime: AgentOutputCoordinatorRuntime;
-  readonly onResolved: (outcome: 'approved' | 'rejected' | 'unavailable') => void;
+  readonly onResolved: (outcome: 'approved' | 'download-uncertain' | 'rejected' | 'unavailable') => void;
 }) {
   const [pending, setPending] = useState<PendingAgentExportReview | null>(null);
+  const pendingRef = useRef<PendingAgentExportReview | null>(null);
   const [prepared, setPrepared] = useState<PreparedAgentExportReview | null>(null);
   const preparedRef = useRef<PreparedAgentExportReview | null>(null);
   /**
@@ -49,15 +51,20 @@ export function AgentExportRequestCard({
    */
   const mountedRef = useRef(true);
   const [busy, setBusy] = useState(true);
-  const [status, setStatus] = useState('Preparing exact local export preview…');
+  const [status, setStatus] = useState(AGENT_EXPORT_REQUEST_PREPARING_COPY);
   useEffect(() => {
     let live = true;
     mountedRef.current = true;
+    setPending(null);
+    setPrepared(null);
+    setBusy(true);
+    setStatus(AGENT_EXPORT_REQUEST_PREPARING_COPY);
     void createPendingAgentExportReview(runtime, {
       declaration: localExportDeclarationFromAgentRequestV1(request),
       runId,
     }).then((review) => {
       if (!live) return;
+      pendingRef.current = review;
       setPending(review);
       setBusy(false);
       setStatus(
@@ -69,6 +76,7 @@ export function AgentExportRequestCard({
     return () => {
       live = false;
       mountedRef.current = false;
+      pendingRef.current = null;
       if (preparedRef.current) releasePreparedAgentExportReview(runtime, preparedRef.current);
       // Nulled as well as released: the ref outlives the effect, and a stale
       // handle left here would be discarded a second time on the next cleanup.
@@ -77,17 +85,17 @@ export function AgentExportRequestCard({
   }, [request, runId, runtime]);
 
   const approve = async () => {
-    if (!pending) return;
+    if (!mountedRef.current || !pending || pendingRef.current !== pending) return;
     setBusy(true);
     setStatus('Encoding exact local artifact…');
     const result = await approvePendingAgentExportReview(runtime, pending);
-    // Closing the card mid-encode is the one window the effect cleanup cannot
-    // cover: it ran before these artifacts existed. Release them here, and do
-    // not resolve a request whose card is gone.
-    if (!mountedRef.current) {
+    // Cleanup can precede artifact creation; release a retired encoding result
+    // here without publishing it into the replacement review.
+    if (!mountedRef.current || pendingRef.current !== pending) {
       if (result.code === 'prepared') releasePreparedAgentExportReview(runtime, result.review);
       return;
     }
+    pendingRef.current = null;
     setPending(null);
     setBusy(false);
     if (result.code === 'prepared') {
@@ -107,9 +115,10 @@ export function AgentExportRequestCard({
   };
 
   const download = async () => {
-    if (!prepared) return;
+    if (!mountedRef.current || !prepared || preparedRef.current !== prepared) return;
     setBusy(true);
     const result = await requestApprovedAgentExportDownload(runtime, prepared);
+    if (!mountedRef.current || preparedRef.current !== prepared) return;
     preparedRef.current = null;
     setPrepared(null);
     setBusy(false);
@@ -118,12 +127,13 @@ export function AgentExportRequestCard({
         ? 'Browser download requested. Your browser controls the destination; this does not prove the file was saved.'
         : 'Browser download status is uncertain. No automatic retry will occur.',
     );
-    onResolved('approved');
+    onResolved(result.code === 'download-requested' ? 'approved' : 'download-uncertain');
   };
 
   const reject = () => {
     if (prepared) releasePreparedAgentExportReview(runtime, prepared);
     preparedRef.current = null;
+    pendingRef.current = null;
     setPrepared(null);
     setPending(null);
     onResolved('rejected');

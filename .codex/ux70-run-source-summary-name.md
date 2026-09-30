@@ -139,3 +139,10 @@ under the owner's testing deferral.
 
 Product and changelog staged diff SHA-256:
 2fbe2c6ae0b9a7e0657de34c0cb74dee9236f42f2c08f1a187614cf8a4febae1.
+
+## Follow-up selected
+
+Fresh source discovery selected UX71's export terminal feedback repair. Its
+separate specification records the confirmed/uncertain handoff distinction,
+stage-neutral rejection, feedback retirement and deferred acceptance. UX70's
+product and reader changes remain unchanged and unqualified.

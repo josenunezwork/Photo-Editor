@@ -982,7 +982,7 @@ Independent GPT-6.1 Sol architecture, product and adversarial actual-diff
 source reviews are CLEAR. No acceptance ran. Native names, voice matching,
 announcements, keyboard/hold/focus/peek behavior, typing, source guards and
 fixed combined emitted fit remain unverified; UX43–69 stay local/unqualified.
-The separate Run source summary finding remains unimplemented.
+The separate Run source summary finding is selected by UX70.
 
 ## UX70 — Run Source Summary Name (2026-09-30) 🔵
 
@@ -1005,3 +1005,27 @@ source reviews are CLEAR. No acceptance ran. Native names, provider/empty
 fallback seats, announcements, voice matching, keyboard/focus, typing,
 source/docs guards and fixed combined emitted fit remain unverified;
 UX43–70 stay local/unqualified.
+
+## UX71 — Export Terminal Feedback (2026-09-30) 🔵
+
+[UX71](.codex/ux71-export-terminal-feedback.md) follows source evidence that
+an uncertain browser download resolves the export card as approved, leaving
+a false confirmed-handoff acknowledgment in its parent. Keep exact confirmed
+handoff and uncertainty distinct, make rejection truthful before/after local
+encoding, and retire old output feedback after existing card effect cleanup.
+Root is the sole writer; independent GPT-6.1 Sol source review is read-only.
+Preserve both human presses, output authority/fences, admitted browser work,
+receipts, cleanup, Undo/data, Stop and fixed resource/bundle limits. Actual
+adversarial review rejected a guard-only replacement lock; reset the existing
+review phase and retain exact pending/prepared identity across each await.
+Replacement requires fresh encoding approval; old encoding artifacts release
+without replacing the new review. Synchronous cancellation remains outside
+the passive-effect boundary. Prepare real coordinator/parent and held
+retirement cases without execution. All acceptance,
+checks and gates remain deferred; qualified published main stays unchanged.
+The corrected candidate has independent GPT-6.1 Sol architecture, product
+and adversarial actual-diff source CLEAR reviews. Sixteen real coordinator
+cases and semantic copy acceptance are prepared and unrun. Native focus,
+speech, browser I/O/persistence, canvas resource cleanup, StrictMode/scheduling,
+typing, source/docs guards and fixed combined emitted fit remain unverified.
+UX43–71 remain local/unqualified; this slice supplies no gate qualification.

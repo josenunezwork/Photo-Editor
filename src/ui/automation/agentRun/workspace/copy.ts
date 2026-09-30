@@ -460,6 +460,7 @@ export type CheckpointStatusCodeV1 =
   | 'candidate-sheet-discarded'
   | 'export-request-removed'
   | 'export-download-requested'
+  | 'export-download-uncertain'
   | 'export-request-unprepared'
   | 'goal-locked-by-live-run';
 
@@ -535,9 +536,11 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
   'candidate-sheet-discarded':
     'The comparison was discarded and your document is unchanged. Generate a new local comparison when you want to compare again.',
   'export-request-removed':
-    'You turned down the export request. Nothing was prepared and nothing was downloaded.',
+    'You turned down the export request. No download was requested. Your document was not changed.',
   'export-download-requested':
     "The download was handed to your browser. Whether it reaches your disk is the browser's decision, so check your downloads to confirm it saved.",
+  'export-download-uncertain':
+    'The browser download could not be confirmed. Check your browser’s downloads before trying again. No automatic retry will occur.',
   'export-request-unprepared':
     'The export could not be prepared, so no download was requested. Your document was not changed.',
   'goal-locked-by-live-run':
@@ -1072,6 +1075,8 @@ export const AGENT_PROJECT_L_MUTATION_AUTHORITY_COPY =
   'Project L opens durable Batch Treatment in Jobs. It never grants interactive Agent Run mutation authority.';
 export const AGENT_EXPORT_REQUEST_AUTHORITY_COPY =
   'The agent requested one local export. Approving encoding does not request a download; browser destination and persistence stay under your control.';
+export const AGENT_EXPORT_REQUEST_PREPARING_COPY =
+  'Preparing exact local export preview…';
 export function agentExportPreparedArtifactAuthoritySentenceV1(
   filename: string | undefined,
 ): string {

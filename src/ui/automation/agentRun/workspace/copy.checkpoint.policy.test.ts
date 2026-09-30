@@ -254,10 +254,10 @@ describe('checkpoint status copy table', () => {
       Deliberately narrower than "every `set…Status`": the Agent Run surface
       also has three components with their OWN local `status` string
       (`AgentCandidateContactSheet`, `AgentOutputWorkspace`,
-      `AgentExportRequestCard`), fed from neither table. Widening this to them
-      would be a real finding — the export card's initial value is a hardcoded
-      sentence — but it is a pre-existing copy-ownership question for whoever
-      owns those files, not something to smuggle in behind a scan list.
+      `AgentExportRequestCard`), fed from neither table. The export card uses
+      AGENT_EXPORT_REQUEST_PREPARING_COPY initially and inline sentences for
+      later local phases. Expanding this scan to those components changes its
+      copy-ownership contract.
     */
     const fedFromTheseTables = new Set<string>();
     for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
@@ -350,6 +350,17 @@ describe('checkpoint status copy table', () => {
     expect(requested).toMatch(/browser/i);
     expect(requested).toMatch(/confirm it saved/i);
     expect(requested).not.toMatch(/\bsaved to\b|downloaded to/i);
+    const uncertain = CHECKPOINT_STATUS_COPY['export-download-uncertain'];
+    expect(uncertain).toMatch(/could not be confirmed/i);
+    expect(uncertain).toMatch(/browser.*downloads/i);
+    expect(uncertain).toMatch(/no automatic retry/i);
+    expect(uncertain).not.toMatch(/handed to|\bsaved to\b|downloaded to/i);
+  });
+
+  it('does not deny completed encoding when an export request is rejected', () => {
+    const rejected = CHECKPOINT_STATUS_COPY['export-request-removed'];
+    expect(rejected).toMatch(/no download was requested/i);
+    expect(rejected).not.toMatch(/nothing was prepared/i);
   });
 });
 

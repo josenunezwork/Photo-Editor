@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Export terminal feedback (2026-09-30)
+
+- Agent-requested exports retain an uncertainty message when the browser handoff cannot be confirmed. Rejecting after encoding no longer claims that nothing was prepared. Replacement requests return to fresh encoding review, and older encoding or download results leave the new review intact.
+
 ### Run source summary name (2026-09-30)
 
 - The Run source chooser includes the visible source in its accessible name.
