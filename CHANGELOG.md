@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Working status announcements (2026-09-30)
+
+- Agent Run announces fresh work as a polite status when an earlier step failed, matching its visible Working state.
+
 ### Procedure reuse feedback (2026-09-30)
 
 - Reuse This Run keeps its status with your latest action when clipboard or local saving finishes later, while completed skills remain available to review.

@@ -945,3 +945,22 @@ product and adversarial combined source reviews are CLEAR; final witness
 refinements also received adversarial source clearance. No runtime acceptance
 ran. Typing, lifecycle/native behavior, announcements, Steps focus and fixed
 combined emitted fit remain unverified. UX43–67 remain local/unqualified.
+
+## UX68 — Working Status Announcements (2026-09-30) 🔵
+
+[UX68](.codex/ux68-working-status-announcements.md) follows source discovery of
+native recovery preparation retaining an older failed timeline outcome. The
+status panel says Working visually but still uses an urgent alert role. Use
+its existing current failed predicate for the live role as well as the visible
+state. Root is the sole writer; independent GPT-6.1 Sol source review is
+read-only. Preserve diagnostic alerts, failed receipts, exact recovery,
+consent, Stop and resources. Extend only the existing working fixture's role
+assertions; add no new test case. All acceptance/checks remain deferred and
+main stays unchanged.
+The local candidate changes only the live-role condition and extends two
+observable assertions in the existing requesting-after-failure case. Independent
+GPT-6.1 Sol architecture, product and adversarial actual-diff source reviews
+are CLEAR. No acceptance ran. Preparing/executing coverage, held native recovery,
+announcements/focus, typing, source guards and fixed combined emitted fit remain
+unverified; UX43–68 stay local/unqualified. Separate preview-trigger and source
+summary naming findings are retained in the spec for later bounded work.

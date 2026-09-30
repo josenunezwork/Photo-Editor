@@ -213,7 +213,7 @@ export function AgentRunStatusPanel({
   return (
     <>
       <div
-        {...(latestOutcome === 'failed' && !reviewReady
+        {...(failed
           ? { role: 'alert' as const }
           : { 'aria-live': 'polite', role: 'status' as const })}
         className={

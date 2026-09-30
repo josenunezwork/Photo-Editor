@@ -128,3 +128,11 @@ stays unchanged. The local commit bypasses hooks under the owner's deferral.
 
 Product and changelog staged diff SHA-256:
 651033779ebf7f9b635976f1b0f6445226234b02f9304aaa6ba72a0b8f8959ff.
+
+## Follow-up selected
+
+UX68 selects independent native-recovery discovery: current Working status
+still inherits an alert role from the previous failed step. Its separate local
+candidate aligns the role with the panel's existing current failed predicate.
+UX67's feedback scope stays unchanged. All resumed qualification remains
+deferred; source review and prepared acceptance are recorded in UX68.

@@ -181,6 +181,8 @@ describe('AgentRunStatusPanel says which state it is in, in words', () => {
   it("lets an in-flight stage outrank the previous step's failure", () => {
     renderPanel({ latestOutcome: 'failed', stage: 'requesting' });
     expect(panel().getAttribute('data-agent-run-activity')).toBe('working');
+    expect(panel().getAttribute('role')).toBe('status');
+    expect(panel().getAttribute('aria-live')).toBe('polite');
     expect(screen.getByText('Working')).toBeTruthy();
     expect(panel().className).not.toContain('border-l-danger');
   });
