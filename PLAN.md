@@ -924,3 +924,28 @@ SHA migration is added. All acceptance is unrun. Native speech and Enter/Space,
 withdrawal announcements, focus visibility, touch/narrow/zoom, actual Workspace
 execution, typing/source/docs and fixed combined emitted fit remain unverified.
 UX43–83 remain local/unqualified; no acceptance or gate ran.
+
+## UX84 — Continuation Remainder Wrapping (2026-09-30) 🔵
+
+[UX84](.codex/ux84-continuation-remainder-wrapping.md) selects wrapping in
+RunContinuationUnservedClauses. At intake, its grid rows display text/reasons
+up to 280 characters without an anywhere break rule. The shared renderer
+serves the terminal continuation card and GoalComposer's carried details.
+Add one existing wrapping utility, preserving all text/reasons, keys, bounds,
+draft/focus, new preview/consent, local-only handoff and execution boundaries.
+Root is the sole writer; independent GPT-6.1 Sol specialists review source.
+Keep existing exact-content/cap/Continue and remainder/dismiss/goal fixtures
+unchanged and unrun; add no style-mirror test. All tests/checks/builds/native
+inspection and gates remain deferred; qualified main stays unchanged and
+UX43–84 remain local/unqualified. A separate saved-selection slot-name
+containment finding is retained for fresh review and remains unchanged.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. One utility on the existing shared row
+now supplies wrapping for its clause span and reason. Text, structure, keys,
+bounds, other classes, callbacks, focus, consent and wire exclusion remain
+intact. No reader migration, new fixture or design deviation is needed.
+The independent stream/status inspection finds no stronger justified change.
+Existing acceptance stays unrun. Native near-cap/eight-row/narrow/zoom layout,
+vertical scrolling, keyboard/actions, focus visibility, speech, current utility
+emission, typing/source/docs and fixed combined emitted fit remain unverified.
+UX43–84 remain local/unqualified; no acceptance or gate ran.

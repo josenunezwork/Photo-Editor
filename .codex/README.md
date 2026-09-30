@@ -486,6 +486,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux81-repair-gap-copy.md`](ux81-repair-gap-copy.md) | UX81 — Explain the total repair gap across measurements in percentage points (2026-09-30) |
 | [`ux82-shortfall-precision.md`](ux82-shortfall-precision.md) | UX82 — Preserve small signed measurement gaps and name their percentage-point units (2026-09-30) |
 | [`ux83-checkpoint-confirmation-description.md`](ux83-checkpoint-confirmation-description.md) | UX83 — Describe each checkpoint confirmation action with its existing consequences (2026-09-30) |
+| [`ux84-continuation-remainder-wrapping.md`](ux84-continuation-remainder-wrapping.md) | UX84 — Wrap admitted remainder text and reasons in both continuation displays (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

@@ -79,7 +79,7 @@ export function RunContinuationUnservedClauses({ clauses }: { readonly clauses: 
       <h4 className="text-[12px] font-medium text-primary">Not done in the last segment</h4>
       <ul className="mt-1 grid gap-1">
         {bounded.map((clause, index) => (
-          <li className="rounded border border-border bg-panel px-2 py-1 text-[11px] leading-4 text-secondary" key={`${String(index)}-${clause.text}`}>
+          <li className="rounded border border-border bg-panel px-2 py-1 text-[11px] leading-4 text-secondary [overflow-wrap:anywhere]" key={`${String(index)}-${clause.text}`}>
             <span className="text-primary">{clause.text}</span>
             {' — '}
             {clause.reason}

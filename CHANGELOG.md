@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Continuation remainder readability (2026-09-30)
+
+- Long words in remaining requests and their reasons wrap within the continuation card and the next run's continuation details, preserving their full admitted text.
+
 ### Checkpoint confirmation consequences (2026-09-30)
 
 - Both checkpoint rewind confirmation actions expose the existing explanation of native Undo, removed and retained changes, revision return, and retained Redo as their accessible description.
