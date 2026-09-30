@@ -643,3 +643,18 @@ Independent architecture, product and adversarial source reviews are CLEAR;
 the reported guard gap is resolved by source inspection. No acceptance ran.
 Discarded-render acknowledgment retirement, native behavior, empirical reader
 and hook/closure proof, and bundle fit remain deferred. The candidate is unqualified.
+
+## UX50 — Stored Receipt Copy Identity (2026-09-30) 🔵
+
+[UX50](.codex/ux50-stored-receipt-copy-identity.md) follows the source-supported
+History label describing B as copying while A's native Copy is pending. Track
+the pending entry and distinguish own/other receipt labels while preserving
+global clipboard admission, explicit Downloads and late-feedback fences.
+Root is the sole writer; design/review is independent and read-only. All testing
+and bundle qualification remain deferred, and qualified main stays unchanged.
+The local candidate replaces the boolean with a pending id at the existing
+state position and adds module-owned idle/own/another labels. Prepared held
+resolve/reject assertions cover navigation, explicit Download and next B Copy;
+Refresh has an observable reconstructed-entry witness. Independent architecture,
+product and adversarial source reviews are CLEAR. All acceptance remains unrun;
+the candidate is unqualified.

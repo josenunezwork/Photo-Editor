@@ -9,6 +9,7 @@ import {
   type AgentRunHistoryEntryV1,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { AGENT_RUN_PROFILE } from '@/lib/automation/agent/agentRunProtocol';
+import { canonicalStableJson } from '@/lib/automation/core/index';
 import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 
 import {
@@ -20,6 +21,7 @@ import {
   type AgentRunHistoryGoalOutcome,
 } from './agentRunHistoryGoalCopy';
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
+import { AGENT_RUN_HISTORY_RECEIPT_COPY } from './agentRunHistoryReceiptCopy';
 import {
   AGENT_STORED_JOURNAL_SUMMARY_COPY,
   AGENT_STORED_JOURNAL_TECHNICAL_DETAILS_COPY,
@@ -35,12 +37,13 @@ import {
 import {
   AGENT_LOCAL_PLANNER_HISTORY_LABEL_COPY,
   AGENT_LOCAL_PLANNER_REFUSAL_EARLIER_EDITS_COPY,
+  RECEIPT_FEEDBACK_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
 
-const copyText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
+const copyText = vi.hoisted(() => vi.fn(async (_text: string): Promise<void> => undefined));
 vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/clipboard/clipboardText')>();
   return { ...actual, copyTextToClipboard: copyText };
@@ -468,7 +471,7 @@ describe('AgentRunHistoryPanel', () => {
     ).toContain('Revision 4: image, 4096 samples');
     expect(screen.getByText('Brighten the sky')).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Copy Run Receipt' }));
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }));
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toMatch(
         /Run receipt copied locally/,
@@ -494,6 +497,91 @@ describe('AgentRunHistoryPanel', () => {
         screen.getByRole('heading', { name: 'Agent Run History' }),
       ),
     );
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'identifies the pending receipt after navigation and preserves newer feedback on %s',
+    async (settlement) => {
+      const first = makeEntry({ id: 'run-a', endedAt: NOW - 60_000 });
+      const second = makeEntry({
+        id: 'run-b', endedAt: NOW - 120_000,
+        receipt: makeReceipt({ model: 'second-receipt-model' }),
+      });
+      const store = fakeStore([first, second]);
+      const user = userEvent.setup();
+      let resolve!: () => void;
+      let reject!: (error: unknown) => void;
+      const pending = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+      copyText.mockImplementationOnce(() => pending);
+      render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+
+      const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+      await user.click(within(list).getAllByRole('button')[0]);
+      await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }));
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copying }) as HTMLButtonElement).disabled).toBe(true);
+      expect(copyText).toHaveBeenCalledOnce();
+      expect(copyText).toHaveBeenLastCalledWith(canonicalStableJson(first.receipt));
+
+      await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+      await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[1]);
+      const otherCopy = screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copyingAnother });
+      expect((otherCopy as HTMLButtonElement).disabled).toBe(true);
+      await user.click(otherCopy);
+      expect(copyText).toHaveBeenCalledOnce();
+
+      await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+      await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[0]);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copying }) as HTMLButtonElement).disabled).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+      await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[1]);
+      await user.click(screen.getByRole('button', { name: 'Download Run Receipt' }));
+      expect(download).toHaveBeenCalledOnce();
+      expect(download.mock.calls[0]?.[1]).toBe('gimpshop-agent-run-receipt-run-b.json');
+      expect(screen.getByRole('status').textContent).toBe(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copyingAnother }) as HTMLButtonElement).disabled).toBe(true);
+
+      await act(async () => {
+        if (settlement === 'resolve') resolve();
+        else reject(new Error('Earlier receipt Copy failed.'));
+        await pending.catch(() => undefined);
+      });
+      expect(screen.getByRole('status').textContent).toBe(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
+      expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }) as HTMLButtonElement).disabled).toBe(false);
+      expect(copyText).toHaveBeenCalledOnce();
+
+      await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toBe(RECEIPT_FEEDBACK_COPY['receipt-copied']));
+      expect(copyText).toHaveBeenCalledTimes(2);
+      expect(copyText).toHaveBeenLastCalledWith(canonicalStableJson(second.receipt));
+    },
+  );
+
+  it('recognizes the same pending receipt after Refresh reconstructs its entry', async () => {
+    const entry = makeEntry({ id: 'run-refresh', endedAt: NOW - 60_000 });
+    const store = fakeStore([entry]);
+    const user = userEvent.setup();
+    let resolve!: () => void;
+    const pending = new Promise<void>((yes) => { resolve = yes; });
+    copyText.mockImplementationOnce(() => pending);
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(within(await screen.findByRole('list', { name: 'Stored Agent Runs' })).getByRole('button'));
+    await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }));
+    expect(screen.queryByRole('region', { name: 'Stored outcome check' })).toBeNull();
+    store.listMock.mockResolvedValueOnce({
+      status: 'listed',
+      entries: [{ ...entry, outcome: validOutcomeRecord('pass') }],
+      corruptCount: 0,
+    });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect((await screen.findByRole('region', { name: 'Stored outcome check' })).getAttribute('data-agent-outcome-verdict')).toBe('pass');
+    expect(store.listMock).toHaveBeenCalledTimes(2);
+    const ownCopy = screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copying });
+    expect((ownCopy as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copyingAnother })).toBeNull();
+    expect(copyText).toHaveBeenCalledOnce();
+    await act(async () => { resolve(); await pending; });
+    expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('renders journal entries with missing, null, or numeric tools after actual storage', async () => {

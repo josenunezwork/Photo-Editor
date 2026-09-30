@@ -54,6 +54,7 @@ import {
   agentStoredJournalSummary,
 } from './agentStoredJournalCopy';
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
+import { AGENT_RUN_HISTORY_RECEIPT_COPY } from './agentRunHistoryReceiptCopy';
 import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
 import {
   AGENT_RUN_HISTORY_GOAL_COPY,
@@ -463,7 +464,8 @@ export function AgentRunHistoryPanel({
   const [view, setView] = useState<HistoryViewState>({ kind: 'loading' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [copyBusy, setCopyBusy] = useState(false);
+  const [copyEntryId, setCopyEntryId] = useState<string | null>(null);
+  const copyBusy = copyEntryId !== null;
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
     null,
   );
@@ -563,7 +565,7 @@ export function AgentRunHistoryPanel({
         setFeedback('This stored receipt could not be prepared for copying.');
       return;
     }
-    setCopyBusy(true);
+    setCopyEntryId(entry.id);
     setFeedback(null);
     try {
       await copyTextToClipboard(json);
@@ -577,7 +579,7 @@ export function AgentRunHistoryPanel({
           ),
         );
     } finally {
-      if (mountedRef.current) setCopyBusy(false);
+      if (mountedRef.current) setCopyEntryId(null);
     }
   };
 
@@ -1157,7 +1159,11 @@ export function AgentRunHistoryPanel({
               onClick={() => void copyReceipt(selectedEntry)}
               type="button"
             >
-              {copyBusy ? 'Copying Run Receipt…' : 'Copy Run Receipt'}
+              {copyBusy
+                ? copyEntryId === selectedEntry.id
+                  ? AGENT_RUN_HISTORY_RECEIPT_COPY.copying
+                  : AGENT_RUN_HISTORY_RECEIPT_COPY.copyingAnother
+                : AGENT_RUN_HISTORY_RECEIPT_COPY.idle}
             </button>
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"

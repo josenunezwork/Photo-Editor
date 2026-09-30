@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored receipt Copy status (2026-09-30)
+
+- Browsing another stored run while Copy is pending identifies that another receipt is being copied and keeps Copy unavailable until it finishes.
+
 ### Agent Run receipt feedback (2026-09-29)
 
 - A delayed receipt Copy result preserves feedback from a newer Download action and stays quiet after its receipt or run is replaced.
