@@ -176,6 +176,8 @@ export function localPlannerRefusalExplanation(
 export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   'checking-companion': 'Checking the local Gemini companion…',
   'preparing-exact-preview': 'Preparing exact preview…',
+  'preview-cancelled':
+    'Preview preparation was cancelled. Prepare a new exact preview before continuing.',
   'companion-ready': 'Local Gemini companion ready: Gemini 3.6 Flash.',
   'companion-unavailable':
     'The local Gemini companion is not running. Start it with ~/.config/ai-keys/run.zsh npm run automation:agent-companion, then check again.',

@@ -1993,10 +1993,13 @@ for (const terminal of [
       });
       expect(beforeContinuation).toEqual({ revision: 2, undo: 1 });
 
-      await workspace.getByRole('button', { name: 'Continue in a New Run' }).click();
-      await expect(
-        workspace.getByRole('textbox', { name: 'Agent Run goal' }),
-      ).toHaveValue('Reduce noise across the whole photo.');
+      const continueButton = workspace.getByRole('button', { name: 'Continue in a New Run' });
+      await continueButton.focus();
+      await page.keyboard.press('Space');
+      const continuedGoal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
+      await expect(continuedGoal).toHaveValue('Reduce noise across the whole photo.');
+      await expect(continuedGoal).toBeFocused();
+      await expect(continuedGoal).toBeInViewport();
       await expect(
         workspace.getByRole('button', { name: 'Prepare Exact Preview' }),
       ).toBeVisible();

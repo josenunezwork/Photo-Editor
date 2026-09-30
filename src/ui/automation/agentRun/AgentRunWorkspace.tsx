@@ -3681,7 +3681,17 @@ export function AgentRunWorkspace({
         }
         return prepared;
       } catch {
-        if (!previewCaptureIdentityIsCurrent()) return null;
+        if (!previewCaptureIdentityIsCurrent()) {
+          if (mountedRef.current) {
+            if (stageRef.current === 'preparing-preview') setStage('idle');
+            setStatusCode((current) =>
+              current === 'preparing-exact-preview'
+                ? 'preview-cancelled'
+                : current,
+            );
+          }
+          return null;
+        }
         setStage('stopped');
         if (purpose !== 'provider-review') {
           rendererRecoveryRequiredRef.current = true;

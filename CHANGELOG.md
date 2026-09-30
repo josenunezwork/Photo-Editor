@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Cancelled Agent Run preview recovery (2026-09-29)
+
+- Changing the document or editing the goal during preview preparation now clears the preparation state and leaves a fresh preview available.
+
 ### Reliable Agent Run preview recapture (2026-09-29)
 
 - Changing the run source during preview preparation keeps the current recapture guidance when the earlier capture finishes.

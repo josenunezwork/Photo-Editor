@@ -1125,6 +1125,80 @@ describe('Agent Run local planner wiring', () => {
     expect(await screen.findByTestId('agent-run-interactive-s-consent')).toBeTruthy();
   });
 
+  it('settles quietly when a document replacement revokes a preview capture', async () => {
+    const actions = canvasActions();
+    const originalSnapshot = actions.snapshotComposite;
+    let releaseCapture!: () => void;
+    actions.snapshotComposite = vi.fn(async (...args: Parameters<typeof originalSnapshot>) => {
+      await new Promise<void>((resolve) => {
+        releaseCapture = resolve;
+      });
+      return originalSnapshot(...args);
+    });
+    const originalDocument = installDocument();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' });
+    goal.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    await user.click(screen.getByRole('button', { name: 'Prepare Exact Preview' }));
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledTimes(1));
+    const replacement: Document = { ...originalDocument, revision: originalDocument.revision + 1 };
+    await act(async () => {
+      useEditorStore.setState({ document: replacement });
+    });
+    await act(async () => { releaseCapture(); });
+    expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('idle');
+    expect(runStatusCode()).toBe('preview-cancelled');
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(screen.queryByAltText('Exact reviewed Agent Run preview')).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(replacement);
+    actions.snapshotComposite = originalSnapshot;
+    await user.clear(goal);
+    await user.paste('Set the active layer opacity to 50%.');
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    expect(await screen.findByTestId('agent-run-interactive-s-consent')).toBeTruthy();
+  });
+
+  it('settles quietly when a goal edit revokes a preview capture', async () => {
+    const actions = canvasActions();
+    const originalSnapshot = actions.snapshotComposite;
+    let releaseCapture!: () => void;
+    actions.snapshotComposite = vi.fn(async (...args: Parameters<typeof originalSnapshot>) => {
+      await new Promise<void>((resolve) => {
+        releaseCapture = resolve;
+      });
+      return originalSnapshot(...args);
+    });
+    const currentDocument = installDocument();
+    renderWorkspace({}, actions);
+    const user = userEvent.setup();
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement;
+    goal.focus();
+    await user.paste('Set the active layer opacity to 50%.');
+    await user.click(screen.getByRole('button', { name: 'Prepare Exact Preview' }));
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledTimes(1));
+    await user.type(goal, ' Please.');
+    await act(async () => { releaseCapture(); });
+    const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('idle');
+    expect(runStatusCode()).toBe('preview-cancelled');
+    expect(goal.value).toBe('Set the active layer opacity to 50%. Please.');
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(screen.queryByAltText('Exact reviewed Agent Run preview')).toBeNull();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(currentDocument);
+    actions.snapshotComposite = originalSnapshot;
+    await user.click(prepare);
+    expect(await screen.findByTestId('agent-run-interactive-s-consent')).toBeTruthy();
+  });
+
   it('shows the plan review card for a matched composite goal with Plan Mode unarmed', async () => {
     // Before the amendment this was the product's most expensive dead end: the planner matched a
     // composite starter goal, the workspace admission refused it `plan-not-armed`, the refusal was
