@@ -353,7 +353,7 @@ export function PlanReviewCard({
             : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY}
           {/* ADR 0033: the standing grant names the same enumerated parts a
               per-generation consent names — one review, one shared preview. */}
-          <span className="block text-[11px] leading-4 text-muted">
+          <span className="block text-[11px] leading-4 text-secondary">
             {runSource === 'local-planner'
               ? AGENT_PLAN_LOCAL_PREVIEW_CONSENT_DETAIL_COPY
               : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_DETAIL_COPY}

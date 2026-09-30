@@ -717,3 +717,25 @@ order/traps, StrictMode scheduling, cold loading and remembered-opener
 competition, touch/speech, narrow/zoomed layout, typing, source/docs guards
 and fixed combined emitted fit remain unverified. UX43–75 remain local/
 unqualified; no acceptance or gate ran.
+
+## UX76 — Plan Preview Consent Readability (2026-09-30) 🔵
+
+[UX76](.codex/ux76-plan-preview-consent-readability.md) selects the plan's
+small preview-consent detail on its existing hover row. Current recorded
+token admission supports secondary prose on hover; muted falls below the
+dark-theme floor. Change only that detail's text token, preserving complete
+local/provider explanation, names, explicit checkbox consent, separate
+approval, focus/touch behavior, data/Undo, Stop and resource/provider limits.
+Root is the sole writer; GPT-6.1 Sol specialists review independently. Keep
+existing readers and add no class-mirroring fixture. All tests/checks/builds,
+native inspection and gates remain deferred. The combined candidate stays
+local/unqualified and qualified main stays unchanged. Separate capability
+dismissal and strength-rail cancellation focus findings remain source-only
+follow-ups in the spec; no repair for either is selected here.
+The product diff is exactly one existing text-token substitution.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. No reader migration or fixture/test
+is added; the generic prose scanner excludes hover. Native rest/hover
+contrast, narrow/zoomed wrapping, keyboard/focus/speech, typing, source/docs
+guards and fixed combined emitted fit remain unverified. UX43–76 remain
+local/unqualified; no acceptance or gate ran.
