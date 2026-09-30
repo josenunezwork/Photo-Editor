@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
+import type { ActiveLayerOpacityCandidateSession, ParameterCandidateApplyResult } from '@/automationRuntime/parameterCandidateCoordinator';
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 
 import { AgentCandidateContactSheet, AgentProposalVariantContactSheet } from './AgentCandidateContactSheet';
@@ -72,11 +72,28 @@ describe('AgentCandidateContactSheet', () => {
   it('offers an explicit discard path for a stale session', async () => {
     Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined });
     const onDiscard = vi.fn();
-    const candidateSession = session({ applySelected: async () => ({ code: 'document-changed' }) });
+    let settle: ((result: ParameterCandidateApplyResult) => void) | null = null;
+    const applySelected = vi.fn(() => new Promise<ParameterCandidateApplyResult>((resolve) => {
+      settle = resolve;
+    }));
+    const candidateSession = session({ applySelected });
     const user = userEvent.setup();
     render(<AgentCandidateContactSheet onDiscard={onDiscard} session={candidateSession} />);
-    await user.click(screen.getByRole('radio', { name: /40% opacity/i }));
+    const selected = screen.getByRole('radio', { name: /40% opacity/i }) as HTMLInputElement;
+    const alternate = screen.getByRole('radio', { name: /60% opacity/i }) as HTMLInputElement;
+    await user.click(selected);
     await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
+    expect(selected.disabled).toBe(true);
+    expect(alternate.disabled).toBe(true);
+    await user.click(alternate);
+    expect(selected.checked).toBe(true);
+    expect(alternate.checked).toBe(false);
+    expect(applySelected).toHaveBeenCalledOnce();
+    expect(applySelected).toHaveBeenCalledWith(0);
+    settle!({ code: 'document-changed' });
+    await screen.findByRole('status');
+    expect(selected.disabled).toBe(false);
+    expect(alternate.disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Discard Candidate Sheet' }));
     expect(onDiscard).toHaveBeenCalledOnce();
   });

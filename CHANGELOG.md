@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run candidate selection (2026-09-29)
+
+- Opacity candidate selection stays on the exact choice being applied until the local operation finishes.
+
 ### Agent Run reversal focus (2026-09-29)
 
 - Whole-run Undo and checkpoint Rewind keep keyboard focus local: opening confirmation focuses Cancel, and canceling returns to the control that opened it.

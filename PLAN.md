@@ -597,3 +597,16 @@ call. Existing held-rollback and unverified-rewind fixtures now establish newer
 focus before settlement and assert that it remains, while preserving their
 outcome and single-call checks. These assertions are unrun; qualification is deferred.
 Independent adversarial source review is CLEAR; the local candidate is unqualified.
+
+## UX47 — Candidate Apply Selection (2026-09-29) 🔵
+
+[UX47](.codex/ux47-candidate-apply-selection.md) follows the source-supported
+opacity radio change while another exact candidate is applying. Reuse native
+disabled state to hold the displayed choice through the existing busy operation.
+Keep proposal nomination, checked application, release, History, Undo and Stop
+unchanged. Root is the sole writer and review is independent. All testing and
+bundle qualification stay deferred; published main remains unchanged.
+The local candidate disables the opacity radios during Apply. A held-application
+fixture now checks exact choice, one call and restored availability after stale
+settlement; its assertions are unrun. Independent adversarial source review is
+CLEAR. The candidate remains unqualified until the authorized end gate.

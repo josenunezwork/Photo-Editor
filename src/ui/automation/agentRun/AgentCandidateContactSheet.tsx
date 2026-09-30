@@ -90,7 +90,7 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
         const rank = advisoryRanks.get(index);
         return <label className="flex min-h-11 cursor-pointer flex-col gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface" key={preview.digest}>
           <img alt={`Local preview: ${opacityLabel(preview.value)}`} className="aspect-video w-full rounded border border-border object-contain" src={urls[index]} />
-          <span className="flex items-center gap-2 text-[12px] text-primary"><input checked={checked} className="focus-ring" name={groupId} onChange={() => setSelectedIndex(index)} type="radio" value={String(index)} /><span>{opacityLabel(preview.value)}</span>{rank ? <span className="ml-auto text-[10px] text-primary">Advisory #{rank}</span> : null}</span>
+          <span className="flex items-center gap-2 text-[12px] text-primary"><input checked={checked} className="focus-ring" disabled={busy} name={groupId} onChange={() => setSelectedIndex(index)} type="radio" value={String(index)} /><span>{opacityLabel(preview.value)}</span>{rank ? <span className="ml-auto text-[10px] text-primary">Advisory #{rank}</span> : null}</span>
         </label>;
       })}
     </div>
