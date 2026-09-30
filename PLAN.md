@@ -610,3 +610,17 @@ The local candidate disables the opacity radios during Apply. A held-application
 fixture now checks exact choice, one call and restored availability after stale
 settlement; its assertions are unrun. Independent adversarial source review is
 CLEAR. The candidate remains unqualified until the authorized end gate.
+
+## UX48 — Output Review Containment (2026-09-29) 🔵
+
+[UX48](.codex/ux48-output-review-containment.md) follows the source-supported
+output-review layout risk in a narrow Agent pane on a wide viewport. Reuse
+container grids and contain full exact names, patterns and preview images.
+Preserve declaration validation, separate output approvals, native controls,
+transaction witnesses, release, History, Undo and Stop. Root is the sole writer;
+independent review is read-only. All testing and bundle qualification remain
+deferred, and published main stays unchanged.
+The local candidate changes classes only, using existing container helpers and
+full exact-value wrapping. Independent product and adversarial source reviews
+are CLEAR. Native containment, zoom/keyboard behavior and emitted bundle fit
+remain unrun; this candidate is unqualified.

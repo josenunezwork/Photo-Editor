@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run output review (2026-09-29)
+
+- Output review columns follow the available Agent pane width, and full filenames and document names wrap within their cards.
+
 ### Agent Run candidate selection (2026-09-29)
 
 - Opacity candidate selection stays on the exact choice being applied until the local operation finishes.
