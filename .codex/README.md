@@ -449,6 +449,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux44-result-saving.md`](ux44-result-saving.md) | UX44 — Make optional local result saving clear and inert while pending (2026-09-29) |
 | [`ux45-reversal-focus.md`](ux45-reversal-focus.md) | UX45 — Keep keyboard focus local through Undo and Rewind confirmation (2026-09-29) |
 | [`ux46-reversal-verdict-focus.md`](ux46-reversal-verdict-focus.md) | UX46 — Preserve newer focus when delayed Undo or Rewind settles (2026-09-29) |
+| [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving UX16–UX30 history (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
 | [`trim1-20260916-comment-conventions.md`](trim1-20260916-comment-conventions.md) | TRIM1 — comments that are wrong, duplicated or chronicled leave; a seven-rule standard, eleven glossary rows and six gates stop them coming back (2026-09-16) |
