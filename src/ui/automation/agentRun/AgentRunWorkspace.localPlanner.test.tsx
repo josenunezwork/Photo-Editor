@@ -1376,13 +1376,17 @@ describe('Agent Run local planner wiring', () => {
     expect(milestone.textContent).toContain('brightness: 0.2');
     expect(milestone.textContent).toContain('contrast: 0.1');
     expect(milestone.textContent).toContain(`${agentProposalParameterLabel('stdDev')}: 0.9`);
-    expect(within(milestone).getAllByRole('button', { name: 'Keep Edit' })).toHaveLength(2);
+    expect(within(milestone).getAllByRole('button', { name: /^Keep Edit Turn \d+ · /u })).toHaveLength(2);
     expect(milestone.querySelectorAll('[data-agent-outcome-verdict="pass"]')).toHaveLength(2);
     expect(actions.inspectImage).toHaveBeenCalledTimes(4);
-    await user.click(within(milestone).getAllByRole('button', { name: 'Keep Edit' })[0]!);
-    await waitFor(() => expect(within(milestone).getAllByRole('button', { name: 'Keep Edit' })).toHaveLength(1));
+    await user.click(within(milestone).getByRole('button', {
+      name: new RegExp(`^Keep Edit Turn \\d+ · ${agentAdjustmentProposalTitle('sharpen')}$`, 'u'),
+    }));
+    await waitFor(() => expect(within(milestone).getAllByRole('button', { name: /^Keep Edit Turn \d+ · /u })).toHaveLength(1));
     expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('finished');
-    await user.click(within(milestone).getByRole('button', { name: 'Keep Edit' }));
+    await user.click(within(milestone).getByRole('button', {
+      name: new RegExp(`^Keep Edit Turn \\d+ · ${agentAdjustmentProposalTitle('brightness-contrast')}$`, 'u'),
+    }));
     expect(localExecution.execute.mock.calls.filter(
       ([input]) => (input as { tool: string }).tool === 'gimpshop.add_adjustment',
     ).map(([input]) => (input as { args: unknown }).args)).toEqual([

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Milestone action context (2026-09-30)
+
+- Each milestone Keep and Undo action includes its edit's turn and title in its accessible name, while the visible buttons stay compact.
+
 ### Milestone confirmation focus (2026-09-30)
 
 - Keyboard entry into milestone batch Undo review lands on Cancel. Cancelling returns to its Undo reveal button, while a newer focus choice stays in place.

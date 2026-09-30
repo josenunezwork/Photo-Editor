@@ -2282,14 +2282,14 @@ describe('Agent Run operational authority', () => {
       within(milestoneReview).getByText(/Turn 2 · Change Layer Properties/),
     ).toBeTruthy();
     expect(
-      within(milestoneReview).getByRole('button', { name: 'Keep Edit' }),
+      within(milestoneReview).getByRole('button', { name: /^Keep Edit Turn \d+ · /u }),
     ).toBeTruthy();
     expect(useEditorStore.getState().document?.revision).toBe(
       original.revision + 2,
     );
 
     await user.click(
-      within(milestoneReview).getByRole('button', { name: 'Undo Edit' }),
+      within(milestoneReview).getByRole('button', { name: /^Undo Edit Turn \d+ · /u }),
     );
     expect(
       await screen.findByText(CHECKPOINT_STATUS_COPY['deferred-result-undone']),
@@ -2411,7 +2411,7 @@ describe('Agent Run operational authority', () => {
     ).toBeTruthy();
 
     await user.click(
-      within(milestoneReview).getByRole('button', { name: 'Keep Edit' }),
+      within(milestoneReview).getByRole('button', { name: /^Keep Edit Turn \d+ · /u }),
     );
     expect(
       screen.queryByRole('region', { name: 'Milestone review' }),
@@ -4670,7 +4670,7 @@ describe('turn-budget exhaustion disclosure', () => {
       expect(document.querySelector('[data-agent-run-status-code]')?.getAttribute('data-agent-run-status-code')).toBe('rate-limited');
     });
     const milestoneReview = await screen.findByRole('region', { name: 'Milestone review' });
-    await user.click(within(milestoneReview).getByRole('button', { name: 'Keep Edit' }));
+    await user.click(within(milestoneReview).getByRole('button', { name: /^Keep Edit Turn \d+ · /u }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Milestone review' })).toBeNull());
     const recovery = await screen.findByRole('button', { name: 'Prepare Recovery Preview' });
     expect((recovery as HTMLButtonElement).disabled).toBe(false);

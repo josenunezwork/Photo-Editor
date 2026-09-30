@@ -110,3 +110,10 @@ typing and combined emitted fit remain unverified. This candidate is unqualified
 
 Product, fixtures and changelog staged diff SHA-256:
 88f68294b5cfbf12e292851b53bb9cf7b7799c2f3379aebb04bedcb709a7dda4.
+
+## Follow-up selection
+
+UX63 selects the retained milestone Keep/Undo naming finding as a separate
+local candidate. It associates existing action words with their own Turn/title
+and preserves this spec's gesture focus and consent behavior. Capability action
+context and the Review plan pace label remain retained. UX63 is unqualified.

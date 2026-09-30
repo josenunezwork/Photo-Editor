@@ -446,7 +446,7 @@ async function runTwoMutationsToTerminal(
     ).getByRole('button', { name: 'Stop' }),
   );
   await user.click(
-    within(milestoneReview).getByRole('button', { name: 'Keep Edit' }),
+    within(milestoneReview).getByRole('button', { name: /^Keep Edit Turn \d+ · /u }),
   );
 }
 

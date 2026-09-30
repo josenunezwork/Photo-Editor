@@ -861,3 +861,19 @@ fresh admission after retirement. Independent GPT-6.1 Sol architecture,
 product and adversarial source reviews are CLEAR. Existing touch-consent and
 membership readers remain compatible. Native behavior, typing and emitted
 bundle fit remain unverified. This candidate is unqualified.
+
+## UX63 — Milestone Action Context (2026-09-30) 🔵
+
+[UX63](.codex/ux63-milestone-action-context.md) follows the retained per-edit
+milestone naming finding. Associate each Keep/Undo button with its existing
+Turn/title heading, with the visible action first in its accessible name.
+Root is the sole writer; independent source design and review are read-only.
+Preserve compact visible controls, React keys, newest-first order, exact
+consent bindings and UX62 focus. Migrate existing behavioral readers without
+running them; this low-impact ARIA change needs no new fixture. All acceptance
+and automated checks remain deferred; qualified published main stays unchanged.
+The local candidate pairs action-first names with each existing Turn/title and
+migrates six current reader fixtures, including exact operation context before
+and after pruning. Independent GPT-6.1 Sol architecture, product and adversarial
+source reviews are CLEAR. No acceptance ran; native behavior, typing, source
+guards and combined emitted fit remain unverified. This candidate is unqualified.

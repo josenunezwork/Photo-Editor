@@ -634,8 +634,8 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   await expect(
     milestone.getByRole('heading', { name: 'Milestone Review — Deferred Edits' }),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toBeVisible();
-  await expect(milestone.getByRole('button', { name: 'Undo Edit' })).toBeVisible();
+  await expect(milestone.getByRole('button', { name: /^Keep Edit Turn \d+ · /u })).toBeVisible();
+  await expect(milestone.getByRole('button', { name: /^Undo Edit Turn \d+ · /u })).toBeVisible();
   await expect(
     milestone.getByTestId('agent-run-milestone-keep-all'),
   ).toHaveText('Keep All Passed (1)');
@@ -730,7 +730,7 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   // `ol > li` counts the deferred CARDS; a bare listitem role would also
   // match the diff viewer's parameter-delta chips.
   await expect(milestone.locator('ol > li')).toHaveCount(1);
-  await expect(milestone.getByRole('button', { name: 'Undo Edit' })).toHaveCount(1);
+  await expect(milestone.getByRole('button', { name: /^Undo Edit Turn \d+ · /u })).toHaveCount(1);
   await expect(milestone.getByTestId('agent-run-milestone-block-reason')).toHaveText(
     agentDeferredMilestoneWaitingSentenceV1(1),
   );
@@ -738,7 +738,7 @@ test('triages a milestone review at 375px with real touch input and no gesture c
 
   // --- §3.7 step 6: a TAP keeps — the deliberate labelled press, and only
   // it, resolves the card.
-  const keepEdit = milestone.getByRole('button', { name: 'Keep Edit' });
+  const keepEdit = milestone.getByRole('button', { name: /^Keep Edit Turn \d+ · /u });
   await keepEdit.scrollIntoViewIfNeeded();
   await keepEdit.tap();
   await expect(

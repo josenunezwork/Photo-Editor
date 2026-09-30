@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
@@ -54,6 +54,7 @@ export function DeferredMilestoneReview({
   readonly onUndo: (card: DeferredMilestoneResult) => void;
   readonly results: readonly DeferredMilestoneResult[];
 }) {
+  const reviewId = useId();
   const plan = planDeferredTriageV1(results);
   const newestKey =
     results.length > 0 ? results[results.length - 1]!.key : null;
@@ -275,12 +276,15 @@ export function DeferredMilestoneReview({
         ) : null}
       </div>
       <ol className="mt-3 space-y-3">
-        {[...results].reverse().map((card) => (
+        {[...results].reverse().map((card, index) => (
           <li
             className="rounded border border-border bg-panel-raised p-3"
             key={card.key}
           >
-            <p className="text-[13px] font-medium leading-5 text-primary">
+            <p
+              className="text-[13px] font-medium leading-5 text-primary"
+              id={`${reviewId}-edit-${index}`}
+            >
               Turn {card.turn} · {card.title}
             </p>
             {card.beforeDataUrl && card.afterDataUrl ? (
@@ -349,20 +353,22 @@ export function DeferredMilestoneReview({
              */}
             <div className="cq-grid-pair mt-3 grid gap-2">
               <button
+                aria-labelledby={`${reviewId}-keep-${index} ${reviewId}-edit-${index}`}
                 className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
                 onClick={() => singleKeep(card)}
                 type="button"
               >
                 <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
-                Keep Edit
+                <span id={`${reviewId}-keep-${index}`}>Keep Edit</span>
               </button>
               <button
+                aria-labelledby={`${reviewId}-undo-${index} ${reviewId}-edit-${index}`}
                 className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
                 onClick={() => singleUndo(card)}
                 type="button"
               >
                 <Undo2 aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
-                Undo Edit
+                <span id={`${reviewId}-undo-${index}`}>Undo Edit</span>
               </button>
             </div>
             {card.key !== newestKey ? (

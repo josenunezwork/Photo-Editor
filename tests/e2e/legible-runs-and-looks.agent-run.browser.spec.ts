@@ -1828,7 +1828,7 @@ test('runs the exact local brightness-contrast and sharpen plan through two reta
   await expect(milestone).toContainText('contrast: 0.1');
   const sharpenParameter = `${agentProposalParameterLabel('stdDev')}: 0.9`;
   await expect(milestone).toContainText(sharpenParameter);
-  await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toHaveCount(2);
+  await expect(milestone.getByRole('button', { name: /^Keep Edit Turn \d+ · /u })).toHaveCount(2);
   await milestone.scrollIntoViewIfNeeded();
   await expect(milestone).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('ux27-milestone-desktop.png') });
@@ -1853,9 +1853,9 @@ test('runs the exact local brightness-contrast and sharpen plan through two reta
     revision: (before.revision ?? 0) + 2,
     undo: before.undo + 2,
   });
-  await milestone.getByRole('button', { name: 'Keep Edit' }).first().click();
-  await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toHaveCount(1);
-  await milestone.getByRole('button', { name: 'Keep Edit' }).click();
+  await milestone.getByRole('button', { name: /^Keep Edit Turn \d+ · /u }).first().click();
+  await expect(milestone.getByRole('button', { name: /^Keep Edit Turn \d+ · /u })).toHaveCount(1);
+  await milestone.getByRole('button', { name: /^Keep Edit Turn \d+ · /u }).click();
   await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('ux27-result-desktop.png') });
   expect(outbound).toEqual([]);

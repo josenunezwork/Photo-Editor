@@ -90,9 +90,14 @@ describe('DeferredMilestoneReview fail-verdict advice', () => {
     // was REJECTED in the agent-ux slate's Owner decisions — promoting the
     // advisory badge through visual hierarchy would grant it de facto
     // authority. The advice above is words only; do not "fix" this.
-    const region = renderReview([card('fail-card', evaluation('fail'))]);
-    const keep = within(region).getByRole('button', { name: 'Keep Edit' });
-    const undo = within(region).getByRole('button', { name: 'Undo Edit' });
+    const result = card('fail-card', evaluation('fail'));
+    const region = renderReview([result]);
+    const keep = within(region).getByRole('button', {
+      name: `Keep Edit Turn ${result.turn} · ${result.title}`,
+    });
+    const undo = within(region).getByRole('button', {
+      name: `Undo Edit Turn ${result.turn} · ${result.title}`,
+    });
     expect(keep.className).toContain('bg-action');
     expect(undo.className).not.toContain('bg-action');
     expect(undo.className).toContain('border-danger');
@@ -465,7 +470,7 @@ describe('AX11 blocked cards and position facts', () => {
       'the later deferred edits above it are undone first',
     );
     for (const undoButton of screen.getAllByRole('button', {
-      name: 'Undo Edit',
+      name: /^Undo Edit Turn \d+ · /u,
     })) {
       expect((undoButton as HTMLButtonElement).disabled).toBe(false);
     }
