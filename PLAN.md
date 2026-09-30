@@ -1058,3 +1058,14 @@ with plus may follow only the higher-ranked intent and later report completion.
 This is an untested source hypothesis; first reproduce the exact planner/policy
 sequence and compare then-separated and standalone controls. UX36 adds no engine
 or grammar change.
+
+
+## UX37 — Unsegmented Mixed Goals (2026-09-29) 🔵
+
+At clean 5a941a46, reproduce the source hypothesis from UX36: a supported Invert
+request joined with plus to a Brightness-Contrast request may lose the Invert
+step and later report completion. [The UX37 spec](.codex/ux37-unsegmented-mixed-goals.md)
+requires exact planner/policy and mounted evidence with standalone and then
+controls before implementation. Any demonstrated repair must refuse incomplete
+work without widening the grammar or authority. Main stays qualified at 5a941a46
+while this bounded investigation runs.
