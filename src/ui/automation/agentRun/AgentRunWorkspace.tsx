@@ -13899,6 +13899,7 @@ export function AgentRunWorkspace({
               downloadRunReceipt={downloadRunReceipt}
               fullRawJournal={fullRawJournal}
               hasRunReceipt={hasRunReceipt}
+              journalRunKey={historyPersistRef.current.runKey}
               receiptCopyBusy={receiptCopyBusy}
               receiptFeedback={receiptFeedback}
               runReceipt={runReceipt}

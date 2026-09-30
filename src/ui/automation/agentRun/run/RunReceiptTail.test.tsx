@@ -70,6 +70,7 @@ function renderTail(
 ) {
   render(
     <RunReceiptTail
+      journalRunKey="fixture-run"
       copyBusy={false}
       feedback={null}
       hasReceipt
@@ -226,6 +227,7 @@ describe('RunReceiptTail evidence disclosures', () => {
   it('gives the operator-facing timeline its own counted disclosure', () => {
     render(
       <RunReceiptTail
+        journalRunKey="fixture-run"
         copyBusy={false}
         feedback={null}
         hasReceipt={false}
@@ -303,6 +305,7 @@ describe('RunReceiptTail evidence disclosures', () => {
     const journal = [mutation(1, 'attempt-1', 3, 4)];
     const { rerender } = render(
       <RunReceiptTail
+        journalRunKey="fixture-run"
         copyBusy={false}
         feedback={null}
         hasReceipt={false}
@@ -320,6 +323,7 @@ describe('RunReceiptTail evidence disclosures', () => {
     expect(screen.queryByTestId('agent-run-away-digest')).toBeNull();
     rerender(
       <RunReceiptTail
+        journalRunKey="fixture-run"
         copyBusy={false}
         feedback={null}
         hasReceipt={false}
@@ -339,6 +343,7 @@ describe('RunReceiptTail evidence disclosures', () => {
   it('keeps local-run timeline receipts free of provider-transfer claims', () => {
     render(
       <RunReceiptTail
+        journalRunKey="fixture-run"
         copyBusy={false}
         feedback={null}
         hasReceipt={false}

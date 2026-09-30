@@ -1072,3 +1072,30 @@ import fixture or native focus/speech result is claimed. Native activation,
 cold loading, overlapping restore frames, narrow/zoomed placement, typing,
 source/docs guards and fixed combined emitted fit remain unverified.
 UX43–73 remain local/unqualified; no acceptance or gate ran.
+
+## UX74 — Catch-Up Run Ownership (2026-09-30) 🔵
+
+[UX74](.codex/ux74-catch-up-run-ownership.md) binds catch-up read state to
+the retained journal's run key. Reading an earlier execution can otherwise
+hide a new execution's early turns. Direct authority-ID forwarding is
+rejected: that ID changes before asynchronous preparation clears the old
+journal, and settlement can null it while retaining the journal. Use the
+existing history journal key: ordinary admission publishes it after a
+synchronous reset, and hydrated admission starts from explicitly cleared
+raw refs. Key only a private catch-up owner inside the Tail. Keep that owner
+mounted across same-key empty snapshots. Root is the sole writer; GPT-6.1
+Sol source specialists review independently. Preserve numeric projection,
+first-turn plan admission, sibling disclosure/control identity, data/Undo,
+consent/Stop, provider/resource boundaries and fixed limits. Prepare actual
+Region/Tail ownership acceptance without execution. All tests/checks/builds,
+native inspection and gates remain deferred; qualified main stays unchanged.
+Independent GPT-6.1 Sol architecture, product and adversarial actual-diff
+source reviews are CLEAR, including checkpoint publication and raw-ref
+input boundaries. Five real Region/Tail ownership cases are prepared and
+unrun; seven existing direct mounts receive the required key. Native
+disclosure/focus/scroll/speech, held Workspace binding/settlement and restored
+checkpoint paths, first-turn plan behavior, React scheduling, typing,
+source/docs/ADR proof and fixed combined emitted fit remain unverified.
+Same/lower-turn additions retain existing per-turn watermark semantics;
+entry-level unread tracking remains outside this slice. UX43–74 remain
+local/unqualified; no acceptance or gate ran.

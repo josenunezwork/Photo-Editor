@@ -30,16 +30,16 @@ import type { TimelineEntry } from '@/ui/automation/agentRun/workspace/types';
  * downloading it grants nothing — and the journal, latency, and timeline lines
  * only restate receipts the run already produced.
  *
- * IMP30 lane E: the two long evidence lists sit inside disclosures that state
- * their own length, so a forty-step run no longer buries the timeline under the
- * raw journal. Both open by default — every entry stays present, visible, and
- * assertable; collapsing is an affordance, not a place to lose a fact.
+ * The journal and timeline sit inside disclosures that state their own
+ * length and open by default. Every entry stays present and visible;
+ * collapsing is an affordance, not a place to lose a fact.
  */
 export function RunReceiptTail({
   copyBusy,
   feedback,
   hasReceipt,
   journal,
+  journalRunKey,
   onCopy,
   onDownload,
   receipt,
@@ -51,6 +51,7 @@ export function RunReceiptTail({
   readonly feedback: string | null;
   readonly hasReceipt: boolean;
   readonly journal: readonly AgentJournalEntryV1[];
+  readonly journalRunKey: string | null;
   readonly onCopy: () => unknown;
   readonly onDownload: () => void;
   readonly receipt: AgentRunReceiptV1 | null;
@@ -58,35 +59,6 @@ export function RunReceiptTail({
   readonly telemetry: AgentRunTelemetryLiveViewV1 | null;
   readonly timeline: readonly TimelineEntry[];
 }) {
-  // AX12 — the away digest's watermark: the newest journal turn the operator
-  // has read the catch-up for. One number of component state, never
-  // persisted, never sent anywhere, never an input to any policy, gate, or
-  // budget. It advances when the operator *closes* the catch-up — advancing
-  // at open would instantly empty the projection being opened — so "seen"
-  // means "was on screen the last time this disclosure was read".
-  const [awaySeenTurn, setAwaySeenTurn] = useState(0);
-  const digest = agentRunAwayDigestV1({
-    journal,
-    journalCapacity: MAX_AGENT_JOURNAL_ENTRIES,
-    watermarkTurn: awaySeenTurn,
-  });
-  const digestLatestTurnRef = useRef(0);
-  if (digest) digestLatestTurnRef.current = digest.latestTurn;
-  const digestHostRef = useRef<HTMLDivElement | null>(null);
-  const digestMounted = digest !== null;
-  useEffect(() => {
-    const host = digestHostRef.current;
-    if (!host) return;
-    const onToggle = (event: Event) => {
-      const details = event.target as HTMLDetailsElement | null;
-      if (details && !details.open)
-        setAwaySeenTurn(digestLatestTurnRef.current);
-    };
-    // `toggle` does not bubble, but a capture-phase listener on the wrapper
-    // still sees it — the disclosure component itself stays untouched.
-    host.addEventListener('toggle', onToggle, true);
-    return () => host.removeEventListener('toggle', onToggle, true);
-  }, [digestMounted]);
   return (
     <>
       {receipt && hasReceipt ? (
@@ -140,33 +112,7 @@ export function RunReceiptTail({
           ) : null}
         </section>
       ) : null}
-      {digest ? (
-        <div ref={digestHostRef}>
-          <LedgerDisclosure
-            count={
-              digest.firstTurn === digest.latestTurn
-                ? `Turn ${digest.latestTurn}`
-                : `Turns ${digest.firstTurn}–${digest.latestTurn}`
-            }
-            summary="While you were away"
-            testId="agent-run-away-digest"
-          >
-            {/* Collapsed by default: it is a catch-up, not new evidence — a
-                projection over the journal and receipts right below, with no
-                authority of its own. */}
-            <p className="text-[11px] leading-4 text-muted">
-              A summary of this run’s bounded step journal since you last read
-              this catch-up; closing it marks what it covers as seen. Every
-              step it counts stays listed in full below.
-            </p>
-            <ul className="mt-2 space-y-1 text-[11px] text-secondary">
-              {digest.lines.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </LedgerDisclosure>
-        </div>
-      ) : null}
+      <RunCatchUp journal={journal} key={journalRunKey} />
       {journal.length > 0 ? (
         <LedgerDisclosure
           count={`${journal.length} ${journal.length === 1 ? 'step' : 'steps'}`}
@@ -253,4 +199,69 @@ export function RunReceiptTail({
       ) : null}
     </>
   );
+}
+
+/**
+ * The parent keys this read marker to the retained journal's run key,
+ * which survives authority retirement. Each key owns its state and toggle
+ * listener, so an old disclosure cannot consume a new run's catch-up.
+ */
+function RunCatchUp({
+  journal,
+}: {
+  readonly journal: readonly AgentJournalEntryV1[];
+}) {
+  // Closing captures the newest displayed turn. Marking it at open would
+  // immediately empty the projection the operator is trying to read.
+  const [awaySeenTurn, setAwaySeenTurn] = useState(0);
+  const digest = agentRunAwayDigestV1({
+    journal,
+    journalCapacity: MAX_AGENT_JOURNAL_ENTRIES,
+    watermarkTurn: awaySeenTurn,
+  });
+  const digestLatestTurnRef = useRef(0);
+  if (digest) digestLatestTurnRef.current = digest.latestTurn;
+  const digestHostRef = useRef<HTMLDivElement | null>(null);
+  const digestMounted = digest !== null;
+  useEffect(() => {
+    const host = digestHostRef.current;
+    if (!host) return;
+    const onToggle = (event: Event) => {
+      const details = event.target as HTMLDetailsElement | null;
+      if (details && !details.open)
+        setAwaySeenTurn(digestLatestTurnRef.current);
+    };
+    // `toggle` does not bubble, but a capture-phase listener on the wrapper
+    // still sees it — the disclosure component itself stays untouched.
+    host.addEventListener('toggle', onToggle, true);
+    return () => host.removeEventListener('toggle', onToggle, true);
+  }, [digestMounted]);
+
+  return digest ? (
+    <div ref={digestHostRef}>
+      <LedgerDisclosure
+        count={
+          digest.firstTurn === digest.latestTurn
+            ? `Turn ${digest.latestTurn}`
+            : `Turns ${digest.firstTurn}–${digest.latestTurn}`
+        }
+        summary="While you were away"
+        testId="agent-run-away-digest"
+      >
+        {/* Collapsed by default: it is a catch-up, not new evidence — a
+            projection over the journal and receipts right below, with no
+            authority of its own. */}
+        <p className="text-[11px] leading-4 text-muted">
+          A summary of this run’s bounded step journal since you last read
+          this catch-up; closing it marks what it covers as seen. Every
+          step it counts stays listed in full below.
+        </p>
+        <ul className="mt-2 space-y-1 text-[11px] text-secondary">
+          {digest.lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </LedgerDisclosure>
+    </div>
+  ) : null;
 }

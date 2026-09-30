@@ -140,6 +140,7 @@ The following findings were left for follow-up when UX71 was recorded:
 - RunReceiptTail retains its away-seen turn across new runs whose turn count
   restarts. A later design must bind the watermark to actual run identity,
   preserve same-run recomputation/continuation and leave receipt actions alone.
+  Selected by UX74; its local source candidate remains unqualified.
 
 These are source findings, not native results or emitted-fit evidence. A
 fresh design/reader review is required before implementing any of them.

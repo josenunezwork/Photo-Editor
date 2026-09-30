@@ -57,6 +57,7 @@ describe('receipt surfaces state the partition remainder (ADR 0024 amendment)', 
     expect(receipt?.unservedClauses).toHaveLength(2);
     render(
       <RunReceiptTail
+        journalRunKey="fixture-run"
         copyBusy={false}
         feedback={null}
         hasReceipt
@@ -82,6 +83,7 @@ describe('receipt surfaces state the partition remainder (ADR 0024 amendment)', 
     const receipt = buildAgentRunReceiptV1(withoutRemainder);
     render(
       <RunReceiptTail
+        journalRunKey="fixture-run"
         copyBusy={false}
         feedback={null}
         hasReceipt

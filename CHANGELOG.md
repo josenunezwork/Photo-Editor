@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Catch-up run ownership (2026-09-30)
+
+- Reading one Agent Run's catch-up no longer hides a new run's early updates. Read state follows the retained journal while receipt controls and other evidence disclosures keep their state.
+
 ### Keyboard help discovery (2026-09-30)
 
 - Agent Run keeps its Keyboard Shortcuts button available while the help sheet is closed. The sheet still loads when opened.

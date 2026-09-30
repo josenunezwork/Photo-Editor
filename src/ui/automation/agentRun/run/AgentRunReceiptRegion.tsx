@@ -13,6 +13,7 @@ interface AgentRunReceiptRegionProps {
   readonly downloadRunReceipt: () => void;
   readonly fullRawJournal: readonly AgentJournalEntryV1[];
   readonly hasRunReceipt: boolean;
+  readonly journalRunKey: string | null;
   readonly receiptCopyBusy: boolean;
   readonly receiptFeedback: string | null;
   readonly runReceipt: AgentRunReceiptV1 | null;
@@ -26,6 +27,7 @@ export function AgentRunReceiptRegion({
   downloadRunReceipt,
   fullRawJournal,
   hasRunReceipt,
+  journalRunKey,
   receiptCopyBusy,
   receiptFeedback,
   runReceipt,
@@ -39,6 +41,7 @@ export function AgentRunReceiptRegion({
         feedback={receiptFeedback}
         hasReceipt={hasRunReceipt}
         journal={fullRawJournal}
+        journalRunKey={journalRunKey}
         onCopy={copyRunReceipt}
         onDownload={downloadRunReceipt}
         receipt={runReceipt}
