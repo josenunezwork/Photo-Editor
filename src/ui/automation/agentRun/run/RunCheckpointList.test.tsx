@@ -244,32 +244,43 @@ describe('RunCheckpointList', () => {
   });
 
   it('reports an unverified outcome as needs-attention, never as success, and never retries', async () => {
+    let settle: ((outcome: AgentRunRollbackOutcomeV1) => void) | null = null;
     const onRewind = vi.fn(
-      async (): Promise<AgentRunRollbackOutcomeV1> =>
-        Object.freeze({
-          status: 'rollback-unverified',
-          code: 'revision-not-restored',
-          undoStepsTaken: 1,
-          observedRevision: 8,
+      () =>
+        new Promise<AgentRunRollbackOutcomeV1>((resolve) => {
+          settle = resolve;
         }),
     );
     const user = userEvent.setup();
     render(
-      <RunCheckpointList
-        offers={[{ index: 2, plan: plan(2, 7) }]}
-        onRewind={onRewind}
-      />,
+      <>
+        <button type="button">Other editor control</button>
+        <RunCheckpointList
+          offers={[{ index: 2, plan: plan(2, 7) }]}
+          onRewind={onRewind}
+        />
+      </>,
     );
     await user.click(screen.getByRole('button', { name: 'Rewind to Checkpoint 2…' }));
     await user.click(
       screen.getByRole('button', { name: 'Confirm: Rewind to Checkpoint 2' }),
     );
+    const outside = screen.getByRole('button', { name: 'Other editor control' });
+    await user.click(outside);
+    expect(document.activeElement).toBe(outside);
+    settle!(Object.freeze({
+      status: 'rollback-unverified',
+      code: 'revision-not-restored',
+      undoStepsTaken: 1,
+      observedRevision: 8,
+    }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(
       AGENT_RUN_ROLLBACK_UNVERIFIED_COPY['revision-not-restored'],
     );
     expect(onRewind).toHaveBeenCalledTimes(1);
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('button')).toEqual([outside]);
+    expect(document.activeElement).toBe(outside);
   });
 
   it('classifies a rejected port conservatively instead of claiming success', async () => {

@@ -1010,3 +1010,18 @@ The paired candidate consumes local focus requests once, preserves newer
 connected focus, and enters on safe Cancel. Existing Cancel and keyboard
 fixtures have unrun focus assertions. Independent UX and adversarial source
 reviews are CLEAR; the local candidate remains unqualified.
+
+## UX46 — Reversal Verdict Focus (2026-09-29) 🔵
+
+[UX46](.codex/ux46-reversal-verdict-focus.md) follows the asynchronous verdict
+focus transition in whole-run Undo and checkpoint Rewind. Preserve a newer
+connected control selected while the admitted port is pending, while retaining
+verdict recovery for dropped focus and the existing status/alert announcement.
+Root is the sole writer; discovery/review is independent and read-only. Keep
+execution, outcome classification and history unchanged. All testing and bundle
+qualification stay deferred, and published main remains unchanged.
+The candidate guards the existing effects without adding a hook, ref or execution
+call. Existing held-rollback and unverified-rewind fixtures now establish newer
+focus before settlement and assert that it remains, while preserving their
+outcome and single-call checks. These assertions are unrun; qualification is deferred.
+Independent adversarial source review is CLEAR; the local candidate is unqualified.

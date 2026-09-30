@@ -115,10 +115,18 @@ export function RunRollbackControl({
     )
       (phase === 'confirming' ? cancelRef : revealRef).current?.focus();
   }, [outcome, phase, plan.status]);
-  // The settled result is the one transition worth announcing; move focus to
-  // it so keyboard users land on the verdict they just caused.
+  // A verdict recovers dropped focus while a newer connected control keeps it.
   useEffect(() => {
-    if (outcome) resultRef.current?.focus();
+    if (!outcome) return;
+    const result = resultRef.current;
+    const active = document.activeElement;
+    if (
+      active === result ||
+      active === null ||
+      active === document.body ||
+      !active.isConnected
+    )
+      result?.focus();
   }, [outcome]);
 
   // A local gesture may replace its focused button; a newer control keeps focus.

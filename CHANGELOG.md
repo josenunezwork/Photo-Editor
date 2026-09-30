@@ -17,6 +17,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Agent Run reversal focus (2026-09-29)
 
 - Whole-run Undo and checkpoint Rewind keep keyboard focus local: opening confirmation focuses Cancel, and canceling returns to the control that opened it.
+- A delayed Undo or Rewind result preserves focus on a newer control you selected while it was running.
 
 ### Agent Run result saving (2026-09-29)
 

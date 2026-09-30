@@ -171,7 +171,10 @@ describe('RunRollbackControl', () => {
           settle = resolve;
         }),
     );
-    render(<RunRollbackControl onRollback={port} plan={availablePlan} />);
+    render(<>
+      <button type="button">Other editor control</button>
+      <RunRollbackControl onRollback={port} plan={availablePlan} />
+    </>);
     await user.click(
       screen.getByRole('button', { name: 'Undo This Entire Run…' }),
     );
@@ -184,10 +187,14 @@ describe('RunRollbackControl', () => {
     expect(busy.disabled).toBe(true);
     await user.click(busy);
     expect(port).toHaveBeenCalledTimes(1);
+    const outside = screen.getByRole('button', { name: 'Other editor control' });
+    await user.click(outside);
+    expect(document.activeElement).toBe(outside);
     settle!(rolledBack());
     await waitFor(() => {
       expect(screen.getByRole('status')).toBeTruthy();
     });
+    expect(document.activeElement).toBe(outside);
   });
 
   it('announces a verified rollback via role=status and moves focus to it', async () => {

@@ -124,8 +124,18 @@ function RunCheckpointRow({
     )
       (phase === 'confirming' ? cancelRef : revealRef).current?.focus();
   }, [outcome, phase, plan.status]);
+  // Retain RunRollbackControl's verdict recovery without taking newer focus.
   useEffect(() => {
-    if (outcome) resultRef.current?.focus();
+    if (!outcome) return;
+    const result = resultRef.current;
+    const active = document.activeElement;
+    if (
+      active === result ||
+      active === null ||
+      active === document.body ||
+      !active.isConnected
+    )
+      result?.focus();
   }, [outcome]);
 
   // Match RunRollbackControl's gesture-owned reveal and Cancel handoff.
