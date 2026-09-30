@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Provider key accessibility (2026-09-30)
+
+- Save and Forget identify the provider's API key in their accessible names across Agent Run and creative planning.
+
 ### Run History accessibility (2026-09-30)
 
 - Run History's accessible name includes its visible reminder that receipts are stored on this device only.

@@ -20,7 +20,9 @@ export const PROVIDER_KEY_CONTROL_COPY = Object.freeze({
   replaceKey: 'Replace stored key',
   pasteKey: 'Paste API key',
   save: 'Save',
+  saveLabel: (provider: string) => `Save ${provider} API key`,
   forget: 'Forget',
+  forgetLabel: (provider: string) => `Forget ${provider} API key`,
 });
 
 export function providerKeySummaryCopy(

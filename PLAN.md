@@ -780,3 +780,16 @@ state, focus or handoff binding. Independent product and adversarial source
 reviews are CLEAR; current selectors, census and source readers need no migration.
 No acceptance ran. Native announcements, interaction and combined bundle fit
 remain unverified; the candidate is unqualified.
+
+## UX58 — Provider Action Names (2026-09-30) 🔵
+
+[UX58](.codex/ux58-provider-action-names.md) addresses the generic Save and
+Forget names in the shared two-provider key control. Include each provider's
+API key in the accessible action name while keeping its visible label compact.
+Root is the sole writer; independent source review is read-only. No new fixture
+is needed for this reversible naming change. All testing, native acceptance
+and bundle qualification remain deferred; published main stays unchanged.
+The local candidate adds two names and two copy templates. Independent product
+and adversarial source reviews are CLEAR; current readers need no migration.
+No acceptance ran; native behavior and emitted bundle fit remain unverified.
+The candidate is unqualified.
