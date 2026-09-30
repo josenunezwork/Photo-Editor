@@ -99,18 +99,21 @@ export function ProposalExpectationNotice({
 
 export interface AgentPlanningExampleOptInProps {
   readonly checked: boolean;
+  readonly disabled?: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }
 
 /** Optional local planning-example consent. */
 export function AgentPlanningExampleOptIn({
   checked,
+  disabled = false,
   onCheckedChange,
 }: AgentPlanningExampleOptInProps) {
   return (
     <label className="mt-2 flex gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary">
       <input
         checked={checked}
+        disabled={disabled}
         className="focus-ring mt-0.5"
         onChange={(event) => onCheckedChange(event.currentTarget.checked)}
         type="checkbox"

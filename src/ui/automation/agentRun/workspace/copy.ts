@@ -412,6 +412,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
 
 // ── 2. Checkpoint status, receipts, and message builders ──
 
+export const AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY = 'Saving Example…';
+
 /**
  * The checkpoint status line's closed vocabulary.
  *
@@ -444,6 +446,7 @@ export type CheckpointStatusCodeV1 =
   | 'checkpoint-resumed-with-goal'
   | 'keep-result-ineligible'
   | 'result-kept-memory-off'
+  | 'result-kept-example-saving'
   | 'result-kept-example-saved'
   | 'result-kept-example-ineligible'
   | 'result-kept-example-save-failed'
@@ -504,6 +507,8 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'Your document was not changed. It has moved on since that result, so the result can no longer be kept as a local outcome example and nothing was saved.',
   'result-kept-memory-off':
     'The edit stays in your document. Local outcome memory is off, so nothing was recorded about it.',
+  'result-kept-example-saving':
+    'The edit stays in your document. Saving the local planning example…',
   'result-kept-example-saved':
     'The edit stays in your document, and a privacy-safe example was saved on this device. It records the kind of edit, never your image or your goal text.',
   'result-kept-example-ineligible':

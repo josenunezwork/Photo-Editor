@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run result saving (2026-09-29)
+
+- Keeping a result shows a quiet saving state while its optional local planning example is recorded, with repeated decisions held until saving finishes.
+
 ### Agent Run preparation focus (2026-09-29)
 
 - A cancelled preview keeps keyboard focus on the control you selected while preparation was pending.

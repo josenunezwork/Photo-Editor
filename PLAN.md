@@ -990,3 +990,9 @@ Undo should be inert with a quiet saving label, the consumed checkbox retained,
 and Stop available. Reuse the existing one-use eligibility and identity to
 protect newer workspace state from late save completion. Root remains the sole
 writer, independent review checks the design, and all testing stays deferred.
+The candidate uses an opaque-identity presentation hook, derives its saving
+sentence only while current, and fences completion against the live document.
+An admitted Keep retires the consumed repair offer; repeated settlement gestures
+are quiet no-ops. The existing thread fixture has unrun busy/Stop assertions.
+No runtime, closure or bundle qualification is claimed; main stays unchanged.
+Independent adversarial source review is CLEAR; the local candidate is unqualified.

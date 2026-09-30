@@ -370,6 +370,7 @@ export interface AgentRunDecisionRegionProps {
   // ── end CR9b seam ────────────────────────────────────────────────────────
   readonly keepDeferredResult: (card: DeferredMilestoneResult) => void;
   readonly keepReviewedResult: () => Promise<void>;
+  readonly resultSettlementBusy?: boolean;
   readonly libraryProjects: LibraryProject[];
   readonly mutations: number;
   /**
@@ -541,6 +542,7 @@ export function AgentRunDecisionRegion({
   // ── end CR9b seam ────────────────────────────────────────────────────────
   keepDeferredResult,
   keepReviewedResult,
+  resultSettlementBusy = false,
   libraryProjects,
   mutations,
   onPreauthorizeRepairChange,
@@ -876,6 +878,7 @@ export function AgentRunDecisionRegion({
               }}
               onStop={stopOrClear}
               onUndo={undoReviewedResult}
+              resultSettlementBusy={resultSettlementBusy}
             />
           </AgentRunDeferredSurface>
           {resultVerdict ? (
@@ -886,6 +889,7 @@ export function AgentRunDecisionRegion({
       {renderedResultConversation && !pendingProposalReview ? (
         <AgentPlanningExampleOptIn
           checked={rememberKeptResult}
+          disabled={resultSettlementBusy}
           onCheckedChange={setRememberKeptResult}
         />
       ) : null}

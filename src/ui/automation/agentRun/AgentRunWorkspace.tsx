@@ -505,6 +505,7 @@ import {
 } from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
+import { useResultExampleSaving } from '@/ui/automation/agentRun/workspace/useResultExampleSaving';
 import { scheduleAgentRunProposalRevisionFocus } from '@/ui/automation/agentRun/run/scheduleAgentRunProposalRevisionFocus';
 import {
   PendingDecisionNotice,
@@ -2012,6 +2013,15 @@ export function AgentRunWorkspace({
     readonly visualEvidence: boolean;
     used: boolean;
   } | null>(null);
+  const {
+    busy: resultSettlementBusy,
+    begin: beginSavingResultExample,
+    finish: finishSavingResultExample,
+  } = useResultExampleSaving(
+    resultEligibilityRef.current?.document === currentDocument
+      ? resultEligibilityRef.current
+      : null,
+  );
   const outcomeMemoryDatabaseRef = useRef<Pick<AutomationMemoryDatabase, 'recordInteractiveRunOutcome' | 'listInteractiveOutcomeExemplars'> | null>(
     null,
   );
@@ -10252,6 +10262,7 @@ export function AgentRunWorkspace({
 
   const keepReviewedResult = useCallback(async () => {
     const eligibility = resultEligibilityRef.current;
+    if (eligibility?.used) return;
     const map = eligibility ? OUTCOME_TOOL_MAP[eligibility.tool] : null;
     const live = useEditorStore.getState();
     const latest = live.history.undoStack[live.history.undoStack.length - 1];
@@ -10272,6 +10283,7 @@ export function AgentRunWorkspace({
       return;
     }
     eligibility.used = true;
+    commitRepairOffer(null);
     // CR4 § 3.6 — explicit Keep is a SETTLEMENT event, and in Instant it
     // settles a window rather than ending the conversation. It records `kept`
     // exactly once for each unresolved applied mark and then, if this is an
@@ -10295,6 +10307,11 @@ export function AgentRunWorkspace({
       addTimeline('result-kept', 'ok');
       return;
     }
+    const resultIsCurrent = () =>
+      mountedRef.current &&
+      resultEligibilityRef.current === eligibility &&
+      useEditorStore.getState().document === eligibility.document;
+    beginSavingResultExample(eligibility);
     try {
       const outcome =
         await outcomeMemoryDatabaseRef.current!.recordInteractiveRunOutcome({
@@ -10320,24 +10337,29 @@ export function AgentRunWorkspace({
           mutationSettlement: 'proven',
           humanReview: 'accepted',
         });
-      if (!mountedRef.current) return;
+      if (!resultIsCurrent()) return;
       setDecisionStatus(
         outcome.status === 'created'
           ? CHECKPOINT_STATUS_COPY['result-kept-example-saved']
           : CHECKPOINT_STATUS_COPY['result-kept-example-ineligible'],
       );
     } catch {
-      if (mountedRef.current)
+      if (resultIsCurrent())
         setDecisionStatus(
           CHECKPOINT_STATUS_COPY['result-kept-example-save-failed'],
         );
+    } finally {
+      if (mountedRef.current) finishSavingResultExample(eligibility);
     }
-    if (!mountedRef.current) return;
+    if (!resultIsCurrent()) return;
     setResultConversation(null);
     if (!instantParent) setStage('finished');
     addTimeline('result-kept', 'ok');
   }, [
     addTimeline,
+    beginSavingResultExample,
+    commitRepairOffer,
+    finishSavingResultExample,
     rememberKeptResult,
     // CR4-mount: the two Instant dependencies moved inside
     // `settleInstantWindowKept`, whose own identity now stands for both.
@@ -10347,6 +10369,7 @@ export function AgentRunWorkspace({
 
   const undoReviewedResult = useCallback(() => {
     const eligibility = resultEligibilityRef.current;
+    if (eligibility?.used) return;
     const live = useEditorStore.getState();
     const latest = live.history.undoStack[live.history.undoStack.length - 1];
     if (
@@ -10417,6 +10440,7 @@ export function AgentRunWorkspace({
     const offer = repairOfferRef.current;
     const ledger = repairLedgerRef.current;
     const eligibility = resultEligibilityRef.current;
+    if (eligibility?.used) return;
     const live = useEditorStore.getState();
     const latest = live.history.undoStack[live.history.undoStack.length - 1];
     if (
@@ -13650,7 +13674,11 @@ export function AgentRunWorkspace({
             {!creativeSession && <>
             <AgentRunStreamRegion
               admittedInstantChild={instantChildRelieving}
-              decisionStatus={decisionStatus}
+              decisionStatus={
+                resultSettlementBusy
+                  ? CHECKPOINT_STATUS_COPY['result-kept-example-saving']
+                  : decisionStatus
+              }
               activeRunBudget={activeRunBudget}
               availableContinuationSeed={availableContinuationSeed}
               availableSegmentHandoff={availableSegmentHandoff}
@@ -13775,6 +13803,7 @@ export function AgentRunWorkspace({
               readAssignmentIdentity={readAgentRunAssignmentIdentityV1}
               keepDeferredResult={keepDeferredResult}
               keepReviewedResult={keepReviewedResult}
+              resultSettlementBusy={resultSettlementBusy}
               libraryProjects={libraryProjects}
               mutations={mutations}
               onPreauthorizeRepairChange={onPreauthorizeRepairChange}

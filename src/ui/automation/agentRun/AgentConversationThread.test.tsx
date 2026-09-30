@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENT_CONVERSATION_VERSION, type AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
+import { AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 import { AgentConversationThread } from './AgentConversationThread';
 
@@ -24,7 +25,8 @@ describe('AgentConversationThread', () => {
   it('renders approachable review facts and exposes only state-allowed callbacks', async () => {
     const user = userEvent.setup();
     const revise = vi.fn(); const keep = vi.fn(); const revert = vi.fn(); const undo = vi.fn();
-    render(<AgentConversationThread conversation={conversation} onApprove={vi.fn()} onRevise={revise} onKeepResult={keep} onRevert={revert} onUndo={undo} onStop={vi.fn()} />);
+    const stop = vi.fn();
+    const { rerender } = render(<AgentConversationThread conversation={conversation} onApprove={vi.fn()} onRevise={revise} onKeepResult={keep} onRevert={revert} onUndo={undo} onStop={stop} />);
     // This is deliberately not named just "Agent Run": the outer workspace
     // owns that landmark, while this nested review surface needs its own
     // navigation target.
@@ -38,6 +40,17 @@ describe('AgentConversationThread', () => {
     await user.click(screen.getByRole('button', { name: 'Revert' }));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(keep).toHaveBeenCalledOnce(); expect(revert).toHaveBeenCalledOnce(); expect(undo).toHaveBeenCalledOnce();
+    rerender(<AgentConversationThread conversation={{ ...conversation, state: { ...conversation.state, actions: { ...conversation.state.actions, stop: true } } }} onKeepResult={keep} onUndo={undo} onStop={stop} resultSettlementBusy />);
+    const saving = screen.getByRole('button', { name: AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY });
+    saving.focus();
+    expect(saving.getAttribute('aria-disabled')).toBe('true');
+    expect(saving.getAttribute('aria-busy')).toBe('true');
+    await user.keyboard(' ');
+    await user.click(saving);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(keep).toHaveBeenCalledOnce(); expect(undo).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   /*
