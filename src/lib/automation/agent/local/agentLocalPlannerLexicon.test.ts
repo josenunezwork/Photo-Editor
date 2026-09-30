@@ -8,6 +8,7 @@ import {
   AGENT_LOCAL_PLANNER_UNSAFE_TERMS_V1,
   buildAgentLocalPlannerProposalV1,
   classifyAgentLocalPlannerMatchedCompoundV1,
+  hasUnsegmentedCompleteImperativeFragmentsV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
@@ -493,6 +494,45 @@ describe('partitionAgentLocalPlannerGoalClausesV1 — ADR 0024 amendment (partit
   it('is deterministic: identical goals produce identical partitions', () => {
     const goal = 'Warm it up by temperature 0.2 and crop it square.';
     expect(partitionAgentLocalPlannerGoalClausesV1(goal)).toEqual(partitionAgentLocalPlannerGoalClausesV1(goal));
+  });
+});
+
+describe('UX37 unsegmented imperative fragments', () => {
+  const mixedGoal = 'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1.';
+
+  it('refuses independently complete plus-joined document edits before one can be selected', () => {
+    expect(hasUnsegmentedCompleteImperativeFragmentsV1(mixedGoal)).toBe(true);
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(mixedGoal)).toEqual({ kind: 'terminal-refusal' });
+  });
+
+  it.each([
+    'Apply an invert filter to the whole image plus apply another invert filter to the whole image.',
+    'Add an Exposure adjustment to the whole image with exposure 0.2 plus add an Exposure adjustment to the whole image with exposure 0.5.',
+    'ＡＰＰＬＹ an ＩＮＶＥＲＴ filter to the whole image ＰＬＵＳ add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1.',
+    'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 and contrast 0.1.',
+  ])('keeps a second complete %s fragment from being dropped', (goal) => {
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(goal)).toEqual({ kind: 'terminal-refusal' });
+  });
+
+  it.each([
+    null,
+    7,
+    'Apply an invert filter to the whole image plus invert it.',
+    'Apply an invert filter to the whole image plus, in other words, invert it.',
+    'The invert filter plus brightness contrast adjustment keeps the photo editable.',
+    'Apply an invert filter to the whole image plus solarize threshold is documented beside sharpen.',
+    'Add a sharpen adjustment for more sharpness to the whole image with std dev 0.9 threshold 0.5 plus a solarize-style finish.',
+    'Add brightness 0.2 plus contrast 0.1.',
+  ])('does not treat incomplete or descriptive plus text as a second command', (goal) => {
+    expect(hasUnsegmentedCompleteImperativeFragmentsV1(goal)).toBe(false);
+  });
+
+  it('refuses before unsafe and then-separated router fallbacks while preserving ordinary partition text', () => {
+    expect(classifyAgentLocalPlannerMatchedCompoundV1(`${mixedGoal} then crop it.`)).toEqual({ kind: 'terminal-refusal' });
+    expect(classifyAgentLocalPlannerMatchedCompoundV1('Set brightness to 0.2, then make it glowing.')).toMatchObject({
+      kind: 'route-existing-partition',
+      unserved: [{ text: 'make it glowing', reason: 'unmatched' }],
+    });
   });
 });
 

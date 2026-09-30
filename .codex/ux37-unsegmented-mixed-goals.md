@@ -40,6 +40,43 @@ passing regression or weaken a refusal to make the scenario progress.
 
 ## Conditional implementation boundary
 
+### Baseline result and admitted repair
+
+At docs-only baseline 3c0529b97739d02fc0bf7892af6222a32411d566,
+the mounted Plan-pace coordinator presented inspection plus Brightness-Contrast,
+omitting Invert. After approval it made exactly that one adjustment, advanced
+revision 1 to 2, added one History entry and finished with result-kept. Provider
+requests stayed zero. This uses the checked executor double and valid luminance
+and contrast observations; it is not native GPU evidence. The ordinary mounted
+probe remained paused at inspection review without mutation. Direct policy
+classification of the exact adjustment wording returned adjustment_goal_unproven;
+do not describe ordinary execution as proven. Standalone Invert and canonical
+Brightness-Contrast wording are admitted; replacing plus with then produces both
+plan operations. The initial temporary mounted probe failed because its local
+document fixture shadowed the DOM document; corrected probes and original error
+are preserved in the baseline directory. All three test files were restored with
+matching SHA-256 values before implementation ownership transferred.
+
+Implement a refusal-only lexicon predicate for each existing raw clause: split
+on whole-word plus and count independently complete imperative document
+adjustment/effect fragments. Each fragment must match one closed intent, have
+its own add/apply/use command and pass its actual proposal builder with null
+layer context. Two complete fragments refuse, including repeated same-intent
+commands. Parameter continuations, nonimperative restatements and descriptive
+mentions do not count. Do not let one fragment lend its verb or values to another.
+Run the predicate before matched-compound classification and before general
+planner synthesis/partition routes, after existing fixed/negated composite
+handling. Preserve composite precedence. Layer-property commands, other joiners,
+unsupported/descriptive remainders and fixed-composite additions are outside
+this narrow repair; no universal completeness claim is made.
+
+The builder owns the lexicon and planner modules and their tests, goal-preflight
+tests, the mounted local-planner test, the existing legible-runs browser spec,
+and CHANGELOG. First preserve a failing exact-goal regression on unchanged
+product source. Include same-intent repeats, embedded plus before then/unsafe
+remainders, fragment-isolation counterexamples and prior UX30–32 controls.
+Existing no-safe-action copy is adequate; no UI or copy change is required.
+
 If demonstrated, refuse the incomplete single-intent proposal before planning
 or mutation through an existing closed refusal. Suggested direction: detect
 another independently complete supported intent in a clause that would otherwise
@@ -75,3 +112,36 @@ fast-forward and main quick. Save durable evidence and checksums in primary
 .artifacts/test-results/. Optional-agentic, live-provider, native VoiceOver and
 physical-touch qualification remain separate. The continuation heartbeat stays
 active; no push or deployment is authorized.
+
+## Reviewed candidate and design correction
+
+The original exact-goal regression fails on unchanged product source: expected
+terminal-refusal, received not-compound. The first raw-clause-only candidate
+misses the canonical wording with brightness 0.2 and contrast 0.1: the operation
+name mentions Contrast, but its value lies in the next raw clause, so the actual
+fragment builder refuses. That candidate failure is preserved. The final boolean
+predicate keeps the raw scan and also checks full normalized plus operands,
+requiring exactly one ranked intent in each full operand. This retains existing
+parameter continuations while avoiding borrowing a lower-ranked operation's
+values. Both passes require their own imperative and successful document builder.
+The original segmenter, execution policy and all positive planning stay unchanged.
+
+Final focused coverage passes 4 files / 344 tests. Independent product/test review
+is clear at binary diff SHA-256
+e75faa16976b3969fa31a0618f8cbb88740c9f555df43e0ea4228b68f1bbe94c
+(excluding root-owned documentation). Quick passes 101 files / 1,692 tests.
+Controls include literal plus parameter continuation with both exact proposal
+values, ordered Invert-then-Brightness plan operations, same-intent repetitions,
+Unicode wording, restatements, numeric descriptor isolation and honest existing
+partition remainders. Mounted cases cover both exact and canonical plus goals.
+Native cases add retained editable goal, unchanged document/History and zero
+provider-request assertions, with screenshots; their first final-product run
+belongs to the shared frozen gate. No UI/copy or preflight product changes land.
+
+Pinned standalone build and bundle preflight pass: entry 214.70 kB, boot 551.56,
+install-precache 1123.79/1126.00, Agent Run 641.57/642.00 and non-Agent on-demand
+349.78/356.00 kB gzip. Startup inventory is 822.74 kB gzip; WASM remains
+18702.12 kB raw / 5697.77 kB gzip, with 96 precache URLs and clean shape guards.
+No budget or loading boundary changes. Baseline probes, intermediate failures,
+final diffs and commands remain under /private/tmp/ux37-mixed-goals/ pending
+durable closeout. Full frozen qualification and local landing remain pending.

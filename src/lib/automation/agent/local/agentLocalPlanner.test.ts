@@ -1090,6 +1090,80 @@ describe('planLocalTurn — ADR 0027 synthesized plans', () => {
     });
   });
 
+  it('refuses complete plus-joined document edits before the higher-ranked adjustment can execute alone', async () => {
+    const goal = 'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 and contrast 0.1.';
+    const turn = await planLocalTurn(input({ goal, readResults: [luminanceRead()] }));
+    expect(turn).toEqual({
+      kind: 'refusal',
+      reasonCode: 'no-safe-action',
+      copy: AGENT_LOCAL_PLANNER_REFUSAL_COPY['no-safe-action'],
+    });
+  });
+
+  it('keeps a plus-joined brightness-contrast parameter continuation as one direct proposal', async () => {
+    const goal = 'Add a brightness contrast adjustment to the whole image with brightness 0.2 plus contrast 0.1.';
+    const turn = await planLocalTurn(input({
+      goal,
+      turn: 2,
+      journal: [localInspectEntry(1)],
+      readResults: [{
+        actionId: 'brightness-contrast-read',
+        observationDigest: OBSERVATION_DIGEST,
+        documentRevision: 3,
+        result: {
+          version: 'agent-image-inspection-v1',
+          scope: 'document',
+          sampleCount: 1024,
+          metrics: {
+            'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },
+            contrast: { p01ToP99: 5000 },
+          },
+          digest: 'b'.repeat(64),
+        },
+      }],
+    }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      envelope: {
+        proposal: {
+          kind: 'tool-call',
+          tool: 'gimpshop.add_adjustment',
+          args: { action: 'add', target: 'document', op: 'brightness-contrast', params: { brightness: 0.2, contrast: 0.1 } },
+        },
+      },
+    });
+  });
+
+  it.each([
+    'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1 then add a sepia effect to the whole image with amount 0.2.',
+    'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1 then crop it.',
+  ])('refuses a plus-hidden edit before unsafe or synthesis routing can omit it', async (goal) => {
+    expect(await planLocalTurn(input({ goal, readResults: [luminanceRead()] }))).toMatchObject({
+      kind: 'refusal',
+      reasonCode: 'no-safe-action',
+    });
+  });
+
+  it('keeps a then-separated invert and brightness-contrast request on the existing reviewed plan route', async () => {
+    const turn = await planLocalTurn(input({
+      goal: 'Apply an invert filter to the whole image, then add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1.',
+      planArmed: true,
+    }));
+    expect(turn).toMatchObject({
+      kind: 'turn',
+      envelope: {
+        proposal: {
+          kind: 'plan-proposal',
+          steps: [
+            { tool: 'gimpshop.inspect_image', targetKind: 'none' },
+            { tool: 'gimpshop.manage_effect', targetKind: 'document', operation: 'invert-perceptual' },
+            { tool: 'gimpshop.add_adjustment', targetKind: 'document', operation: 'brightness-contrast' },
+          ],
+        },
+      },
+    });
+  });
+
   it('refuses repeated complete adjustment commands instead of selecting the first binding', async () => {
     const goal = 'Add an Exposure adjustment to the whole image with exposure 0.2, then add an Exposure adjustment to the whole image with exposure 0.5.';
     const turn = await planLocalTurn(input({ goal, readResults: [luminanceRead()] }));

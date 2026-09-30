@@ -70,6 +70,7 @@ import {
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
   buildAgentLocalPlannerProposalV1,
   classifyAgentLocalPlannerMatchedCompoundV1,
+  hasUnsegmentedCompleteImperativeFragmentsV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
@@ -962,6 +963,10 @@ export async function planLocalTurn(input: AgentLocalPlannerInputV1): Promise<Ag
   // intact rather than partially planned (ADR 0024 / ADR 0027).
   if (matchAgentLocalPlannerNegatedCompositeGoalV1(input.goal)) {
     return refusal('goal-negated-constraint');
+  }
+
+  if (hasUnsegmentedCompleteImperativeFragmentsV1(input.goal)) {
+    return refusal('no-safe-action');
   }
 
   // -- Match the goal against the closed lexicon. Never guess.

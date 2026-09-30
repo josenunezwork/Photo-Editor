@@ -1177,8 +1177,54 @@ function hasCompleteCommandV1(
         );
 }
 
+function isCompleteImperativeDocumentFragmentV1(fragment: string, requireUniqueMatch: boolean): boolean {
+  const normalized = normalizeAgentLocalPlannerGoalTextV1(fragment);
+  if (!hasDirectCommandClause(normalized, ['add', 'apply', 'use'])) return false;
+  const match = matchAgentLocalPlannerGoalV1(normalized);
+  if (match.kind !== 'matched' || (requireUniqueMatch && match.ranking.length !== 1)
+    || (match.intent.tool !== 'gimpshop.add_adjustment' && match.intent.tool !== 'gimpshop.manage_effect')) return false;
+  const build = buildAgentLocalPlannerProposalV1(match.intent, normalized, { activeLayer: null, activeLayerHandle: null });
+  return build.ok && build.args.target === 'document';
+}
+
+function hasMultipleCompleteImperativeDocumentFragmentsV1(
+  fragments: readonly string[],
+  requireUniqueMatch: boolean,
+): boolean {
+  let complete = 0;
+  for (const fragment of fragments) {
+    if (!isCompleteImperativeDocumentFragmentV1(fragment, requireUniqueMatch)) continue;
+    complete += 1;
+    if (complete > 1) return true;
+  }
+  return false;
+}
+
+/**
+ * Refuses independently complete document edits joined by `plus`. Raw clauses
+ * preserve unsafe-route boundaries; normalized whole-goal operands retain
+ * numeric continuations and require a unique intent before they count.
+ */
+export function hasUnsegmentedCompleteImperativeFragmentsV1(goal: unknown): boolean {
+  const raw = segmentAgentLocalPlannerGoalClausesV1(goal);
+  if (!raw || typeof goal !== 'string') return false;
+  for (const clause of raw) {
+    const fragments = normalizeAgentLocalPlannerGoalTextV1(clause)
+      .split(/(?<![\p{L}\p{N}])plus(?![\p{L}\p{N}])/giu)
+      .map((fragment) => fragment.trim())
+      .filter((fragment) => goalWords(fragment).length > 0);
+    if (fragments.length > 1 && hasMultipleCompleteImperativeDocumentFragmentsV1(fragments, false)) return true;
+  }
+  const operands = normalizeAgentLocalPlannerGoalTextV1(goal)
+    .split(/(?<![\p{L}\p{N}])plus(?![\p{L}\p{N}])/giu)
+    .map((fragment) => fragment.trim())
+    .filter((fragment) => goalWords(fragment).length > 0);
+  return operands.length > 1 && hasMultipleCompleteImperativeDocumentFragmentsV1(operands, true);
+}
+
 /** Classifies closed segmented compounds before direct planning. */
 export function classifyAgentLocalPlannerMatchedCompoundV1(goal: unknown): AgentLocalPlannerMatchedCompoundV1 {
+  if (hasUnsegmentedCompleteImperativeFragmentsV1(goal)) return TERMINAL_REFUSAL;
   const raw = segmentAgentLocalPlannerGoalClausesV1(goal);
   if (!raw || typeof goal !== 'string') return NOT_COMPOUND;
   if (raw.length > AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1) return TERMINAL_REFUSAL;

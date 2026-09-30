@@ -1062,10 +1062,13 @@ or grammar change.
 
 ## UX37 — Unsegmented Mixed Goals (2026-09-29) 🔵
 
-At clean 5a941a46, reproduce the source hypothesis from UX36: a supported Invert
-request joined with plus to a Brightness-Contrast request may lose the Invert
-step and later report completion. [The UX37 spec](.codex/ux37-unsegmented-mixed-goals.md)
-requires exact planner/policy and mounted evidence with standalone and then
-controls before implementation. Any demonstrated repair must refuse incomplete
-work without widening the grammar or authority. Main stays qualified at 5a941a46
-while this bounded investigation runs.
+At clean 5a941a46, UX36's source hypothesis reproduces in the mounted Plan path:
+Invert plus Brightness-Contrast yields only one adjustment and finishes with
+Invert omitted. Ordinary execution is not demonstrated; its probe stays paused
+at inspection review. [The UX37 spec](.codex/ux37-unsegmented-mixed-goals.md)
+records the exact baseline and a refusal-only repair before incomplete plans can
+be presented. Raw-clause and exclusive full-operand checks preserve parameter
+continuations, ordered then plans, composite precedence and authority boundaries.
+Independent review is clear; focused tests pass 344 cases and quick passes 1,692.
+Pinned standalone build/bundle preflight pass with Agent Run 641.57/642.00 kB gzip.
+The frozen shared gate and local landing are pending; main remains at 5a941a46.

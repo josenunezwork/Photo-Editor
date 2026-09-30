@@ -2979,8 +2979,14 @@ for (const [name, goal] of [
   ['conflicting numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.5.'],
   ['equal conflicting numeric adjustment', 'Add an Exposure adjustment to the whole image with exposure 0.2 followed by another Exposure adjustment to the whole image with exposure 0.2.'],
   ['repeated explicit zero-parameter effect', 'Apply an invert filter to the whole image, then apply another invert filter to the whole image.'],
-] as const) test(`refuses a ${name} before a Plan pace can apply only its first command`, async ({ page }) => {
+  ['plus-joined complete document edits', 'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 contrast 0.1.'],
+  ['plus-joined edits with a canonical numeric continuation', 'Apply an invert filter to the whole image plus add a brightness contrast adjustment to the whole image with brightness 0.2 and contrast 0.1.'],
+] as const) test(`refuses a ${name} before a Plan pace can omit a requested command`, async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
+  let providerRequests = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === TURN_PATH) providerRequests += 1;
+  });
   await openAgentRun(page, `UX31 ${name} refusal`);
   const workspace = page.getByRole('region', {
     exact: true,
@@ -3003,8 +3009,14 @@ for (const [name, goal] of [
       '[data-agent-run-stage="finished"][data-agent-run-status-code="local-planner-no-safe-action"]',
     ),
   ).toContainText(STATUS_COPY['local-agent-no-safe-action']);
-  await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toHaveValue(goal);
+  const goalInput = workspace.getByRole('textbox', { name: 'Agent Run goal' });
+  await expect(goalInput).toBeEnabled();
+  await expect(goalInput).toHaveValue(goal);
+  if (name.startsWith('plus-joined')) {
+    await workspace.screenshot({ path: testInfo.outputPath(`local-refusal-${name}.png`) });
+  }
   expect(await editorMutationState(page)).toEqual(before);
+  expect(providerRequests).toBe(0);
   browserErrors.assertClean();
 });
 

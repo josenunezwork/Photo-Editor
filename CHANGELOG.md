@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Complete local mixed requests (2026-09-29)
+
+- Agent Run now refuses plus-joined complete local edits before a reviewed plan can omit one requested command.
+
 ### Contained Agent Run History comparisons (2026-09-29)
 
 - Long saved goals wrap within History Compare rows on narrow screens.
