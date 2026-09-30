@@ -77,6 +77,7 @@ export function SaveRunAsProcedure({
   const saveBusyRef = useRef(false);
   const reviewBusyRef = useRef(false);
   const mountedRef = useRef(true);
+  const latestFeedbackOwnerRef = useRef<object | null>(null);
   const skillNameRef = useRef('');
   const recording = useMemo(
     () => recordAgentRunProcedureV1(ledger, { mutationsUsed }),
@@ -100,10 +101,12 @@ export function SaveRunAsProcedure({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      latestFeedbackOwnerRef.current = null;
     };
   }, []);
   useEffect(() => {
     recordingKeyRef.current = recordingKey;
+    latestFeedbackOwnerRef.current = null;
     saveBusyRef.current = false;
     reviewBusyRef.current = false;
     setSaveBusy(false);
@@ -122,26 +125,49 @@ export function SaveRunAsProcedure({
 
   const normalizedSkillId = parseProcedureSkillIdV1(skillName.trim());
 
+  const claimFeedback = () => {
+    const owner = {};
+    latestFeedbackOwnerRef.current = owner;
+    setFeedback(null);
+    return owner;
+  };
+  const publishFeedback = (owner: object, operationKey: string, text: string) => {
+    if (
+      mountedRef.current &&
+      recordingKeyRef.current === operationKey &&
+      latestFeedbackOwnerRef.current === owner
+    )
+      setFeedback(text);
+  };
+
   const copyProcedure = async () => {
     if (recording.status !== 'recorded' || copyBusy) return;
+    const feedbackOwner = claimFeedback();
+    const operationKey = recordingKey;
     setCopyBusy(true);
-    setFeedback(null);
     try {
       await copyTextToClipboard(recording.canonicalJson);
-      setFeedback(AGENT_PROCEDURE_JSON_COPIED_COPY);
+      publishFeedback(
+        feedbackOwner,
+        operationKey,
+        AGENT_PROCEDURE_JSON_COPIED_COPY,
+      );
     } catch (error) {
-      setFeedback(
+      publishFeedback(
+        feedbackOwner,
+        operationKey,
         clipboardErrorMessage(
           error,
           AGENT_PROCEDURE_JSON_COPY_FAILED_COPY,
         ),
       );
     } finally {
-      setCopyBusy(false);
+      if (mountedRef.current) setCopyBusy(false);
     }
   };
   const downloadProcedure = () => {
     if (recording.status !== 'recorded') return;
+    claimFeedback();
     try {
       downloadBlob(
         new Blob([recording.canonicalJson], { type: 'application/json' }),
@@ -159,6 +185,7 @@ export function SaveRunAsProcedure({
       saveBusyRef.current
     )
       return;
+    const feedbackOwner = claimFeedback();
     const skillId = parseProcedureSkillIdV1(skillName.trim());
     if (!skillId) {
       setNameError(
@@ -171,7 +198,6 @@ export function SaveRunAsProcedure({
     saveBusyRef.current = true;
     setSaveBusy(true);
     setNameError(null);
-    setFeedback(null);
     try {
       await hydrate();
       const result = await saveNextSkill({
@@ -189,34 +215,45 @@ export function SaveRunAsProcedure({
         setSavedSkill(result.skill);
         skillNameRef.current = result.skill.skillId;
         setSkillName(result.skill.skillId);
-        setFeedback(
+        publishFeedback(
+          feedbackOwner,
+          operationKey,
           `Saved “${result.skill.skillId}” version ${result.skill.version} locally. Nothing was bound, previewed, or run.`,
         );
       } else if (result.status === 'existing') {
         setSavedSkill(result.skill);
         skillNameRef.current = result.skill.skillId;
         setSkillName(result.skill.skillId);
-        setFeedback(
+        publishFeedback(
+          feedbackOwner,
+          operationKey,
           `This exact edit is already saved as “${result.skill.skillId}” version ${result.skill.version}.`,
         );
       } else if (result.status === 'quota-exceeded') {
-        setFeedback(
+        publishFeedback(
+          feedbackOwner,
+          operationKey,
           'The local skill library is full. No version was overwritten; Copy and Download remain available.',
         );
       } else if (result.status === 'conflict') {
-        setFeedback(
+        publishFeedback(
+          feedbackOwner,
+          operationKey,
           'A corrupt local version blocks saving. Existing data was not overwritten.',
         );
       } else {
-        setFeedback(
+        publishFeedback(
+          feedbackOwner,
+          operationKey,
           'The skill could not be saved locally. No review authority was retained.',
         );
       }
     } catch {
-      if (mountedRef.current && recordingKeyRef.current === operationKey)
-        setFeedback(
-          'Local skill storage is unavailable. Nothing was saved; Copy and Download remain available.',
-        );
+      publishFeedback(
+        feedbackOwner,
+        operationKey,
+        'Local skill storage is unavailable. Nothing was saved; Copy and Download remain available.',
+      );
     } finally {
       if (mountedRef.current && recordingKeyRef.current === operationKey) {
         saveBusyRef.current = false;
@@ -231,6 +268,7 @@ export function SaveRunAsProcedure({
       reviewBusyRef.current
     )
       return;
+    claimFeedback();
     reviewBusyRef.current = true;
     const assignments = defaultProcedureSkillParameterAssignmentsV1(savedSkill);
     const handoffId = assignments
@@ -302,6 +340,7 @@ export function SaveRunAsProcedure({
                   id="agent-run-local-skill-name"
                   onChange={(event) => {
                     const value = event.currentTarget.value;
+                    latestFeedbackOwnerRef.current = null;
                     skillNameRef.current = value;
                     setSkillName(value);
                     setNameError(null);

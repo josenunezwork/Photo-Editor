@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +30,7 @@ import {
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
 
-const copyText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
+const copyText = vi.hoisted(() => vi.fn(async (_text: string): Promise<void> => undefined));
 vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/clipboard/clipboardText')>();
   return { ...actual, copyTextToClipboard: copyText };
@@ -46,7 +46,7 @@ beforeEach(() => {
   copyText.mockResolvedValue(undefined);
 });
 
-function recordedLedger(): AgentAcceptedMutationLedgerV1 {
+function recordedLedger(opacityBps = 5_000): AgentAcceptedMutationLedgerV1 {
   const document = (revision: number) => ({
     id: 'doc-1',
     revision,
@@ -67,12 +67,33 @@ function recordedLedger(): AgentAcceptedMutationLedgerV1 {
   );
   ledger = recordAcceptedAgentMutationV1(ledger, {
     tool: 'gimpshop.set_layer_properties',
-    args: { layer: 'layer-1', opacityBps: 5_000 },
+    args: { layer: 'layer-1', opacityBps },
     document: document(4),
     revisionBefore: 4,
     revisionAfter: 5,
   });
   return ledger;
+}
+
+function heldOperation() {
+  let resolve: () => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+async function settleCopy(
+  held: ReturnType<typeof heldOperation>,
+  outcome: 'resolve' | 'reject',
+) {
+  await act(async () => {
+    if (outcome === 'resolve') held.resolve();
+    else held.reject(new Error(''));
+    await held.promise.catch(() => undefined);
+  });
 }
 
 describe('SaveRunAsProcedure', () => {
@@ -381,5 +402,253 @@ describe('SaveRunAsProcedure', () => {
     }) as HTMLButtonElement;
     expect(copyButton.disabled).toBe(false);
     expect(downloadButton.disabled).toBe(false);
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'keeps newer Download feedback when an admitted Copy later %ss',
+    async (outcome) => {
+      const ledger = recordedLedger();
+      const recording = recordAgentRunProcedureV1(ledger, { mutationsUsed: 2 });
+      if (recording.status !== 'recorded') throw new Error('expected recorded');
+      const held = heldOperation();
+      copyText.mockImplementationOnce(() => held.promise);
+      const user = userEvent.setup();
+      render(<SaveRunAsProcedure allowLocalSkillSave={false} ledger={ledger} mutationsUsed={2} visible />);
+
+      await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+      const copyButton = screen.getByRole('button', {
+        name: 'Copying Procedure JSON…',
+      }) as HTMLButtonElement;
+      expect(copyText).toHaveBeenCalledTimes(1);
+      expect(copyText).toHaveBeenCalledWith(recording.canonicalJson);
+      expect(copyButton.disabled).toBe(true);
+      const downloadButton = screen.getByRole('button', {
+        name: 'Download Procedure JSON',
+      }) as HTMLButtonElement;
+      expect(downloadButton.disabled).toBe(false);
+      await user.click(downloadButton);
+      expect(download).toHaveBeenCalledTimes(1);
+      const [blob, filename] = download.mock.calls[0] as [Blob, string];
+      expect(filename).toBe(AGENT_RUN_PROCEDURE_FILENAME);
+      expect(blob.type).toBe('application/json');
+      const downloadedText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+        reader.readAsText(blob);
+      });
+      expect(downloadedText).toBe(recording.canonicalJson);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY);
+      expect(copyButton.disabled).toBe(true);
+
+      await settleCopy(held, outcome);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY);
+      expect(copyButton.disabled).toBe(false);
+      await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+      expect(copyText).toHaveBeenCalledTimes(2);
+      expect(copyText).toHaveBeenLastCalledWith(recording.canonicalJson);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_PROCEDURE_JSON_COPIED_COPY);
+    },
+  );
+
+  it.each([
+    { name: 'new-skill', outcome: 'resolve' },
+    { name: 'run-polish', outcome: 'reject' },
+  ] as const)('retires pending Copy feedback when the name becomes $name', async ({ name, outcome }) => {
+    const database = new AutomationMemoryDatabase({
+      databaseName: `agent-run-skill-${crypto.randomUUID()}`,
+      indexedDb: new IDBFactory(),
+    });
+    const memoryStore = createAutomationMemoryStore(database);
+    const held = heldOperation();
+    copyText.mockImplementationOnce(() => held.promise);
+    const user = userEvent.setup();
+    render(<SaveRunAsProcedure allowLocalSkillSave ledger={recordedLedger()} memoryStore={memoryStore} mutationsUsed={2} visible />);
+    const input = screen.getByLabelText('Local skill name') as HTMLInputElement;
+    await user.type(input, 'old-skill');
+    await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+    expect(copyText).toHaveBeenCalledTimes(1);
+    const copyButton = screen.getByRole('button', { name: 'Copying Procedure JSON…' }) as HTMLButtonElement;
+    await user.clear(input);
+    await user.type(input, name);
+    await user.tab();
+    expect(input.value).toBe(name);
+    expect(copyButton.disabled).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+    await settleCopy(held, outcome);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(copyButton.disabled).toBe(false);
+    expect(input.value).toBe(name);
+    expect(memoryStore.getState().skills).toEqual([]);
+    if (name === 'run-polish') expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it.each([5_000, 6_000])('retires pending Copy on recorder recomputation at opacity %i', async (opacityBps) => {
+    const originalLedger = recordedLedger();
+    const originalRecording = recordAgentRunProcedureV1(originalLedger, { mutationsUsed: 2 });
+    const ledger = recordedLedger(opacityBps);
+    const recording = recordAgentRunProcedureV1(ledger, { mutationsUsed: 2 });
+    if (originalRecording.status !== 'recorded' || recording.status !== 'recorded') throw new Error('expected recorded');
+    if (opacityBps === 5_000) expect(recording.canonicalJson).toBe(originalRecording.canonicalJson);
+    else expect(recording.canonicalJson).not.toBe(originalRecording.canonicalJson);
+    const held = heldOperation();
+    copyText.mockImplementationOnce(() => held.promise);
+    const user = userEvent.setup();
+    const { rerender } = render(<SaveRunAsProcedure allowLocalSkillSave={false} ledger={originalLedger} mutationsUsed={2} visible />);
+    await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+    expect(copyText).toHaveBeenCalledWith(originalRecording.canonicalJson);
+    rerender(<SaveRunAsProcedure allowLocalSkillSave={false} ledger={ledger} mutationsUsed={2} visible />);
+    const copyButton = screen.getByRole('button', { name: 'Copying Procedure JSON…' }) as HTMLButtonElement;
+    expect(copyButton.disabled).toBe(true);
+    await settleCopy(held, 'resolve');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(copyButton.disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+    expect(copyText).toHaveBeenCalledTimes(2);
+    expect(copyText).toHaveBeenLastCalledWith(recording.canonicalJson);
+    expect(screen.getByRole('status').textContent).toBe(AGENT_PROCEDURE_JSON_COPIED_COPY);
+  });
+
+  it.each([
+    { action: 'download', outcome: 'created' },
+    { action: 'copy', outcome: 'created' },
+    { action: 'download', outcome: 'rejected' },
+  ] as const)('keeps newer $action feedback when local Save is $outcome', async ({ action, outcome }) => {
+    const database = new AutomationMemoryDatabase({
+      databaseName: `agent-run-skill-${crypto.randomUUID()}`,
+      indexedDb: new IDBFactory(),
+      now: () => 100,
+    });
+    const originalSave = database.saveNextProcedureSkillVersion.bind(database);
+    const held = heldOperation();
+    const save = vi.spyOn(database, 'saveNextProcedureSkillVersion').mockImplementation(async (draft) => {
+      await held.promise;
+      if (outcome === 'rejected') throw new Error('storage unavailable');
+      return originalSave(draft);
+    });
+    const memoryStore = createAutomationMemoryStore(database);
+    const ledger = recordedLedger();
+    const recording = recordAgentRunProcedureV1(ledger, { mutationsUsed: 2 });
+    if (recording.status !== 'recorded') throw new Error('expected recorded');
+    const onOpenProcedureWorkspace = vi.fn();
+    const user = userEvent.setup();
+    render(<SaveRunAsProcedure allowLocalSkillSave ledger={ledger} memoryStore={memoryStore} mutationsUsed={2} onOpenProcedureWorkspace={onOpenProcedureWorkspace} visible />);
+    const input = screen.getByLabelText('Local skill name') as HTMLInputElement;
+    await user.type(input, 'slow-skill');
+    await user.click(screen.getByRole('button', { name: 'Save to Skill Library' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(input.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Saving Locally…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(memoryStore.getState().skills).toEqual([]);
+    await user.click(screen.getByRole('button', {
+      name: action === 'download' ? 'Download Procedure JSON' : 'Copy Procedure JSON',
+    }));
+    const portableFeedback = action === 'download'
+      ? AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY
+      : AGENT_PROCEDURE_JSON_COPIED_COPY;
+    expect(screen.getByRole('status').textContent).toBe(portableFeedback);
+    if (action === 'download') expect(download).toHaveBeenCalledTimes(1);
+    else expect(copyText).toHaveBeenCalledWith(recording.canonicalJson);
+    expect(input.disabled).toBe(true);
+
+    await act(async () => { held.resolve(); });
+    if (outcome === 'rejected') {
+      await waitFor(() => expect(input.disabled).toBe(false));
+      expect(input.value).toBe('slow-skill');
+      expect((screen.getByRole('button', { name: 'Save to Skill Library' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByRole('status').textContent).toBe(portableFeedback);
+      expect(memoryStore.getState().skills).toEqual([]);
+      expect((await database.listProcedureSkillVersions()).skills).toEqual([]);
+      expect(screen.queryByTestId('agent-run-saved-skill')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Review Saved Skill' })).toBeNull();
+      expect(onOpenProcedureWorkspace).not.toHaveBeenCalled();
+      return;
+    }
+    expect((await screen.findByTestId('agent-run-saved-skill')).textContent).toMatch(/“slow-skill” version 1/i);
+    const skills = memoryStore.getState().skills;
+    expect(skills).toHaveLength(1);
+    expect(skills[0]).toMatchObject({ skillId: 'slow-skill', version: 1 });
+    expect(JSON.stringify(skills[0])).not.toMatch(/doc-1|layer-id-one|layer-id-two|goal|preview|consent/i);
+    expect((await database.listProcedureSkillVersions()).skills).toEqual(skills);
+    expect(screen.getByRole('status').textContent).toBe(portableFeedback);
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('slow-skill');
+    expect((screen.getByRole('button', { name: 'Save to Skill Library' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Review Saved Skill' })).toBeTruthy();
+    expect(onOpenProcedureWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('keeps completed Save feedback when an earlier Copy rejects', async () => {
+    const database = new AutomationMemoryDatabase({
+      databaseName: `agent-run-skill-${crypto.randomUUID()}`,
+      indexedDb: new IDBFactory(),
+    });
+    const memoryStore = createAutomationMemoryStore(database);
+    const held = heldOperation();
+    copyText.mockImplementationOnce(() => held.promise);
+    const user = userEvent.setup();
+    render(<SaveRunAsProcedure allowLocalSkillSave ledger={recordedLedger()} memoryStore={memoryStore} mutationsUsed={2} onOpenProcedureWorkspace={vi.fn()} visible />);
+    await user.type(screen.getByLabelText('Local skill name'), 'saved-skill');
+    await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Save to Skill Library' }));
+    expect((await screen.findByTestId('agent-run-saved-skill')).textContent).toMatch(/“saved-skill” version 1/i);
+    const feedback = screen.getByRole('status').textContent;
+    expect(feedback).toBeTruthy();
+    expect(feedback).not.toBe(AGENT_PROCEDURE_JSON_COPIED_COPY);
+    const copyButton = screen.getByRole('button', { name: 'Copying Procedure JSON…' }) as HTMLButtonElement;
+    expect(copyButton.disabled).toBe(true);
+    await settleCopy(held, 'reject');
+    expect(screen.getByRole('status').textContent).toBe(feedback);
+    expect(copyButton.disabled).toBe(false);
+    expect(memoryStore.getState().skills).toHaveLength(1);
+  });
+
+  it.each([false, true])('preserves Review outcome during pending Copy with receiver claimed=%s', async (claimed) => {
+    const database = new AutomationMemoryDatabase({
+      databaseName: `agent-run-skill-${crypto.randomUUID()}`,
+      indexedDb: new IDBFactory(),
+    });
+    const memoryStore = createAutomationMemoryStore(database);
+    const onOpenProcedureWorkspace = vi.fn();
+    let handoffId: unknown = null;
+    let consumption: ReturnType<typeof consumeProcedureSkillHandoffV1> | null = null;
+    const onHandoff = (event: Event) => {
+      handoffId = (event as CustomEvent<{ handoffId?: unknown }>).detail?.handoffId;
+      if (claimed) consumption = consumeProcedureSkillHandoffV1(handoffId, database);
+    };
+    window.addEventListener(PROCEDURE_SKILL_HANDOFF_EVENT, onHandoff);
+    try {
+      const user = userEvent.setup();
+      render(<SaveRunAsProcedure allowLocalSkillSave ledger={recordedLedger()} memoryStore={memoryStore} mutationsUsed={2} onOpenProcedureWorkspace={onOpenProcedureWorkspace} visible />);
+      await user.type(screen.getByLabelText('Local skill name'), 'review-skill');
+      await user.click(screen.getByRole('button', { name: 'Save to Skill Library' }));
+      await screen.findByTestId('agent-run-saved-skill');
+      const held = heldOperation();
+      copyText.mockImplementationOnce(() => held.promise);
+      await user.click(screen.getByRole('button', { name: 'Copy Procedure JSON' }));
+      expect(copyText).toHaveBeenCalledTimes(1);
+      const copyButton = screen.getByRole('button', { name: 'Copying Procedure JSON…' }) as HTMLButtonElement;
+      await user.click(screen.getByRole('button', { name: 'Review Saved Skill' }));
+      const feedback = screen.queryByRole('status')?.textContent ?? null;
+      expect(copyButton.disabled).toBe(true);
+      if (claimed) {
+        expect(onOpenProcedureWorkspace).toHaveBeenCalledTimes(1);
+        expect(feedback).toBeNull();
+        expect(consumption).not.toBeNull();
+        await expect(consumption!).resolves.toMatchObject({ status: 'admitted', lineage: { skillId: 'review-skill', version: 1 } });
+        await expect(consumeProcedureSkillHandoffV1(handoffId, database)).resolves.toMatchObject({ status: 'rejected', code: 'replayed' });
+      } else {
+        expect(onOpenProcedureWorkspace).not.toHaveBeenCalled();
+        expect(feedback).toBeTruthy();
+      }
+      await settleCopy(held, 'reject');
+      expect(screen.queryByRole('status')?.textContent ?? null).toBe(feedback);
+      expect(copyButton.disabled).toBe(false);
+      expect(memoryStore.getState().skills).toHaveLength(1);
+      expect(screen.getByTestId('agent-run-saved-skill')).toBeTruthy();
+    } finally {
+      window.removeEventListener(PROCEDURE_SKILL_HANDOFF_EVENT, onHandoff);
+    }
   });
 });

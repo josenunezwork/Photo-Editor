@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Procedure reuse feedback (2026-09-30)
+
+- Reuse This Run keeps its status with your latest action when clipboard or local saving finishes later, while completed skills remain available to review.
+
 ### Recent goal handoff (2026-09-30)
 
 - Choosing a recent goal closes Starters & Recent Goals and returns focus to the editable goal, matching starter selection.

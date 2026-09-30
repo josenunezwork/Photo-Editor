@@ -926,3 +926,22 @@ and adversarial source reviews are CLEAR. No acceptance ran; typing, native
 behavior, source guards and combined emitted fit remain unverified. This
 candidate is unqualified. A separate Reuse This Run clipboard/Download feedback
 finding is retained in the spec for later design.
+
+## UX67 — Procedure Reuse Feedback (2026-09-30) 🔵
+
+[UX67](.codex/ux67-procedure-reuse-feedback.md) selects the retained Reuse This
+Run timing case: a pending Copy can overwrite a later Download acknowledgment.
+Give the shared status one latest admitted action owner across Copy, Download,
+Save, name edits and Review. Preserve admitted clipboard/file/storage work,
+factual saved-skill results, busy settlement, exact payloads and one-use Review.
+Root is the sole writer; independent GPT-6.1 Sol source review is read-only.
+Prepare held-operation acceptance without running it. All tests/checks/builds,
+native/browser acceptance and gates stay deferred; main stays unchanged.
+The local candidate guards asynchronous status publication only; successful
+saved-skill facts and actual busy release remain independent. Twelve meaningful
+held cases are prepared but unrun, including real persistence, late rejection
+and claimed/refused one-use Review. Independent GPT-6.1 Sol architecture,
+product and adversarial combined source reviews are CLEAR; final witness
+refinements also received adversarial source clearance. No runtime acceptance
+ran. Typing, lifecycle/native behavior, announcements, Steps focus and fixed
+combined emitted fit remain unverified. UX43–67 remain local/unqualified.

@@ -86,3 +86,11 @@ qualified published main stays unchanged until the authorized end gate.
 
 Product and changelog staged diff SHA-256:
 eef2b8bad80356fde75ce83c4ca9cca092aa359d08ce22eb8fe6dff7c4e86fd7.
+
+## Follow-up selected
+
+UX67 now owns the retained Reuse This Run feedback finding. Its separate local
+candidate gives the shared status a latest admitted action owner while keeping
+clipboard/storage/file work, factual saved-skill results and busy settlement
+independent. Held-operation cases and source reviews are recorded there;
+all acceptance and qualification remain deferred. UX66's scope stays unchanged.
