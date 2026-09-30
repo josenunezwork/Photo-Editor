@@ -11,6 +11,7 @@ import {
 } from '@/lib/automation/agent/run/agentRunRollback';
 
 import type { AvailableRunRollbackPlan } from './RunRollbackControl';
+import { runCheckpointCancelAccessibleName } from './runCheckpointCopy';
 
 /**
  * "Rewind to a checkpoint" — a thin renderer over the pure rewind plans
@@ -274,6 +275,7 @@ function RunCheckpointRow({
             {`Confirm: Rewind to Checkpoint ${index}`}
           </button>
           <button
+            aria-label={runCheckpointCancelAccessibleName(index)}
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={(event) => changePhase('idle', event.currentTarget)}
             ref={cancelRef}

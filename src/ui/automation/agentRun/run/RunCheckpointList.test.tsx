@@ -20,6 +20,7 @@ import {
   type RunCheckpointOfferV1,
 } from './RunCheckpointList';
 import type { AvailableRunRollbackPlan } from './RunRollbackControl';
+import { runCheckpointCancelAccessibleName } from './runCheckpointCopy';
 
 afterEach(cleanup);
 
@@ -127,14 +128,59 @@ describe('RunCheckpointList', () => {
     const onRewind = vi.fn();
     const user = userEvent.setup();
     render(<RunCheckpointList offers={offers()} onRewind={onRewind} />);
-    await user.click(screen.getByRole('button', { name: 'Rewind to Checkpoint 1…' }));
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
-    expect(document.activeElement).toBe(cancel);
-    await user.click(cancel);
+    const reveal3 = screen.getByRole('button', { name: 'Rewind to Checkpoint 3…' });
+    const reveal1 = screen.getByRole('button', { name: 'Rewind to Checkpoint 1…' });
+    await user.click(reveal3);
+    const cancel3 = screen.getByRole('button', {
+      name: runCheckpointCancelAccessibleName(3),
+    });
+    const confirm3 = screen.getByRole('button', {
+      name: 'Confirm: Rewind to Checkpoint 3',
+    });
+    expect(cancel3.textContent).toBe('Cancel');
+    expect(document.activeElement).toBe(cancel3);
+    await user.click(reveal1);
+    const cancel1 = screen.getByRole('button', {
+      name: runCheckpointCancelAccessibleName(1),
+    });
+    expect(cancel1.textContent).toBe('Cancel');
+    expect(document.activeElement).toBe(cancel1);
+    expect(screen.getByRole('button', {
+      name: 'Confirm: Rewind to Checkpoint 1',
+    })).toBeTruthy();
     expect(onRewind).not.toHaveBeenCalled();
+    await user.click(cancel1);
+    expect(screen.queryByRole('button', {
+      name: 'Confirm: Rewind to Checkpoint 1',
+    })).toBeNull();
+    expect(screen.queryByRole('button', {
+      name: runCheckpointCancelAccessibleName(1),
+    })).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Rewind to Checkpoint 1…' }),
     );
+    expect(screen.getByRole('button', {
+      name: runCheckpointCancelAccessibleName(3),
+    })).toBe(cancel3);
+    expect(screen.getByRole('button', {
+      name: 'Confirm: Rewind to Checkpoint 3',
+    })).toBe(confirm3);
+    expect(cancel3.isConnected).toBe(true);
+    expect(confirm3.isConnected).toBe(true);
+    expect(cancel3).toHaveProperty('disabled', false);
+    expect(confirm3).toHaveProperty('disabled', false);
+    expect(onRewind).not.toHaveBeenCalled();
+    await user.click(cancel3);
+    expect(screen.queryByRole('button', {
+      name: 'Confirm: Rewind to Checkpoint 3',
+    })).toBeNull();
+    expect(screen.queryByRole('button', {
+      name: runCheckpointCancelAccessibleName(3),
+    })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Rewind to Checkpoint 3…' }),
+    );
+    expect(onRewind).not.toHaveBeenCalled();
   });
 
   it('withdraws an open confirmation when its plan flips to unavailable', async () => {
@@ -169,7 +215,7 @@ describe('RunCheckpointList', () => {
     );
   });
 
-  it.each(['Confirm: Rewind to Checkpoint 2', 'Cancel'])(
+  it.each(['Confirm: Rewind to Checkpoint 2', runCheckpointCancelAccessibleName(2)])(
     'moves focus from the withdrawn %s control to its refusal', async (buttonName) => {
       const user = userEvent.setup();
       const port = vi.fn();

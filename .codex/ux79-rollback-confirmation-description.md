@@ -138,3 +138,10 @@ Staged product/changelog binary-diff SHA-256:
 The fingerprint covers RunRollbackControl.tsx and CHANGELOG only; the
 fixture and records are excluded. It identifies this reviewed local slice,
 not qualification evidence.
+
+## Follow-up disposition
+
+UX80 selects the retained checkpoint Cancel-name finding after fresh GPT-6.1
+Sol design and reader review. Its implementation and deferred acceptance
+live in [ux80-checkpoint-cancel-context.md](ux80-checkpoint-cancel-context.md).
+The separate repair-unit finding remains retained and unselected.

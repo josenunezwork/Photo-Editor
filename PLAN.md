@@ -820,3 +820,30 @@ No reader migration or new case/file is needed. Native speech timing/repetition,
 focus visibility, touch/narrow/zoom, actual Workspace, typing/source/docs
 acceptance and fixed combined emitted fit remain unverified. UX43–79 remain
 local/unqualified; no acceptance or gate ran.
+
+## UX80 — Checkpoint Cancel Context (2026-09-30) 🔵
+
+[UX80](.codex/ux80-checkpoint-cancel-context.md) selects independently open
+checkpoint confirmations whose Cancel buttons share a context-free name.
+Keep visible Cancel and add an action-first accessible name identifying the
+original checkpoint index through a tiny UI copy sibling. Preserve local
+focus, row identity/phases, exact-plan/index execution, two presses, withdrawal
+and verdict guards. Root is the sole writer; GPT-6.1 Sol specialists review
+source independently. Migrate two direct exact-name readers and extend the
+existing cancel fixture with two-open-row focus/sibling/zero-port witnesses
+without execution. Preserve data/Undo, consent/Stop, provider/resource
+boundaries, lazy residency and fixed limits. All tests/checks/builds/native
+inspection and gates remain deferred; qualified main stays unchanged and
+the combined candidate remains local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. The product is one tiny typed copy
+function and one Cancel aria-label, using the original checkpoint index.
+No text, class, focus, phase, handler or authority changes. Two direct readers
+migrate; one existing cancellation case gains two-open-row exact names,
+current reveal focus, connected/enabled sibling identity and zero-port
+witnesses. Source review corrects return expectations to newly mounted
+reveal nodes. No new case/file or raw-reader exemption is added. Prepared
+component acceptance stays unrun. Native speech/voice matching, keyboard/
+focus visibility, touch/narrow/zoom, actual Workspace, typing/source/docs
+acceptance and fixed combined emitted fit remain unverified. UX43–80 remain
+local/unqualified; no acceptance or gate ran.

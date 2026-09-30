@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Checkpoint cancellation context (2026-09-30)
+
+- Checkpoint confirmation Cancel controls include their checkpoint in the accessible name, making simultaneous confirmations easier to distinguish while keeping the visible label compact.
+
 ### Rollback confirmation context (2026-09-30)
 
 - Both whole-run Undo confirmation actions expose the existing explanation of affected changes, revision return, and retained Redo as their accessible description.
