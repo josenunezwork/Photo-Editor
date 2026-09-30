@@ -1,5 +1,12 @@
 # UX37 — Unsegmented Mixed Goals
 
+## Closeout status — 2026-09-29
+
+The complete shared gate on 58a42fee passes, including both native joined-goal refusal cases. The earlier interrupted gate below remains historical.
+See [UX42](ux42-agent-closeout.md) for the frozen gate, evidence and scope limits.
+The owner authorized main publication; the improvement heartbeat is PAUSED.
+The original implementation record follows.
+
 Read AGENTS.md, PLAN.md, ux32-conflicting-parameter-bindings.md,
 ux36-contained-history-compare-rows.md and docs/agents/automation-contracts.md.
 Use the verify-baseline, bundle-audit and e2e-discipline playbooks for their gates.

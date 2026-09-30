@@ -850,7 +850,10 @@ sequence and compare then-separated and standalone controls. UX36 adds no engine
 or grammar change.
 
 
-## UX37 — Unsegmented Mixed Goals (2026-09-29) 🔵
+## UX37 — Unsegmented Mixed Goals (2026-09-29) ✅
+
+**Status note (2026-09-29):** Qualified with UX38–UX42 on frozen 58a42fee;
+the interrupted gate below is historical. See UX42 for complete evidence.
 
 At clean 5a941a46, UX36's source hypothesis reproduces in the mounted Plan path:
 Invert plus Brightness-Contrast yields only one adjustment and finishes with
@@ -872,7 +875,10 @@ Owner resumed on 2026-09-29 with testing deferred until they say done; UX38
 records the new verification timing. UX37 remains unqualified for landing.
 
 
-## UX38 — Fresh Goal Recovery (2026-09-29) 🔵
+## UX38 — Fresh Goal Recovery (2026-09-29) ✅
+
+**Status note (2026-09-29):** Testing was later authorized; the prepared
+regressions and shared frozen gate pass under UX42. Earlier deferral is historical.
 
 The owner resumed work with all testing deferred until they say done. Source
 inspection and independent review guide bounded local changes; no tests, builds,
@@ -887,7 +893,10 @@ only known local refusals; actual terminal codes and persistent History stay
 unchanged. Active Stop and current recapture warnings remain intact by source
 inspection. A few assertions are prepared but unrun; all execution stays deferred.
 
-## UX39 — Continuation and Plan Clarity (2026-09-29) 🔵
+## UX39 — Continuation and Plan Clarity (2026-09-29) ✅
+
+**Status note (2026-09-29):** Qualified in UX42's shared gate on 58a42fee;
+changed-source and same-source continuation plus mixed-plan list checks pass.
 
 [UX39](.codex/ux39-continuation-and-plan-clarity.md) follows two independent source
 findings: changed-source continuation rejection retains old continuation context,
@@ -901,7 +910,10 @@ assertion to target the carried seed, with a positive assertion before rejection
 The existing same-source context and plan list assertions are retained. No test,
 build, browser or other qualification command has run for this candidate.
 
-## UX40 — Continuation Focus (2026-09-29) 🔵
+## UX40 — Continuation Focus (2026-09-29) ✅
+
+**Status note (2026-09-29):** Qualified under UX42, including Space activation
+of Continue with the retained goal focused and in view, without a new request/edit.
 
 [UX40](.codex/ux40-continuation-focus.md) addresses a source-proven focus gap:
 Continue in a New Run removes its focused button without focusing the retained
@@ -915,7 +927,10 @@ unrun. The spec records a separate source-supported preview recovery candidate:
 a revoked capture can overwrite the new source's recapture status with a capture
 failure. Its lock-release/render implications need a separate bounded pass.
 
-## UX41 — Preview Cancellation Recovery (2026-09-29) 🔵
+## UX41 — Preview Cancellation Recovery (2026-09-29) ✅
+
+**Status note (2026-09-29):** Qualified under UX42 after its bounded repair
+for stale preparing UI on document replacement and goal editing.
 
 [UX41](.codex/ux41-preview-cancellation-recovery.md) addresses the old preview
 capture overwriting current source-recapture guidance with a renderer failure.
@@ -930,19 +945,24 @@ exact retained post-commit Stop capture keep their existing behavior by source
 review. A small delayed-source-change regression is prepared but unrun; existing
 genuine-failure coverage remains intact. No runtime or bundle result is claimed.
 
-## UX42 — Agent Run Closeout (2026-09-29) 🔵
+## UX42 — Agent Run Closeout (2026-09-29) ✅
 
-The owner requests a stopping point followed by testing and fixes. The improvement
-heartbeat is PAUSED and new feature discovery has stopped. [UX42](.codex/ux42-agent-closeout.md)
-qualifies accumulated UX37–UX41 together, beginning at d9e629c4. Finish the existing
-two-section plan archive, run focused checks, then the shared frozen landing gate,
-privacy inspection and smoke cleanup. Main remains at qualified 5a941a46 until
-all required gates pass. The owner subsequently authorized pushing main after
-qualification; remote ancestry and the final published SHA will be checked.
-Two new source-only discoveries
-are recorded as future work, outside this closeout's frozen feature scope.
-Combined review identified stale preparation UI after document replacement or a
-goal edit. Both delayed-capture regressions fail before the bounded settlement
-repair and pass afterward; three focused files pass 154 tests. Independent review
-clears the fix. Production build and unchanged bundle limits pass, with Agent Run
-at 641.70/642.00 kB gzip. Full combined qualification remains pending.
+The owner requested a stopping point, testing/fixes, then a push to main. The
+heartbeat is PAUSED. [UX42](.codex/ux42-agent-closeout.md) qualifies UX37–UX41
+together and fixes stale preparing UI after document replacement or a goal edit.
+Both delayed-capture regressions fail before the repair and pass afterward;
+independent source and screenshot review are clear. UX15/FIX2 plan archive parity
+is preserved. The two later source discoveries remain deferred.
+
+Frozen 58a42fee passes the complete gate in 18m31s: verify, 1,550 unit files /
+19,800 tests (32 existing skips), 200 editor and 282 Agent Run browser cases,
+five-viewport UI census, and unchanged bundle/WASM/precache guards. Agent Run is
+641.71/642.00 kB gzip; install-precache is 1123.66/1126.00. Standalone privacy
+inspection and owned dev HTTP smoke/cleanup pass. Native Space continuation
+focus and both mixed-goal refusals pass. No live paid-provider, VoiceOver,
+shipped/agentic artifact or hosted-database result is claimed.
+
+Evidence, including original red regressions and complete browser/census output,
+is retained in primary .artifacts/test-results/ux42-qualification-58a42fee/.
+Only closeout documentation follows the frozen source. Main publication is
+authorized; retain final ancestry, remote SHA and clean-state receipts there.

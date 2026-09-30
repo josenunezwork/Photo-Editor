@@ -1,5 +1,12 @@
 # UX41 — Preview Cancellation Recovery
 
+## Closeout status — 2026-09-29
+
+The shared gate on 58a42fee passes after UX42 repairs stale preparing UI on document replacement and goal editing. Its two regressions were red before repair and green afterward; current-source recovery and genuine-failure checks also pass.
+See [UX42](ux42-agent-closeout.md) for the frozen gate, evidence and scope limits.
+The owner authorized main publication; the improvement heartbeat is PAUSED.
+The original implementation record follows.
+
 Read AGENTS.md, PLAN.md, UX40 and docs/agents/automation-contracts.md first.
 Baseline: clean agent-engine-ux at c65cee17; main remains clean at qualified
 5a941a46. No scoped test, build or server process is active. The owner's current

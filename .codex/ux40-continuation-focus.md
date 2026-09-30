@@ -1,5 +1,12 @@
 # UX40 — Continuation Focus
 
+## Closeout status — 2026-09-29
+
+The shared gate on 58a42fee passes the continuation fixture and native Space activation with retained goal focus/in-view and unchanged requests, revision and undo. Additional bespoke newer-focus/VoiceOver cases are not claimed.
+See [UX42](ux42-agent-closeout.md) for the frozen gate, evidence and scope limits.
+The owner authorized main publication; the improvement heartbeat is PAUSED.
+The original implementation record follows.
+
 Read AGENTS.md, PLAN.md and UX39 first. Baseline: clean agent-engine-ux at
 4d6bf682; primary main remains clean at qualified 5a941a46. No scoped processes
 are active. The owner's testing deferral continues: no tests, quick checks,

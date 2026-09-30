@@ -80,4 +80,43 @@ Independent final source review clears the repair and combined UX37–UX41 seams
 The production preflight build and unchanged bundle limits pass: entry 214.70,
 boot 551.54, install-precached 1123.64, Agent Run 641.70 and non-Agent on demand
 349.73 kB gzip; Agent Run retains 0.30 kB under its 642.00 kB cap.
-The complete frozen-tree gate and browser assertion remain pending.
+The complete frozen-tree gate and browser assertion passed as recorded below.
+
+## Final qualification — 2026-09-29
+
+Frozen commit 58a42fee5f71ce412ccceec86761a2c7433fde9b passes the shared gate
+in 18m31s, with a clean source tree and unchanged lock hash before and after:
+
+- verify: type and script checks, lint/imports, docs, UI, automation, hosted
+  readiness, production build and comments all pass;
+- complete unit corpus: 1,550 files, 19,800 passed and 32 existing skips;
+- default browser suite: 200 passed;
+- Agent Run browser suite: 282 passed, including both UX37 joined-goal refusal
+  cases and the native Space continuation/retained-goal focus assertion;
+- UI census: all five viewports pass;
+- bundle, WASM, shape and install-precache guards pass with unchanged limits.
+
+The final frozen build measures entry 214.69, boot 551.54, install-precached
+1123.66, Agent Run 641.71 and non-Agent on demand 349.73 kB gzip. Agent Run
+retains 0.29 kB under 642.00; install-precache retains 2.34 kB under 1126.00.
+No optional Agent chunk or local-segmentation model enters install precache.
+
+Separate standalone privacy inspection passes. The owned dev server serves
+HTTP 200 with the editor root, then its process group exits and port 5499 closes.
+Independent screenshot review finds no blocking layout regression in desktop
+and phone continuation cards or either joined-goal refusal frame. Browser
+assertions establish focus; screenshots alone do not establish assistive-tech
+announcements. Pre-commit verify:quick passes 79 files / 1,235 tests.
+
+Durable logs, runtime/lock/source receipts, original red regressions, focused
+greens, complete browser artifacts and UI census are retained in primary
+.artifacts/test-results/ux42-qualification-58a42fee/. The earlier interrupted
+UX37 gate remains preserved separately. No paid live-provider evaluation, native
+VoiceOver session, shipped/agentic artifact suite or hosted database run is
+claimed; this is the repository's combined local landing gate and standalone
+privacy inspection. The two source discoveries above remain deferred.
+
+UX37–UX41 are qualified together with the UX42 cancellation repair. The owner
+authorized publication to main after completion. Land this source unchanged,
+then push normally and retain ancestry, final remote SHA and cleanup receipts
+with the evidence. The heartbeat remains PAUSED at this stopping point.

@@ -1,5 +1,12 @@
 # UX39 — Continuation and Plan Clarity
 
+## Closeout status — 2026-09-29
+
+Changed-source and same-source continuation plus Plan Steps checks pass in the shared gate on 58a42fee. Direct new-provider wire omission remains source-reviewed; no extra wire harness was added.
+See [UX42](ux42-agent-closeout.md) for the frozen gate, evidence and scope limits.
+The owner authorized main publication; the improvement heartbeat is PAUSED.
+The original implementation record follows.
+
 ## Scope and evidence
 
 The owner says “start now” after resuming with testing deferred until they say

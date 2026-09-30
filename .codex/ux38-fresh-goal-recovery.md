@@ -1,5 +1,12 @@
 # UX38 — Fresh Goal Recovery
 
+## Closeout status — 2026-09-29
+
+The prepared fresh-goal and status regressions pass in the combined gate on 58a42fee. Historical test deferral below has ended; no additional bespoke Clear or native receipt-retention case is claimed.
+See [UX42](ux42-agent-closeout.md) for the frozen gate, evidence and scope limits.
+The owner authorized main publication; the improvement heartbeat is PAUSED.
+The original implementation record follows.
+
 Read AGENTS.md, PLAN.md, ux37-unsegmented-mixed-goals.md and the current
 AgentRunWorkspace updateGoal/reset and terminal receipt paths first.
 
