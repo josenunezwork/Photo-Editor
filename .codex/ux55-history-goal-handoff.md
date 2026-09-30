@@ -97,5 +97,10 @@ separate source-supported follow-up. The disclosure's accessible local-storage
 hint remains a lower-priority product follow-up. Neither changes this slice's
 authority or qualification status.
 
+> **Follow-up (2026-09-30):** the local UX56 candidate retains pending goal
+> identity in the disclosure across panel collapse/reopen. Prepared acceptance
+> and bundle fit remain unrun. Whole disclosure/workspace replacement remains
+> outside that owner lifetime; no global duplicate prevention is claimed.
+
 Product, prepared fixtures, copy-reader bindings and changelog staged diff SHA-256:
 3ab86954d7e4a5614e5f54a06e85c44dae3a61e2d225c14933da552b0e72a61a.

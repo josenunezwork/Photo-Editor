@@ -727,6 +727,9 @@ deferred; this candidate is unqualified.
 
 ## UX55 — History Goal Handoff (2026-09-30) 🔵
 
+**Status note (2026-09-30):** UX56 implements the collapse/reopen follow-up
+in a local candidate; acceptance and bundle qualification remain unrun.
+
 [UX55](.codex/ux55-history-goal-handoff.md) follows the source-supported
 duplicate brief admission when Use as New Goal is activated again during its
 pending live-run handoff. Retain the originating entry identity, disable repeat
@@ -742,3 +745,20 @@ Independent architecture, product and adversarial source reviews are CLEAR.
 No acceptance ran; typing, native behavior and bundle fit remain unverified.
 The candidate is unqualified. Disclosure collapse/remount remains a separate
 handoff-ownership follow-up.
+
+## UX56 — History Handoff Owner (2026-09-30) 🔵
+
+[UX56](.codex/ux56-history-handoff-owner.md) addresses UX55's source-supported
+remaining collapse/reopen boundary. Retain only pending goal identity in the
+existing disclosure, with an optional controlled state for its panel and local
+fallback for standalone panels. Preserve immediate callback invocation, original
+goal text, fresh reads on reopen, discarded detail feedback and viewer retirement.
+Root is the sole writer; independent source designs agree. All acceptance and
+bundle qualification remain deferred, and published main stays unchanged.
+The local candidate adds one disclosure state and the controlled/fallback seam,
+preserving the one-text callback and existing outcome fence. Prepared real-panel
+assertions establish child removal, fresh reads, own/other identity, exact fresh
+arguments, open/collapsed settlement and retired-owner isolation. Independent
+architecture, product and adversarial source reviews are CLEAR. No acceptance
+ran; typing, native behavior and bundle fit remain unverified. The candidate is
+unqualified. Whole disclosure/workspace replacement remains outside its scope.

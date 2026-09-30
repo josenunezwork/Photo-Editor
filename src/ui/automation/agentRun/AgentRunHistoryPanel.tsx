@@ -117,6 +117,15 @@ export interface AgentRunHistoryPanelProps {
   readonly onUseAsGoal?: (
     goalText: string,
   ) => AgentRunHistoryGoalOutcome | Promise<AgentRunHistoryGoalOutcome>;
+  /**
+   * An optional owner retains pending goal identity across panel unmount.
+   * Supply it for the panel's entire lifetime; settlement clears that
+   * captured owner even after its detail is closed.
+   */
+  readonly goalHandoffState?: {
+    readonly entryId: string | null;
+    readonly setEntryId: (entryId: string | null) => void;
+  };
   /** Injectable clock for relative end-time labels (defaults to `Date.now`). */
   readonly now?: () => number;
 }
@@ -465,6 +474,7 @@ function StoredRunRestorePointOffer({
 export function AgentRunHistoryPanel({
   store = defaultAgentRunHistoryStore(),
   onUseAsGoal,
+  goalHandoffState,
   now = Date.now,
 }: AgentRunHistoryPanelProps) {
   const [view, setView] = useState<HistoryViewState>({ kind: 'loading' });
@@ -472,9 +482,11 @@ export function AgentRunHistoryPanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copyEntryId, setCopyEntryId] = useState<string | null>(null);
   const copyBusy = copyEntryId !== null;
-  // Navigation retires feedback, but the admitted goal handoff keeps its lock
-  // until the callback settles so another detail cannot enqueue a duplicate.
-  const [goalEntryId, setGoalEntryId] = useState<string | null>(null);
+  const [localGoalEntryId, setLocalGoalEntryId] = useState<string | null>(null);
+  const goalEntryId = goalHandoffState
+    ? goalHandoffState.entryId
+    : localGoalEntryId;
+  const setGoalEntryId = goalHandoffState?.setEntryId ?? setLocalGoalEntryId;
   const goalBusy = goalEntryId !== null;
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
     null,
@@ -641,7 +653,7 @@ export function AgentRunHistoryPanel({
     } catch {
       if (isCurrentAction()) setFeedback(AGENT_RUN_HISTORY_GOAL_COPY.unconfirmed);
     } finally {
-      if (mountedRef.current) setGoalEntryId(null);
+      if (goalHandoffState || mountedRef.current) setGoalEntryId(null);
     }
   };
 

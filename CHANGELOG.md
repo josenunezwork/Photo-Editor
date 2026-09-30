@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored Goal handoff ownership (2026-09-30)
+
+- Use as New Goal stays unavailable while its handoff finishes, including after closing and reopening Run History.
+
 ### Stored Goal handoff (2026-09-30)
 
 - Use as New Goal shows which handoff is pending and prevents another submission while it finishes in the open History panel. Browsing or refreshing History keeps that pending lock until settlement.

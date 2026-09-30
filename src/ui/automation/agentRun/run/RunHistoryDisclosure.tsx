@@ -30,6 +30,7 @@ export function RunHistoryDisclosure({
   readonly store: NonNullable<AgentRunHistoryPanelProps['store']>;
 }) {
   const [open, setOpen] = useState(false);
+  const [goalEntryId, setGoalEntryId] = useState<string | null>(null);
 
   return (
     <details
@@ -62,6 +63,7 @@ export function RunHistoryDisclosure({
             }
           >
             <AgentRunHistoryPanel
+              goalHandoffState={{ entryId: goalEntryId, setEntryId: setGoalEntryId }}
               now={now}
               onUseAsGoal={onUseAsGoal}
               store={store}
