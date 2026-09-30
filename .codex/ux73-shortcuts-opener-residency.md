@@ -118,3 +118,11 @@ Staged product/changelog binary-diff SHA-256:
 The fingerprint covers the three product files and CHANGELOG only; fixtures
 and records are excluded. It identifies the reviewed local slice, not
 qualification evidence.
+
+## Follow-up selection
+
+UX75 selects the overlapping close-frame restore as a separate bounded
+source candidate: retire the sheet-local owner and retain shared Dialog's
+current-focus guard. Its acceptance remains unrun and its candidate is
+local/unqualified; UX73's opener residency and cold mount-time attribution
+remain intact.

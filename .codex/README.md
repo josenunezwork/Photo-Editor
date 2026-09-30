@@ -477,6 +477,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux72-decision-detail-readability.md`](ux72-decision-detail-readability.md) | UX72 — Keep step attribution legible and exact plan remainder text contained (2026-09-30) |
 | [`ux73-shortcuts-opener-residency.md`](ux73-shortcuts-opener-residency.md) | UX73 — Keep Keyboard Shortcuts discoverable while its help sheet is closed (2026-09-30) |
 | [`ux74-catch-up-run-ownership.md`](ux74-catch-up-run-ownership.md) | UX74 — Keep catch-up read state with the retained journal's run (2026-09-30) |
+| [`ux75-shortcuts-focus-return.md`](ux75-shortcuts-focus-return.md) | UX75 — Preserve newer focus when the shortcuts sheet closes (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving UX16–UX30 history (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

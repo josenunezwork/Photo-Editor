@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Shortcuts focus return (2026-09-30)
+
+- Closing Agent Run's shortcuts sheet preserves a newer focus choice and uses the shared dialog's normal return and fallback behavior.
+
 ### Catch-up run ownership (2026-09-30)
 
 - Reading one Agent Run's catch-up no longer hides a new run's early updates. Read state follows the retained journal while receipt controls and other evidence disclosures keep their state.

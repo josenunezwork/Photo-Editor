@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import {
   agentRunShortcutGroupsV1,
@@ -70,57 +70,6 @@ export function AgentRunShortcutsDialog({
     () => groups ?? agentRunShortcutGroupsV1(platform),
     [groups, platform],
   );
-  const restoreRef = useRef<HTMLElement | null>(null);
-  // Starts `false` even when the sheet mounts open: a host that mounts the
-  // sheet on demand (the workspace renders it only while it is open) would
-  // otherwise never record an opener at all.
-  const openRef = useRef(false);
-
-  /*
-   * Return focus to whatever opened the sheet — the keyboard button, or the
-   * control the operator was on when the shortcut fired.
-   *
-   * Radix's modal content calls `preventDefault()` on its close-auto-focus and
-   * refocuses its own `Dialog.Trigger`; this sheet is opened by a shortcut as
-   * well as by a button, so it has no Radix trigger and focus would otherwise
-   * land on `<body>`. A layout effect captures the opener before Radix's
-   * passive auto-focus effect moves focus, and the restore is deferred one
-   * frame so it wins the close-time focus race.
-   */
-  const restoreFocus = useCallback(() => {
-    const target = restoreRef.current;
-    restoreRef.current = null;
-    if (!target) return;
-    window.requestAnimationFrame(() => {
-      if (target.isConnected) target.focus({ preventScroll: true });
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    const wasOpen = openRef.current;
-    openRef.current = open;
-    if (open === wasOpen) return;
-    if (open) {
-      const active = document.activeElement;
-      restoreRef.current = active instanceof HTMLElement ? active : null;
-      return;
-    }
-    restoreFocus();
-  }, [open, restoreFocus]);
-
-  /*
-   * The workspace unmounts the whole sheet rather than toggling `open` back to
-   * false, so closing it never runs the transition above. Without this the
-   * operator's focus is dropped on the floor — on `<body>`, at the top of the
-   * document — every single time they close the sheet in the real app.
-   */
-  useEffect(
-    () => () => {
-      if (openRef.current) restoreFocus();
-    },
-    [restoreFocus],
-  );
-
   return (
     <>
       <Dialog

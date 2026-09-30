@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
+  act,
   fireEvent,
   render,
   screen,
@@ -308,5 +309,77 @@ describe('AgentRunShortcutsDialog', () => {
     }));
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('AgentRunShortcutsDialog controlled focus return', () => {
+  let frameQueue: FrameRequestCallback[] = [];
+
+  beforeEach(() => {
+    frameQueue = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frameQueue.push(callback);
+      return frameQueue.length;
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    frameQueue = [];
+  });
+
+  async function drainFrames() {
+    const queued = frameQueue.splice(0);
+    await act(async () => {
+      for (const callback of queued) callback(0);
+    });
+  }
+
+  function ControlledHost({
+    onOpenChange,
+    open,
+  }: {
+    readonly onOpenChange: (open: boolean) => void;
+    readonly open: boolean;
+  }) {
+    return (
+      <TooltipProvider>
+        <button type="button">Fixture origin</button>
+        <input aria-label="Fixture newer field" />
+        <AgentRunShortcutsDialog
+          onOpenChange={onOpenChange}
+          open={open}
+          platform="other"
+        />
+      </TooltipProvider>
+    );
+  }
+
+  it('preserves a newer field after a resident open-to-closed transition', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const view = render(<ControlledHost onOpenChange={onOpenChange} open={false} />);
+    const origin = screen.getByRole('button', { name: 'Fixture origin' });
+    origin.focus();
+    view.rerender(<ControlledHost onOpenChange={onOpenChange} open />);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await drainFrames();
+    await user.click(screen.getByRole('button', {
+      name: dialogCloseMeta(AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY).ariaLabel,
+    }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    view.rerender(<ControlledHost onOpenChange={onOpenChange} open={false} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(frameQueue.length).toBeGreaterThan(0);
+    const newerField = screen.getByRole('textbox', { name: 'Fixture newer field' });
+    await user.click(newerField);
+    expect(document.activeElement).toBe(newerField);
+    const originFocus = vi.spyOn(origin, 'focus');
+    await drainFrames();
+    expect(document.activeElement).toBe(newerField);
+    expect(originFocus).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

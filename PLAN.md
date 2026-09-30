@@ -1099,3 +1099,28 @@ source/docs/ADR proof and fixed combined emitted fit remain unverified.
 Same/lower-turn additions retain existing per-turn watermark semantics;
 entry-level unread tracking remains outside this slice. UX43–74 remain
 local/unqualified; no acceptance or gate ran.
+
+## UX75 — Shortcuts Focus Return (2026-09-30) 🔵
+
+[UX75](.codex/ux75-shortcuts-focus-return.md) removes the shortcuts sheet's
+duplicate local restoration. Its unguarded frame can overwrite a newer
+focus choice after Close, Escape or conditional unmount; shared Dialog
+already captures the origin and restores with a fresh connected-focus
+guard. Keep that primitive as the sole owner. Preserve normal return,
+canvas fallback, StrictMode, mount-time cold-load capture, names/rows,
+keymap, lazy routing, data/Undo, consent/Stop and provider/resource limits.
+Reopened-modal protection uses the current-focus guard; no frame-cancellation
+guarantee is added. Root is the sole writer; GPT-6.1 Sol source specialists
+review independently. Prepare meaningful held-frame renderer and actual
+host/hook cases without execution. All testing/checks/builds/native inspection
+and gates remain deferred; the combined candidate stays local/unqualified
+and qualified main stays unchanged.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. Seven held-frame cases are prepared
+and unrun, with actual modal/claimant focus, pending-frame witnesses,
+old-origin focus spies, normal/fallback recovery and no-run-handler controls.
+The renderer and actual host now contain twelve cases each. Native frame
+order/traps, StrictMode scheduling, cold loading and remembered-opener
+competition, touch/speech, narrow/zoomed layout, typing, source/docs guards
+and fixed combined emitted fit remain unverified. UX43–75 remain local/
+unqualified; no acceptance or gate ran.

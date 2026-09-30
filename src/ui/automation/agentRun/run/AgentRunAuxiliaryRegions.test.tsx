@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { useRef } from 'react';
+import { StrictMode, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
@@ -33,7 +33,13 @@ function handlerSpies() {
   } satisfies AgentRunKeyboardHandlersV1;
 }
 
-function AuxiliaryHarness({ handlers }: { readonly handlers: AgentRunKeyboardHandlersV1 }) {
+function AuxiliaryHarness({
+  handlers,
+  showSurfaceControl = true,
+}: {
+  readonly handlers: AgentRunKeyboardHandlersV1;
+  readonly showSurfaceControl?: boolean;
+}) {
   const controllerRef = useRef<AbortController | null>(null);
   const keyboard = useAgentRunKeyboard({
     canPreparePreview: true,
@@ -53,7 +59,10 @@ function AuxiliaryHarness({ handlers }: { readonly handlers: AgentRunKeyboardHan
         onKeyDown={keyboard.onKeyDown}
         onKeyUp={keyboard.onKeyUp}
       >
-        <button data-testid="surface-control" type="button">Surface control</button>
+        <div data-testid="fixture-canvas" id="canvas-workspace" tabIndex={-1} />
+        {showSurfaceControl ? (
+          <button data-testid="surface-control" type="button">Surface control</button>
+        ) : null}
         <label htmlFor="auxiliary-goal">Goal</label>
         <input id="auxiliary-goal" />
         <AgentRunAuxiliaryRegions
@@ -110,6 +119,142 @@ beforeEach(() => {
     disconnect() {}
     observe() {}
     unobserve() {}
+  });
+});
+
+describe('Agent Run keyboard help with held focus-return frames', () => {
+  let frameQueue: FrameRequestCallback[] = [];
+
+  beforeEach(() => {
+    frameQueue = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frameQueue.push(callback);
+      return frameQueue.length;
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    frameQueue = [];
+  });
+
+  async function drainFrames(queued = frameQueue.splice(0)) {
+    await act(async () => {
+      for (const callback of queued) callback(0);
+    });
+  }
+
+  it.each([false, true])('preserves a newer field after conditional close (StrictMode: %s)', async (strict) => {
+    const user = userEvent.setup();
+    const handlers = handlerSpies();
+    const host = <AuxiliaryHarness handlers={handlers} />;
+    render(strict ? <StrictMode>{host}</StrictMode> : host);
+    const opener = screen.getByRole('button', { name: AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY });
+    await user.click(opener);
+    const dialog = await expectFocusedSheet();
+    await drainFrames();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await closeSheet(user, dialog, 'close');
+    expect(frameQueue.length).toBeGreaterThan(0);
+    const goal = screen.getByRole('textbox', { name: 'Goal' });
+    await user.click(goal);
+    expect(document.activeElement).toBe(goal);
+    const openerFocus = vi.spyOn(opener, 'focus');
+    await drainFrames();
+    expect(document.activeElement).toBe(goal);
+    expect(openerFocus).not.toHaveBeenCalled();
+    expectNoRunHandler(handlers);
+  });
+
+  it('preserves a newer field after actual Alt+K and Escape', async () => {
+    const user = userEvent.setup();
+    const handlers = handlerSpies();
+    render(<AuxiliaryHarness handlers={handlers} />);
+    const origin = screen.getByTestId('surface-control');
+    origin.focus();
+    await user.keyboard('{Alt>}k{/Alt}');
+    const dialog = await expectFocusedSheet();
+    await drainFrames();
+    await closeSheet(user, dialog, 'escape');
+    expect(frameQueue.length).toBeGreaterThan(0);
+    const goal = screen.getByRole('textbox', { name: 'Goal' });
+    await user.click(goal);
+    expect(document.activeElement).toBe(goal);
+    const originFocus = vi.spyOn(origin, 'focus');
+    await drainFrames();
+    expect(document.activeElement).toBe(goal);
+    expect(originFocus).not.toHaveBeenCalled();
+    expectNoRunHandler(handlers);
+  });
+
+  it('returns abandoned focus to the opener when the held frame is released', async () => {
+    const user = userEvent.setup();
+    const handlers = handlerSpies();
+    render(<AuxiliaryHarness handlers={handlers} />);
+    const opener = screen.getByRole('button', { name: AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY });
+    await user.click(opener);
+    const dialog = await expectFocusedSheet();
+    await drainFrames();
+    await closeSheet(user, dialog, 'close');
+    expect(frameQueue.length).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(document.body);
+    await drainFrames();
+    expect(document.activeElement).toBe(opener);
+    expectNoRunHandler(handlers);
+    await user.keyboard('{Alt>}p{/Alt}');
+    expect(handlers.onPreparePreview).toHaveBeenCalledOnce();
+  });
+
+  it('preserves a reopened modal and later returns to its own Alt+K origin', async () => {
+    const user = userEvent.setup();
+    const handlers = handlerSpies();
+    render(<AuxiliaryHarness handlers={handlers} />);
+    const oldOrigin = screen.getByRole('button', { name: AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY });
+    await user.click(oldOrigin);
+    const oldDialog = await expectFocusedSheet();
+    await drainFrames();
+    await closeSheet(user, oldDialog, 'close');
+    const oldFrames = frameQueue.splice(0);
+    expect(oldFrames.length).toBeGreaterThan(0);
+    const origin = screen.getByTestId('surface-control');
+    origin.focus();
+    await user.keyboard('{Alt>}k{/Alt}');
+    const dialog = await expectFocusedSheet();
+    expect(dialog).not.toBe(oldDialog);
+    const focused = document.activeElement;
+    const oldOriginFocus = vi.spyOn(oldOrigin, 'focus');
+    await drainFrames(oldFrames);
+    expect(document.activeElement).toBe(focused);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(oldOriginFocus).not.toHaveBeenCalled();
+    expectNoRunHandler(handlers);
+
+    await closeSheet(user, dialog, 'close');
+    expect(frameQueue.length).toBeGreaterThan(0);
+    await drainFrames();
+    expect(document.activeElement).toBe(origin);
+    expectNoRunHandler(handlers);
+  });
+
+  it('recovers to the canvas when the actual shortcut origin disappears', async () => {
+    const user = userEvent.setup();
+    const handlers = handlerSpies();
+    const view = render(<AuxiliaryHarness handlers={handlers} />);
+    const origin = screen.getByTestId('surface-control');
+    origin.focus();
+    await user.keyboard('{Alt>}k{/Alt}');
+    const dialog = await expectFocusedSheet();
+    await drainFrames();
+    view.rerender(<AuxiliaryHarness handlers={handlers} showSurfaceControl={false} />);
+    expect(origin.isConnected).toBe(false);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await closeSheet(user, dialog, 'close');
+    expect(frameQueue.length).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(document.body);
+    await drainFrames();
+    expect(document.activeElement).toBe(screen.getByTestId('fixture-canvas'));
+    expectNoRunHandler(handlers);
   });
 });
 
