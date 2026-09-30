@@ -35,6 +35,18 @@ function rolledBack(): AgentRunRollbackOutcomeV1 {
   return Object.freeze({ status: 'rolled-back', undoSteps: 3, toRevision: 5 });
 }
 
+function expectConfirmationDescription(button: HTMLElement, paragraph: HTMLParagraphElement | null) {
+  expect(paragraph).not.toBeNull();
+  expect(paragraph?.id).toBeTruthy();
+  const description = paragraph?.textContent?.trim() ?? '';
+  expect(description).not.toBe('');
+  expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')).toBe(paragraph);
+  expect(screen.getByRole('button', {
+    name: button.textContent?.trim(),
+    description,
+  })).toBe(button);
+}
+
 describe('RunRollbackControl', () => {
   it('renders an unavailable plan as quiet enum copy with no button', () => {
     render(
@@ -63,6 +75,9 @@ describe('RunRollbackControl', () => {
     expect(confirmation.textContent).toContain(
       'stays available to native Redo',
     );
+    for (const name of ['Cancel', 'Confirm: Undo Entire Run']) {
+      expectConfirmationDescription(screen.getByRole('button', { name }), confirmation.closest('p'));
+    }
 
     await user.click(
       screen.getByRole('button', { name: 'Confirm: Undo Entire Run' }),
@@ -301,16 +316,18 @@ describe('RunRollbackControl', () => {
       screen.getByRole('button', { name: 'Undo This Entire Run…' }),
     );
     await user.keyboard(revealKey);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+    expectConfirmationDescription(cancel, cancel.closest('section')?.querySelector('p') ?? null);
     expect(port).not.toHaveBeenCalled();
     await user.keyboard(' ');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo This Entire Run…' }));
     expect(port).not.toHaveBeenCalled();
     await user.keyboard(revealKey);
     await user.tab({ shift: true });
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Confirm: Undo Entire Run' }),
-    );
+    const confirm = screen.getByRole('button', { name: 'Confirm: Undo Entire Run' });
+    expect(document.activeElement).toBe(confirm);
+    expectConfirmationDescription(confirm, confirm.closest('section')?.querySelector('p') ?? null);
     await user.keyboard('{Enter}');
     expect(port).toHaveBeenCalledTimes(1);
     const status = await screen.findByRole('status');

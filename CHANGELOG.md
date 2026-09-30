@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Rollback confirmation context (2026-09-30)
+
+- Both whole-run Undo confirmation actions expose the existing explanation of affected changes, revision return, and retained Redo as their accessible description.
+
 ### Strength Escape focus (2026-09-30)
 
 - Cancelling the focused strength slider with Escape returns to the original available review heading while respecting a newer focus choice or a changed review.

@@ -793,3 +793,30 @@ proved. Source review corrects boolean-hidden and settlement witnesses.
 Native timing/focus/scroll/speech/touch/zoom, phone-peek recovery, StrictMode,
 typing/source/docs acceptance and fixed combined emitted fit remain
 unverified. UX43–78 remain local/unqualified; no acceptance or gate ran.
+
+## UX79 — Rollback Confirmation Description (2026-09-30) 🔵
+
+[UX79](.codex/ux79-rollback-confirmation-description.md) selects the
+whole-run rollback confirmation's accessible context. Owned keyboard reveal
+focuses Cancel; neither action references the existing Undo/count/revision/
+Redo consequence paragraph. Associate that exact current paragraph with
+both buttons through a per-instance ID and preserve short names, text,
+styles, safe focus, two-press execution and withdrawal/settlement guards.
+Root is the sole writer; GPT-6.1 Sol specialists review source independently.
+Extend existing two-press and Enter/Space acceptance without execution.
+Preserve data/Undo, consent/Stop, provider/resource boundaries, lazy residency
+and fixed limits. Separate checkpoint-name and repair-unit findings remain
+retained source work; no repair for either is selected here. All tests/checks/
+builds/native inspection and gates remain deferred; qualified main stays
+unchanged and the combined candidate remains local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. The product adds one unconditional ID
+and references the current consequence paragraph from both actions. No name,
+copy, class, handler, focus, phase or execution behavior changes. Three
+existing cases are extended and unrun: two-press and Enter/Space keyboard
+rows, with nonempty exact-reference and computed-description witnesses while
+retaining safe focus, zero early execution and one explicit exact-plan call.
+No reader migration or new case/file is needed. Native speech timing/repetition,
+focus visibility, touch/narrow/zoom, actual Workspace, typing/source/docs
+acceptance and fixed combined emitted fit remain unverified. UX43–79 remain
+local/unqualified; no acceptance or gate ran.

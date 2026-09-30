@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { CircleAlert, Info, TriangleAlert, Undo2 } from 'lucide-react';
 
@@ -54,6 +54,7 @@ export function RunRollbackControl({
   ) => Promise<AgentRunRollbackOutcomeV1>;
   readonly plan: AgentRunRollbackPlanV1;
 }) {
+  const confirmationDescriptionId = useId();
   const [phase, setPhase] = useState<'idle' | 'confirming' | 'executing'>(
     'idle',
   );
@@ -241,7 +242,7 @@ export function RunRollbackControl({
         aria-label="Run rollback"
         className="mt-3 rounded border border-border border-l-2 border-l-danger bg-panel p-3"
       >
-        <p className={`flex items-start gap-2 ${CONFIRM_PROSE}`}>
+        <p className={`flex items-start gap-2 ${CONFIRM_PROSE}`} id={confirmationDescriptionId}>
           <TriangleAlert
             aria-hidden="true"
             className="mt-0.5 h-4 w-4 shrink-0 text-danger"
@@ -256,6 +257,7 @@ export function RunRollbackControl({
         </p>
         <div className="mt-3 grid gap-2" ref={bindConfirmation}>
           <button
+            aria-describedby={confirmationDescriptionId}
             className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:bg-danger-action-hover"
             onClick={confirmRollback}
             type="button"
@@ -264,6 +266,7 @@ export function RunRollbackControl({
             Confirm: Undo Entire Run
           </button>
           <button
+            aria-describedby={confirmationDescriptionId}
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={(event) => changePhase('idle', event.currentTarget)}
             ref={cancelRef}
