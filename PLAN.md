@@ -1050,3 +1050,25 @@ CLEAR. No reader migration, fixture or test is added. Native contrast,
 narrow/zoomed long-text containment, disclosure/focus, typing, source/docs
 guards and fixed combined emitted fit remain unverified. UX43–72 remain
 local/unqualified; no acceptance or gate ran.
+
+## UX73 — Shortcuts Opener Residency (2026-09-30) 🔵
+
+[UX73](.codex/ux73-shortcuts-opener-residency.md) repairs the missing visible
+Keyboard Shortcuts opener in the normal closed workspace. Move the existing
+button into persistent AuxiliaryRegions, retain the conditional lazy sheet
+and share unchanged control/title copy. Root is the sole writer; GPT-6.1 Sol
+specialists review independently. Preserve keymap/gates, live rows, modal and
+focus policy, workspace boundary, data/Undo, consent/Stop and resources.
+Migrate renderer-only fixture openers and prepare actual host/hook acceptance
+without execution. Cold loading retains commit-time focus attribution;
+the existing overlapping close-frame policy is outside this bounded slice.
+All tests/checks/builds/native inspection and gates remain deferred. The
+combined candidate stays local/unqualified; qualified main stays unchanged.
+Independent GPT-6.1 Sol architecture, product and adversarial actual-diff
+source reviews are CLEAR. Six actual host/hook/conditional-sheet cases and
+eleven migrated renderer cases are prepared and unrun. Modal shortcut
+refusal has an available outside-shortcut positive control. No held cold
+import fixture or native focus/speech result is claimed. Native activation,
+cold loading, overlapping restore frames, narrow/zoomed placement, typing,
+source/docs guards and fixed combined emitted fit remain unverified.
+UX43–73 remain local/unqualified; no acceptance or gate ran.

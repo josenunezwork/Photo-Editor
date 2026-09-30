@@ -1451,6 +1451,9 @@ export const AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY =
   ', then choose Recheck Connection. Your provider key stays in the local wrapper.';
 export const AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY =
   'A shortcut whose control is unavailable right now does nothing at all; it never queues an action for later.';
+export const AGENT_RUN_SHORTCUTS_BUTTON_COPY = 'Keyboard Shortcuts';
+export const AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY = 'Agent Run keyboard shortcuts';
+export const AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY = 'Agent Run Keyboard Shortcuts';
 export const AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY =
   'This turn stops on this device if nothing arrives within its 45-second limit. That stops this browser waiting; it cannot stop work already started at the provider.';
 export const AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY =

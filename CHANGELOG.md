@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Keyboard help discovery (2026-09-30)
+
+- Agent Run keeps its Keyboard Shortcuts button available while the help sheet is closed. The sheet still loads when opened.
+
 ### Decision detail readability (2026-09-30)
 
 - Step explanation attribution uses stronger contrast on hover. Long parts of a goal left out of a plan wrap within the review column while retaining their complete text.

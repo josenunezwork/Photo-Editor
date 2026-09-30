@@ -136,6 +136,7 @@ The following findings were left for follow-up when UX71 was recorded:
 - The Keyboard Shortcuts opener lives inside a lazy dialog mounted only once
   shortcutsOpen is true. A later slice can move the existing opener to the
   always-mounted AuxiliaryRegions host and retain the lazy dialog condition.
+  Selected by UX73; its local source candidate remains unqualified.
 - RunReceiptTail retains its away-seen turn across new runs whose turn count
   restarts. A later design must bind the watermark to actual run identity,
   preserve same-run recomputation/continuation and leave receipt actions alone.

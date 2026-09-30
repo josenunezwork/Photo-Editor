@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
-import { Keyboard } from 'lucide-react';
-
 import {
   agentRunShortcutGroupsV1,
   type AgentRunKeyPhaseV1,
@@ -9,11 +7,14 @@ import {
   type AgentRunShortcutGroupV1,
 } from '@/lib/automation/agent/run/agentRunKeymap';
 import { Dialog } from '@/ui/primitives/index';
-import { AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY,
+  AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 /**
- * The Agent Run keyboard cheat sheet, plus the visible affordance that opens
- * it.
+ * The Agent Run keyboard cheat sheet. Its opener lives in
+ * AgentRunAuxiliaryRegions so it remains available while this sheet is lazy.
  *
  * Every row is derived from `AGENT_RUN_KEY_BINDINGS_V1`, so a shortcut that
  * exists but is undocumented is impossible by construction — there is no local
@@ -122,22 +123,11 @@ export function AgentRunShortcutsDialog({
 
   return (
     <>
-      <button
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label="Agent Run keyboard shortcuts"
-        className="focus-ring mt-2 inline-flex min-h-11 items-center gap-2 rounded border border-border bg-panel px-3 text-[12px] leading-5 text-secondary hover:bg-hover hover:text-primary"
-        onClick={() => onOpenChange(true)}
-        type="button"
-      >
-        <Keyboard aria-hidden="true" className="h-4 w-4" />
-        Keyboard Shortcuts
-      </button>
       <Dialog
         description="These shortcuts are live only while the Agent Run panel has focus, and never while you are typing in a field. Each one stands for a control on this panel; none of them approves, consents, or starts anything on its own."
         onOpenChange={onOpenChange}
         open={open}
-        title="Agent Run Keyboard Shortcuts"
+        title={AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY}
       >
         {rendered.map((group) => (
           <section

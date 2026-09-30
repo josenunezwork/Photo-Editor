@@ -1,4 +1,5 @@
 import { lazy, type MutableRefObject } from 'react';
+import { Keyboard } from 'lucide-react';
 
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
@@ -20,6 +21,10 @@ import type {
   PendingProposalReview,
 } from '@/ui/automation/agentRun/workspace/types';
 import type { AgentRunKeyboardV1 } from '@/ui/automation/agentRun/hooks/useAgentRunKeyboard';
+import {
+  AGENT_RUN_SHORTCUTS_BUTTON_COPY,
+  AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 const AgentRunShortcutsDialog = lazy(async () => ({
   default: (await import('./AgentRunShortcutsDialog')).AgentRunShortcutsDialog,
@@ -58,6 +63,17 @@ export function AgentRunAuxiliaryRegions({
 }: AgentRunAuxiliaryRegionsProps) {
   return (
     <>
+      <button
+        aria-haspopup="dialog"
+        aria-expanded={keyboard.shortcutsOpen}
+        aria-label={AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY}
+        className="focus-ring mt-2 inline-flex min-h-11 items-center gap-2 rounded border border-border bg-panel px-3 text-[12px] leading-5 text-secondary hover:bg-hover hover:text-primary"
+        onClick={() => keyboard.setShortcutsOpen(true)}
+        type="button"
+      >
+        <Keyboard aria-hidden="true" className="h-4 w-4" />
+        {AGENT_RUN_SHORTCUTS_BUTTON_COPY}
+      </button>
       {/* IMP15 lane H */}
       {keyboard.shortcutsOpen ? (
         <AgentRunDeferredSurface>

@@ -17,6 +17,8 @@ import {
   type AgentRunKeyPlatformV1,
 } from '@/lib/automation/agent/run/agentRunKeymap';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY } from '@/ui/automation/agentRun/workspace/copy';
 
 import { AgentRunShortcutsDialog } from './AgentRunShortcutsDialog';
 
@@ -37,7 +39,7 @@ function Harness({ platform = 'other' }: { platform?: AgentRunKeyPlatformV1 }) {
   const [open, setOpen] = useState(false);
   return (
     <TooltipProvider>
-      <button type="button">Outside opener</button>
+      <button onClick={() => setOpen(true)} type="button">Outside opener</button>
       <AgentRunShortcutsDialog
         onOpenChange={setOpen}
         open={open}
@@ -48,20 +50,11 @@ function Harness({ platform = 'other' }: { platform?: AgentRunKeyPlatformV1 }) {
 }
 
 describe('AgentRunShortcutsDialog', () => {
-  it('exposes a named visible affordance that reports its dialog state', () => {
-    render(<Harness />);
-    const opener = screen.getByRole('button', {
-      name: 'Agent Run keyboard shortcuts',
-    });
-    expect(opener.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(opener.getAttribute('aria-expanded')).toBe('false');
-  });
-
   it('renders one documented row per binding, derived from the table', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     const dialog = await screen.findByRole('dialog');
     const rows = dialog.querySelectorAll('[data-agent-run-shortcut]');
@@ -89,7 +82,7 @@ describe('AgentRunShortcutsDialog', () => {
     const user = userEvent.setup();
     render(<Harness platform="mac" />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     const dialog = await screen.findByRole('dialog');
     expect(
@@ -106,11 +99,11 @@ describe('AgentRunShortcutsDialog', () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     expect(
       await screen.findByRole('dialog', {
-        name: 'Agent Run Keyboard Shortcuts',
+        name: AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY,
       }),
     ).toBeTruthy();
     expect(
@@ -122,7 +115,7 @@ describe('AgentRunShortcutsDialog', () => {
     const user = userEvent.setup();
     render(<Harness />);
     const opener = screen.getByRole('button', {
-      name: 'Agent Run keyboard shortcuts',
+      name: 'Outside opener',
     });
     await user.click(opener);
     await screen.findByRole('dialog');
@@ -174,7 +167,7 @@ describe('AgentRunShortcutsDialog', () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     const dialog = await screen.findByRole('dialog');
     const phases = Array.from(
@@ -196,7 +189,7 @@ describe('AgentRunShortcutsDialog', () => {
     const user = userEvent.setup();
     render(<Harness platform="mac" />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     const dialog = await screen.findByRole('dialog');
     const approve = dialog.querySelector(
@@ -221,6 +214,7 @@ describe('AgentRunShortcutsDialog', () => {
       const [open, setOpen] = useState(false);
       return (
         <TooltipProvider>
+          <button onClick={() => setOpen(true)} type="button">Outside opener</button>
           <AgentRunShortcutsDialog
             groups={agentRunShortcutGroupsV1('other', {
               canPreparePreview: true,
@@ -240,7 +234,7 @@ describe('AgentRunShortcutsDialog', () => {
     }
     render(<LiveHarness />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     const dialog = await screen.findByRole('dialog');
     expect(
@@ -261,7 +255,7 @@ describe('AgentRunShortcutsDialog', () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
+      screen.getByRole('button', { name: 'Outside opener' }),
     );
     const dialog = await screen.findByRole('dialog');
     for (const row of dialog.querySelectorAll('[data-agent-run-shortcut]')) {
@@ -297,23 +291,22 @@ describe('AgentRunShortcutsDialog', () => {
     });
   });
 
-  it('reports the open state back through onOpenChange only', async () => {
+  it('reports closing through onOpenChange while the host owns open state', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     render(
       <TooltipProvider>
         <AgentRunShortcutsDialog
           onOpenChange={onOpenChange}
-          open={false}
+          open
           platform="other"
         />
       </TooltipProvider>,
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Agent Run keyboard shortcuts' }),
-    );
-    expect(onOpenChange).toHaveBeenCalledWith(true);
-    // The sheet stays closed while the host owns the state; it never opens itself.
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', {
+      name: dialogCloseMeta(AGENT_RUN_SHORTCUTS_DIALOG_TITLE_COPY).ariaLabel,
+    }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });
