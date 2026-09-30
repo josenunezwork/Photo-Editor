@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,8 @@ import type {
   CanvasEdgeOverlayRegistrationRequestV1,
 } from '@/ui/canvas/agent/agentCanvasEdgeOverlayGeometry';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import { scheduleAgentRunStrengthCancelFocus } from '@/ui/automation/agentRun/run/scheduleAgentRunStrengthCancelFocus';
+import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import {
@@ -774,5 +776,299 @@ describe('CR3c — the handle on the plan card seat', () => {
     // …and the sibling step, still there.
     expect(subject.staged[subject.staged.length - 1]?.layers[0]?.blendMode).toBe('multiply');
     expect(thumb.getAttribute('aria-valuetext')).toMatch(/^101% strength\./);
+  });
+});
+
+type ReviewFocusName = 'planReviewHeading' | 'proposalDetailsHeading' | 'decisionHeading';
+
+interface ReviewFocusOptions {
+  readonly details?: boolean;
+  readonly headingKey?: string;
+  readonly hiddenBy?: 'hidden' | 'inert' | 'aria-hidden';
+  readonly rail?: boolean;
+  readonly seat?: 'plan' | 'proposal';
+  readonly showHeading?: boolean;
+}
+
+/** Actual rail and registry; the fixture registers the host's presentation targets without execution authority. */
+function ReviewFocusRail({
+  frames,
+  options,
+  subject,
+}: {
+  readonly frames: (() => void)[];
+  readonly options: ReviewFocusOptions;
+  readonly subject: Harness;
+}) {
+  const focus = useFocusHandoffs<ReviewFocusName>((frame) => frames.push(frame));
+  const seat = options.seat ?? 'proposal';
+  const visibility = options.hiddenBy ? {
+    [options.hiddenBy]: options.hiddenBy === 'hidden' ? true : options.hiddenBy === 'aria-hidden' ? 'true' : '',
+  } : {};
+  return (
+    <>
+      <div {...visibility}>
+        <h2 ref={focus.bind('decisionHeading')} tabIndex={-1}>Decision</h2>
+        {options.showHeading !== false && (seat === 'plan' || options.details !== false) ? (
+          <h3
+            key={options.headingKey ?? 'original'}
+            ref={focus.bind(seat === 'plan' ? 'planReviewHeading' : 'proposalDetailsHeading')}
+            tabIndex={-1}
+          >
+            Review destination
+          </h3>
+        ) : null}
+      </div>
+      <button type="button">Newer button</button>
+      <input aria-label="Newer radio" type="radio" />
+      <input aria-label="Newer field" />
+      {options.rail !== false ? (
+        <AgentProposalStrengthRail
+          binding={subject.binding}
+          onKeyboardCancel={(origin, isCurrent) => scheduleAgentRunStrengthCancelFocus({
+            focus,
+            isCurrent,
+            origin,
+            targets: seat === 'plan' ? ['planReviewHeading'] : ['proposalDetailsHeading', 'decisionHeading'],
+          })}
+          onPublish={(presentation) => { subject.published.push(presentation); }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function renderReviewRail(subject: Harness, options: ReviewFocusOptions = {}) {
+  const frames: (() => void)[] = [];
+  const geometry = { geometry: null as ((next: CanvasEdgeOverlayGeometryV1 | null) => void) | null };
+  const actions = canvasActions(geometry);
+  const tree = (nextSubject: Harness, nextOptions: ReviewFocusOptions) => (
+    <CanvasActionsProvider>
+      <Harnessed actions={actions}>
+        <ReviewFocusRail frames={frames} options={nextOptions} subject={nextSubject} />
+      </Harnessed>
+    </CanvasActionsProvider>
+  );
+  const view = render(tree(subject, options));
+  return {
+    frames,
+    flush: () => act(() => { frames.splice(0).forEach((frame) => frame()); }),
+    rerender: (nextSubject = subject, nextOptions = options) => view.rerender(tree(nextSubject, nextOptions)),
+    unmount: view.unmount,
+  };
+}
+
+async function settledReviewThumb(subject: Harness): Promise<HTMLElement> {
+  const thumb = await findThumb();
+  await waitFor(() => expect(subject.frames.length).toBeGreaterThan(0));
+  await waitFor(() => expect(thumb.getAttribute('aria-valuenow')).toBe('1'));
+  await waitFor(() => {
+    const exactValues = document.querySelector('[data-agent-proposal-strength-readout]')?.children.item(1)?.textContent;
+    expect(exactValues?.trim()).toBeTruthy();
+  });
+  return thumb;
+}
+
+async function holdReviewEscape(subject: Harness, frames: readonly (() => void)[]) {
+  const thumb = await settledReviewThumb(subject);
+  thumb.focus();
+  expect(document.activeElement).toBe(thumb);
+  fireEvent.keyDown(thumb, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+  expect(frames).toHaveLength(1);
+  expect(document.activeElement).toBe(document.body);
+  expect(subject.released).toHaveLength(0);
+  expect(subject.approvedProposed.count).toBe(0);
+}
+
+describe('strength Escape returns only to its original available review', () => {
+  it.each(['proposal', 'plan', 'fallback'] as const)('returns the %s seat after its owned slider disappears', async (seat) => {
+    const subject = seat === 'plan' ? planSeatHarness() : harness();
+    const view = renderReviewRail(subject, {
+      details: seat !== 'fallback',
+      seat: seat === 'plan' ? 'plan' : 'proposal',
+    });
+    const heading = screen.getByRole('heading', { name: seat === 'fallback' ? 'Decision' : 'Review destination' });
+    const focus = vi.spyOn(heading, 'focus');
+    const scroll = vi.fn();
+    Object.defineProperty(heading, 'scrollIntoView', { value: scroll });
+
+    await holdReviewEscape(subject, view.frames);
+    expect(focus).not.toHaveBeenCalled();
+    view.flush();
+
+    expect(document.activeElement).toBe(heading);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+    expect(view.frames).toHaveLength(0);
+  });
+
+  it.each(['button', 'radio', 'field', 'portal'] as const)('preserves a newer %s focus choice', async (claimant) => {
+    const subject = harness();
+    const view = renderReviewRail(subject);
+    const heading = screen.getByRole('heading', { name: 'Review destination' });
+    const focus = vi.spyOn(heading, 'focus');
+    await holdReviewEscape(subject, view.frames);
+    const target = claimant === 'portal'
+      ? document.body.appendChild(document.createElement('button'))
+      : screen.getByRole(claimant === 'field' ? 'textbox' : claimant, { name: `Newer ${claimant}` });
+    if (claimant === 'portal') {
+      const layer = document.createElement('div');
+      layer.setAttribute('data-gimpshop-focus-layer', 'true');
+      layer.setAttribute('data-state', 'open');
+      document.body.append(layer);
+      layer.append(target);
+    }
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    view.flush();
+
+    expect(document.activeElement).toBe(target);
+    expect(focus).not.toHaveBeenCalled();
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it.each(['review', 'owner'] as const)('declines a replaced %s even when the heading DOM is reused', async (boundary) => {
+    const subject = harness();
+    const view = renderReviewRail(subject);
+    const heading = screen.getByRole('heading', { name: 'Review destination' });
+    const focus = vi.spyOn(heading, 'focus');
+    await holdReviewEscape(subject, view.frames);
+    const replacement = {
+      ...subject,
+      binding: Object.freeze({
+        ...subject.binding,
+        ...(boundary === 'review' ? { review: Object.freeze({}) } : { ownerToken: 'replacement-owner' }),
+      }),
+    };
+    view.rerender(replacement);
+    expect(screen.getByRole('heading', { name: 'Review destination' })).toBe(heading);
+    view.flush();
+
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it('accepts a fresh binding wrapper that retains the established plan identity', async () => {
+    const subject = planSeatHarness();
+    const view = renderReviewRail(subject, { seat: 'plan' });
+    const heading = screen.getByRole('heading', { name: 'Review destination' });
+    await holdReviewEscape(subject, view.frames);
+    view.rerender({ ...subject, binding: Object.freeze({ ...subject.binding }) });
+    view.flush();
+    expect(document.activeElement).toBe(heading);
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it.each(['replace', 'remove', 'rail-unmount', 'host-unmount'] as const)('declines destination or lifetime %s', async (change) => {
+    const subject = harness();
+    const view = renderReviewRail(subject);
+    const heading = screen.getByRole('heading', { name: 'Review destination' });
+    const focus = vi.spyOn(heading, 'focus');
+    const fallback = vi.spyOn(screen.getByRole('heading', { name: 'Decision' }), 'focus');
+    await holdReviewEscape(subject, view.frames);
+    if (change === 'host-unmount') view.unmount();
+    else view.rerender(subject, {
+      headingKey: change === 'replace' ? 'replacement' : 'original',
+      rail: change !== 'rail-unmount',
+      showHeading: change !== 'remove',
+    });
+    const replacement = change === 'replace'
+      ? vi.spyOn(screen.getByRole('heading', { name: 'Review destination' }), 'focus') : null;
+    if (change === 'replace' || change === 'remove' || change === 'host-unmount') expect(heading.isConnected).toBe(false);
+    view.flush();
+
+    expect(focus).not.toHaveBeenCalled();
+    expect(fallback).not.toHaveBeenCalled();
+    if (replacement) expect(replacement).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it('keeps the fallback captured before later details mount', async () => {
+    const subject = harness();
+    const view = renderReviewRail(subject, { details: false });
+    const heading = screen.getByRole('heading', { name: 'Decision' });
+    await holdReviewEscape(subject, view.frames);
+    view.rerender(subject, { details: true });
+    const later = vi.spyOn(screen.getByRole('heading', { name: 'Review destination' }), 'focus');
+    view.flush();
+    expect(document.activeElement).toBe(heading);
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it.each(['hidden', 'inert', 'aria-hidden'] as const)('declines an original review that becomes %s', async (hiddenBy) => {
+    const subject = harness();
+    const view = renderReviewRail(subject);
+    const heading = screen.getByRole('heading', { name: 'Review destination' });
+    const focus = vi.spyOn(heading, 'focus');
+    await holdReviewEscape(subject, view.frames);
+    view.rerender(subject, { hiddenBy });
+    expect(heading.closest(`[${hiddenBy}]`)).toBeTruthy();
+    view.flush();
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each(['unfocused-thumb', 'lane-event'] as const)('requests no return for %s Escape', async (route) => {
+    const subject = harness();
+    const view = renderReviewRail(subject);
+    const thumb = await settledReviewThumb(subject);
+    const newer = screen.getByRole('button', { name: 'Newer button' });
+    if (route === 'unfocused-thumb') newer.focus();
+    else thumb.focus();
+    expect(document.activeElement).toBe(route === 'unfocused-thumb' ? newer : thumb);
+    fireEvent.keyDown(route === 'unfocused-thumb' ? thumb : lane(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+    expect(view.frames).toHaveLength(0);
+    if (route === 'unfocused-thumb') expect(document.activeElement).toBe(newer);
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it('keeps captured pointer cancellation outside the keyboard return', async () => {
+    const user = userEvent.setup();
+    const subject = harness();
+    const view = renderReviewRail(subject);
+    const thumb = await settledReviewThumb(subject);
+    stubLaneRect();
+    await user.pointer({ target: lane(), coords: { clientY: 646 }, keys: '[MouseLeft>]' });
+    expect(document.activeElement).toBe(thumb);
+    expect(Element.prototype.setPointerCapture).toHaveBeenCalledWith(1);
+    fireEvent.pointerCancel(lane(), { pointerId: 1 });
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+    expect(view.frames).toHaveLength(0);
+    expect(subject.released).toHaveLength(0);
+    expect(subject.approvedProposed.count).toBe(0);
+  });
+
+  it('discards a staged plan strength on Escape without another release or approval', async () => {
+    const user = userEvent.setup();
+    const subject = planSeatHarness();
+    const view = renderReviewRail(subject, { seat: 'plan' });
+    const heading = screen.getByRole('heading', { name: 'Review destination' });
+    const thumb = await settledReviewThumb(subject);
+    thumb.focus();
+    await user.keyboard('{ArrowUp}{Enter}');
+    await waitFor(() => expect(subject.released).toHaveLength(1));
+    expect(subject.discarded.count).toBe(0);
+    expect(subject.approvedProposed.count).toBe(0);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+    expect(view.frames).toHaveLength(1);
+    expect(subject.discarded.count).toBe(1);
+    view.flush();
+    expect(document.activeElement).toBe(heading);
+    expect(subject.released).toHaveLength(1);
+    expect(subject.discarded.count).toBe(1);
+    expect(subject.approvedProposed.count).toBe(0);
   });
 });

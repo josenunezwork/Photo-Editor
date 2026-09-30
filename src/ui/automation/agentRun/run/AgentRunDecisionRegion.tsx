@@ -66,6 +66,7 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunRegion } from './AgentRunRegion';
 import { useAgentRunDecisionDepartureFocus } from './useAgentRunDecisionDepartureFocus';
+import { scheduleAgentRunStrengthCancelFocus } from './scheduleAgentRunStrengthCancelFocus';
 import { OutcomeVerdictBadge } from '@/ui/automation/agentRun/workspace/OutcomeVerdictBadge';
 import { PlanReviewCard } from '@/ui/automation/agentRun/plan/PlanReviewCard';
 import { ProposalOutcomeMemoryNote } from '@/ui/automation/agentRun/proposal/ProposalOutcomeMemoryNote';
@@ -680,6 +681,9 @@ export function AgentRunDecisionRegion({
           <AgentRunDeferredSurface>
             <AgentProposalStrengthRail
               binding={planStrengthBinding}
+              onKeyboardCancel={(origin, isCurrent) => scheduleAgentRunStrengthCancelFocus({
+                focus, isCurrent, origin, targets: ['planReviewHeading'],
+              })}
               onPublish={setStrengthPresentation}
             />
           </AgentRunDeferredSurface>
@@ -770,6 +774,9 @@ export function AgentRunDecisionRegion({
                 <AgentRunDeferredSurface>
                   <AgentProposalStrengthRail
                     binding={strengthBinding}
+                    onKeyboardCancel={(origin, isCurrent) => scheduleAgentRunStrengthCancelFocus({
+                      focus, isCurrent, origin, targets: ['proposalDetailsHeading', 'decisionHeading'],
+                    })}
                     onPublish={setStrengthPresentation}
                   />
                 </AgentRunDeferredSurface>

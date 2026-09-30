@@ -151,9 +151,12 @@ function unavailableNotice(reason: AgentProposalStrengthUnavailableReasonV1): st
 
 export function AgentProposalStrengthRail({
   binding,
+  onKeyboardCancel,
   onPublish,
 }: {
   readonly binding: AgentProposalStrengthBindingV1;
+  /** Presentation return only; the captured review must still belong to this mounted rail. */
+  readonly onKeyboardCancel?: (origin: HTMLElement, isCurrent: () => boolean) => void;
   readonly onPublish: (presentation: AgentProposalStrengthPresentationV1 | null) => void;
 }) {
   const actions = useCanvasActions();
@@ -816,11 +819,19 @@ export function AgentProposalStrengthRail({
       return;
     }
     if (outcome.kind === 'cancel') {
+      const origin = event.target === thumbRef.current && document.activeElement === thumbRef.current
+        ? thumbRef.current : null;
+      const cancelledIdentity = identityRef.current;
       cancelSession();
+      if (origin && cancelledIdentity) {
+        onKeyboardCancel?.(origin, () => mountedRef.current
+          && identityIsLive(cancelledIdentity)
+          && bindingRef.current.ownerToken === cancelledIdentity.slotOwnerToken);
+      }
       return;
     }
     void releaseStrength();
-  }, [cancelSession, displayedPermille, releaseStrength, requestStrength]);
+  }, [cancelSession, displayedPermille, identityIsLive, onKeyboardCancel, releaseStrength, requestStrength]);
 
   const resetUsual = useCallback(() => {
     const result = resetAgentTasteStrengthDurablyV2(bindingRef.current.operationClass);

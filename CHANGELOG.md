@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Strength Escape focus (2026-09-30)
+
+- Cancelling the focused strength slider with Escape returns to the original available review heading while respecting a newer focus choice or a changed review.
+
 ### Capability dismissal focus (2026-09-30)
 
 - Closing the capability browser without selecting an item respects a newer focus choice and uses the shared dialog's normal origin and canvas recovery.

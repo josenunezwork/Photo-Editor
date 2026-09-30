@@ -765,3 +765,31 @@ no full Workspace/editor or native result is claimed. Native order/traps/
 visibility, cold/menu behavior, touch/speech, StrictMode, typing, route/source/
 docs acceptance and fixed combined emitted fit remain unverified. UX43–77
 remain local/unqualified; no acceptance or gate ran.
+
+## UX78 — Strength Escape Focus (2026-09-30) 🔵
+
+[UX78](.codex/ux78-strength-escape-focus.md) selects the strength rail's
+focused Escape departure. The portaled slider disappears while review stays
+open. Return to the original usable heading only for owned keyboard
+cancellation, preserving newer connected focus and declining replaced review,
+destination, unmount and hidden/inert presentation. Use the established rail
+identity and existing focus registry/scheduler; keep cancellation, pointer
+capture, staged discard/revocation and release/approval paths intact. Narrow
+peek exit remains governed by its existing presentation/frame path; universal
+peek recovery is outside this focus-only slice. Root is the sole writer;
+GPT-6.1 Sol specialists review source independently. Prepare meaningful
+rail/registry/helper acceptance without execution. Preserve data/Undo,
+consent/Stop, provider/resource boundaries and fixed limits. All tests/checks/
+builds/native inspection and gates remain deferred; qualified main stays
+unchanged and the combined candidate remains local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. Twenty-two real rail/registry/helper
+cases are prepared and unrun, with active exact-value readout, owned thumb,
+removed slider and held callback witnesses. They cover positive seats and
+fallback, newer nontext/text/layer claimants, original target/review/lifetime
+guards and staged cancellation accounting. Targets are host-equivalent;
+actual DecisionRegion/Workspace execution and native modal trapping are not
+proved. Source review corrects boolean-hidden and settlement witnesses.
+Native timing/focus/scroll/speech/touch/zoom, phone-peek recovery, StrictMode,
+typing/source/docs acceptance and fixed combined emitted fit remain
+unverified. UX43–78 remain local/unqualified; no acceptance or gate ran.

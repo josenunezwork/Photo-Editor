@@ -116,5 +116,7 @@ excluded. It identifies the reviewed local slice, not qualification evidence.
 ## Follow-up selected
 
 UX77 selects the capability-browser unselected-dismissal focus finding as
-a separate bounded local slice. Its prepared acceptance remains unrun;
-the strength-rail Escape focus finding remains unselected source work.
+a separate bounded local slice. UX78 selects the strength-rail Escape
+finding for owned keyboard return to the original usable review. Hidden
+phone-peek review remains outside that focus-only repair. Both slices'
+prepared acceptance remains unrun and they remain local/unqualified.
