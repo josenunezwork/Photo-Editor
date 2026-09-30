@@ -911,7 +911,7 @@ export function GoalComposer({
                     const entry = savedSelections[slot - 1] ?? null;
                     return (
                       <li
-                        className="text-[11px] leading-4"
+                        className="text-[11px] leading-4 [overflow-wrap:anywhere]"
                         data-binding-slot={slot}
                         data-binding-state={
                           regionBinding.state === 'bound' && entry === null

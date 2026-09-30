@@ -99,3 +99,10 @@ Staged product/changelog binary-diff SHA-256:
 
 The fingerprint covers RunContinuationCard.tsx and CHANGELOG only; records
 are excluded. It identifies this reviewed local slice, not qualification.
+
+## Follow-up selected
+
+Fresh source review selects the retained slot-name finding for UX85. Its
+separate specification records actual save/live-store/policy reachability,
+one-row wrapping, unchanged readers and deferred acceptance. UX84's shared
+continuation change remains unchanged and local/unqualified.

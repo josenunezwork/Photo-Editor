@@ -949,3 +949,28 @@ Existing acceptance stays unrun. Native near-cap/eight-row/narrow/zoom layout,
 vertical scrolling, keyboard/actions, focus visibility, speech, current utility
 emission, typing/source/docs and fixed combined emitted fit remain unverified.
 UX43–84 remain local/unqualified; no acceptance or gate ran.
+
+## UX85 — Saved Selection Name Wrapping (2026-09-30) 🔵
+
+[UX85](.codex/ux85-saved-selection-name-wrapping.md) selects UX84's retained
+slot-name finding. Save Selection admits an unbroken 64-character name.
+At discovery, GoalComposer displays the current name and summary in a binding row
+without an anywhere break rule. Add one existing wrapping utility, preserving
+full names, quotes, summaries, state branches/attributes, live renumbering,
+goal policy, focus, consent and all execution/resource boundaries. Root is
+the sole writer; independent GPT-6.1 Sol architecture, product and adversarial
+designs are GO. Existing real-store AX14 current-name/renumber/empty/unproven/
+absent coverage remains unchanged and unrun; add no style-mirror test.
+All tests/checks/builds/native inspection and gates remain deferred; qualified
+main stays unchanged and UX43–85 remain local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. One wrapping utility is added to the
+existing advisory row. Complete names, quotes, summary/guidance, keys, states,
+structure, subscriptions/renumbering, debounce, live-region ownership, focus
+and callbacks remain intact. No reader migration, fixture change or design
+deviation is needed. UX84's retained finding is selected; its continuation
+product remains unchanged. All acceptance stays unrun. Native near-cap/narrow/
+zoom layout, multiple slots, vertical scrolling, live updates, goal editing,
+keyboard/actions/focus/speech, utility emission, typing/source/docs and fixed
+combined emitted fit remain unverified. UX43–85 remain local/unqualified;
+no acceptance or gate ran.

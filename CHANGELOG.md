@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved selection name readability (2026-09-30)
+
+- Long saved-selection names wrap within Agent Run's slot readout while retaining the full current name, selection summary, and policy guidance.
+
 ### Continuation remainder readability (2026-09-30)
 
 - Long words in remaining requests and their reasons wrap within the continuation card and the next run's continuation details, preserving their full admitted text.
