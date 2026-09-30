@@ -811,3 +811,19 @@ coordinator-admission witnesses. Existing copy readers share unchanged labels.
 Independent architecture, product and adversarial source reviews are CLEAR.
 No acceptance ran; typing, native behavior and emitted bundle fit remain
 unverified. This candidate is unqualified.
+
+## UX60 — Encoding Verdict Focus (2026-09-30) 🔵
+
+[UX60](.codex/ux60-encoding-verdict-focus.md) follows the supported delayed
+encoding-focus issue retained by UX59. Preserve a newer connected focus choice
+when an uncertain or stale verdict settles, while recovering dropped focus at
+the existing status. Check ownership and focus inside the queued callback;
+preserve copy, announcements and successful Download handoff. Root is the sole
+writer; independent architecture and product source designs agree. Prepare
+meaningful held real-coordinator assertions without executing them. All testing,
+native acceptance and bundle qualification remain deferred; main stays unchanged.
+The local candidate shares one guarded queued callback across both verdicts
+and prepares eight real-coordinator scenarios with focus and release witnesses.
+Independent GPT-6.1 Sol architecture, product and adversarial source reviews
+are CLEAR. No acceptance ran; typing, native behavior and emitted bundle fit
+remain unverified. This candidate is unqualified.

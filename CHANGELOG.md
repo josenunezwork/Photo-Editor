@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Encoding verdict focus (2026-09-30)
+
+- A delayed uncertain or stale encoding result preserves focus on a newer control you selected while encoding was pending, and recovers dropped focus at its status message.
+
 ### Local copy source choice (2026-09-30)
 
 - Output Assembly keeps the current document visible but unavailable as its own copy source. Preparation rechecks the open source and current target before capturing a preview.

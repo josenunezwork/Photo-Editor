@@ -89,3 +89,10 @@ render limitation and separate delayed encoding-focus follow-up remain open.
 
 Product, fixtures, copy readers and changelog staged diff SHA-256:
 b1005a4cd89c6c506079c03baadd98d0dbe12b0ef073c7f1187e9fcbdfa0f340.
+
+## Follow-up status (2026-09-30)
+
+UX60 implements the separate delayed encoding-verdict focus correction as
+a local candidate with independent source review and eight unrun scenarios.
+It remains unqualified; native acceptance and emitted fit are deferred. The
+inactive-inventory render limitation remains open.

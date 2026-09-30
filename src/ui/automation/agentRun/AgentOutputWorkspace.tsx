@@ -169,8 +169,18 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
         return;
       }
       if (result.code === 'prepared') { setPrepared(result.review); queueMicrotask(() => downloadRef.current?.focus()); setStatus('Prepared locally. Review the exact encoded preview, then request the browser download.'); }
-      else if (result.code === 'export-uncertain') { setStatus('Encoding may have begun but did not produce a confirmed prepared export. It will not retry automatically; prepare a new review only after checking locally.'); queueMicrotask(() => statusRef.current?.focus()); }
-      else { setStatus('The document changed or the declaration was no longer valid. Prepare a new review.'); queueMicrotask(() => statusRef.current?.focus()); }
+      else {
+        setStatus(result.code === 'export-uncertain'
+          ? 'Encoding may have begun but did not produce a confirmed prepared export. It will not retry automatically; prepare a new review only after checking locally.'
+          : 'The document changed or the declaration was no longer valid. Prepare a new review.');
+        queueMicrotask(() => {
+          if (!mountedRef.current || operation !== operationRef.current) return;
+          const statusNode = statusRef.current;
+          const active = document.activeElement;
+          if (active === statusNode || active === null || active === document.body || !active.isConnected)
+            statusNode?.focus();
+        });
+      }
     } catch {
       if (mountedRef.current && operation === operationRef.current) setStatus('Encoding status is uncertain. It will not retry automatically; check locally before preparing a new export review.');
     } finally { if (mountedRef.current && operation === operationRef.current) { setOperationLabel(null); setBusy(false); } }

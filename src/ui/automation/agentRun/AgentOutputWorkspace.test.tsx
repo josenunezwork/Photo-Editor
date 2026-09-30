@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,9 +45,119 @@ function deferred<T>() {
   };
 }
 
+async function heldEncodingVerdict(code: 'export-uncertain' | 'stale') {
+  const user = userEvent.setup(); const subject = runtime();
+  const encoding = deferred<void>();
+  const delivery = deferred<outputCoordinator.AgentOutputResult>();
+  const execution: { result: Promise<outputCoordinator.AgentOutputResult> | null } = { result: null };
+  const realApproval = outputCoordinator.approvePendingAgentExportReview;
+  const approvalCall = vi.spyOn(outputCoordinator, 'approvePendingAgentExportReview').mockImplementation((runtime, pending) => {
+    execution.result = realApproval(runtime, pending);
+    return delivery.promise;
+  });
+  const prepareArtifact = subject.actions.prepareReviewedExport.getMockImplementation();
+  if (!prepareArtifact) throw new Error('The encoding fixture requires its artifact preparer.');
+  subject.actions.prepareReviewedExport.mockImplementationOnce(async (request) => {
+    await encoding.promise;
+    if (code === 'export-uncertain') throw new Error('Fixture encoding interrupted.');
+    return prepareArtifact(request);
+  });
+  const target = subject.currentTarget();
+  const readTarget = vi.spyOn(subject, 'currentTarget');
+  const view = render(<AgentOutputWorkspace runtime={subject} task="export" />);
+  const firstInput = view.container.querySelector('input');
+  if (!firstInput) throw new Error('The output fixture requires its first declaration input.');
+  await waitFor(() => expect(document.activeElement).toBe(firstInput));
+  const field = screen.getAllByRole('spinbutton')[0];
+  if (!(field instanceof HTMLInputElement)) throw new Error('The output fixture requires an editable numeric field.');
+  const prepare = screen.getByRole('button') as HTMLButtonElement;
+  await user.click(prepare);
+  await waitFor(() => {
+    expect(document.activeElement).toBeInstanceOf(HTMLButtonElement);
+    expect(document.activeElement).not.toBe(prepare);
+  });
+  const approval = document.activeElement;
+  if (!(approval instanceof HTMLButtonElement)) throw new Error('The output fixture requires the focused review approval.');
+  await user.click(approval);
+  await waitFor(() => expect(subject.actions.prepareReviewedExport).toHaveBeenCalledOnce());
+  expect(approval.isConnected).toBe(false);
+  expect(field.disabled).toBe(false);
+  const status = screen.getByRole('status');
+  const workingText = status.textContent;
+  return {
+    approvalCall, field, prepare, status, subject, workingText,
+    deliver: delivery.resolve,
+    result: async () => {
+      if (code === 'stale') {
+        const successor = { ...target.witness.document, revision: target.witness.revision + 1 };
+        readTarget.mockReturnValue({ ...target, witness: { ...target.witness, document: successor, revision: successor.revision } });
+      }
+      const result = execution.result;
+      if (!result) throw new Error('The output fixture requires an admitted encoding operation.');
+      encoding.resolve(undefined);
+      return result;
+    },
+  };
+}
+
+async function expectEncodingVerdictSettled(scenario: Awaited<ReturnType<typeof heldEncodingVerdict>>, code: 'export-uncertain' | 'stale') {
+  await waitFor(() => {
+    expect(scenario.status.textContent).not.toBe(scenario.workingText);
+    expect(scenario.status.textContent).toBeTruthy();
+    expect(scenario.prepare.disabled).toBe(false);
+  });
+  expect(screen.getByRole('status')).toBe(scenario.status);
+  expect(scenario.status.getAttribute('aria-live')).toBe('polite');
+  expect(scenario.approvalCall).toHaveBeenCalledOnce();
+  expect(scenario.subject.actions.prepareReviewedExport).toHaveBeenCalledOnce();
+  expect(scenario.subject.actions.downloadPreparedExport).not.toHaveBeenCalled();
+  if (code === 'stale') expect(scenario.subject.actions.discardPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared');
+  else expect(scenario.subject.actions.discardPreparedExport).not.toHaveBeenCalled();
+}
+
 afterEach(() => { vi.restoreAllMocks(); cleanup(); });
 
 describe('AgentOutputWorkspace', () => {
+  describe.each(['export-uncertain', 'stale'] as const)('encoding verdict focus (%s)', (code) => {
+    it('preserves a declaration field chosen while encoding is pending', async () => {
+      const scenario = await heldEncodingVerdict(code);
+      scenario.field.focus();
+      expect(document.activeElement).toBe(scenario.field);
+      const result = await scenario.result();
+      expect(result.code).toBe(code);
+      await act(async () => { scenario.deliver(result); });
+      await expectEncodingVerdictSettled(scenario, code);
+      expect(document.activeElement).toBe(scenario.field);
+    });
+
+    it.each(['body', 'status'] as const)('recovers or retains %s focus at the existing status', async (owner) => {
+      const scenario = await heldEncodingVerdict(code);
+      scenario.status.focus();
+      if (owner === 'body') scenario.status.blur();
+      expect(document.activeElement).toBe(owner === 'body' ? document.body : scenario.status);
+      const result = await scenario.result();
+      expect(result.code).toBe(code);
+      await act(async () => { scenario.deliver(result); });
+      await expectEncodingVerdictSettled(scenario, code);
+      expect(document.activeElement).toBe(scenario.status);
+    });
+
+    it('reads the newer focus choice inside the queued verdict callback', async () => {
+      const scenario = await heldEncodingVerdict(code);
+      scenario.status.focus();
+      scenario.status.blur();
+      expect(document.activeElement).toBe(document.body);
+      const result = await scenario.result();
+      expect(result.code).toBe(code);
+      await act(async () => {
+        scenario.deliver(result);
+        queueMicrotask(() => scenario.field.focus());
+      });
+      await expectEncodingVerdictSettled(scenario, code);
+      expect(document.activeElement).toBe(scenario.field);
+    });
+  });
+
   it('keeps the same-id current target unavailable as a source, including an older tab mirror', async () => {
     const user = userEvent.setup(); const subject = runtime();
     const [sourceTab, targetTab] = subject.openTabs();
