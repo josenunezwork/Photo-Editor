@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Receipt remainder readability (2026-09-30)
+
+- Long filenames and identifiers in unfinished goal text wrap within live and stored receipts so the full text stays readable.
+
 ### Stored receipt Copy status (2026-09-30)
 
 - Browsing another stored run while Copy is pending identifies that another receipt is being copied and keeps Copy unavailable until it finishes.

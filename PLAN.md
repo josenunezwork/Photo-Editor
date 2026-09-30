@@ -658,3 +658,16 @@ resolve/reject assertions cover navigation, explicit Download and next B Copy;
 Refresh has an observable reconstructed-entry witness. Independent architecture,
 product and adversarial source reviews are CLEAR. All acceptance remains unrun;
 the candidate is unqualified.
+
+## UX51 — Unserved Clause Containment (2026-09-30) 🔵
+
+[UX51](.codex/ux51-unserved-clause-containment.md) follows the source-supported
+clipping risk for long exact unserved goal text in narrow receipt rows. Reuse
+the existing wrapping utility on the shared clause row and preserve full text,
+reasons, defensive filtering and receipt/execution semantics. Root is the sole
+writer; independent review is read-only. All testing and bundle qualification
+remain deferred, and qualified main stays unchanged.
+The local candidate adds one existing wrapping class. Independent product and
+adversarial source reviews are CLEAR; defensive fixtures and source readers
+remain unchanged. Native long-text/near-cap containment, zoom and bundle fit
+are unrun. This candidate remains unqualified.
