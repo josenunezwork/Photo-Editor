@@ -485,6 +485,7 @@ import {
   PROPOSAL_PREVIEW_COPY,
   RECEIPT_FEEDBACK_COPY,
   fixedFailureCode,
+  localPlannerRefusalExplanation,
   localMutationDetail,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -9286,6 +9287,9 @@ export function AgentRunWorkspace({
       return;
     }
     resolvePendingProposalReview('stop');
+    setLocalPlannerIntent(null);
+    setLocalPlannerNotice(null);
+    setFanPresentation(null);
     runIdRef.current = null;
     runGoalRef.current = null;
     runDocumentRef.current = null;
@@ -9937,6 +9941,14 @@ export function AgentRunWorkspace({
     pendingCheckpointDiffRef.current = false;
     mutationCheckpointRef.current = null;
     if (!goalLocked) {
+      if (
+        nextGoal !== goalRef.current &&
+        localPlannerRefusalExplanation(statusCode) !== null
+      ) {
+        setLocalPlannerIntent(null);
+        setLocalPlannerNotice(null);
+        setFanPresentation(null);
+      }
       runIdRef.current = null;
       runGoalRef.current = null;
       runDocumentRef.current = null;

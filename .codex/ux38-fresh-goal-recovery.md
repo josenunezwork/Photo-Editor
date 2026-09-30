@@ -75,3 +75,37 @@ AgentRunWorkspace.tsx, run/AgentRunStatusPanel.tsx, the two corresponding existi
 focused test files and CHANGELOG.md. A few meaningful regression assertions may
 be prepared for later execution; do not run them. Root handles documentation and
 local commits after independent read-only review.
+
+## Implementation and deferred verification
+
+Source discovery also traced Start Over through startAnother(false): it clears
+the run without changing the goal, so a changed-goal predicate cannot retire the
+old guidance. The accepted extension clears the same three presentation values
+in stopOrClear's non-controller clear branch, after the active Stop early return.
+Architect and adversarial source review agree that explicit Clear retires a
+settled Circle It announcement too; the underlying edits and stored records stay
+unchanged. The controller-active Stop branch is untouched.
+
+Implementation changes only AgentRunWorkspace and AgentRunStatusPanel plus the
+changelog and small unrun assertions in existing focused tests. No new hook,
+state, copy, component, dependency or loading boundary is introduced. Draft
+editing retains actual statusCode and uses only the closed refusal resolver;
+explicit Clear retains its existing run-cleared status. Starters disclosure and
+non-refusal recapture warnings are preserved. An unsupported assertion helper
+in the prepared test was replaced during source review with the suite's existing
+textarea value pattern. No execution was needed or claimed for that correction.
+
+Current product/test/changelog diff SHA-256:
+fd429816dc2bb53b5be067ebd8fc58a889cdbb05585f1195094396e36445919e.
+The small prepared tests cover a changed draft and idle/finished/unknown/recapture
+status boundaries. They have not run. Start Over/keep-goal, Circle It, durable
+History retention, same-goal programmatic draft entry, active Stop and native
+phone/desktop acceptance remain explicit closeout checks. No test, quick check,
+typecheck, lint, docs check, build, browser session, install or gate has run since
+the owner resumed. Only source inspection, whitespace inspection and review were
+used; no runtime or bundle qualification is implied.
+
+Independent final source review is clear at the recorded diff hash. The prepared
+assertions use the suite's supported APIs by inspection. Direct mounted explicit
+Clear/Start Another and durable receipt assertions are still deferred; source
+review is the present evidence and is not a substitute for later qualification.

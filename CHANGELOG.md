@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Fresh Agent Run goals (2026-09-29)
+
+- Editing a refused on-device goal or starting over clears the earlier planner guidance while retaining stored History records and undoable edits.
+
 ### Complete local mixed requests (2026-09-29)
 
 - Agent Run now refuses plus-joined complete local edits before a reviewed plan can omit one requested command.

@@ -979,6 +979,39 @@ describe('Agent Run local planner wiring', () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
   });
 
+  it('retires a closed local refusal when an unlocked draft changes', async () => {
+    const document = installDocument();
+    installLocalToolExecution();
+    renderWorkspace();
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(user, 'Make it pop somehow.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await screen.findByTestId('agent-run-local-planner-notice', undefined, {
+      timeout: 4000,
+    });
+    await screen.findByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL });
+    const historyBefore = useEditorStore.getState().history.undoStack;
+    const goal = screen.getByRole('textbox', { name: 'Agent Run goal' });
+    await user.clear(goal);
+    await user.type(goal, 'Add an exposure adjustment to the whole image with exposure 0.5.');
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('agent-run-local-planner-notice')).toBeNull(),
+    );
+    expect(screen.queryByRole('radiogroup', { name: AGENT_FAN_GROUP_LABEL })).toBeNull();
+    expect(screen.queryByText(AGENT_LOCAL_PLANNER_REFUSAL_STATUS_COPY)).toBeNull();
+    expect((goal as HTMLTextAreaElement).value).toBe(
+      'Add an exposure adjustment to the whole image with exposure 0.5.',
+    );
+    expect(runStatusCode()).toBeNull();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toBe(historyBefore);
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+  });
+
   // IMP35 (ux lens #3): a refusal is a redirect, not a wall — the closed
   // refusal copy is untouched, and one secondary button beneath it expands
   // the starters disclosure and hands focus to its summary.

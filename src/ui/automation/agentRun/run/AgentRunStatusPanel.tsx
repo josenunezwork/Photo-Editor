@@ -6,7 +6,11 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPl
 
 import { AgentSaysLiveStream } from '@/ui/automation/agentRun/workspace/AgentSaysLiveStream';
 import { AgentRunWaitEstimate } from './AgentRunStreamPresentation';
-import { statusMessage, streamStageMessage } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  localPlannerRefusalExplanation,
+  statusMessage,
+  streamStageMessage,
+} from '@/ui/automation/agentRun/workspace/copy';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { AgentRunStage, TimelineOutcome } from '@/ui/automation/agentRun/workspace/types';
 
@@ -191,7 +195,8 @@ export function AgentRunStatusPanel({
       (statusCode === 'checking-companion' ||
         statusCode === 'companion-incompatible' ||
         statusCode === 'companion-unavailable' ||
-        statusCode === 'companion-ready'))
+        statusCode === 'companion-ready' ||
+        localPlannerRefusalExplanation(statusCode) !== null))
   )
     return null;
 

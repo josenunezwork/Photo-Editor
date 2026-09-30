@@ -83,6 +83,24 @@ describe('AgentRunStatusPanel mounting', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('hides a known local refusal only after its goal returns to idle', () => {
+    const knownRefusal = 'local-planner-goal-unmatched';
+    const idle = renderPanel({ stage: 'idle', statusCode: knownRefusal });
+    expect(idle.container.firstChild).toBeNull();
+    cleanup();
+
+    renderPanel({ stage: 'finished', statusCode: knownRefusal });
+    expect(screen.getByText(statusMessage(knownRefusal))).toBeTruthy();
+    cleanup();
+
+    renderPanel({ stage: 'idle', statusCode: 'local-planner-future-refusal' });
+    expect(screen.getByText(statusMessage('local-planner-future-refusal'))).toBeTruthy();
+    cleanup();
+
+    renderPanel({ stage: 'idle', statusCode: 'profile-changed-recapture-required' });
+    expect(screen.getByText(statusMessage('profile-changed-recapture-required'))).toBeTruthy();
+  });
+
   it('renders nothing while idle on a companion-probe status code', () => {
     for (const statusCode of [
       'checking-companion',

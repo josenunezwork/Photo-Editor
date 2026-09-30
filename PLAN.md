@@ -1091,3 +1091,8 @@ quick checks, browser checks or gates run meanwhile. Main stays at 5a941a46.
 retained after an editable goal changes. Preserve actual stored receipts,
 current-source recapture warnings, locked decisions and authority boundaries.
 Native reproduction and combined qualification are explicitly deferred.
+Source implementation clears stale refusal notice/intent/suggestions on a changed
+unlocked goal and in explicit non-controller Start Over/Clear. Idle status hides
+only known local refusals; actual terminal codes and persistent History stay
+unchanged. Active Stop and current recapture warnings remain intact by source
+inspection. A few assertions are prepared but unrun; all execution stays deferred.
