@@ -39,7 +39,6 @@ export function RunHistoryDisclosure({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary
-        aria-label="Run History"
         className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 py-2 hover:bg-hover"
       >
         <span className="min-w-0">

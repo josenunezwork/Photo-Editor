@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Run History accessibility (2026-09-30)
+
+- Run History's accessible name includes its visible reminder that receipts are stored on this device only.
+
 ### Stored Goal handoff ownership (2026-09-30)
 
 - Use as New Goal stays unavailable while its handoff finishes, including after closing and reopening Run History.

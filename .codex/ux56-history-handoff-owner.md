@@ -118,5 +118,10 @@ setter cannot clear a newer owner's state. Dynamic control-mode switching is
 outside the prop lifetime contract. The accessible local-storage hint remains
 a separate product follow-up. Neither admission scope nor budgets are widened.
 
+> **Follow-up (2026-09-30):** the local UX57 candidate removes the History
+> summary's short accessible-label override so its visible local-storage hint
+> contributes to the intended name. Independent source reviews are CLEAR;
+> native accessibility acceptance and combined qualification remain unrun.
+
 Product, prepared fixture and changelog staged diff SHA-256:
 c67e4b33719add352d116c6325babc92f219058da7dd8313326cd26404bebc4e.

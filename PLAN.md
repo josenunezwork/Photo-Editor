@@ -748,6 +748,9 @@ handoff-ownership follow-up.
 
 ## UX56 — History Handoff Owner (2026-09-30) 🔵
 
+**Status note (2026-09-30):** UX57 implements the separate accessible-hint
+follow-up locally; native acceptance and combined qualification remain unrun.
+
 [UX56](.codex/ux56-history-handoff-owner.md) addresses UX55's source-supported
 remaining collapse/reopen boundary. Retain only pending goal identity in the
 existing disclosure, with an optional controlled state for its panel and local
@@ -762,3 +765,18 @@ arguments, open/collapsed settlement and retired-owner isolation. Independent
 architecture, product and adversarial source reviews are CLEAR. No acceptance
 ran; typing, native behavior and bundle fit remain unverified. The candidate is
 unqualified. Whole disclosure/workspace replacement remains outside its scope.
+
+## UX57 — History Accessible Hint (2026-09-30) 🔵
+
+[UX57](.codex/ux57-history-accessible-hint.md) follows UX56's retained
+source-supported accessibility issue: History's short aria-label overrides
+its visible local-storage subtitle. Remove that single summary attribute so
+the visible title and hint supply its name, matching the existing Insights
+pattern. Root is the sole writer; independent product and selector review is
+read-only. No new fixture is needed for this reversible attribute change.
+Native acceptance and all checks remain deferred; published main stays unchanged.
+The local candidate removes one attribute and changes no visible text, layout,
+state, focus or handoff binding. Independent product and adversarial source
+reviews are CLEAR; current selectors, census and source readers need no migration.
+No acceptance ran. Native announcements, interaction and combined bundle fit
+remain unverified; the candidate is unqualified.
