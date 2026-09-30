@@ -739,3 +739,29 @@ is added; the generic prose scanner excludes hover. Native rest/hover
 contrast, narrow/zoomed wrapping, keyboard/focus/speech, typing, source/docs
 guards and fixed combined emitted fit remain unverified. UX43–76 remain
 local/unqualified; no acceptance or gate ran.
+
+## UX77 — Capability Dismissal Focus (2026-09-30) 🔵
+
+[UX77](.codex/ux77-capability-dismissal-focus.md) removes only the unselected
+capability-browser named return. That parent request can overwrite a newer
+nontext control even when shared Dialog's restore preserves it. Give the
+shared dialog ordinary dismissal ownership; preserve delayed handoff-ref
+consumption and exact goal/candidate/procedure/external selection routes.
+Keep shared captured-origin/canvas recovery and current-focus guarding,
+with no frame-cancellation or generation guarantee. Ordinary return adopts
+shared preventScroll without the removed registry's implied nearest scroll;
+native focus visibility remains deferred. Root is the sole writer; GPT-6.1
+Sol source specialists review independently. Prepare actual Overlays/browser/
+Dialog/registry held-frame acceptance without execution. Preserve data/Undo,
+consent/Stop, provider/resource boundaries and fixed limits. All tests/checks/
+builds/native inspection and gates remain deferred; qualified main stays
+unchanged and the combined candidate remains local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. Six actual host/browser/Dialog/registry
+cases are prepared and unrun, including nontext claimants, ordinary/canvas
+recovery, separately held reopen batches and an enabled candidate selection.
+Modal/search, pending-frame and old-origin focus-spy witnesses are retained;
+no full Workspace/editor or native result is claimed. Native order/traps/
+visibility, cold/menu behavior, touch/speech, StrictMode, typing, route/source/
+docs acceptance and fixed combined emitted fit remain unverified. UX43–77
+remain local/unqualified; no acceptance or gate ran.

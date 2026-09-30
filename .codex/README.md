@@ -479,6 +479,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux74-catch-up-run-ownership.md`](ux74-catch-up-run-ownership.md) | UX74 — Keep catch-up read state with the retained journal's run (2026-09-30) |
 | [`ux75-shortcuts-focus-return.md`](ux75-shortcuts-focus-return.md) | UX75 — Preserve newer focus when the shortcuts sheet closes (2026-09-30) |
 | [`ux76-plan-preview-consent-readability.md`](ux76-plan-preview-consent-readability.md) | UX76 — Keep the plan's preview-consent explanation legible on hover (2026-09-30) |
+| [`ux77-capability-dismissal-focus.md`](ux77-capability-dismissal-focus.md) | UX77 — Preserve newer focus after unselected capability-browser dismissal (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

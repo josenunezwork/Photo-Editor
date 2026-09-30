@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Capability dismissal focus (2026-09-30)
+
+- Closing the capability browser without selecting an item respects a newer focus choice and uses the shared dialog's normal origin and canvas recovery.
+
 ### Plan preview consent readability (2026-09-30)
 
 - The plan's preview-consent explanation uses stronger supporting text so its local-use and provider-sharing detail stays legible on hover.

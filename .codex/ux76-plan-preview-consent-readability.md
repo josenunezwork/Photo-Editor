@@ -112,3 +112,9 @@ Staged product/changelog binary-diff SHA-256:
 
 The fingerprint covers PlanReviewCard.tsx and CHANGELOG only; records are
 excluded. It identifies the reviewed local slice, not qualification evidence.
+
+## Follow-up selected
+
+UX77 selects the capability-browser unselected-dismissal focus finding as
+a separate bounded local slice. Its prepared acceptance remains unrun;
+the strength-rail Escape focus finding remains unselected source work.

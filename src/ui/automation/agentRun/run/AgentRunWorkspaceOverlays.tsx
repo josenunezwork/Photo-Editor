@@ -132,13 +132,8 @@ export function AgentRunWorkspaceOverlays({
                     };
                   if (handoff === 'procedure')
                     return { preventScroll: true, target: 'stepsHost' };
-                  // A route that left this workspace ("external") keeps focus
-                  // where that route put it; only an unrouted close returns.
-                  if (!handoff)
-                    return {
-                      preventScroll: true,
-                      target: 'capabilityBrowserButton',
-                    };
+                  // Shared Dialog owns unselected dismissal; external routes
+                  // keep focus where their destination put it.
                   return null;
                 });
             }}
