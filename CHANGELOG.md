@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Local copy source choice (2026-09-30)
+
+- Output Assembly keeps the current document visible but unavailable as its own copy source. Preparation rechecks the open source and current target before capturing a preview.
+
 ### Provider key accessibility (2026-09-30)
 
 - Save and Forget identify the provider's API key in their accessible names across Agent Run and creative planning.

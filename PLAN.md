@@ -793,3 +793,21 @@ The local candidate adds two names and two copy templates. Independent product
 and adversarial source reviews are CLEAR; current readers need no migration.
 No acceptance ran; native behavior and emitted bundle fit remain unverified.
 The candidate is unqualified.
+
+## UX59 — Local Copy Source Choice (2026-09-30) 🔵
+
+[UX59](.codex/ux59-local-copy-source-choice.md) addresses Output Assembly
+offering its current target as a source and then reporting a misleading change
+when preparation refuses it. Keep that option visible but unavailable, derive
+Prepare from current source/target eligibility, and reread the live inventory
+at the gesture. Root is the sole writer; independent source design is read-only.
+Prepare meaningful same-runtime assertions without running them. All testing,
+native acceptance and bundle qualification remain deferred; published main
+stays unchanged. Inactive inventory subscriptions and delayed encoding focus
+remain separate.
+The local candidate adds render/gesture eligibility, module-owned guidance
+and six meaningful unrun scenarios with positive real-review and negative
+coordinator-admission witnesses. Existing copy readers share unchanged labels.
+Independent architecture, product and adversarial source reviews are CLEAR.
+No acceptance ran; typing, native behavior and emitted bundle fit remain
+unverified. This candidate is unqualified.

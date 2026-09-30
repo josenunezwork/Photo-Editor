@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +9,7 @@ import type { PlaceDocumentCompositeCopyRequest } from '@/lib/automation/agent/c
 import * as outputCoordinator from '@/automationRuntime/agentOutputCoordinator';
 
 import { AgentOutputWorkspace } from './AgentOutputWorkspace';
+import { AGENT_OUTPUT_COPY_SOURCE_COPY } from './agentOutputWorkspaceCopy';
 
 function documentFixture(id: string) {
   const layer = createRasterLayer({ id: `${id}-layer`, name: id, width: 20, height: 10 });
@@ -47,6 +48,132 @@ function deferred<T>() {
 afterEach(() => { vi.restoreAllMocks(); cleanup(); });
 
 describe('AgentOutputWorkspace', () => {
+  it('keeps the same-id current target unavailable as a source, including an older tab mirror', async () => {
+    const user = userEvent.setup(); const subject = runtime();
+    const [sourceTab, targetTab] = subject.openTabs();
+    const targetDocument = { ...targetTab.witness.document, revision: targetTab.witness.revision + 1 };
+    vi.spyOn(subject, 'currentTarget').mockReturnValue({
+      ...targetTab,
+      witness: { ...targetTab.witness, document: targetDocument, revision: targetDocument.revision },
+    });
+    const prepareReview = vi.spyOn(outputCoordinator, 'createLocalCopyReview');
+    render(<AgentOutputWorkspace runtime={subject} task="embedded-copy" />);
+    const picker = screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label) as HTMLSelectElement;
+    const prepare = screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }) as HTMLButtonElement;
+    const targetOption = within(picker).getByRole('option', { name: targetTab.label }) as HTMLOptionElement;
+    expect(targetOption.disabled).toBe(true);
+    await user.selectOptions(picker, targetTab.witness.documentId);
+    expect(picker.value).toBe('');
+    expect(prepare.disabled).toBe(true);
+    await user.click(prepare);
+    expect(prepareReview).not.toHaveBeenCalled();
+    expect(subject.actions.snapshotComposite).not.toHaveBeenCalled();
+    await user.selectOptions(picker, sourceTab.witness.documentId);
+    expect(prepare.disabled).toBe(false);
+    await user.click(prepare);
+    const preview = await screen.findByRole('img');
+    const snapshot = await subject.actions.snapshotComposite.mock.results[0].value;
+    expect(preview.getAttribute('src')).toBe(snapshot.dataUrl);
+    expect(prepareReview).toHaveBeenCalledExactlyOnceWith(subject, sourceTab.witness.documentId);
+    expect(subject.actions.snapshotComposite).toHaveBeenCalledWith(expect.objectContaining({ expectedDocument: sourceTab.witness.document }));
+    expect(subject.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+    expect(subject.historyEntries()).toBe(0);
+  });
+
+  it('retains a source choice while the same runtime changes target or inventory, and permits a fresh valid review', async () => {
+    const user = userEvent.setup(); const subject = runtime();
+    const [sourceTab, targetTab] = subject.openTabs();
+    const readTarget = vi.fn<outputCoordinator.AgentOutputCoordinatorRuntime['currentTarget']>(() => subject.currentTarget());
+    const readTabs = vi.fn(() => subject.openTabs());
+    const liveRuntime = { ...subject, currentTarget: readTarget, openTabs: readTabs };
+    const prepareReview = vi.spyOn(outputCoordinator, 'createLocalCopyReview');
+    const view = render(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+    const picker = screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label) as HTMLSelectElement;
+    const prepare = screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }) as HTMLButtonElement;
+    await user.selectOptions(picker, sourceTab.witness.documentId);
+    expect(prepare.disabled).toBe(false);
+    readTarget.mockReturnValue(sourceTab);
+    view.rerender(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+    expect(picker.value).toBe(sourceTab.witness.documentId);
+    expect((within(picker).getByRole('option', { name: sourceTab.label }) as HTMLOptionElement).disabled).toBe(true);
+    expect(prepare.disabled).toBe(true);
+    await user.click(prepare);
+    expect(prepareReview).not.toHaveBeenCalled();
+    readTarget.mockReturnValue(null);
+    view.rerender(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+    expect(prepare.disabled).toBe(true);
+    readTarget.mockReturnValue(targetTab);
+    readTabs.mockReturnValue([targetTab]);
+    view.rerender(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+    expect(within(picker).queryByRole('option', { name: sourceTab.label })).toBeNull();
+    expect(prepare.disabled).toBe(true);
+    readTabs.mockReturnValue([targetTab, sourceTab]);
+    view.rerender(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+    expect(picker.value).toBe(sourceTab.witness.documentId);
+    expect((within(picker).getByRole('option', { name: targetTab.label }) as HTMLOptionElement).disabled).toBe(true);
+    expect(prepare.disabled).toBe(false);
+    await user.click(prepare);
+    expect(await screen.findByRole('img')).not.toBeNull();
+    expect(prepareReview).toHaveBeenCalledExactlyOnceWith(liveRuntime, sourceTab.witness.documentId);
+    expect(subject.actions.snapshotComposite).toHaveBeenCalledOnce();
+    expect(subject.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+    expect(subject.historyEntries()).toBe(0);
+  });
+
+  it('retires an existing preview when a live target change makes its retained source invalid', async () => {
+    const user = userEvent.setup(); const subject = runtime();
+    const [sourceTab] = subject.openTabs();
+    const readTarget = vi.fn<outputCoordinator.AgentOutputCoordinatorRuntime['currentTarget']>(() => subject.currentTarget());
+    const liveRuntime = { ...subject, currentTarget: readTarget };
+    const prepareReview = vi.spyOn(outputCoordinator, 'createLocalCopyReview');
+    render(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+    await user.selectOptions(screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label), sourceTab.witness.documentId);
+    const prepare = screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }) as HTMLButtonElement;
+    await user.click(prepare);
+    expect(await screen.findByRole('img')).not.toBeNull();
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    expect(prepareReview).toHaveBeenCalledOnce();
+    expect(subject.actions.snapshotComposite).toHaveBeenCalledOnce();
+    readTarget.mockReturnValue(sourceTab);
+    await user.click(prepare);
+    expect(screen.getByRole('status').textContent).toBe(AGENT_OUTPUT_COPY_SOURCE_COPY.unavailable);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getAllByRole('button')).toEqual([prepare]);
+    expect(prepareReview).toHaveBeenCalledOnce();
+    expect(subject.actions.snapshotComposite).toHaveBeenCalledOnce();
+    expect(subject.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+    expect(subject.historyEntries()).toBe(0);
+  });
+
+  it.each(['self-source', 'closed-source', 'missing-target'] as const)(
+    'rereads a %s change after rendering before admitting a copy preview',
+    async (change) => {
+      const user = userEvent.setup(); const subject = runtime();
+      const [sourceTab, targetTab] = subject.openTabs();
+      const readTarget = vi.fn<outputCoordinator.AgentOutputCoordinatorRuntime['currentTarget']>(() => subject.currentTarget());
+      const readTabs = vi.fn(() => subject.openTabs());
+      const liveRuntime = { ...subject, currentTarget: readTarget, openTabs: readTabs };
+      const prepareReview = vi.spyOn(outputCoordinator, 'createLocalCopyReview');
+      render(<AgentOutputWorkspace runtime={liveRuntime} task="embedded-copy" />);
+      const picker = screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label);
+      await waitFor(() => expect(document.activeElement).toBe(picker));
+      await user.selectOptions(picker, sourceTab.witness.documentId);
+      const prepare = screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }) as HTMLButtonElement;
+      expect(prepare.disabled).toBe(false);
+      if (change === 'self-source') readTarget.mockReturnValue(sourceTab);
+      else if (change === 'closed-source') readTabs.mockReturnValue([targetTab]);
+      else readTarget.mockReturnValue(null);
+      await user.click(prepare);
+      expect(screen.getByRole('status').textContent).toBe(AGENT_OUTPUT_COPY_SOURCE_COPY.unavailable);
+      expect(prepareReview).not.toHaveBeenCalled();
+      expect(subject.actions.snapshotComposite).not.toHaveBeenCalled();
+      expect(subject.actions.placeDocumentCompositeCopy).not.toHaveBeenCalled();
+      expect(subject.historyEntries()).toBe(0);
+      expect(prepare.disabled).toBe(true);
+    },
+  );
+
   it('requires separate accessible local reviews for encoding, browser download, and embedded copy', async () => {
     const user = userEvent.setup(); const subject = runtime();
     render(<AgentOutputWorkspace runtime={subject} runId="output-run" />);
@@ -55,8 +182,8 @@ describe('AgentOutputWorkspace', () => {
     await user.click(await screen.findByRole('button', { name: 'Approve Encoding Locally' }));
     await user.click(await screen.findByRole('button', { name: 'Request Browser Download' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Download requested/i));
-    await user.selectOptions(screen.getByLabelText('Local source tab'), 'source');
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.selectOptions(screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label), 'source');
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     await user.click(await screen.findByRole('button', { name: 'Place Embedded Document Copy' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Embedded Document Copy placed/i));
   });
@@ -80,17 +207,17 @@ describe('AgentOutputWorkspace', () => {
     expect((screen.getByRole('button', { name: 'Prepare Local Export Review' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Request Browser Download' })).toBeNull();
 
-    await user.selectOptions(screen.getByLabelText('Local source tab'), 'source');
+    await user.selectOptions(screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label), 'source');
     vi.spyOn(outputCoordinator, 'createLocalCopyReview').mockRejectedValueOnce(new Error('preview rejected'));
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/No copy was placed/i));
-    expect((screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }) as HTMLButtonElement).disabled).toBe(false);
 
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     vi.spyOn(outputCoordinator, 'approveLocalCopyReview').mockRejectedValueOnce(new Error('copy rejected'));
     await user.click(await screen.findByRole('button', { name: 'Place Embedded Document Copy' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/may have changed the target/i));
-    expect((screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Place Embedded Document Copy' })).toBeNull();
   });
 
@@ -127,14 +254,14 @@ describe('AgentOutputWorkspace', () => {
     const pattern = screen.getByLabelText('Filename pattern');
     await waitFor(() => expect(document.activeElement).toBe(pattern));
     expect(screen.getByRole('status').textContent).toMatch(/Output Assembly opened for local export/i);
-    expect(screen.queryByLabelText('Local source tab')).toBeNull();
+    expect(screen.queryByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label)).toBeNull();
     expect(pattern.className).toContain('min-h-11');
     expect(screen.getByText('Advanced limits').className).toContain('min-h-11');
   });
 
   it('opens the copy route directly at source selection without making the user traverse export fields', async () => {
     render(<AgentOutputWorkspace runtime={runtime()} runId="output-run" task="embedded-copy" />);
-    const source = screen.getByLabelText('Local source tab');
+    const source = screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label);
     await waitFor(() => expect(document.activeElement).toBe(source));
     expect(screen.getByRole('status').textContent).toMatch(/Output Assembly opened for embedded document copy/i);
     expect(screen.queryByLabelText('Filename pattern')).toBeNull();
@@ -159,9 +286,9 @@ describe('AgentOutputWorkspace', () => {
   it('clears a copy review and restores source choice when choosing a different source', async () => {
     const user = userEvent.setup();
     render(<AgentOutputWorkspace runtime={runtime()} runId="output-run" task="embedded-copy" />);
-    const source = screen.getByLabelText('Local source tab');
+    const source = screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label);
     await user.selectOptions(source, 'source');
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     await user.click(await screen.findByRole('button', { name: 'Choose Different Source' }));
     expect(screen.queryByRole('button', { name: 'Place Embedded Document Copy' })).toBeNull();
     expect((source as HTMLSelectElement).value).toBe('');
@@ -178,13 +305,13 @@ describe('AgentOutputWorkspace', () => {
     await waitFor(() => expect(subject.actions.discardPreparedExport).toHaveBeenCalledWith('prepared'));
     expect(screen.queryByRole('button', { name: 'Request Browser Download' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve Encoding Locally' })).toBeNull();
-    const source = screen.getByLabelText('Local source tab') as HTMLSelectElement;
+    const source = screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label) as HTMLSelectElement;
     await user.selectOptions(source, 'source');
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     expect(await screen.findByRole('button', { name: 'Place Embedded Document Copy' })).not.toBeNull();
     view.rerender(<AgentOutputWorkspace runtime={subject} runId="output-run" task="export" />);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Place Embedded Document Copy' })).toBeNull());
-    expect(screen.queryByLabelText('Local source tab')).toBeNull();
+    expect(screen.queryByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label)).toBeNull();
     expect(screen.getByLabelText('Filename pattern')).not.toBeNull();
   });
 
@@ -239,8 +366,8 @@ describe('AgentOutputWorkspace', () => {
       return originalPlace(request);
     });
     const view = render(<AgentOutputWorkspace runtime={subject} runId="output-run" task="embedded-copy" />);
-    await user.selectOptions(screen.getByLabelText('Local source tab'), 'source');
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.selectOptions(screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label), 'source');
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     await user.click(await screen.findByRole('button', { name: 'Place Embedded Document Copy' }));
     await waitFor(() => expect(subject.actions.placeDocumentCompositeCopy).toHaveBeenCalledOnce());
     view.rerender(<AgentOutputWorkspace runtime={subject} runId="output-run" task="export" />);
@@ -264,8 +391,8 @@ describe('AgentOutputWorkspace', () => {
       return originalPlace(request);
     });
     const view = render(<AgentOutputWorkspace runtime={subject} runId="output-run" task="embedded-copy" />);
-    await user.selectOptions(screen.getByLabelText('Local source tab'), 'source');
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.selectOptions(screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label), 'source');
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     await user.click(await screen.findByRole('button', { name: 'Place Embedded Document Copy' }));
     await waitFor(() => expect(subject.actions.placeDocumentCompositeCopy).toHaveBeenCalledOnce());
     view.unmount();
@@ -310,8 +437,8 @@ describe('AgentOutputWorkspace', () => {
       return originalPlace(request);
     });
     const view = render(<AgentOutputWorkspace runtime={oldRuntime} runId="output-run" task="embedded-copy" />);
-    await user.selectOptions(screen.getByLabelText('Local source tab'), 'source');
-    await user.click(screen.getByRole('button', { name: 'Prepare Local Embedded Document Copy Review' }));
+    await user.selectOptions(screen.getByLabelText(AGENT_OUTPUT_COPY_SOURCE_COPY.label), 'source');
+    await user.click(screen.getByRole('button', { name: AGENT_OUTPUT_COPY_SOURCE_COPY.prepare }));
     await user.click(await screen.findByRole('button', { name: 'Place Embedded Document Copy' }));
     await waitFor(() => expect(oldRuntime.actions.placeDocumentCompositeCopy).toHaveBeenCalledOnce());
     view.rerender(<AgentOutputWorkspace runtime={newRuntime} runId="output-run" task="embedded-copy" />);

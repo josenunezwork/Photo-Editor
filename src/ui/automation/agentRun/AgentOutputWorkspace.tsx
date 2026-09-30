@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import {
   approveLocalCopyReview,
@@ -13,6 +13,8 @@ import {
   type PendingAgentExportReview,
   type PreparedAgentExportReview,
 } from '@/automationRuntime/agentOutputCoordinator';
+
+import { AGENT_OUTPUT_COPY_SOURCE_COPY } from './agentOutputWorkspaceCopy';
 
 export interface AgentOutputWorkspaceProps {
   /** A capability starter opens exactly one locally-reviewed output task. */
@@ -68,11 +70,10 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
   const exportFirstControlRef = useRef<HTMLInputElement | null>(null);
   const copyFirstControlRef = useRef<HTMLSelectElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
-  const tabs = useMemo(() => runtime.openTabs(), [
-    // Review state does not affect the runtime's tab inventory; removing those
-    // three dependencies avoids identical openTabs reads after review updates.
-    runtime,
-  ]);
+  const tabs = runtime.openTabs();
+  const targetId = runtime.currentTarget()?.witness.documentId ?? null;
+  const copySourceAvailable = targetId !== null && sourceId !== targetId
+    && tabs.some((tab) => tab.witness.documentId === sourceId);
   preparedRef.current = prepared;
   const releasePreparedOnce = useCallback((review: PreparedAgentExportReview | null | undefined) => {
     if (!review || releasedPreparedReviewsRef.current.has(review)) return;
@@ -238,6 +239,13 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
   };
   const prepareCopy = async () => {
     if (!sourceId) return;
+    const currentTargetId = runtime.currentTarget()?.witness.documentId;
+    if (!currentTargetId || sourceId === currentTargetId
+      || !runtime.openTabs().some((tab) => tab.witness.documentId === sourceId)) {
+      setCopyReview(null);
+      setStatus(AGENT_OUTPUT_COPY_SOURCE_COPY.unavailable);
+      return;
+    }
     const taskEpoch = taskEpochRef.current;
     setBusy(true); setOperationLabel('Preparing local copy review…'); setStatus(null); setCopyReview(null);
     try {
@@ -295,7 +303,7 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
     <button className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50" disabled={busy} onClick={() => void prepare()} type="button">Prepare Local Export Review</button>
     {pending ? <div className="mt-3 min-w-0 rounded border border-warn-border bg-warn-surface p-3"><p className="min-w-0 text-[12px] text-primary [overflow-wrap:anywhere]">Review current target “{pending.targetLabel}”: {pending.declaration.count} {pending.declaration.format.toUpperCase()} file{pending.declaration.count === 1 ? '' : 's'}, “{pending.declaration.filenamePattern}”, {pending.declaration.scale}×, quality {pending.declaration.quality}, {pending.declaration.background} background, {pending.declaration.scope} scope, at most {pending.declaration.maxBytes} bytes per file and {pending.declaration.maxPixels} pixels each.</p>{pending.previewUrl ? <img alt="Local export preview" className="mt-2 max-h-48 max-w-full rounded border border-border" src={pending.previewUrl} /> : null}<div className="mt-3 flex flex-wrap gap-2"><button ref={approveEncodingRef} className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50" disabled={busy} onClick={() => void approveEncoding()} type="button">Approve Encoding Locally</button><button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" disabled={busy} onClick={reviseDeclaration} type="button">Revise Declaration</button></div></div> : null}
     {prepared ? <div className="mt-3 min-w-0 rounded border border-accent bg-accent-surface p-3"><p className="min-w-0 text-[12px] text-primary [overflow-wrap:anywhere]">Prepared {prepared.prepared.length} exact {prepared.declaration.format.toUpperCase()} artifact{prepared.prepared.length === 1 ? '' : 's'} for current target “{prepared.targetLabel}”. Final review is required immediately before browser I/O.</p><div className="cq-grid-pair mt-2 grid min-w-0 gap-2">{prepared.prepared.map((artifact) => <figure className="min-w-0 rounded border border-border p-2" key={artifact.handle}><figcaption className="min-w-0 text-[11px] text-secondary [overflow-wrap:anywhere]">{artifact.fileName} ({artifact.byteLength} bytes)</figcaption>{artifact.preview?.objectUrl || artifact.preview?.dataUrl ? <img alt={`Prepared export preview for ${artifact.fileName}`} className="mt-2 max-h-48 max-w-full rounded border border-border" src={artifact.preview.objectUrl ?? artifact.preview.dataUrl} /> : <p className="mt-2 text-[11px] text-muted">Exact local artifact prepared.</p>}{artifact.previewKind === 'tiff-source-thumbnail' ? <p className="mt-1 text-[11px] text-muted">Bounded PNG thumbnail from the same local pixels, bound to this exact TIFF digest.</p> : null}</figure>)}</div><div className="mt-3 flex flex-wrap gap-2"><button ref={downloadRef} className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50" disabled={busy} onClick={() => void requestDownload()} type="button">{prepared.prepared.length === 1 ? 'Request Browser Download' : `Request ${prepared.prepared.length} Browser Downloads`}</button><button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" disabled={busy} onClick={discardPreparedExport} type="button">Discard Prepared Export</button></div></div> : null}</> : null}
-    {task !== 'export' ? <fieldset className="mt-4 min-w-0 rounded border border-border bg-input p-3"><legend className="px-1 text-[12px] font-medium text-primary">Place Embedded Document Copy</legend><p className="text-[11px] leading-4 text-muted">Copies source pixels into the current document. No path, file handle, or live link is retained.</p><label className="mt-2 block min-w-0 text-[11px] text-secondary">Local source tab<select aria-label="Local source tab" className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" onChange={(event) => setSourceId(event.target.value)} ref={copyFirstControlRef} value={sourceId}><option value="">Select a local tab…</option>{tabs.map((tab) => <option key={tab.witness.documentId} value={tab.witness.documentId}>{tab.label}</option>)}</select></label><button className="focus-ring mt-3 min-h-11 rounded bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50" disabled={busy || !sourceId} onClick={() => void prepareCopy()} type="button">Prepare Local Embedded Document Copy Review</button>{copyReview ? <div className="mt-3 min-w-0 rounded border border-warn-border bg-warn-surface p-3"><p className="min-w-0 text-[12px] text-primary [overflow-wrap:anywhere]">Source “{copyReview.source.label}” will be placed into current target “{copyReview.target.label}” as an Embedded Document Copy.</p>{copyReview.previewUrl ? <img alt="Local source preview" className="mt-2 max-h-48 max-w-full rounded border border-border" src={copyReview.previewUrl} /> : null}<div className="mt-3 flex flex-wrap gap-2"><button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50" disabled={busy} onClick={() => void approveCopy()} type="button">Place Embedded Document Copy</button><button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" disabled={busy} onClick={chooseDifferentSource} type="button">Choose Different Source</button></div></div> : null}</fieldset> : null}
+    {task !== 'export' ? <fieldset className="mt-4 min-w-0 rounded border border-border bg-input p-3"><legend className="px-1 text-[12px] font-medium text-primary">Place Embedded Document Copy</legend><p className="text-[11px] leading-4 text-muted">Copies source pixels into the current document. No path, file handle, or live link is retained.</p><label className="mt-2 block min-w-0 text-[11px] text-secondary">{AGENT_OUTPUT_COPY_SOURCE_COPY.label}<select aria-label={AGENT_OUTPUT_COPY_SOURCE_COPY.label} className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" onChange={(event) => setSourceId(event.target.value)} ref={copyFirstControlRef} value={sourceId}><option value="">Select a local tab…</option>{tabs.map((tab) => <option disabled={tab.witness.documentId === targetId} key={tab.witness.documentId} value={tab.witness.documentId}>{tab.label}</option>)}</select></label><button className="focus-ring mt-3 min-h-11 rounded bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50" disabled={busy || !copySourceAvailable} onClick={() => void prepareCopy()} type="button">{AGENT_OUTPUT_COPY_SOURCE_COPY.prepare}</button>{copyReview ? <div className="mt-3 min-w-0 rounded border border-warn-border bg-warn-surface p-3"><p className="min-w-0 text-[12px] text-primary [overflow-wrap:anywhere]">Source “{copyReview.source.label}” will be placed into current target “{copyReview.target.label}” as an Embedded Document Copy.</p>{copyReview.previewUrl ? <img alt="Local source preview" className="mt-2 max-h-48 max-w-full rounded border border-border" src={copyReview.previewUrl} /> : null}<div className="mt-3 flex flex-wrap gap-2"><button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50" disabled={busy} onClick={() => void approveCopy()} type="button">Place Embedded Document Copy</button><button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover" disabled={busy} onClick={chooseDifferentSource} type="button">Choose Different Source</button></div></div> : null}</fieldset> : null}
     {activity ? <p ref={statusRef} aria-live="polite" className="mt-3 text-[11px] text-secondary" role="status" tabIndex={-1}>{activity}</p> : null}
   </section>;
 }

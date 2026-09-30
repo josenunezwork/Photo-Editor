@@ -15,6 +15,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStreamCopy';
 import { AGENT_RUN_HISTORY_GOAL_ACTION_COPY } from './agentRunHistoryGoalCopy';
+import { AGENT_OUTPUT_COPY_SOURCE_COPY } from './agentOutputWorkspaceCopy';
 import type { AgentBrowserProviderBindingInputV1 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
@@ -1150,8 +1151,8 @@ describe('Agent Run operational authority', () => {
   });
 
   it.each([
-    ['export-reviewed-run', 'Filename pattern', 'Local source tab'],
-    ['place-embedded-document-copy', 'Local source tab', 'Filename pattern'],
+    ['export-reviewed-run', 'Filename pattern', AGENT_OUTPUT_COPY_SOURCE_COPY.label],
+    ['place-embedded-document-copy', AGENT_OUTPUT_COPY_SOURCE_COPY.label, 'Filename pattern'],
   ] as const)(
     'opens the %s capability starter in its route-correct Output Assembly task',
     async (starterId, presentControl, absentControl) => {
