@@ -121,3 +121,10 @@ The separate Run source summary naming finding retained in UX68 remains
 unimplemented and source-only. It needs its own refreshed caller/reader and
 current live-evaluator digest review before any bounded implementation.
 No native accessibility or emitted-fit evidence is implied by that finding.
+
+## Follow-up selected
+
+UX70 owns the Run source summary naming correction and its required native
+reader/current evaluator digest migration. Its separate specification records
+implementation, source review and deferred acceptance. UX69's product and
+reader changes remain unchanged and unqualified.

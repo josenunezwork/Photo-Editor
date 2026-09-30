@@ -127,7 +127,7 @@ export function AgentRunSourceSelector({
     */
     <IntakeDisclosure
       className="mt-2"
-      summaryLabel="Run source"
+      summaryLabel={effectiveLabel ? `Run source — ${effectiveLabel}` : 'Run source'}
       supporting={
         <span data-testid="agent-run-source-summary">{effectiveLabel}</span>
       }

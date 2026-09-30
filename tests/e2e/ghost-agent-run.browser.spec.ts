@@ -39,7 +39,7 @@ async function openGhostComposer(
   await page.getByText(document.name, { exact: true }).click();
   const workspace = await openLegacyAgentRunWorkspace(page);
   const source = workspace.getByTestId('agent-run-source-disclosure');
-  await source.locator("summary[aria-label='Run source']").click();
+  await source.locator("summary[aria-label^='Run source — ']").click();
   const local = workspace.getByTestId('agent-run-source-local-planner');
   await expect(local).toBeEnabled();
   await local.check();

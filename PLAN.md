@@ -983,3 +983,25 @@ source reviews are CLEAR. No acceptance ran. Native names, voice matching,
 announcements, keyboard/hold/focus/peek behavior, typing, source guards and
 fixed combined emitted fit remain unverified; UX43–69 stay local/unqualified.
 The separate Run source summary finding remains unimplemented.
+
+## UX70 — Run Source Summary Name (2026-09-30) 🔵
+
+[UX70](.codex/ux70-run-source-summary-name.md) selects the retained source
+summary naming finding. Include the complete existing visible effectiveLabel
+after the Run source title; retain the bare title when no visible option
+matches. Root is the sole writer; independent GPT-6.1 Sol source review is
+read-only. Preserve effective source versus retained choice, automatic
+fallback, locks, source/consent retirement, Stop and resource boundaries.
+Keep shared disclosure and production caller logic unchanged. Migrate the
+direct exact assertion and native selectors, including the two generic
+helpers and only the current live-evaluator digest. Historical evidence stays
+unchanged. Add no new fixture or test case. All acceptance/checks remain
+deferred; qualified published main stays unchanged.
+The local candidate changes only summaryLabel and keeps the existing visible
+effective source derivation. The direct assertion, seventeen direct selectors
+and two helper seats are migrated; only the current evaluator digest changes.
+Independent GPT-6.1 Sol architecture, product and adversarial actual-diff
+source reviews are CLEAR. No acceptance ran. Native names, provider/empty
+fallback seats, announcements, voice matching, keyboard/focus, typing,
+source/docs guards and fixed combined emitted fit remain unverified;
+UX43–70 stay local/unqualified.

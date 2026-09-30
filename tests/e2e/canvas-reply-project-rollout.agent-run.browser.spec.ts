@@ -159,7 +159,7 @@ async function chooseLocalPlanner(
   workspace: ReturnType<Page['getByRole']>,
 ): Promise<void> {
   const source = workspace.getByTestId('agent-run-source-disclosure');
-  const summary = source.locator("summary[aria-label='Run source']");
+  const summary = source.locator("summary[aria-label^='Run source — ']");
   await expect(summary).toBeVisible();
   await summary.click();
   const localPlanner = workspace.getByTestId('agent-run-source-local-planner');

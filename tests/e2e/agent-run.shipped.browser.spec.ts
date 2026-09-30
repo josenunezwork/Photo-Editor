@@ -222,7 +222,7 @@ async function waitForQuietGround(workspace: Locator): Promise<void> {
 
 async function chooseLocalPlanner(workspace: Locator): Promise<void> {
   const source = workspace.getByTestId('agent-run-source-disclosure');
-  await source.locator("summary[aria-label='Run source']").click();
+  await source.locator("summary[aria-label^='Run source — ']").click();
   const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
   await expect(localPlanner).toBeEnabled();
   await localPlanner.check();

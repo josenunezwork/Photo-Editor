@@ -65,7 +65,7 @@ describe('Agent Run source selector presentations', () => {
     const disclosure = screen.getByTestId('agent-run-source-disclosure');
     expect(disclosure.tagName).toBe('DETAILS');
     const summary = disclosure.querySelector('summary');
-    expect(summary?.getAttribute('aria-label')).toBe('Run source');
+    expect(summary?.getAttribute('aria-label')).toBe('Run source — Local planner');
     expect(summary?.querySelector('svg')).toBeTruthy();
     const effective = screen.getByTestId('agent-run-source-summary');
     expect(effective.textContent).toBe('Local planner');

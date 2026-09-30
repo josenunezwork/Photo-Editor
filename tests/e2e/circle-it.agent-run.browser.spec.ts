@@ -88,8 +88,8 @@ function candidateHost(page: Page): Locator {
  */
 async function chooseLocalPlanner(workspace: Locator): Promise<void> {
   const source = workspace.getByTestId('agent-run-source-disclosure');
-  await expect(source.locator("summary[aria-label='Run source']")).toBeVisible();
-  await source.locator("summary[aria-label='Run source']").click();
+  await expect(source.locator("summary[aria-label^='Run source — ']")).toBeVisible();
+  await source.locator("summary[aria-label^='Run source — ']").click();
   const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
   await expect(localPlanner).toBeEnabled();
   await localPlanner.check();

@@ -271,9 +271,12 @@ async function openAgentWorkspace(page: Page): Promise<Locator> {
   return workspace;
 }
 
-async function openDisclosure(details: Locator, summaryLabel: string): Promise<void> {
+async function openDisclosure(details: Locator, summaryLabel: string | Locator): Promise<void> {
   if ((await details.getAttribute('open')) === null) {
-    await details.locator(`summary[aria-label='${summaryLabel}']`).click();
+    const summary = typeof summaryLabel === 'string'
+      ? details.locator(`summary[aria-label='${summaryLabel}']`)
+      : summaryLabel;
+    await summary.click();
   }
   await expect(details).toHaveAttribute('open', '');
 }
@@ -287,7 +290,7 @@ async function prepareGeometryProposal(workspace: Locator): Promise<Locator> {
   await expect(keyDisclosure.getByTestId('agent-browser-provider-state-openai-browser')).toHaveText('Key stored');
 
   const sourceDisclosure = workspace.getByTestId('agent-run-source-disclosure');
-  await openDisclosure(sourceDisclosure, 'Run source');
+  await openDisclosure(sourceDisclosure, sourceDisclosure.locator("summary[aria-label^='Run source — ']"));
   const source = sourceDisclosure.getByTestId('agent-run-source-openai-browser');
   await source.check();
   await expect(source).toBeChecked();

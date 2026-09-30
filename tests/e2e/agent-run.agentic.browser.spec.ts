@@ -217,9 +217,12 @@ async function waitForCanvasToFit(page: Page): Promise<void> {
  * summary is a toggle, so an unconditional click would CLOSE an already-open
  * disclosure and leave every locator inside it hidden.
  */
-async function openDisclosure(details: Locator, summaryLabel: string): Promise<void> {
+async function openDisclosure(details: Locator, summaryLabel: string | Locator): Promise<void> {
   if ((await details.getAttribute('open')) === null) {
-    await details.locator(`summary[aria-label='${summaryLabel}']`).click();
+    const summary = typeof summaryLabel === 'string'
+      ? details.locator(`summary[aria-label='${summaryLabel}']`)
+      : summaryLabel;
+    await summary.click();
   }
   await expect(details).toHaveAttribute('open', '');
 }
@@ -241,7 +244,7 @@ function runSources(workspace: Locator): Locator {
 
 async function openRunSources(workspace: Locator): Promise<Locator> {
   const disclosure = runSources(workspace);
-  await openDisclosure(disclosure, 'Run source');
+  await openDisclosure(disclosure, disclosure.locator("summary[aria-label^='Run source — ']"));
   return disclosure;
 }
 

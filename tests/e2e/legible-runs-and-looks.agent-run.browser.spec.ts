@@ -1372,8 +1372,8 @@ async function chooseLocalPlanner(
   workspace: ReturnType<Page['getByRole']>,
 ): Promise<void> {
   const source = workspace.getByTestId('agent-run-source-disclosure');
-  await expect(source.locator("summary[aria-label='Run source']")).toBeVisible();
-  await source.locator("summary[aria-label='Run source']").click();
+  await expect(source.locator("summary[aria-label^='Run source — ']")).toBeVisible();
+  await source.locator("summary[aria-label^='Run source — ']").click();
   const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
   await expect(localPlanner).toBeEnabled();
   await localPlanner.check();
@@ -4368,7 +4368,7 @@ test('measures a keyless hand edit on the canvas and leaves every provider seat 
   await expect(guard).toHaveCount(0);
 
   const source = workspace.getByTestId('agent-run-source-disclosure');
-  await source.locator("summary[aria-label='Run source']").click();
+  await source.locator("summary[aria-label^='Run source — ']").click();
   const gemini = workspace.getByTestId('agent-run-source-gemini');
   const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
 

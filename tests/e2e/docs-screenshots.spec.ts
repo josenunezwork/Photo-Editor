@@ -458,7 +458,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(agentWorkspaceColumn).toBeVisible();
   await expect.poll(async () => Math.round((await agentWorkspaceColumn.boundingBox())?.width ?? -1)).toBe(640);
   const runSource = agentWorkspace.getByTestId('agent-run-source-disclosure');
-  await runSource.locator("summary[aria-label='Run source']").click();
+  await runSource.locator("summary[aria-label^='Run source — ']").click();
   const localPlanner = agentWorkspace.getByTestId('agent-run-source-local-planner');
   await expect(localPlanner).toBeEnabled();
   await localPlanner.check();

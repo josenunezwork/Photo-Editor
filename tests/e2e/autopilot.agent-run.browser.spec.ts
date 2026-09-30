@@ -711,7 +711,7 @@ test('Autopilot reports unavailable providers without asking a follow-up questio
   await expectRungControls(page, 'task');
   // Now the model IS what is in the way: choose the Gemini source while its
   // companion is unready, and the blocker line follows the route.
-  await panel.getByTestId('agent-run-source-disclosure').locator("summary[aria-label='Run source']").click();
+  await panel.getByTestId('agent-run-source-disclosure').locator("summary[aria-label^='Run source — ']").click();
   await panel.getByTestId('agent-run-source-gemini').check();
   await expect(autopilotPanel(panel).getByRole('status')).toContainText(/configured model/u);
   await expect(autopilotPanel(panel).getByRole('status')).not.toContainText(/Autopilot/u);

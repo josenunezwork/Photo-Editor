@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Run source summary name (2026-09-30)
+
+- The Run source chooser includes the visible source in its accessible name.
+
 ### Canvas preview action name (2026-09-30)
 
 - Canvas preview controls begin their accessible name with the current visible action and keep the proposal, history, or group context.

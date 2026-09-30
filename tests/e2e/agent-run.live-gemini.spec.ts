@@ -193,12 +193,12 @@ async function openLiveAgentRun(
   // Choose the Gemini companion source explicitly (green-suite disclosure
   // pattern); enabled only once the live companion is connected.
   const sourceDisclosure = workspace.getByTestId('agent-run-source-disclosure');
-  await sourceDisclosure.locator("summary[aria-label='Run source']").click();
+  await sourceDisclosure.locator("summary[aria-label^='Run source — ']").click();
   const companionSource = workspace.getByTestId('agent-run-source-gemini');
   await expect(companionSource).toBeEnabled();
   await companionSource.check();
   await expect(companionSource).toBeChecked();
-  await sourceDisclosure.locator("summary[aria-label='Run source']").click();
+  await sourceDisclosure.locator("summary[aria-label^='Run source — ']").click();
   await expect.poll(() => fuse.blockedRemoteRequests()).toBe(0);
   return { fuse, workspace };
 }
