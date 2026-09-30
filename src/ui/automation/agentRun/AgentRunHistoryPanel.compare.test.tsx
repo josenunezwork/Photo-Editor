@@ -11,7 +11,10 @@ import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
-import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
+import {
+  agentRunHistoryCompareCheckboxLabel,
+  agentRunHistoryCompareSelectionCount,
+} from './agentRunHistoryCompareCopy';
 
 /*
   R6-H item 4 — a hold on the compare dialog's own module, so the Suspense
@@ -175,6 +178,18 @@ async function compareCheckboxes(): Promise<HTMLInputElement[]> {
   return within(list).getAllByRole('checkbox') as HTMLInputElement[];
 }
 
+async function selectFirstPair(
+  order: readonly [number, number] = [0, 1],
+): Promise<ReturnType<typeof userEvent.setup>> {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
+  const checkboxes = await compareCheckboxes();
+  await user.click(checkboxes[order[0]] as HTMLInputElement);
+  await user.click(checkboxes[order[1]] as HTMLInputElement);
+  expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+  return user;
+}
+
 afterEach(cleanup);
 // A case that fails before its own release must not leave the dialog
 // suspended for every case after it.
@@ -280,6 +295,139 @@ describe('AgentRunHistoryPanel — Compare mode', () => {
     expect((checkboxes[1] as HTMLInputElement).checked).toBe(true);
     expect((checkboxes[2] as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText('2 of 2 selected')).toBeTruthy();
+  });
+
+  it('prunes a selected run only after its confirmed deletion settles', async () => {
+    const store = renderPanel(threeRuns());
+    const user = await selectFirstPair();
+    type DeleteResult = Awaited<ReturnType<AgentRunHistoryPanelStore['deleteEntry']>>;
+    let finishDelete: (result: DeleteResult) => void = () => undefined;
+    const pendingDelete = new Promise<DeleteResult>((resolveDelete) => {
+      finishDelete = resolveDelete;
+    });
+    vi.mocked(store.deleteEntry).mockReturnValueOnce(pendingDelete);
+    const rows = within(screen.getByRole('list', { name: 'Stored Agent Runs' }))
+      .getAllByRole('button');
+    await user.click(rows[0] as HTMLElement);
+    await user.click(screen.getByRole('button', { name: 'Delete Stored Run' }));
+    expect(store.deleteMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete Run' }));
+    expect(store.deleteMock).toHaveBeenCalledExactlyOnceWith('run-new');
+    expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+    await act(async () => {
+      finishDelete({ status: 'deleted' });
+      await pendingDelete;
+    });
+
+    const remaining = await compareCheckboxes();
+    expect(remaining.map((checkbox) => checkbox.checked)).toEqual([true, false]);
+    expect(screen.getByText(agentRunHistoryCompareSelectionCount(1, 2))).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(remaining[1] as HTMLInputElement);
+    expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('clears comparison choices after confirmed Clear All', async () => {
+    const store = renderPanel(threeRuns());
+    const user = await selectFirstPair();
+    await user.click(screen.getByRole('button', { name: 'Clear All Stored Runs' }));
+    expect(store.clearMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete All Runs' }));
+    await screen.findByText(agentRunHistoryCompareSelectionCount(0, 2));
+    expect(store.clearMock).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('list', { name: 'Stored Agent Runs' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('prunes missing Refresh ids and lets a surviving choice form a new pair', async () => {
+    const runs = threeRuns();
+    const store = renderPanel(runs);
+    const user = await selectFirstPair();
+    vi.mocked(store.list).mockResolvedValueOnce({
+      status: 'listed', entries: [runs[1]!, runs[0]!], corruptCount: 0,
+    });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText(agentRunHistoryCompareSelectionCount(1, 2));
+    const remaining = await compareCheckboxes();
+    expect(remaining).toHaveLength(2);
+    expect(remaining.map((checkbox) => checkbox.checked)).toEqual([true, false]);
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(remaining[1] as HTMLInputElement);
+    expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('retains same-id refreshed choices and their original selection order', async () => {
+    const store = renderPanel(threeRuns());
+    const user = await selectFirstPair([1, 0]);
+    vi.mocked(store.list).mockResolvedValueOnce({
+      status: 'listed',
+      entries: [
+        entry('run-new', NOW - 5 * 60_000, 6, 'Reloaded newest request'),
+        entry('run-mid', NOW - 3_600_000, 4),
+        entry('run-old', NOW - 3 * 3_600_000, 3),
+      ],
+      corruptCount: 0,
+    });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('Reloaded newest request');
+    const refreshed = await compareCheckboxes();
+    expect(refreshed.map((checkbox) => checkbox.checked)).toEqual([true, true, false]);
+    expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(refreshed[2] as HTMLInputElement);
+    expect(refreshed.map((checkbox) => checkbox.checked)).toEqual([true, false, true]);
+  });
+
+  it.each(['rejected', 'unavailable'] as const)(
+    'retains choices through a %s Refresh and a successful Retry',
+    async (outcome) => {
+      const store = renderPanel(threeRuns());
+      const user = await selectFirstPair();
+      if (outcome === 'rejected') {
+        vi.mocked(store.list).mockRejectedValueOnce(new Error('held history failure'));
+      } else {
+        vi.mocked(store.list).mockResolvedValueOnce({ status: 'unavailable', reason: 'fixture history unavailable' });
+      }
+      await user.click(screen.getByRole('button', { name: 'Refresh' }));
+      await user.click(await screen.findByRole('button', { name: 'Retry' }));
+      const restored = await compareCheckboxes();
+      expect(restored.map((checkbox) => checkbox.checked)).toEqual([true, true, false]);
+      expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+      expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(store.list).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('ignores an older Refresh that would prune the latest selected pair', async () => {
+    const store = renderPanel(threeRuns());
+    const user = await selectFirstPair();
+    type ListResult = Awaited<ReturnType<AgentRunHistoryPanelStore['list']>>;
+    let finishOlder: (result: ListResult) => void = () => undefined;
+    const olderRead = new Promise<ListResult>((resolveList) => { finishOlder = resolveList; });
+    vi.mocked(store.list).mockReturnValueOnce(olderRead).mockResolvedValueOnce({
+      status: 'listed',
+      entries: [
+        entry('run-new', NOW - 5 * 60_000, 6, 'Newest admitted request'),
+        entry('run-mid', NOW - 3_600_000, 4),
+        entry('run-old', NOW - 3 * 3_600_000, 3),
+      ],
+      corruptCount: 0,
+    });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('Newest admitted request');
+    await act(async () => {
+      finishOlder({ status: 'listed', entries: [], corruptCount: 0 });
+      await olderRead;
+    });
+    expect(store.list).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Newest admitted request')).toBeTruthy();
+    expect((await compareCheckboxes()).map((checkbox) => checkbox.checked)).toEqual([true, true, false]);
+    expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Compare Selected Runs' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('deselects a run when its checkbox is unticked', async () => {

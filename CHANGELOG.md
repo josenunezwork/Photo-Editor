@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored Run Compare selection (2026-09-30)
+
+- Compare counts and checked choices follow confirmed deletion and refreshed History, keeping surviving choices available for a replacement pair.
+
 ### Stored Replay navigation (2026-09-30)
 
 - Leaving or refreshing a stored run while Replay loads retires that request, so returning to the run keeps the detail open until you choose Replay again.

@@ -1,3 +1,7 @@
+export function agentRunHistoryCompareSelectionCount(selected: number, total: number): string {
+  return `${selected} of ${total} selected`;
+}
+
 export function agentRunHistoryCompareCheckboxLabel(
   position: number,
   total: number,

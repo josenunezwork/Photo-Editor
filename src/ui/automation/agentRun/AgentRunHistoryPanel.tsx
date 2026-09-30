@@ -56,7 +56,10 @@ import {
 import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
 import { AGENT_RUN_HISTORY_RECEIPT_COPY } from './agentRunHistoryReceiptCopy';
 import { AGENT_RUN_HISTORY_REPLAY_LOADING_COPY } from './agentRunHistoryReplayCopy';
-import { agentRunHistoryCompareCheckboxLabel } from './agentRunHistoryCompareCopy';
+import {
+  agentRunHistoryCompareCheckboxLabel,
+  agentRunHistoryCompareSelectionCount,
+} from './agentRunHistoryCompareCopy';
 import {
   AGENT_RUN_HISTORY_GOAL_COPY,
   type AgentRunHistoryGoalOutcome,
@@ -514,6 +517,9 @@ export function AgentRunHistoryPanel({
         setView({ kind: 'unavailable' });
         return;
       }
+      setCompareSelection((current) =>
+        current.filter((id) => result.entries.some((entry) => entry.id === id)),
+      );
       setView({
         kind: 'ready',
         entries: result.entries,
@@ -654,6 +660,11 @@ export function AgentRunHistoryPanel({
     // The store confirmed the removal; update the already-loaded list in
     // place. A full reload stays behind the explicit Refresh/Retry actions.
     const confirmed = pendingConfirm;
+    setCompareSelection((current) =>
+      confirmed.kind === 'delete'
+        ? current.filter((id) => id !== confirmed.entry.id)
+        : [],
+    );
     setView((current) =>
       current.kind === 'ready'
         ? {
@@ -797,7 +808,7 @@ export function AgentRunHistoryPanel({
             Compare Selected Runs
           </button>
           <span className="numeric text-[11px] text-muted" role="status">
-            {compareSelection.length} of {MAX_COMPARE_SELECTION} selected
+            {agentRunHistoryCompareSelectionCount(compareSelection.length, MAX_COMPARE_SELECTION)}
           </span>
         </div>
       ) : null}

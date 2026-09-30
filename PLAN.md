@@ -684,3 +684,20 @@ The local candidate retires Replay at all three boundaries and prepares held
 navigation/Refresh/store-replacement assertions with reconstructed-entry
 witnesses and fresh reopening. Independent product and adversarial source
 reviews are CLEAR. No acceptance ran; this candidate remains unqualified.
+
+## UX53 — History Compare Selection (2026-09-30) 🔵
+
+[UX53](.codex/ux53-history-compare-selection.md) follows the source-supported
+count/action mismatch when a selected stored run is deleted or disappears in
+Refresh. Prune only after admitted list results and confirmed removal, keeping
+surviving order and same-id choices. Root is the sole writer; independent
+architecture design is read-only. All testing and bundle qualification remain
+deferred, and qualified main stays unchanged. A separate pending comparison
+request can revive after its missing pair is refilled; retirement is a follow-up
+with its own held-dialog acceptance, recorded in the spec.
+The local candidate applies both functional filters and prepares held Delete,
+Clear, missing/same-id Refresh, rejected/unavailable Retry and older-read
+assertions. Reverse selection order gives reconstruction an observable age
+witness. Independent architecture, product and adversarial source reviews are
+CLEAR. All acceptance remains unrun; the candidate is unqualified. The spec
+also retains the separate pending-removal/store-replacement ownership concern.
