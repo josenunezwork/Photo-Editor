@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -12,7 +13,7 @@ import { DeferredMilestoneReview } from './DeferredMilestoneReview';
 import { AGENT_MILESTONE_UNDO_RECOMMENDED_COPY } from './copy';
 import { EMPTY_RESULT_DIFF, type DeferredMilestoneResult } from './types';
 
-afterEach(cleanup);
+afterEach(() => { vi.restoreAllMocks(); cleanup(); });
 
 function evaluation(
   verdict: AgentOutcomeEvaluationV1['verdict'],
@@ -183,6 +184,117 @@ describe('AX11 batch undo', () => {
     triageCard('older-fail', evaluation('fail')),
     triageCard('newest-fail', evaluation('fail')),
   ];
+
+  it.each(['{Enter}', ' '])('keeps review and cancellation keyboard operable from %s', async (revealKey) => {
+    const user = userEvent.setup();
+    const results = twoFails();
+    const onKeep = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(<DeferredMilestoneReview onKeep={onKeep} onUndo={onUndo} results={results} />);
+    const reveal = screen.getByTestId('agent-run-milestone-undo-newest');
+    reveal.focus();
+    await user.keyboard(revealKey);
+    expect(reveal.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onUndo).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    expect(document.activeElement).toBe(screen.getByTestId('agent-run-milestone-undo-newest'));
+    expect(onUndo).not.toHaveBeenCalled();
+    await user.keyboard(revealKey);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByTestId('agent-run-milestone-undo-newest-confirm'));
+    await user.keyboard('{Enter}');
+    expect(onUndo).toHaveBeenCalledExactlyOnceWith(results[1]);
+    expect(onKeep).not.toHaveBeenCalled();
+  });
+
+  it('leaves another focus owner in place for unfocused reveal and Cancel gestures', () => {
+    const onKeep = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(<>
+      <button data-testid="outside-focus" type="button">Outside</button>
+      <DeferredMilestoneReview onKeep={onKeep} onUndo={onUndo} results={twoFails()} />
+    </>);
+    const outside = screen.getByTestId('outside-focus');
+    outside.focus();
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    expect(screen.getByTestId('agent-run-milestone-undo-newest-confirm')).toBeTruthy();
+    expect(document.activeElement).toBe(outside);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('agent-run-milestone-undo-newest')).toBeTruthy();
+    expect(document.activeElement).toBe(outside);
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+
+  it.each(['entry', 'return'] as const)('preserves newer focus before the %s handoff commits', async (phase) => {
+    const user = userEvent.setup();
+    const onKeep = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const scene = (results: readonly DeferredMilestoneResult[]) => <>
+      <button data-testid="outside-focus" type="button">Outside</button>
+      <DeferredMilestoneReview onKeep={onKeep} onUndo={onUndo} results={results} />
+    </>;
+    const view = render(scene(twoFails()));
+    const reveal = screen.getByTestId('agent-run-milestone-undo-newest');
+    reveal.focus();
+    if (phase === 'return') await user.keyboard('{Enter}');
+    const origin = phase === 'entry' ? reveal : screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(origin);
+    const outside = screen.getByTestId('outside-focus');
+    act(() => {
+      fireEvent.click(origin);
+      expect(origin.isConnected).toBe(true);
+      outside.focus();
+    });
+    expect(origin.isConnected).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onUndo).not.toHaveBeenCalled();
+    if (phase === 'return') {
+      outside.blur();
+      expect(document.activeElement).toBe(document.body);
+      view.rerender(scene([triageCard('remaining-fail', evaluation('fail'))]));
+      expect(screen.getByTestId('agent-run-milestone-undo-newest')).toBeTruthy();
+      expect(document.activeElement).toBe(document.body);
+      expect(onUndo).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(['empty', 'changed'] as const)('declines a withdrawn %s suffix before focus and never replays it', async (suffix) => {
+    const user = userEvent.setup();
+    const onKeep = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const scene = (results: readonly DeferredMilestoneResult[]) =>
+      <DeferredMilestoneReview onKeep={onKeep} onUndo={onUndo} results={results} />;
+    const view = render(scene(twoFails()));
+    const reveal = screen.getByTestId('agent-run-milestone-undo-newest');
+    reveal.focus();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const next = suffix === 'empty'
+      ? [triageCard('passed', evaluation('pass'))]
+      : [triageCard('remaining-fail', evaluation('fail'))];
+    act(() => {
+      fireEvent.click(reveal);
+      expect(reveal.isConnected).toBe(true);
+      view.rerender(scene(next));
+    });
+    expect(screen.queryByTestId('agent-run-milestone-undo-newest-confirm')).toBeNull();
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(scene(twoFails()));
+    expect(screen.getByTestId('agent-run-milestone-undo-newest')).toBeTruthy();
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onUndo).not.toHaveBeenCalled();
+    screen.getByTestId('agent-run-milestone-undo-newest').focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onUndo).not.toHaveBeenCalled();
+  });
 
   it('takes two presses, and the confirmation names the count', () => {
     const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();

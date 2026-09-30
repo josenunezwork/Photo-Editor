@@ -844,3 +844,20 @@ description, plus honest null-result copy. Independent GPT-6.1 Sol architecture,
 product and adversarial source reviews are CLEAR. Existing names and readers
 remain compatible. No acceptance ran; native descriptions, narrow layout,
 typing and emitted bundle fit remain unverified. This candidate is unqualified.
+
+## UX62 — Milestone Confirmation Focus (2026-09-30) 🔵
+
+[UX62](.codex/ux62-milestone-confirmation-focus.md) follows the retained
+milestone batch Undo focus finding. Give an owning reveal gesture safe Cancel
+focus after commit and return explicit Cancel to its own reveal; preserve newer
+connected focus and consume requests even when withdrawal declines them.
+Root is the sole writer; independent source design is read-only. Preserve
+suffix-count withdrawal, exact Undo fences and existing batch sequencing.
+Prepare meaningful keyboard/interleaving assertions without executing them.
+All acceptance and automated checks remain deferred; main stays unchanged.
+The local candidate adds one-use focus intent with count/phase guards and
+seven unrun scenarios covering native keys, newer focus, changed suffixes and
+fresh admission after retirement. Independent GPT-6.1 Sol architecture,
+product and adversarial source reviews are CLEAR. Existing touch-consent and
+membership readers remain compatible. Native behavior, typing and emitted
+bundle fit remain unverified. This candidate is unqualified.

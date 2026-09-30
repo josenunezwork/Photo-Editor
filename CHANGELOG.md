@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Milestone confirmation focus (2026-09-30)
+
+- Keyboard entry into milestone batch Undo review lands on Cancel. Cancelling returns to its Undo reveal button, while a newer focus choice stays in place.
+
 ### Export declaration guidance (2026-09-30)
 
 - Output Assembly explains filename prefixes and placeholders beside the pattern field and gives accurate guidance when it cannot prepare a review.

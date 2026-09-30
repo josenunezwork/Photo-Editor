@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
@@ -67,6 +67,12 @@ export function DeferredMilestoneReview({
   const [confirmingUndoCount, setConfirmingUndoCount] = useState<number | null>(
     null,
   );
+  const revealRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const gestureFocusRef = useRef<{
+    readonly origin: HTMLButtonElement;
+    readonly count: number | null;
+  } | null>(null);
   useEffect(() => {
     if (
       confirmingUndoCount !== null &&
@@ -137,6 +143,26 @@ export function DeferredMilestoneReview({
 
   const undoCount = plan.undoSuffix.length;
 
+  useLayoutEffect(() => {
+    const gesture = gestureFocusRef.current;
+    gestureFocusRef.current = null;
+    if (
+      !gesture || gesture.count !== confirmingUndoCount || undoCount === 0 ||
+      (confirmingUndoCount !== null && confirmingUndoCount !== undoCount)
+    ) return;
+    const active = document.activeElement;
+    if (
+      active === gesture.origin || active === null ||
+      active === document.body || !active.isConnected
+    ) (confirmingUndoCount === null ? revealRef : cancelRef).current?.focus();
+  }, [confirmingUndoCount, undoCount]);
+
+  // The gesture owns only its local replacement button; newer focus stays put.
+  const changeConfirmation = (count: number | null, origin: HTMLButtonElement) => {
+    gestureFocusRef.current = document.activeElement === origin ? { origin, count } : null;
+    setConfirmingUndoCount(count);
+  };
+
   return (
     <section
       aria-label="Milestone review"
@@ -170,7 +196,8 @@ export function DeferredMilestoneReview({
           <button
             className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
             data-testid="agent-run-milestone-undo-newest"
-            onClick={() => setConfirmingUndoCount(undoCount)}
+            onClick={(event) => changeConfirmation(undoCount, event.currentTarget)}
+            ref={revealRef}
             type="button"
           >
             <Undo2
@@ -215,7 +242,8 @@ export function DeferredMilestoneReview({
               </button>
               <button
                 className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-                onClick={() => setConfirmingUndoCount(null)}
+                onClick={(event) => changeConfirmation(null, event.currentTarget)}
+                ref={cancelRef}
                 type="button"
               >
                 Cancel

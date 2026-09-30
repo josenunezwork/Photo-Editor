@@ -99,3 +99,10 @@ unverified. This candidate is unqualified.
 
 Product, copy and changelog staged diff SHA-256:
 22f46b940f177d9caa675cd6031eb661ff0c2034acbd6460d5047917ed067e84.
+
+## Follow-up status (2026-09-30)
+
+UX62 implements milestone batch Undo confirmation focus as a local candidate
+with independent source clearance and seven unrun scenarios. It remains
+unqualified. Milestone action names, capability action context and the Review
+plan pace label remain separate candidates; this changes no naming decision.
