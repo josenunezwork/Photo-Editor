@@ -1054,6 +1054,7 @@ export function AgentRunWorkspace({
   const [preview, setPreview] = useState<PreparedPreview | null>(null);
   const [previewTransferState, setPreviewTransferState] =
     useState<PreviewTransferState>('awaiting-consent');
+  const [previewPreparationActive, setPreviewPreparationActive] = useState(false);
   const [consented, setConsented] = useState(false);
   // IMP15 lane E — run source. The identical pipeline (validation, review,
   // preview, execution, checkpoint, witness, telemetry, receipt, history)
@@ -3522,24 +3523,39 @@ export function AgentRunWorkspace({
       reviewFocusRequestedRef.current = options.requestReviewFocus ? generation : null;
       previewPreparationRef.current = true;
       previewPreparationPurposeRef.current = purpose;
+      setPreviewPreparationActive(true);
       const api = window.gimpshopAutomation;
       const expectedDocument = useEditorStore.getState().document;
       const captureTask = autopilotTaskRef.current;
       const previewSourceBinding = currentPreviewSourceBinding();
+      let releaseAutopilotPreparation: (() => void) | null = null;
+      const releasePreparation = () => {
+        releaseAutopilotPreparation?.();
+        releaseAutopilotPreparation = null;
+        previewPreparationPurposeRef.current = null;
+        previewPreparationRef.current = false;
+        if (mountedRef.current) setPreviewPreparationActive(false);
+      };
+      const previewCaptureIdentityIsCurrent = () =>
+        mountedRef.current &&
+        previewGenerationRef.current === generation &&
+        useEditorStore.getState().document === expectedDocument &&
+        currentPreviewSourceBinding().runSource === previewSourceBinding.runSource &&
+        currentPreviewSourceBinding().providerTransportKind === previewSourceBinding.providerTransportKind;
       let before: AutomationEditorStatus | undefined;
       try {
         before = api?.getStatus();
       } catch {
         setStage('stopped');
         addTimeline('exact-preview-unavailable', 'failed');
-        previewPreparationRef.current = false;
+        releasePreparation();
         return null;
       }
       const visualCount = options.resetVisualBudget ? 0 : visuals;
       if (visualCount >= activeRunBudgetRef.current.maxVisualObservations) {
         setStage('finished');
         addTimeline('visual-budget-exhausted', 'rejected');
-        previewPreparationRef.current = false;
+        releasePreparation();
         return null;
       }
       if (
@@ -3551,7 +3567,7 @@ export function AgentRunWorkspace({
         expectedDocument.revision !== before.document.revision
       ) {
         addTimeline('document-or-canvas-unavailable', 'rejected');
-        previewPreparationRef.current = false;
+        releasePreparation();
         return null;
       }
       const beforeDocument = before.document;
@@ -3569,20 +3585,12 @@ export function AgentRunWorkspace({
       }
       setStage('preparing-preview');
       setStatusCode('preparing-exact-preview');
-      const releaseAutopilotPreparation = captureTask ? acquireAgentAutopilotPreparationV1() : null;
+      releaseAutopilotPreparation = captureTask ? acquireAgentAutopilotPreparationV1() : null;
       try {
         const previewIsCurrent = () => {
+          if (!previewCaptureIdentityIsCurrent()) return false;
           const after = api.getStatus();
-          return (
-            mountedRef.current &&
-            previewGenerationRef.current === generation &&
-            currentPreviewSourceBinding().runSource ===
-              previewSourceBinding.runSource &&
-            currentPreviewSourceBinding().providerTransportKind ===
-              previewSourceBinding.providerTransportKind &&
-            statusFenceMatches(before, after) &&
-            useEditorStore.getState().document === expectedDocument
-          );
+          return previewCaptureIdentityIsCurrent() && statusFenceMatches(before, after);
         };
         const adaptiveCapture = await captureAdaptiveAgentPreview({
           capture: async () => {
@@ -3673,6 +3681,7 @@ export function AgentRunWorkspace({
         }
         return prepared;
       } catch {
+        if (!previewCaptureIdentityIsCurrent()) return null;
         setStage('stopped');
         if (purpose !== 'provider-review') {
           rendererRecoveryRequiredRef.current = true;
@@ -3690,9 +3699,7 @@ export function AgentRunWorkspace({
               pendingCapture,
             );
         }
-        previewPreparationRef.current = false;
-        previewPreparationPurposeRef.current = null;
-        releaseAutopilotPreparation?.();
+        releasePreparation();
       }
     },
     [
@@ -9814,7 +9821,7 @@ export function AgentRunWorkspace({
     Boolean(actions) &&
     executionOwner !== 'procedure' &&
     !controllerRef.current &&
-    !previewPreparationRef.current &&
+    !previewPreparationActive &&
     (terminalStage ||
       visuals < activeRunBudgetRef.current.maxVisualObservations);
   const canRun =

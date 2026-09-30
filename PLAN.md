@@ -1124,3 +1124,18 @@ preserves a newer connected focus owner. One existing assertion is prepared but
 unrun. The spec records a separate source-supported preview recovery candidate:
 a revoked capture can overwrite the new source's recapture status with a capture
 failure. Its lock-release/render implications need a separate bounded pass.
+
+## UX41 — Preview Cancellation Recovery (2026-09-29) 🔵
+
+[UX41](.codex/ux41-preview-cancellation-recovery.md) addresses the old preview
+capture overwriting current source-recapture guidance with a renderer failure.
+Source review checks revocation identity, lock ownership, rendering after cleanup
+and the post-commit/local-recovery callers before implementation. Preserve exact
+preview admission, genuine failures, Stop, consent, accounting and undo. All
+tests, builds and combined qualification remain deferred by the owner; main stays
+at the last qualified baseline.
+Implemented quiet stale-capture retirement and a render-state preparation flag
+while retaining synchronous exclusion until cleanup. Current capture errors and
+exact retained post-commit Stop capture keep their existing behavior by source
+review. A small delayed-source-change regression is prepared but unrun; existing
+genuine-failure coverage remains intact. No runtime or bundle result is claimed.

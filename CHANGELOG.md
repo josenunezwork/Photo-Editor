@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Reliable Agent Run preview recapture (2026-09-29)
+
+- Changing the run source during preview preparation keeps the current recapture guidance when the earlier capture finishes.
+
 ### Continued Agent Run focus (2026-09-29)
 
 - Continue in a New Run now returns keyboard focus to the retained editable goal.
