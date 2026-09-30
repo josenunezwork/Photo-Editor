@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stored Run review handoff (2026-09-30)
+
+- Changing Compare choices or navigating History retires a loading comparison until you request it again. Choosing another viewer or deletion confirmation retires the older viewer request.
+
 ### Stored Run Compare selection (2026-09-30)
 
 - Compare counts and checked choices follow confirmed deletion and refreshed History, keeping surviving choices available for a replacement pair.

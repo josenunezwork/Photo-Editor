@@ -59,6 +59,9 @@ pair. compareOpen remains true while compareResult is null. Request retirement
 across comparison input/navigation changes needs its own bounded slice and
 held-dialog acceptance; this selection-count repair does not change that flag.
 
+> **Follow-up (2026-09-30):** the local UX54 candidate supplies the bounded
+> viewer-request retirement and prepared held acceptance. It remains unqualified.
+
 Confirmed removal currently guards settlement with mounted status only.
 Store replacement during a pending removal is a separate History ownership
 concern. A repair must address view, selection and feedback together; this

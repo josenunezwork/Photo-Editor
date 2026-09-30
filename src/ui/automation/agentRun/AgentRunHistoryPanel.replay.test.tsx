@@ -15,6 +15,7 @@ import {
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
 import { AGENT_RUN_HISTORY_REPLAY_LOADING_COPY } from './agentRunHistoryReplayCopy';
+import { agentRunHistoryCompareSelectionCount } from './agentRunHistoryCompareCopy';
 
 /*
   R6-H item 4 — a hold on the replay dialog's own module, so the Suspense
@@ -287,6 +288,60 @@ describe('AgentRunHistoryPanel — replay action (IMP15 lane B)', () => {
     expect(screen.getByRole('button', { name: 'Copy Run Receipt' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download Run Receipt' })).toBeTruthy();
   });
+
+  it.each(['Compare', 'Delete'] as const)(
+    'hands pending Replay to %s without a late older viewer',
+    async (action) => {
+      replayGate.hold();
+      const user = userEvent.setup();
+      const store = fakeStore([
+        entry('run-one'),
+        entry('run-two', { endedAt: NOW - 120_000 }),
+      ]);
+      render(
+        <TooltipProvider><AgentRunHistoryPanel now={() => NOW} store={store} /></TooltipProvider>,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
+      const checkboxes = screen.getAllByRole('checkbox');
+      await user.click(checkboxes[0] as HTMLInputElement);
+      await user.click(checkboxes[1] as HTMLInputElement);
+      const rows = screen.getAllByRole('button', { name: /Completed/ });
+      await user.click(rows[0] as HTMLElement);
+      await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+      expect(screen.getByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeTruthy();
+
+      if (action === 'Compare') {
+        await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+        const comparison = await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
+        expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
+        await act(async () => { replayGate.release(); await Promise.resolve(); });
+        expect(screen.getByRole('dialog', { name: 'Compare Two Agent Runs' })).toBe(comparison);
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Close Compare Two Agent Runs dialog' }));
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Compare Two Agent Runs' })).toBeNull());
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Delete Stored Run' }));
+        const confirmation = screen.getByRole('alertdialog');
+        const cancel = screen.getByRole('button', { name: 'Keep Stored Run' });
+        await waitFor(() => expect(document.activeElement).toBe(cancel));
+        expect(screen.queryByText(AGENT_RUN_HISTORY_REPLAY_LOADING_COPY)).toBeNull();
+        await act(async () => { replayGate.release(); await Promise.resolve(); });
+        expect(screen.getByRole('alertdialog')).toBe(confirmation);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(document.activeElement).toBe(cancel);
+        await user.click(cancel);
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      }
+
+      expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+      expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+      await screen.findByRole('dialog', { name: 'Replay Stored Run' });
+      expect(store.deleteEntry).not.toHaveBeenCalled();
+      expect(store.clearAll).not.toHaveBeenCalled();
+    },
+  );
 
   it('opens the step-through dialog for that run and closes it again', async () => {
     const user = await openDetail([entry('run-one')]);

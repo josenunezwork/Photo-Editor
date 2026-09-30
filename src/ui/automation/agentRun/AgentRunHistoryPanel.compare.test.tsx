@@ -12,6 +12,7 @@ import {
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
 import {
+  AGENT_RUN_HISTORY_COMPARE_LOADING_COPY,
   agentRunHistoryCompareCheckboxLabel,
   agentRunHistoryCompareSelectionCount,
 } from './agentRunHistoryCompareCopy';
@@ -190,6 +191,22 @@ async function selectFirstPair(
   return user;
 }
 
+function expectComparisonRetired(): void {
+  expect(screen.queryByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Compare Two Agent Runs' })).toBeNull();
+}
+
+async function openComparison(
+  user: ReturnType<typeof userEvent.setup>,
+  turns: readonly [number, number],
+): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
+  const cells = dialog.querySelector('[data-axis="turns-used"]')?.querySelectorAll('td');
+  expect(cells?.[0]?.textContent).toBe(String(turns[0]));
+  expect(cells?.[1]?.textContent).toBe(String(turns[1]));
+}
+
 afterEach(cleanup);
 // A case that fails before its own release must not leave the dialog
 // suspended for every case after it.
@@ -210,15 +227,197 @@ describe('AgentRunHistoryPanel — Compare mode', () => {
     await user.click(checkboxes[2] as HTMLInputElement);
     await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
 
-    const loading = screen.getByText('Loading the run comparison…');
+    const loading = screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY);
     // A transition, announced: not a silent gap and not a bare paragraph.
     expect(loading.getAttribute('role')).toBe('status');
     expect(screen.queryByRole('dialog', { name: 'Compare Two Agent Runs' })).toBeNull();
 
     await act(async () => { compareGate.release(); await Promise.resolve(); });
     await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
-    expect(screen.queryByText('Loading the run comparison…')).toBeNull();
+    expect(screen.queryByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeNull();
   });
+
+  it.each(['replace', 'restore'] as const)(
+    'retires pending Compare when choices %s the requested pair',
+    async (change) => {
+      renderPanel(threeRuns());
+      const user = await selectFirstPair();
+      compareGate.hold();
+      await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+      expect(screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeTruthy();
+      const checkboxes = await compareCheckboxes();
+      if (change === 'replace') {
+        await user.click(checkboxes[2] as HTMLInputElement);
+      } else {
+        await user.click(checkboxes[0] as HTMLInputElement);
+        await user.click(checkboxes[0] as HTMLInputElement);
+      }
+      expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+      expectComparisonRetired();
+      await act(async () => { compareGate.release(); await Promise.resolve(); });
+      expectComparisonRetired();
+      await openComparison(user, change === 'replace' ? [3, 4] : [4, 6]);
+    },
+  );
+
+  it.each(['into detail', 'back to list'] as const)(
+    'retires pending Compare when navigating %s',
+    async (direction) => {
+      renderPanel(threeRuns());
+      const user = await selectFirstPair();
+      const openFirstDetail = async () => {
+        const rows = within(screen.getByRole('list', { name: 'Stored Agent Runs' }))
+          .getAllByRole('button');
+        await user.click(rows[0] as HTMLElement);
+      };
+      if (direction === 'back to list') await openFirstDetail();
+      compareGate.hold();
+      await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+      expect(screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeTruthy();
+      if (direction === 'into detail') {
+        await openFirstDetail();
+        expect(screen.getByRole('button', { name: 'Back to Stored Runs' })).toBeTruthy();
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
+        await screen.findByRole('list', { name: 'Stored Agent Runs' });
+      }
+      expectComparisonRetired();
+      await act(async () => { compareGate.release(); await Promise.resolve(); });
+      expectComparisonRetired();
+      await openComparison(user, [4, 6]);
+    },
+  );
+
+  it('retires pending Compare when Refresh removes a target and another choice fills the pair', async () => {
+    const store = renderPanel(threeRuns());
+    const user = await selectFirstPair();
+    compareGate.hold();
+    await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+    expect(screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeTruthy();
+    vi.mocked(store.list).mockResolvedValueOnce({
+      status: 'listed',
+      entries: [
+        entry('run-mid', NOW - 3_600_000, 4, 'Refreshed middle request'),
+        entry('run-old', NOW - 3 * 3_600_000, 3),
+      ],
+      corruptCount: 0,
+    });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('Refreshed middle request');
+    const remaining = await compareCheckboxes();
+    expect(remaining.map((checkbox) => checkbox.checked)).toEqual([true, false]);
+    await user.click(remaining[1] as HTMLInputElement);
+    expectComparisonRetired();
+    await act(async () => { compareGate.release(); await Promise.resolve(); });
+    expectComparisonRetired();
+    await openComparison(user, [3, 4]);
+  });
+
+  it.each(['Refresh', 'store replacement'] as const)(
+    'retires pending Compare through %s returning a reconstructed same-id pair',
+    async (boundary) => {
+      const store = fakeStore(threeRuns());
+      const panel = render(
+        <TooltipProvider><AgentRunHistoryPanel now={() => NOW} store={store} /></TooltipProvider>,
+      );
+      const user = await selectFirstPair();
+      compareGate.hold();
+      await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+      expect(screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeTruthy();
+      type ListResult = Awaited<ReturnType<AgentRunHistoryPanelStore['list']>>;
+      let finishList: (result: ListResult) => void = () => undefined;
+      const pendingList = new Promise<ListResult>((resolveList) => { finishList = resolveList; });
+      const replacementStore = { ...fakeStore(threeRuns()), list: vi.fn(() => pendingList) };
+      if (boundary === 'Refresh') {
+        vi.mocked(store.list).mockReturnValueOnce(pendingList);
+        await user.click(screen.getByRole('button', { name: 'Refresh' }));
+      } else {
+        panel.rerender(
+          <TooltipProvider><AgentRunHistoryPanel now={() => NOW} store={replacementStore} /></TooltipProvider>,
+        );
+      }
+      expect(screen.queryByRole('list', { name: 'Stored Agent Runs' })).toBeNull();
+      expectComparisonRetired();
+      await act(async () => { compareGate.release(); await Promise.resolve(); });
+      await act(async () => {
+        finishList({
+          status: 'listed',
+          entries: [
+            entry('run-new', NOW - 5 * 60_000, 6, 'Reloaded comparison request'),
+            entry('run-mid', NOW - 3_600_000, 4),
+            entry('run-old', NOW - 3 * 3_600_000, 3),
+          ],
+          corruptCount: 0,
+        });
+        await pendingList;
+      });
+      await screen.findByText('Reloaded comparison request');
+      expect((await compareCheckboxes()).map((checkbox) => checkbox.checked)).toEqual([true, true, false]);
+      expect(boundary === 'Refresh' ? store.list : replacementStore.list)
+        .toHaveBeenCalledTimes(boundary === 'Refresh' ? 2 : 1);
+      expectComparisonRetired();
+      await openComparison(user, [4, 6]);
+    },
+  );
+
+  it('hands a pending Compare to Replay without a late second viewer', async () => {
+    const store = renderPanel(threeRuns());
+    const user = await selectFirstPair();
+    const rows = within(screen.getByRole('list', { name: 'Stored Agent Runs' }))
+      .getAllByRole('button');
+    await user.click(rows[0] as HTMLElement);
+    compareGate.hold();
+    await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+    expect(screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+    const replay = await screen.findByRole('dialog', { name: 'Replay Stored Run' });
+    expectComparisonRetired();
+    await act(async () => { compareGate.release(); await Promise.resolve(); });
+    expect(screen.getByRole('dialog', { name: 'Replay Stored Run' })).toBe(replay);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expectComparisonRetired();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull());
+    await openComparison(user, [4, 6]);
+    expect(store.deleteMock).not.toHaveBeenCalled();
+    expect(store.clearMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['Delete', 'Clear'] as const)(
+    'retires pending Compare before %s confirmation and keeps it retired after Cancel',
+    async (action) => {
+      const store = renderPanel(threeRuns());
+      const user = await selectFirstPair();
+      if (action === 'Delete') {
+        const rows = within(screen.getByRole('list', { name: 'Stored Agent Runs' }))
+          .getAllByRole('button');
+        await user.click(rows[0] as HTMLElement);
+      }
+      compareGate.hold();
+      await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+      expect(screen.getByText(AGENT_RUN_HISTORY_COMPARE_LOADING_COPY)).toBeTruthy();
+      await user.click(screen.getByRole('button', {
+        name: action === 'Delete' ? 'Delete Stored Run' : 'Clear All Stored Runs',
+      }));
+      const confirmation = screen.getByRole('alertdialog');
+      const cancel = screen.getByRole('button', {
+        name: action === 'Delete' ? 'Keep Stored Run' : 'Keep Stored Runs',
+      });
+      await waitFor(() => expect(document.activeElement).toBe(cancel));
+      expectComparisonRetired();
+      await act(async () => { compareGate.release(); await Promise.resolve(); });
+      expect(screen.getByRole('alertdialog')).toBe(confirmation);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(cancel);
+      await user.click(cancel);
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expectComparisonRetired();
+      expect(screen.getByText(agentRunHistoryCompareSelectionCount(2, 2))).toBeTruthy();
+      await openComparison(user, [4, 6]);
+      expect(store.deleteMock).not.toHaveBeenCalled();
+      expect(store.clearMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('hides every compare affordance until Compare mode is entered', async () => {
     renderPanel(threeRuns());

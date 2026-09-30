@@ -57,6 +57,7 @@ import { AGENT_RUN_HISTORY_EMPTY_COPY } from './agentRunHistoryEmptyCopy';
 import { AGENT_RUN_HISTORY_RECEIPT_COPY } from './agentRunHistoryReceiptCopy';
 import { AGENT_RUN_HISTORY_REPLAY_LOADING_COPY } from './agentRunHistoryReplayCopy';
 import {
+  AGENT_RUN_HISTORY_COMPARE_LOADING_COPY,
   agentRunHistoryCompareCheckboxLabel,
   agentRunHistoryCompareSelectionCount,
 } from './agentRunHistoryCompareCopy';
@@ -473,7 +474,7 @@ export function AgentRunHistoryPanel({
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
     null,
   );
-  // Detail navigation and reload retire the replay request so a returning
+  // Navigation, reload and new review gestures retire replay so a returning
   // entry needs a fresh gesture even if its lazy module is still loading.
   const [replayEntryId, setReplayEntryId] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -491,6 +492,8 @@ export function AgentRunHistoryPanel({
   // never persisted, never leaves the device, and grants no authority.
   const [compareMode, setCompareMode] = useState(false);
   const [compareSelection, setCompareSelection] = useState<readonly string[]>([]);
+  // Changed targets and newer review gestures retire the request; lazy
+  // completion cannot open a comparison for a different pair.
   const [compareOpen, setCompareOpen] = useState(false);
 
   useEffect(() => {
@@ -508,6 +511,7 @@ export function AgentRunHistoryPanel({
       && currentStoreRef.current === store;
     receiptActionGenerationRef.current += 1;
     setReplayEntryId(null);
+    setCompareOpen(false);
     setFeedback(null);
     setView({ kind: 'loading' });
     try {
@@ -544,6 +548,7 @@ export function AgentRunHistoryPanel({
   const openDetail = (entryId: string) => {
     receiptActionGenerationRef.current += 1;
     setReplayEntryId(null);
+    setCompareOpen(false);
     selectedIdRef.current = entryId;
     setFeedback(null);
     setSelectedId(entryId);
@@ -555,6 +560,7 @@ export function AgentRunHistoryPanel({
   const closeDetail = () => {
     receiptActionGenerationRef.current += 1;
     setReplayEntryId(null);
+    setCompareOpen(false);
     selectedIdRef.current = null;
     setFeedback(null);
     setSelectedId(null);
@@ -633,12 +639,15 @@ export function AgentRunHistoryPanel({
 
   const openConfirm = (next: PendingConfirm) => {
     receiptActionGenerationRef.current += 1;
+    setCompareOpen(false);
+    setReplayEntryId(null);
     setFeedback(null);
     setPendingConfirm(next);
   };
 
   const openReplay = (entryId: string) => {
     receiptActionGenerationRef.current += 1;
+    setCompareOpen(false);
     setFeedback(null);
     setReplayEntryId(entryId);
   };
@@ -735,6 +744,7 @@ export function AgentRunHistoryPanel({
   };
 
   const toggleCompareSelection = (entryId: string) => {
+    setCompareOpen(false);
     setCompareSelection((current) => {
       if (current.includes(entryId))
         return current.filter((candidate) => candidate !== entryId);
@@ -802,7 +812,10 @@ export function AgentRunHistoryPanel({
           <button
             className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
             disabled={compareResult === null}
-            onClick={() => setCompareOpen(true)}
+            onClick={() => {
+              setReplayEntryId(null);
+              setCompareOpen(true);
+            }}
             type="button"
           >
             Compare Selected Runs
@@ -1250,7 +1263,7 @@ export function AgentRunHistoryPanel({
       {/* IMP15 lane C — lazily loaded so the comparison code only arrives when
           somebody actually compares two runs. */}
       {compareOpen && compareResult ? (
-        <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">Loading the run comparison…</p>}>
+        <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">{AGENT_RUN_HISTORY_COMPARE_LOADING_COPY}</p>}>
           <AgentRunCompareDialog
             leftTitle={COMPARE_LEFT_TITLE}
             onOpenChange={(next) => setCompareOpen(next)}

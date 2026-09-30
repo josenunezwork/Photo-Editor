@@ -687,6 +687,10 @@ reviews are CLEAR. No acceptance ran; this candidate remains unqualified.
 
 ## UX53 — History Compare Selection (2026-09-30) 🔵
 
+**Status note (2026-09-30):** pending viewer retirement is implemented in the
+local UX54 candidate. Its acceptance remains unrun; pending removal across a
+store change remains a separate concern.
+
 [UX53](.codex/ux53-history-compare-selection.md) follows the source-supported
 count/action mismatch when a selected stored run is deleted or disappears in
 Refresh. Prune only after admitted list results and confirmed removal, keeping
@@ -701,3 +705,20 @@ assertions. Reverse selection order gives reconstruction an observable age
 witness. Independent architecture, product and adversarial source reviews are
 CLEAR. All acceptance remains unrun; the candidate is unqualified. The spec
 also retains the separate pending-removal/store-replacement ownership concern.
+
+## UX54 — Stored Review Handoff (2026-09-30) 🔵
+
+[UX54](.codex/ux54-stored-review-handoff.md) follows the source-supported
+pending comparison revival and older viewer opening over a newer review.
+Retire existing requests on changed choices, navigation/reload and explicit
+viewer/confirmation handoff; preserve fresh opening, selections and native
+focus. Root is the sole writer; independent architecture, product and
+adversarial source designs agree. All testing and bundle qualification remain
+deferred, and qualified main stays unchanged. The pending-removal/store change
+concern in UX53 remains separate.
+The local candidate uses the existing viewer states at the reviewed admission
+sites and prepares held choice/navigation/reload, reciprocal viewer and safe
+Cancel assertions. Fresh comparisons have distinct pair-value witnesses.
+Independent architecture, product and adversarial source reviews are CLEAR.
+No acceptance ran. Native focus/modal/effect timing and bundle fit remain
+deferred; this candidate is unqualified.
