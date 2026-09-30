@@ -107,6 +107,7 @@ import {
   AGENT_CANVAS_REPLY_FRAME_COMMITTED_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_GROUP_LABEL_COPY,
   AGENT_CANVAS_REPLY_PLAN_FRAME_STAGED_COPY,
+  AGENT_CANVAS_REPLY_TRIGGER_COPY,
   AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
@@ -1587,10 +1588,10 @@ describe('Agent Run local planner wiring', () => {
     // The accessible twin is mounted beside the card, naming the shipped
     // preset and the plan's own target in closed local copy.
     const chip = screen.getByRole('button', {
-      name: agentCanvasReplyAccessibleNameV1(
+      name: `${AGENT_CANVAS_REPLY_TRIGGER_COPY} — ${agentCanvasReplyAccessibleNameV1(
         'Warm slightly',
         'The whole document',
-      ),
+      )}`,
     });
     expect(chip.getAttribute('aria-haspopup')).toBe('listbox');
     // ... and the desktop column still carries exactly one approval control.

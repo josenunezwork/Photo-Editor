@@ -523,7 +523,7 @@ export function AgentCanvasReplyControls({
         aria-controls={AGENT_CANVAS_REPLY_FRAMES_LISTBOX_ID}
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={triggerAccessibleName}
+        aria-label={`${triggerLabel} — ${triggerAccessibleName}`}
         className="focus-ring flex min-h-11 min-w-0 flex-1 items-center rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
         data-agent-canvas-reply-trigger="true"
         onBlur={onTriggerBlur}

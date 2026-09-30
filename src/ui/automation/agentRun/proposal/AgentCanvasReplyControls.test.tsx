@@ -103,7 +103,10 @@ describe('AgentCanvasReplyControls trigger', () => {
   it('is a labelled button opening a listbox, named from the closed local humanization', () => {
     renderControls();
     const trigger = screen.getByRole('button', {
-      name: 'Agent preview: Add Non-destructive Adjustment on Current document. Nothing applied.',
+      name: `${AGENT_CANVAS_REPLY_TRIGGER_COPY} — ${agentCanvasReplyAccessibleNameV1(
+        'Add Non-destructive Adjustment',
+        'Current document',
+      )}`,
     });
 
     expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
@@ -137,7 +140,9 @@ describe('AgentCanvasReplyControls trigger', () => {
         />
       </AgentWorkspacePeekProvider>,
     );
-    expect(screen.getByRole('button', { name: 'x' }).textContent).toBe(AGENT_CANVAS_REPLY_BUSY_COPY);
+    expect(screen.getByRole('button', {
+      name: `${AGENT_CANVAS_REPLY_BUSY_COPY} — x`,
+    }).textContent).toBe(AGENT_CANVAS_REPLY_BUSY_COPY);
   });
 
   it('says the frame is uncommitted, and says so honestly when it cannot be shown', () => {

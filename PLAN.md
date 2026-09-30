@@ -964,3 +964,22 @@ are CLEAR. No acceptance ran. Preparing/executing coverage, held native recovery
 announcements/focus, typing, source guards and fixed combined emitted fit remain
 unverified; UX43–68 stay local/unqualified. Separate preview-trigger and source
 summary naming findings are retained in the spec for later bounded work.
+
+## UX69 — Canvas Preview Action Name (2026-09-30) 🔵
+
+[UX69](.codex/ux69-canvas-preview-action-name.md) selects the retained preview
+trigger naming finding. Begin its accessible name with the existing current
+visible action/state and retain complete caller context, using the host's
+existing name-composition pattern. Root is the sole writer; independent
+GPT-6.1 Sol source review is read-only. Preserve visible text, states, holds,
+listbox/focus, actions, Undo/consent/Stop and all authority/resource boundaries.
+Migrate seven exact-name queries in three existing readers; add no new fixture
+or test case. All acceptance/checks remain deferred; main stays unchanged.
+The local candidate changes only the trigger's accessible-name assembly.
+Exact readers use showing/busy/re-show copy according to their current
+production bindings; every existing behavior and authority assertion remains.
+Independent GPT-6.1 Sol architecture, product and adversarial actual-diff
+source reviews are CLEAR. No acceptance ran. Native names, voice matching,
+announcements, keyboard/hold/focus/peek behavior, typing, source guards and
+fixed combined emitted fit remain unverified; UX43–69 stay local/unqualified.
+The separate Run source summary finding remains unimplemented.

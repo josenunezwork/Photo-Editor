@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Canvas preview action name (2026-09-30)
+
+- Canvas preview controls begin their accessible name with the current visible action and keep the proposal, history, or group context.
+
 ### Working status announcements (2026-09-30)
 
 - Agent Run announces fresh work as a polite status when an earlier step failed, matching its visible Working state.

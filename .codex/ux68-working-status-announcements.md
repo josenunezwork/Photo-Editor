@@ -133,3 +133,10 @@ Any migration must preserve dated provenance and bind only the current source
 digest; do not casually edit historical pins. Current source/pin inventory must
 be refreshed before implementation. This finding remains source-only and
 unimplemented. No native accessibility or bundle evidence is implied.
+
+## Follow-up selected
+
+UX69 owns the preview-trigger naming correction and its seven exact reader
+migrations. Its separate specification records implementation, source review
+and deferred acceptance. The Run source summary finding remains unimplemented
+and needs its own refreshed design and reader/digest inventory.

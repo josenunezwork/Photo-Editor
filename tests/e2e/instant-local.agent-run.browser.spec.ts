@@ -30,6 +30,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
   AGENT_CANVAS_REPLY_BACK_TO_REVIEW_COPY,
+  AGENT_CANVAS_REPLY_RESHOW_COPY,
   AGENT_CANVAS_REPLY_VERB_KEEP_COPY,
   AGENT_INSTANT_ADMISSION_PENDING_COPY,
   AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY,
@@ -537,7 +538,9 @@ test('one witnessed Instant edit gives the run-history group the one chip host',
 
   // One chip, named for what it opens, and it is the trigger for one listbox.
   const trigger = workspace.getByRole('button', {
-    name: agentInstantCanvasReplyAccessibleNameV1(agentInstantRunHistoryGroupLabelV1(1)),
+    name: `${AGENT_CANVAS_REPLY_RESHOW_COPY} — ${agentInstantCanvasReplyAccessibleNameV1(
+      agentInstantRunHistoryGroupLabelV1(1),
+    )}`,
   });
   await expect(trigger).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-haspopup', 'listbox');
@@ -694,7 +697,9 @@ test('four keyless edits apply in one window, over one restore point', async ({
   */
   // Four frames, named for the four checkpoints, under the one chip.
   const trigger = workspace.getByRole('button', {
-    name: agentInstantCanvasReplyAccessibleNameV1(agentInstantRunHistoryGroupLabelV1(4)),
+    name: `${AGENT_CANVAS_REPLY_RESHOW_COPY} — ${agentInstantCanvasReplyAccessibleNameV1(
+      agentInstantRunHistoryGroupLabelV1(4),
+    )}`,
   });
   await trigger.click();
   const frames = workspace.getByRole('listbox');
@@ -948,7 +953,7 @@ test('the run-history seat reaches the phone strip, and Keep settles the window 
   // the listbox. Nothing about cr1's host semantics changed to get here.
   await expect(
     strip.getByRole('button', {
-      name: agentInstantCanvasReplyAccessibleNameV1(groupLabel),
+      name: `${AGENT_CANVAS_REPLY_RESHOW_COPY} — ${agentInstantCanvasReplyAccessibleNameV1(groupLabel)}`,
     }),
   ).toHaveAttribute('aria-haspopup', 'listbox');
 
@@ -1691,7 +1696,9 @@ test('a history frame carries the readings of its own edit, and no other', async
     .toContain(agentInstantRunHistoryGroupLabelV1(2));
 
   const trigger = workspace.getByRole('button', {
-    name: agentInstantCanvasReplyAccessibleNameV1(agentInstantRunHistoryGroupLabelV1(2)),
+    name: `${AGENT_CANVAS_REPLY_RESHOW_COPY} — ${agentInstantCanvasReplyAccessibleNameV1(
+      agentInstantRunHistoryGroupLabelV1(2),
+    )}`,
   });
   await trigger.click();
   const frames = workspace.getByRole('listbox');
