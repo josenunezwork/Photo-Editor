@@ -894,3 +894,18 @@ migrate while preserving selection, disabled and handoff evidence. Independent
 GPT-6.1 Sol architecture, product and adversarial source reviews are CLEAR.
 No acceptance ran; native behavior, typing, source guards and combined emitted
 fit remain unverified. This candidate is unqualified.
+
+## UX65 — Plan Pace Label (2026-09-30) 🔵
+
+[UX65](.codex/ux65-plan-pace-label.md) selects the retained intake naming
+finding. Make the middle pace's accessible name start with its exact visible
+Review plan phrase, retaining the longer then-run explanation. Root is the sole
+writer; independent source review is read-only. Preserve pace identifiers,
+proof/plan derivation, selection and disabled rules, descriptions and layout.
+Current readers import the choice or select its stable pace value; no new
+fixture is needed. All acceptance and automated checks remain deferred;
+qualified published main stays unchanged.
+The sole product change is the shared accessible label. Independent GPT-6.1
+Sol source review is CLEAR; existing readers remain compatible. Native
+behavior, typing, source guards and combined emitted fit remain unverified.
+This candidate is unqualified.

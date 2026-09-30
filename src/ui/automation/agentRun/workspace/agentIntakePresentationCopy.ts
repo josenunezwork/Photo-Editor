@@ -22,7 +22,7 @@ export const AGENT_INTAKE_PACE_CHOICES_V1: readonly Readonly<{
   }),
   Object.freeze({
     pace: 'plan' as const,
-    label: 'Review the plan, then run',
+    label: 'Review plan, then run',
     visibleLabel: 'Review plan',
     description:
       'Show me an ordered plan first. Once I approve it, its listed reversible edits run without stopping; everything else still waits for me.',

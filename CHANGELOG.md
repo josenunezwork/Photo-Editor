@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Plan pace accessibility (2026-09-30)
+
+- The Review plan pace option begins its accessible name with the exact words visible on the button.
+
 ### Capability action context (2026-09-30)
 
 - Capability examples and local handoffs include their card title in the accessible action name, with the visible buttons kept compact.

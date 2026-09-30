@@ -467,6 +467,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux62-milestone-confirmation-focus.md`](ux62-milestone-confirmation-focus.md) | UX62 — Keep keyboard focus within milestone Undo review and cancellation (2026-09-30) |
 | [`ux63-milestone-action-context.md`](ux63-milestone-action-context.md) | UX63 — Associate milestone Keep and Undo actions with their edit headings (2026-09-30) |
 | [`ux64-capability-action-context.md`](ux64-capability-action-context.md) | UX64 — Identify capability examples and local handoffs in their action names (2026-09-30) |
+| [`ux65-plan-pace-label.md`](ux65-plan-pace-label.md) | UX65 — Match the plan pace's accessible name to its visible words (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving UX16–UX30 history (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

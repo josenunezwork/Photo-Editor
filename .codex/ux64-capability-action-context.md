@@ -101,3 +101,9 @@ this candidate can land. Qualified published main stays unchanged.
 
 Product, migrated fixtures and changelog staged diff SHA-256:
 850e30e20689b6200fec3470dda8bdd67a69b99fa0379f188701aa4f25440924.
+
+## Follow-up selection
+
+UX65 selects the retained plan pace label finding as a separate local copy
+candidate. It leaves capability naming and handoff behavior unchanged and
+remains unqualified.
