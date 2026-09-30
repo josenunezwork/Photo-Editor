@@ -33,6 +33,7 @@ import {
   AGENT_PLAN_PREDICTION_NOTE_COPY,
   AGENT_PLAN_STEP_PRESET_REFERENCE_COPY,
   AGENT_PLAN_STEP_RELEASED_VALUES_COPY,
+  AGENT_PLAN_STEPS_HEADING_COPY,
   agentPlanEditedScopeSentenceV1,
   agentPlanReviewTimingSentenceV1,
   agentPlanStepReleasedAtV1,
@@ -144,7 +145,7 @@ describe('PlanReviewCard', () => {
       />,
     );
     const card = screen.getByTestId('agent-run-plan-review');
-    expect(card.textContent).toContain('What will change');
+    expect(card.textContent).toContain(AGENT_PLAN_STEPS_HEADING_COPY);
     const rows = card.querySelectorAll('li[data-agent-plan-step-tool]');
     expect(rows[0]?.getAttribute('data-agent-plan-step-prediction')).toBe(
       'read-only',
@@ -729,7 +730,7 @@ describe('PlanReviewCard', () => {
     expect(heading.className.split(' ')).toContain('focus-ring');
     expect(heading.className.split(' ')).toContain('scroll-mt-2');
     expect(
-      screen.getByRole('list', { name: 'What will change' }),
+      screen.getByRole('list', { name: AGENT_PLAN_STEPS_HEADING_COPY }),
     ).toBeTruthy();
   });
 });

@@ -1231,6 +1231,7 @@ export function agentProposalStrengthUsualChipV1(percentText: string): string {
  */
 export const AGENT_PLAN_STEP_RELEASED_VALUES_COPY = ' — released values';
 export const AGENT_PLAN_STEP_PRESET_REFERENCE_COPY = '100% reference';
+export const AGENT_PLAN_STEPS_HEADING_COPY = 'Plan Steps';
 export function agentPlanStepReleasedAtV1(percentText: string): string {
   return `released at ${percentText}`;
 }

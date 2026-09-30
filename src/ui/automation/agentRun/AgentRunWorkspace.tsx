@@ -4767,17 +4767,14 @@ export function AgentRunWorkspace({
       return;
     }
     const continuingRun = runIdRef.current !== null;
-    // AX19 — a continued segment must not change recipient without a noticed
-    // gesture. When a handoff is live and the composed provider identity no
-    // longer matches the prior segment's, refuse to start, say so with a
-    // coded status, and clear the handoff: the very next click starts an
-    // ordinary fresh run on the source now selected. This guard is part of
-    // the carry itself — it applies whether or not any consent is standing.
+    // A rejected recipient mismatch clears both carry records, so the next
+    // attempt starts a fresh run on the source now selected.
     if (
       !autopilotTask && !continuingRun &&
       segmentHandoff !== null &&
       effectivePreviewBindingKey !== segmentHandoff.previewBindingKey
     ) {
+      setContinuationSeed(null);
       setSegmentHandoff(null);
       addTimeline('segment-source-changed', 'rejected');
       return;

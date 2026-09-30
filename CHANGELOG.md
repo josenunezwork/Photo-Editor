@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Clearer Agent Run plan and continuation states (2026-09-29)
+
+- A rejected continuation source change clears its prior segment context before the next run.
+- Mixed read-and-edit plan reviews label their list as Plan Steps.
+
 ### Fresh Agent Run goals (2026-09-29)
 
 - Editing a refused on-device goal or starting over clears the earlier planner guidance while retaining stored History records and undoable edits.

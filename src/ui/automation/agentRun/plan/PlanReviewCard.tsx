@@ -15,6 +15,7 @@ import {
   AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_DETAIL_COPY,
   AGENT_PLAN_STEP_PRESET_REFERENCE_COPY,
   AGENT_PLAN_STEP_RELEASED_VALUES_COPY,
+  AGENT_PLAN_STEPS_HEADING_COPY,
   AGENT_PLAN_UNSERVED_SCOPE_COPY,
   agentPlanAllowanceSentenceV1,
   agentPlanApprovalAuthoritySentenceV1,
@@ -166,7 +167,7 @@ export function PlanReviewCard({
         className="mt-3 text-[12px] font-medium leading-4 text-primary"
         id="agent-run-plan-storyboard-heading"
       >
-        What will change
+        {AGENT_PLAN_STEPS_HEADING_COPY}
       </h4>
       <ol
         aria-labelledby="agent-run-plan-storyboard-heading"

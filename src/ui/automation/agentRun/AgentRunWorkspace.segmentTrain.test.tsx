@@ -422,6 +422,8 @@ describe('AX19 segment carry across the continuation seam', () => {
       screen.getByRole('button', { name: 'Continue in a New Run' }),
     );
 
+    expect(screen.getByTestId('agent-run-continuation-seed')).toBeTruthy();
+
     // The operator flips the run source between segments.
     await user.click(screen.getByTestId('agent-run-source-local-planner'));
     await prepareAndConsent(user);
@@ -436,6 +438,7 @@ describe('AX19 segment carry across the continuation seam', () => {
     expect(companion.requestTurn).toHaveBeenCalledTimes(1);
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByTestId('agent-run-continuation-seed')).toBeNull();
 
     // The refusal consumed the handoff: the very next start is an ordinary
     // fresh run on the source now selected.

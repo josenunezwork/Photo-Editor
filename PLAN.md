@@ -1096,3 +1096,17 @@ unlocked goal and in explicit non-controller Start Over/Clear. Idle status hides
 only known local refusals; actual terminal codes and persistent History stay
 unchanged. Active Stop and current recapture warnings remain intact by source
 inspection. A few assertions are prepared but unrun; all execution stays deferred.
+
+## UX39 — Continuation and Plan Clarity (2026-09-29) 🔵
+
+[UX39](.codex/ux39-continuation-and-plan-clarity.md) follows two independent source
+findings: changed-source continuation rejection retains old continuation context,
+and the plan list heading implies every step changes the document. Clear the
+closed continuation seed beside the existing handoff rejection and use “Plan
+Steps” for the mixed read/edit list. Keep the current flow, consent, Stop and
+accounting. Implementation and source review proceed locally; all dynamic checks
+and combined qualification remain deferred until the owner authorizes testing.
+Both changes are implemented. Source review corrected the prepared continuation
+assertion to target the carried seed, with a positive assertion before rejection.
+The existing same-source context and plan list assertions are retained. No test,
+build, browser or other qualification command has run for this candidate.
