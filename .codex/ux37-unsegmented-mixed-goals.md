@@ -145,3 +145,24 @@ install-precache 1123.79/1126.00, Agent Run 641.57/642.00 and non-Agent on-deman
 No budget or loading boundary changes. Baseline probes, intermediate failures,
 final diffs and commands remain under /private/tmp/ux37-mixed-goals/ pending
 durable closeout. Full frozen qualification and local landing remain pending.
+
+## Owner Stop — 2026-09-29
+
+The owner said “stop now” during the frozen d423eaf070bc606774a35b588680442083ed271c
+gate. The heartbeat is PAUSED. The owned Playwright runner received SIGINT and
+completed its teardown; the qualifier exited, no owned process survived, and all
+recorded qualification ports are absent. The gate is INTERRUPTED_BY_USER, not
+qualified and not a product-failure finding. Do not resume automatically.
+
+Before interruption, verify passed, the complete unit corpus passed 1,550 files /
+19,795 tests with 32 existing skips, and all 200 editor browser cases passed.
+Agent Run browser qualification was interrupted; census, final gate bundle check,
+privacy inspection and dev smoke did not run. The earlier focused/quick and
+production build/bundle preflight remain valid within their stated scope. No
+native UX37 completion or screenshot review is claimed.
+
+Main remains clean at 5a941a46762dc0387c3fdd4671a1c821461d0c93. UX37 stays locally
+committed in agent-engine-ux; it has not been integrated to main, pushed or deployed.
+Durable partial evidence and Stop cleanup receipts are in primary
+.artifacts/test-results/ux37-stopped-d423eaf0/. Any future resumption needs a fresh
+shared gate on the then-current frozen tree before landing.

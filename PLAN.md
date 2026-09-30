@@ -1071,4 +1071,11 @@ be presented. Raw-clause and exclusive full-operand checks preserve parameter
 continuations, ordered then plans, composite precedence and authority boundaries.
 Independent review is clear; focused tests pass 344 cases and quick passes 1,692.
 Pinned standalone build/bundle preflight pass with Agent Run 641.57/642.00 kB gzip.
-The frozen shared gate and local landing are pending; main remains at 5a941a46.
+**Owner Stop (2026-09-29):** heartbeat PAUSED; work is locally committed at
+d423eaf0 and has not landed. The shared gate passed verify, 1,550 unit files /
+19,795 tests (32 existing skips), and all 200 editor browser cases, then was
+interrupted by the user's Stop during Agent Run browsers. Owned processes and
+listeners are gone. No full qualification, native UX37 completion, census,
+privacy or smoke is claimed. Main remains clean at 5a941a46. Partial evidence
+and cleanup receipts are in primary .artifacts/test-results/ux37-stopped-d423eaf0/.
+Do not resume without owner instruction; a fresh frozen gate is required to land.
