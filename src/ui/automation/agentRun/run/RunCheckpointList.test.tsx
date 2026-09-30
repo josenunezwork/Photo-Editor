@@ -46,6 +46,27 @@ function offers(): readonly RunCheckpointOfferV1[] {
   ]);
 }
 
+function expectCheckpointDescription(
+  button: HTMLElement,
+  accessibleName: string,
+): HTMLParagraphElement {
+  const paragraph = button.closest('li')?.querySelector('p');
+  expect(paragraph).toBeTruthy();
+  if (!paragraph) throw new Error('Missing checkpoint confirmation paragraph');
+  expect(paragraph.id).not.toBe('');
+  const description = paragraph.textContent?.trim() ?? '';
+  expect(description).not.toBe('');
+  expect(description).toContain('Rewinding will press native Undo');
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby') ?? ''),
+  ).toBe(paragraph);
+  expect(screen.getByRole('button', {
+    name: accessibleName,
+    description,
+  })).toBe(button);
+  return paragraph;
+}
+
 describe('RunCheckpointList', () => {
   it('renders nothing when there is no offer', () => {
     const { container } = render(
@@ -79,9 +100,17 @@ describe('RunCheckpointList', () => {
     await user.click(screen.getByRole('button', { name: 'Rewind to Checkpoint 2…' }));
     // The reveal alone must never execute.
     expect(onRewind).not.toHaveBeenCalled();
-    await user.click(
-      screen.getByRole('button', { name: 'Confirm: Rewind to Checkpoint 2' }),
-    );
+    const confirm = screen.getByRole('button', {
+      name: 'Confirm: Rewind to Checkpoint 2',
+    });
+    const cancel = screen.getByRole('button', {
+      name: runCheckpointCancelAccessibleName(2),
+    });
+    const paragraph = expectCheckpointDescription(confirm, 'Confirm: Rewind to Checkpoint 2');
+    expect(expectCheckpointDescription(cancel, runCheckpointCancelAccessibleName(2)))
+      .toBe(paragraph);
+    await user.click(confirm);
+    expect(paragraph.isConnected).toBe(false);
     expect(onRewind).toHaveBeenCalledTimes(1);
     expect(onRewind).toHaveBeenCalledWith(rows[1]!.plan, 2);
   });
@@ -137,6 +166,13 @@ describe('RunCheckpointList', () => {
     const confirm3 = screen.getByRole('button', {
       name: 'Confirm: Rewind to Checkpoint 3',
     });
+    const description3 = expectCheckpointDescription(confirm3, 'Confirm: Rewind to Checkpoint 3');
+    expect(expectCheckpointDescription(cancel3, runCheckpointCancelAccessibleName(3)))
+      .toBe(description3);
+    expect(description3.textContent).toContain('native Undo 1 time to remove the last 1');
+    expect(description3.textContent).toContain('keeping the first 3');
+    expect(description3.textContent).toContain('from revision 9 to revision 8');
+    expect(description3.textContent).toContain('native Redo in History');
     expect(cancel3.textContent).toBe('Cancel');
     expect(document.activeElement).toBe(cancel3);
     await user.click(reveal1);
@@ -145,9 +181,17 @@ describe('RunCheckpointList', () => {
     });
     expect(cancel1.textContent).toBe('Cancel');
     expect(document.activeElement).toBe(cancel1);
-    expect(screen.getByRole('button', {
+    const confirm1 = screen.getByRole('button', {
       name: 'Confirm: Rewind to Checkpoint 1',
-    })).toBeTruthy();
+    });
+    const description1 = expectCheckpointDescription(confirm1, 'Confirm: Rewind to Checkpoint 1');
+    expect(expectCheckpointDescription(cancel1, runCheckpointCancelAccessibleName(1)))
+      .toBe(description1);
+    expect(description1.id).not.toBe(description3.id);
+    expect(description1.textContent).toContain('native Undo 3 times to remove the last 3');
+    expect(description1.textContent).toContain('keeping the first 1');
+    expect(description1.textContent).toContain('from revision 9 to revision 6');
+    expect(description1.textContent).toContain('native Redo in History');
     expect(onRewind).not.toHaveBeenCalled();
     await user.click(cancel1);
     expect(screen.queryByRole('button', {
@@ -159,6 +203,12 @@ describe('RunCheckpointList', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Rewind to Checkpoint 1…' }),
     );
+    expect(description1.isConnected).toBe(false);
+    expect(description3.isConnected).toBe(true);
+    expect(expectCheckpointDescription(confirm3, 'Confirm: Rewind to Checkpoint 3'))
+      .toBe(description3);
+    expect(expectCheckpointDescription(cancel3, runCheckpointCancelAccessibleName(3)))
+      .toBe(description3);
     expect(screen.getByRole('button', {
       name: runCheckpointCancelAccessibleName(3),
     })).toBe(cancel3);
@@ -180,6 +230,7 @@ describe('RunCheckpointList', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Rewind to Checkpoint 3…' }),
     );
+    expect(description3.isConnected).toBe(false);
     expect(onRewind).not.toHaveBeenCalled();
   });
 

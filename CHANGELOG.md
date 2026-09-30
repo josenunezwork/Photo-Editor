@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Checkpoint confirmation consequences (2026-09-30)
+
+- Both checkpoint rewind confirmation actions expose the existing explanation of native Undo, removed and retained changes, revision return, and retained Redo as their accessible description.
+
 ### Small measurement gaps (2026-09-30)
 
 - Repair offers and summaries of reverted attempts show exact signed gaps in percentage points, keeping tiny nonzero misses visible and consistent with the combined measurement total.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { CircleAlert, History, Info, TriangleAlert, Undo2 } from 'lucide-react';
 
@@ -64,6 +64,7 @@ function RunCheckpointRow({
     index: number,
   ) => Promise<AgentRunRollbackOutcomeV1>;
 }) {
+  const confirmationDescriptionId = useId();
   const { index, plan } = offer;
   const [phase, setPhase] = useState<'idle' | 'confirming' | 'executing'>(
     'idle',
@@ -249,7 +250,10 @@ function RunCheckpointRow({
         className="rounded border border-border border-l-2 border-l-danger bg-panel p-3"
         ref={bindConfirmation}
       >
-        <p className="flex items-start gap-2 text-[12px] leading-5 text-primary">
+        <p
+          className="flex items-start gap-2 text-[12px] leading-5 text-primary"
+          id={confirmationDescriptionId}
+        >
           <TriangleAlert
             aria-hidden="true"
             className="mt-0.5 h-4 w-4 shrink-0 text-danger"
@@ -267,6 +271,7 @@ function RunCheckpointRow({
         </p>
         <div className="mt-3 grid gap-2">
           <button
+            aria-describedby={confirmationDescriptionId}
             className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:bg-danger-action-hover"
             onClick={confirmRewind}
             type="button"
@@ -275,6 +280,7 @@ function RunCheckpointRow({
             {`Confirm: Rewind to Checkpoint ${index}`}
           </button>
           <button
+            aria-describedby={confirmationDescriptionId}
             aria-label={runCheckpointCancelAccessibleName(index)}
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={(event) => changePhase('idle', event.currentTarget)}

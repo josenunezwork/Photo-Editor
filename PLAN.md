@@ -899,3 +899,28 @@ and structural pins remain intact. All acceptance is unrun. Native speech/
 comprehension, longer-unit narrow/zoom wrapping, focus visibility, actual
 Workspace behavior, typing/source/docs and fixed combined emitted fit remain
 unverified. UX43–82 remain local/unqualified; no acceptance or gate ran.
+
+## UX83 — Checkpoint Confirmation Description (2026-09-30) 🔵
+
+[UX83](.codex/ux83-checkpoint-confirmation-description.md) connects each
+checkpoint confirmation's existing Undo/count/prefix/revision/Redo explanation
+to both Confirm and Cancel. At intake, the owning reveal focuses Cancel; its
+contextual name identifies the checkpoint but neither action references the
+consequence paragraph. Use an unconditional per-row ID and preserve names, copy, layout,
+row ownership, focus, exact dispatch and consent. Root is the sole writer;
+independent GPT-6.1 Sol architecture, product and adversarial designs are GO.
+Prepare the existing two-press and simultaneous-row cancellation cases with
+exact current descriptions, distinct IDs, retained sibling nodes and unchanged
+dispatch/focus. All tests/checks/builds/native inspection and gates remain
+deferred; qualified main stays unchanged and UX43–83 remain local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. Each row now owns its description ID;
+both actions reference its existing paragraph. Names, copy, layout, phases,
+focus and exact dispatch remain intact. Two existing cases gain actual nonempty
+computed descriptions, distinct simultaneous IDs, concrete consequences,
+paragraph removal and sibling identity, with existing focus/zero Cancel and
+exact confirmation assertions. No new case/file, reader exemption or source/
+SHA migration is added. All acceptance is unrun. Native speech and Enter/Space,
+withdrawal announcements, focus visibility, touch/narrow/zoom, actual Workspace
+execution, typing/source/docs and fixed combined emitted fit remain unverified.
+UX43–83 remain local/unqualified; no acceptance or gate ran.
