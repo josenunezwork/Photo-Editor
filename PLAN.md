@@ -827,3 +827,20 @@ and prepares eight real-coordinator scenarios with focus and release witnesses.
 Independent GPT-6.1 Sol architecture, product and adversarial source reviews
 are CLEAR. No acceptance ran; typing, native behavior and emitted bundle fit
 remain unverified. This candidate is unqualified.
+
+## UX61 — Export Declaration Guidance (2026-09-30) 🔵
+
+[UX61](.codex/ux61-export-declaration-guidance.md) explains the hidden
+filename-prefix requirement beside the visible pattern and avoids assigning
+the wrong cause to a refused export review. Root is the sole writer; independent
+source review is read-only. Preserve the authoritative parser, frozen exact
+reviews and explicit approval/Download boundaries. Add no parallel validation.
+This reversible copy/ARIA change needs no new fixture. All acceptance and
+automated checks remain deferred; qualified published main stays unchanged.
+Separate intake naming and milestone confirmation findings are retained in
+the spec for later source-based selection.
+The local candidate adds static, module-owned guidance and a native field
+description, plus honest null-result copy. Independent GPT-6.1 Sol architecture,
+product and adversarial source reviews are CLEAR. Existing names and readers
+remain compatible. No acceptance ran; native descriptions, narrow layout,
+typing and emitted bundle fit remain unverified. This candidate is unqualified.

@@ -14,7 +14,7 @@ import {
   type PreparedAgentExportReview,
 } from '@/automationRuntime/agentOutputCoordinator';
 
-import { AGENT_OUTPUT_COPY_SOURCE_COPY } from './agentOutputWorkspaceCopy';
+import { AGENT_OUTPUT_COPY_SOURCE_COPY, AGENT_OUTPUT_EXPORT_DECLARATION_COPY } from './agentOutputWorkspaceCopy';
 
 export interface AgentOutputWorkspaceProps {
   /** A capability starter opens exactly one locally-reviewed output task. */
@@ -147,7 +147,7 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
       if (taskEpoch !== taskEpochRef.current) return;
       setPending(next);
       if (next) queueMicrotask(() => approveEncodingRef.current?.focus());
-      setStatus(next ? 'Exact local export preview prepared. Review the declared output before approving encoding.' : 'The document changed or the local preview is unavailable. Prepare a new review.');
+      setStatus(next ? 'Exact local export preview prepared. Review the declared output before approving encoding.' : AGENT_OUTPUT_EXPORT_DECLARATION_COPY.reviewUnavailable);
     } catch {
       if (taskEpoch === taskEpochRef.current) {
         setPending(null);
@@ -301,7 +301,10 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
     <p className="mt-1 text-[11px] leading-4 text-muted">Local-only export and document assembly. Provider proposals cannot select a filename, tab, or approval.</p>
     {task !== 'embedded-copy' ? <><fieldset className="cq-grid-pair mt-3 grid min-w-0 gap-2 rounded border border-border bg-input p-3">
       <legend className="px-1 text-[12px] font-medium text-primary">Declare Export</legend>
-      <label className="min-w-0 text-[11px] text-secondary">Filename pattern<input aria-label="Filename pattern" className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" onChange={(event) => setPattern(event.target.value)} ref={exportFirstControlRef} value={pattern} /></label>
+      <label className="min-w-0 text-[11px] text-secondary">Filename pattern
+        <input aria-describedby={`${id}-filename-pattern-hint`} aria-label="Filename pattern" className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" onChange={(event) => setPattern(event.target.value)} ref={exportFirstControlRef} value={pattern} />
+        <span className="mt-1 block text-[11px] leading-4 text-muted" id={`${id}-filename-pattern-hint`}>{AGENT_OUTPUT_EXPORT_DECLARATION_COPY.patternHint}</span>
+      </label>
       <label className="min-w-0 text-[11px] text-secondary">Approved file count<input aria-label="Approved file count" className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" max="8" min="1" onChange={(event) => setCount(event.target.value)} type="number" value={count} /></label>
       <label className="min-w-0 text-[11px] text-secondary">Format<select aria-label="Format" className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" onChange={(event) => setFormat(event.target.value as typeof format)} value={format}>{formats.map((value) => <option key={value}>{value}</option>)}</select></label>
       <label className="min-w-0 text-[11px] text-secondary">Scope<select aria-label="Export scope" className="mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[16px] text-primary sm:text-[12px]" onChange={(event) => setScope(event.target.value as typeof scope)} value={scope}>{scopes.map((value) => <option key={value}>{value}</option>)}</select></label>

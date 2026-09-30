@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Export declaration guidance (2026-09-30)
+
+- Output Assembly explains filename prefixes and placeholders beside the pattern field and gives accurate guidance when it cannot prepare a review.
+
 ### Encoding verdict focus (2026-09-30)
 
 - A delayed uncertain or stale encoding result preserves focus on a newer control you selected while encoding was pending, and recovers dropped focus at its status message.
