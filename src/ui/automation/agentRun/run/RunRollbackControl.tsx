@@ -33,8 +33,8 @@ export type AvailableRunRollbackPlan = Extract<
  * foundation allows: the destructive answer is filled in `--danger` with the
  * danger focus ring and an undo glyph, the safe answer is a plain panel
  * button, and the confirmation panel itself carries the destructive left
- * border. Presses, order, focus order, and copy are all unchanged — this lane
- * may make a destructive click easier to recognize, never easier to reach.
+ * border. Reveal enters the safe Cancel control; a separate confirmation
+ * press performs the destructive action.
  */
 
 /** Destructive-confirmation sentence: the one paragraph nobody may skim. */
@@ -64,6 +64,12 @@ export function RunRollbackControl({
   const resultRef = useRef<HTMLParagraphElement | null>(null);
   const refusalRef = useRef<HTMLParagraphElement | null>(null);
   const confirmationRef = useRef<HTMLDivElement | null>(null);
+  const revealRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const gestureFocusRef = useRef<{
+    readonly origin: HTMLButtonElement;
+    readonly phase: 'idle' | 'confirming';
+  } | null>(null);
   const focusRefusalAfterWithdrawalRef = useRef(false);
   // Capture focus as the confirming node detaches; the refusal receives it
   // only if this confirmation, rather than another editor control, owned it.
@@ -94,12 +100,34 @@ export function RunRollbackControl({
     )
       refusalRef.current?.focus({ preventScroll: true });
     focusRefusalAfterWithdrawalRef.current = false;
-  }, [phase, plan.status]);
+    const gesture = gestureFocusRef.current;
+    gestureFocusRef.current = null;
+    const active = document.activeElement;
+    if (
+      gesture &&
+      gesture.phase === phase &&
+      plan.status === 'available' &&
+      outcome === null &&
+      (active === gesture.origin ||
+        active === null ||
+        active === document.body ||
+        !active.isConnected)
+    )
+      (phase === 'confirming' ? cancelRef : revealRef).current?.focus();
+  }, [outcome, phase, plan.status]);
   // The settled result is the one transition worth announcing; move focus to
   // it so keyboard users land on the verdict they just caused.
   useEffect(() => {
     if (outcome) resultRef.current?.focus();
   }, [outcome]);
+
+  // A local gesture may replace its focused button; a newer control keeps focus.
+  const changePhase = (next: 'idle' | 'confirming', origin: HTMLButtonElement) => {
+    gestureFocusRef.current = document.activeElement === origin
+      ? { origin, phase: next }
+      : null;
+    setPhase(next);
+  };
 
   const confirmRollback = () => {
     if (plan.status !== 'available' || phase === 'executing') return;
@@ -229,7 +257,8 @@ export function RunRollbackControl({
           </button>
           <button
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            onClick={() => setPhase('idle')}
+            onClick={(event) => changePhase('idle', event.currentTarget)}
+            ref={cancelRef}
             type="button"
           >
             Cancel
@@ -243,7 +272,8 @@ export function RunRollbackControl({
     <section aria-label="Run rollback" className="mt-3">
       <button
         className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-        onClick={() => setPhase('confirming')}
+        onClick={(event) => changePhase('confirming', event.currentTarget)}
+        ref={revealRef}
         type="button"
       >
         <Undo2 aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />

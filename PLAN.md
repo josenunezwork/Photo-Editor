@@ -996,3 +996,17 @@ An admitted Keep retires the consumed repair offer; repeated settlement gestures
 are quiet no-ops. The existing thread fixture has unrun busy/Stop assertions.
 No runtime, closure or bundle qualification is claimed; main stays unchanged.
 Independent adversarial source review is CLEAR; the local candidate is unqualified.
+
+## UX45 — Reversal Focus (2026-09-29) 🔵
+
+[UX45](.codex/ux45-reversal-focus.md) repairs source-supported keyboard focus
+loss when whole-run Undo and checkpoint Rewind reveal or cancel confirmation.
+Open on safe Cancel and return to the local reveal control only for an owned
+gesture with no newer connected focus owner. Preserve explicit confirmation,
+plan withdrawal, async verdict focus and native history/execution semantics.
+Root is the sole writer; independent design/review is read-only. All testing
+and emitted-byte qualification remain deferred, and main stays unchanged.
+The paired candidate consumes local focus requests once, preserves newer
+connected focus, and enters on safe Cancel. Existing Cancel and keyboard
+fixtures have unrun focus assertions. Independent UX and adversarial source
+reviews are CLEAR; the local candidate remains unqualified.

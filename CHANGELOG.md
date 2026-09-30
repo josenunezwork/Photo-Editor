@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run reversal focus (2026-09-29)
+
+- Whole-run Undo and checkpoint Rewind keep keyboard focus local: opening confirmation focuses Cancel, and canceling returns to the control that opened it.
+
 ### Agent Run result saving (2026-09-29)
 
 - Keeping a result shows a quiet saving state while its optional local planning example is recorded, with repeated decisions held until saving finishes.

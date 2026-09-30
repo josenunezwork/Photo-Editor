@@ -39,7 +39,8 @@ import type { AvailableRunRollbackPlan } from './RunRollbackControl';
  * destructive vocabulary rather than inventing a second one: the confirmation
  * step wears the destructive left border, its confirming button is filled in
  * `--danger` with the danger focus ring, and Cancel stays a plain panel
- * button. Presses, order, focus order, and copy are unchanged.
+ * button. It retains RunRollbackControl's explicit confirmation and local
+ * gesture-owned focus handoff.
  */
 
 export interface RunCheckpointOfferV1 {
@@ -73,6 +74,12 @@ function RunCheckpointRow({
   const resultRef = useRef<HTMLParagraphElement | null>(null);
   const refusalRef = useRef<HTMLParagraphElement | null>(null);
   const confirmationRef = useRef<HTMLDivElement | null>(null);
+  const revealRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const gestureFocusRef = useRef<{
+    readonly origin: HTMLButtonElement;
+    readonly phase: 'idle' | 'confirming';
+  } | null>(null);
   const focusRefusalAfterWithdrawalRef = useRef(false);
   // Keep the same confirmation-withdrawal focus handoff as RunRollbackControl.
   const bindConfirmation = useCallback((node: HTMLDivElement | null) => {
@@ -102,10 +109,32 @@ function RunCheckpointRow({
     )
       refusalRef.current?.focus({ preventScroll: true });
     focusRefusalAfterWithdrawalRef.current = false;
-  }, [phase, plan.status]);
+    const gesture = gestureFocusRef.current;
+    gestureFocusRef.current = null;
+    const active = document.activeElement;
+    if (
+      gesture &&
+      gesture.phase === phase &&
+      plan.status === 'available' &&
+      outcome === null &&
+      (active === gesture.origin ||
+        active === null ||
+        active === document.body ||
+        !active.isConnected)
+    )
+      (phase === 'confirming' ? cancelRef : revealRef).current?.focus();
+  }, [outcome, phase, plan.status]);
   useEffect(() => {
     if (outcome) resultRef.current?.focus();
   }, [outcome]);
+
+  // Match RunRollbackControl's gesture-owned reveal and Cancel handoff.
+  const changePhase = (next: 'idle' | 'confirming', origin: HTMLButtonElement) => {
+    gestureFocusRef.current = document.activeElement === origin
+      ? { origin, phase: next }
+      : null;
+    setPhase(next);
+  };
 
   const confirmRewind = () => {
     if (plan.status !== 'available' || phase === 'executing') return;
@@ -236,7 +265,8 @@ function RunCheckpointRow({
           </button>
           <button
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            onClick={() => setPhase('idle')}
+            onClick={(event) => changePhase('idle', event.currentTarget)}
+            ref={cancelRef}
             type="button"
           >
             Cancel
@@ -250,7 +280,8 @@ function RunCheckpointRow({
     <div>
       <button
         className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-        onClick={() => setPhase('confirming')}
+        onClick={(event) => changePhase('confirming', event.currentTarget)}
+        ref={revealRef}
         type="button"
       >
         <History aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />

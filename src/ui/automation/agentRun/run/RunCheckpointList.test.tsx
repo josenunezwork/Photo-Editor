@@ -128,11 +128,13 @@ describe('RunCheckpointList', () => {
     const user = userEvent.setup();
     render(<RunCheckpointList offers={offers()} onRewind={onRewind} />);
     await user.click(screen.getByRole('button', { name: 'Rewind to Checkpoint 1…' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+    await user.click(cancel);
     expect(onRewind).not.toHaveBeenCalled();
-    expect(
+    expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Rewind to Checkpoint 1…' }),
-    ).toBeTruthy();
+    );
   });
 
   it('withdraws an open confirmation when its plan flips to unavailable', async () => {

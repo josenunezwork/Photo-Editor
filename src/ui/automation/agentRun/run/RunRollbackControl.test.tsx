@@ -96,11 +96,13 @@ describe('RunRollbackControl', () => {
     await user.click(
       screen.getByRole('button', { name: 'Undo This Entire Run…' }),
     );
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+    await user.click(cancel);
     expect(port).not.toHaveBeenCalled();
-    expect(
+    expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Undo This Entire Run…' }),
-    ).toBeTruthy();
+    );
   });
 
   it('withdraws an open confirmation when the plan flips unavailable', async () => {
@@ -283,7 +285,7 @@ describe('RunRollbackControl', () => {
     expect(port).toHaveBeenCalledTimes(1);
   });
 
-  it('is fully keyboard operable end to end', async () => {
+  it.each(['{Enter}', ' '])('is fully keyboard operable end to end from %s', async (revealKey) => {
     const user = userEvent.setup();
     const port = vi.fn(async () => rolledBack());
     render(<RunRollbackControl onRollback={port} plan={availablePlan} />);
@@ -291,8 +293,14 @@ describe('RunRollbackControl', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Undo This Entire Run…' }),
     );
-    await user.keyboard('{Enter}');
-    await user.tab();
+    await user.keyboard(revealKey);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    expect(port).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo This Entire Run…' }));
+    expect(port).not.toHaveBeenCalled();
+    await user.keyboard(revealKey);
+    await user.tab({ shift: true });
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Confirm: Undo Entire Run' }),
     );
