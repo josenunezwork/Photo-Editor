@@ -264,7 +264,7 @@ export function StepExplanationCard({
           </span>
           {/* This sentence is the card's whole claim to trust — that nothing in
               it came from the model. It wraps; it is never elided. */}
-          <span className="mt-0.5 block text-[11px] leading-4 text-muted">
+          <span className="mt-0.5 block text-[11px] leading-4 text-secondary">
             {AGENT_STEP_LOCAL_DERIVATION_COPY}
           </span>
         </span>

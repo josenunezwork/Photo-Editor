@@ -1029,3 +1029,24 @@ cases and semantic copy acceptance are prepared and unrun. Native focus,
 speech, browser I/O/persistence, canvas resource cleanup, StrictMode/scheduling,
 typing, source/docs guards and fixed combined emitted fit remain unverified.
 UX43–71 remain local/unqualified; this slice supplies no gate qualification.
+
+## UX72 — Decision Detail Readability (2026-09-30) 🔵
+
+[UX72](.codex/ux72-decision-detail-readability.md) selects two retained
+readability findings. Step explanation attribution uses secondary text on
+the existing hover surface. Exact long unserved plan clauses gain the
+existing anywhere-wrapping rule in their list item. Fresh source review
+confirms both the recorded contrast admission and checked local-planner
+path for an unbroken original remainder. Root is the sole writer; GPT-6.1
+Sol specialists review independently. Preserve all text, disclosure/focus,
+preferences, decisions, callbacks, data/Undo, consent/Stop, provider and
+resource boundaries. Add no class-mirroring test or new fixture; inspect
+existing readers and acceptance. All tests/checks/native inspection and
+gates remain deferred; the combined candidate stays local/unqualified and
+qualified main stays unchanged.
+The product diff is exactly two class changes. Architecture design is GO;
+independent GPT-6.1 Sol product and adversarial combined source reviews are
+CLEAR. No reader migration, fixture or test is added. Native contrast,
+narrow/zoomed long-text containment, disclosure/focus, typing, source/docs
+guards and fixed combined emitted fit remain unverified. UX43–72 remain
+local/unqualified; no acceptance or gate ran.

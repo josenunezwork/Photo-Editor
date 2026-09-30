@@ -119,18 +119,20 @@ authorized combined end gate passes.
 
 ## Retained source discoveries
 
-Separate bounded findings remain unimplemented:
+The following findings were left for follow-up when UX71 was recorded:
 
 - StepExplanationCard's attribution uses text-muted under hover:bg-hover.
   Existing proseAdmission records that dark pair at 3.91:1 and secondary at
   5.11:1; IntakeDisclosure already uses secondary for the same supporting-text
   situation. The proposal caller is AgentRunDecisionRegion. A later single
   token substitution needs no class-mirroring fixture.
+  Selected by UX72; its local source candidate remains unqualified.
 - PlanReviewCard's unserved-clause list lacks anywhere wrapping for admitted
   exact long unbroken remainder text. Local planner grammar retains original
   clauses and the production decision host passes them through. UX51 repaired
   the separate receipt notice. A later change can use the existing wrap rule
   on this list without changing any character or decision.
+  Selected by UX72; its local source candidate remains unqualified.
 - The Keyboard Shortcuts opener lives inside a lazy dialog mounted only once
   shortcutsOpen is true. A later slice can move the existing opener to the
   always-mounted AuxiliaryRegions host and retain the lazy dialog condition.

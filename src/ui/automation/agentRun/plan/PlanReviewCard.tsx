@@ -322,7 +322,7 @@ export function PlanReviewCard({
           </p>
           <ul className="mt-1 space-y-1">
             {unservedClauses.map((clause) => (
-              <li className="text-[12px] leading-4 text-secondary" key={clause.text}>
+              <li className="text-[12px] leading-4 text-secondary [overflow-wrap:anywhere]" key={clause.text}>
                 “{clause.text}”{' '}
                 <span className="text-muted">
                   {clause.reason.startsWith('unsafe-term:')
