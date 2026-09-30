@@ -9,6 +9,7 @@ import { repairOutlookV1 } from './repairOutlook';
 import {
   AGENT_REPAIR_MEASUREMENT_DETAILS_COPY,
   AGENT_REPAIR_RAW_MEASUREMENTS_LABEL,
+  agentRepairDistanceSummary,
   agentRepairMeasurementDetail,
 } from './agentRepairMeasurementCopy';
 import {
@@ -175,9 +176,10 @@ export function AgentRepairOfferCard({
         {typeof outlook.distanceBp === 'number' ? (
           <p
             className="numeric mt-1 text-[11px] leading-4 text-secondary"
+            data-distance-bp={outlook.distanceBp}
             data-testid="agent-run-repair-outlook-distance"
           >
-            Measured {outlook.distanceBp} bp outside the expected band overall.
+            {agentRepairDistanceSummary(outlook.distanceBp)}
           </p>
         ) : null}
         {outlook.corrections.map((correction) => {

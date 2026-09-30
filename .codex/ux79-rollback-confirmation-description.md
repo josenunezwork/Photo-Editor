@@ -144,4 +144,6 @@ not qualification evidence.
 UX80 selects the retained checkpoint Cancel-name finding after fresh GPT-6.1
 Sol design and reader review. Its implementation and deferred acceptance
 live in [ux80-checkpoint-cancel-context.md](ux80-checkpoint-cancel-context.md).
-The separate repair-unit finding remains retained and unselected.
+UX81 selects the separate repair-unit finding after fresh GPT-6.1 Sol
+numerical, copy and reader review. Its implementation and deferred acceptance
+live in [ux81-repair-gap-copy.md](ux81-repair-gap-copy.md).

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Repair measurement clarity (2026-09-30)
+
+- Repair offers explain the total gap across measurements in percentage points, retaining small positive gaps and exact raw measurement totals.
+
 ### Checkpoint cancellation context (2026-09-30)
 
 - Checkpoint confirmation Cancel controls include their checkpoint in the accessible name, making simultaneous confirmations easier to distinguish while keeping the visible label compact.

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import { AgentRepairOfferCard } from './AgentRepairOfferCard';
+import { agentRepairDistanceSummary } from './agentRepairMeasurementCopy';
 import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
   AGENT_REPAIR_OFFER_AUTHORITY_COPY,
@@ -167,16 +168,34 @@ describe('AgentRepairOfferCard', () => {
   // trend, the direction each missed metric will be pushed, and the
   // convergence stop-rule; it never predicts a value.
   it('renders a distance figure only when the aggregate is a number, never a fabricated 0', () => {
-    renderCard({ distanceBp: 500, shortfall: [] });
-    expect(
-      screen.getByTestId('agent-run-repair-outlook-distance').textContent,
-    ).toBe('Measured 500 bp outside the expected band overall.');
-    cleanup();
-    renderCard({ distanceBp: null, shortfall: [] });
+    for (const [distanceBp, measure] of [
+      [0, '0 percentage points.'],
+      [1, '0.01 percentage points.'],
+      [4, '0.04 percentage points.'],
+      [99, '0.99 percentage points.'],
+      [100, '1 percentage point.'],
+      [101, '1.01 percentage points.'],
+      [125, '1.25 percentage points.'],
+      [150, '1.5 percentage points.'],
+      [650, '6.5 percentage points.'],
+      [20_000, '200 percentage points.'],
+    ] as const) {
+      const props = renderCard({ distanceBp, shortfall: [] });
+      const distance = screen.getByTestId('agent-run-repair-outlook-distance');
+      expect(distance.textContent).toBe(agentRepairDistanceSummary(distanceBp));
+      expect(distance.textContent?.endsWith(measure)).toBe(true);
+      expect(distance.getAttribute('data-distance-bp')).toBe(String(distanceBp));
+      expect(props.onUndoAndRetry).not.toHaveBeenCalled();
+      expect(props.onKeepReviewing).not.toHaveBeenCalled();
+      cleanup();
+    }
+    const props = renderCard({ distanceBp: null, shortfall: [] });
     expect(screen.queryByText(/bp/)).toBeNull();
     expect(
       screen.queryByTestId('agent-run-repair-outlook-distance'),
     ).toBeNull();
+    expect(props.onUndoAndRetry).not.toHaveBeenCalled();
+    expect(props.onKeepReviewing).not.toHaveBeenCalled();
   });
 
   it('says there is no earlier measurement when no previous distance was supplied', () => {

@@ -847,3 +847,29 @@ component acceptance stays unrun. Native speech/voice matching, keyboard/
 focus visibility, touch/narrow/zoom, actual Workspace, typing/source/docs
 acceptance and fixed combined emitted fit remain unverified. UX43–80 remain
 local/unqualified; no acceptance or gate ran.
+
+## UX81 — Repair Gap Copy (2026-09-30) 🔵
+
+[UX81](.codex/ux81-repair-gap-copy.md) selects UX79's retained repair-unit
+finding. The aggregate sums nearer-bound gaps across measurements but the
+current sentence uses unexplained bp and implies one expected band. Add a
+copy-owned total in exact percentage points, preserve small positive gaps,
+singular only at 100 bp, and keep raw total metadata on the same paragraph.
+Root is the sole writer; independent GPT-6.1 Sol design reviews are GO.
+Extend the existing card distance case with independent numeric/raw/null/
+zero-port witnesses without execution. Preserve signed detail, trend,
+disclosure/focus, callbacks, data/Undo, consent/Stop, provider/resource
+boundaries, lazy residency and fixed limits. All tests/checks/builds/native
+inspection and gates remain deferred; qualified main stays unchanged and
+the combined candidate remains local/unqualified.
+Independent GPT-6.1 Sol architecture, product/accessibility and adversarial
+actual-diff source reviews are CLEAR. The product adds one helper in the
+existing copy owner, replaces one sentence and retains raw total metadata.
+One exact-copy reader migrates; its existing case gains ten independent
+numeric/unit, raw, zero-render-callback and null witnesses. No new case/file
+or reader exemption is added. The per-metric tiny-gap rounding finding remains
+retained for fresh caller review. Prepared component acceptance stays unrun;
+producer/caller semantics remain source evidence. Native comprehension/speech,
+narrow/zoom wrapping, actual Workspace decisions, typing/source/docs and fixed
+combined emitted fit remain unverified. UX43–81 remain local/unqualified;
+no acceptance or gate ran.
