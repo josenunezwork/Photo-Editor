@@ -624,3 +624,22 @@ The local candidate changes classes only, using existing container helpers and
 full exact-value wrapping. Independent product and adversarial source reviews
 are CLEAR. Native containment, zoom/keyboard behavior and emitted bundle fit
 remain unrun; this candidate is unqualified.
+
+## UX49 — Live Receipt Feedback (2026-09-29) 🔵
+
+[UX49](.codex/ux49-live-receipt-feedback.md) follows the source-supported older
+Copy completion overwriting a newer receipt Download acknowledgment. Use a
+two-input presentation satellite with exact action/receipt/run ownership, while
+retaining the original clipboard lock through settlement. Preserve explicit
+gestures, exact JSON/filename, native fallback, download cleanup and execution
+boundaries. Root is the sole writer; design and review are independent and
+read-only. All testing, ADR 0068 empirical checks and bundle qualification stay
+deferred, and published main remains unchanged.
+The local candidate adds the satellite and held resolve/reject assertions,
+including same-tick admission, A → B → same A retirement, live run reset,
+closure and exact repeated downloads. The copy-policy scanner now covers the
+feedback object's message field, with prepared synthetic source forms.
+Independent architecture, product and adversarial source reviews are CLEAR;
+the reported guard gap is resolved by source inspection. No acceptance ran.
+Discarded-render acknowledgment retirement, native behavior, empirical reader
+and hook/closure proof, and bundle fit remain deferred. The candidate is unqualified.

@@ -451,6 +451,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux46-reversal-verdict-focus.md`](ux46-reversal-verdict-focus.md) | UX46 — Preserve newer focus when delayed Undo or Rewind settles (2026-09-29) |
 | [`ux47-candidate-apply-selection.md`](ux47-candidate-apply-selection.md) | UX47 — Retain the exact opacity choice while its candidate is applying (2026-09-29) |
 | [`ux48-output-review-containment.md`](ux48-output-review-containment.md) | UX48 — Fit exact output review to the available Agent pane width (2026-09-29) |
+| [`ux49-live-receipt-feedback.md`](ux49-live-receipt-feedback.md) | UX49 — Keep live receipt feedback with the latest exact action (2026-09-29) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving UX16–UX30 history (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

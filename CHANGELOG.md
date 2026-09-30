@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent Run receipt feedback (2026-09-29)
+
+- A delayed receipt Copy result preserves feedback from a newer Download action and stays quiet after its receipt or run is replaced.
+
 ### Agent Run output review (2026-09-29)
 
 - Output review columns follow the available Agent pane width, and full filenames and document names wrap within their cards.

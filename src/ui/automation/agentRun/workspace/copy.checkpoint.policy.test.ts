@@ -155,11 +155,22 @@ const inlineStatusSetterCall = (
       STATUS_SETTERS.includes(node.expression.text)
     ) {
       const value = node.arguments[0];
+      // Action-bound feedback carries its sentence in message. Inspect that
+      // field so identity metadata cannot hide an inline status sentence.
+      const message = value && ts.isObjectLiteralExpression(value)
+        ? value.properties.find((property): property is ts.PropertyAssignment => {
+          if (!ts.isPropertyAssignment(property)) return false;
+          const name = ts.isComputedPropertyName(property.name)
+            ? property.name.expression : property.name;
+          return (ts.isIdentifier(name) || ts.isStringLiteral(name))
+            && name.text === 'message';
+        })?.initializer
+        : value;
       if (
-        value !== undefined &&
-        (ts.isStringLiteral(value) ||
-          ts.isNoSubstitutionTemplateLiteral(value) ||
-          ts.isTemplateExpression(value))
+        message !== undefined &&
+        (ts.isStringLiteral(message) ||
+          ts.isNoSubstitutionTemplateLiteral(message) ||
+          ts.isTemplateExpression(message))
       )
         offender = node.getText(sourceFile);
     }
@@ -170,6 +181,25 @@ const inlineStatusSetterCall = (
 };
 
 describe('checkpoint status copy table', () => {
+  it.each([
+    "setReceiptFeedback('Inline sentence.');",
+    'setReceiptFeedback(`Inline ${label}.`);',
+    "setReceiptFeedback({ action, message: 'Inline sentence.' });",
+    'setReceiptFeedback({ action, "message": `Inline ${label}.` });',
+    "setReceiptFeedback({ action, ['message']: 'Inline sentence.' });",
+  ])('detects inline feedback in the source form %s', (source) => {
+    expect(inlineStatusSetterCall('receipt-policy-fixture.ts', source)).not.toBeNull();
+  });
+
+  it.each([
+    'setReceiptFeedback(null);',
+    "setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-copied']);",
+    "setReceiptFeedback({ action, message: RECEIPT_FEEDBACK_COPY['receipt-copied'] });",
+    "setReceiptFeedback({ action, message: clipboardErrorMessage(error, RECEIPT_FEEDBACK_COPY['receipt-copy-failed']) });",
+  ])('admits reviewed feedback in the source form %s', (source) => {
+    expect(inlineStatusSetterCall('receipt-policy-fixture.ts', source)).toBeNull();
+  });
+
   it('renders every key from the workspace, so no entry is dead copy', () => {
     for (const code of CHECKPOINT_STATUS_CODES)
       expect(

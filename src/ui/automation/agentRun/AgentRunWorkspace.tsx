@@ -302,15 +302,8 @@ import {
 import { denseList, sha256Blob } from '@/lib/automation/core/index';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
-  AGENT_RUN_RECEIPT_FILENAME,
-  agentRunReceiptJsonV1,
   buildAgentRunReceiptV1,
 } from '@/lib/automation/agent/run/agentRunReceipt';
-import {
-  clipboardErrorMessage,
-  copyTextToClipboard,
-} from '@/lib/clipboard/clipboardText';
-import { downloadBlob } from '@/lib/export/encode';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -483,7 +476,6 @@ import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
-  RECEIPT_FEEDBACK_COPY,
   fixedFailureCode,
   localPlannerRefusalExplanation,
   localMutationDetail,
@@ -656,6 +648,7 @@ import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
 } from '@/ui/automation/agentRun/hooks/useAgentRunReceipt';
+import { useAgentRunReceiptActions } from '@/ui/automation/agentRun/hooks/useAgentRunReceiptActions';
 import { AgentRunPreRunChrome } from '@/ui/automation/agentRun/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
 // published run core instead of thirty hand-drilled props.
@@ -1414,8 +1407,6 @@ export function AgentRunWorkspace({
   const regionPauseHostRef = useRef<RegionPauseHostV1>('pre-run');
   const [rendererRecoveryRequired, setRendererRecoveryRequired] =
     useState(false);
-  const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
-  const [receiptCopyBusy, setReceiptCopyBusy] = useState(false);
   const [capabilityBrowserOpen, setCapabilityBrowserOpen] = useState(false);
   const [operationPolicyOpen, setOperationPolicyOpen] = useState(false);
   const [executionOwner, setExecutionOwner] =
@@ -9744,6 +9735,12 @@ export function AgentRunWorkspace({
     turns,
     visuals,
   });
+  const {
+    copyRunReceipt,
+    downloadRunReceipt,
+    receiptCopyBusy,
+    receiptFeedback,
+  } = useAgentRunReceiptActions(runReceipt, runIdRef);
   /** Fresh elapsed read for the meter's self-ticking child. */
   const readTelemetryElapsedMs = useCallback(
     () => telemetryRef.current?.liveView().elapsedMs ?? 0,
@@ -10214,40 +10211,6 @@ export function AgentRunWorkspace({
     setAuthorityProfile(next);
     if (next === 'project-l') openProjectLJobs();
   };
-  const copyRunReceipt = async () => {
-    if (!runReceipt || receiptCopyBusy) return;
-    setReceiptCopyBusy(true);
-    setReceiptFeedback(null);
-    try {
-      // Serialized on demand: only these handlers need the JSON text.
-      await copyTextToClipboard(agentRunReceiptJsonV1(runReceipt));
-      setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-copied']);
-    } catch (error) {
-      setReceiptFeedback(
-        clipboardErrorMessage(
-          error,
-          RECEIPT_FEEDBACK_COPY['receipt-copy-failed'],
-        ),
-      );
-    } finally {
-      setReceiptCopyBusy(false);
-    }
-  };
-  const downloadRunReceipt = () => {
-    if (!runReceipt) return;
-    try {
-      downloadBlob(
-        new Blob([agentRunReceiptJsonV1(runReceipt)], {
-          type: 'application/json',
-        }),
-        AGENT_RUN_RECEIPT_FILENAME,
-      );
-      setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
-    } catch {
-      setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-download-failed']);
-    }
-  };
-
   // ── 8. Result review, repair, variants, and deferred results ──
 
   const revertDetachedProcedure = useCallback(async () => {
