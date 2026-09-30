@@ -166,3 +166,10 @@ committed in agent-engine-ux; it has not been integrated to main, pushed or depl
 Durable partial evidence and Stop cleanup receipts are in primary
 .artifacts/test-results/ux37-stopped-d423eaf0/. Any future resumption needs a fresh
 shared gate on the then-current frozen tree before landing.
+
+## Owner resumption — 2026-09-29
+
+The owner resumed with testing deferred until they say done. The prior Stop and
+partial gate remain historical evidence. UX38 records the new working contract;
+no further UX37 tests or gates run during this implementation round. The heartbeat
+is active again, and main remains unchanged pending authorized qualification.

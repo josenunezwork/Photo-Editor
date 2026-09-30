@@ -1078,4 +1078,16 @@ interrupted by the user's Stop during Agent Run browsers. Owned processes and
 listeners are gone. No full qualification, native UX37 completion, census,
 privacy or smoke is claimed. Main remains clean at 5a941a46. Partial evidence
 and cleanup receipts are in primary .artifacts/test-results/ux37-stopped-d423eaf0/.
-Do not resume without owner instruction; a fresh frozen gate is required to land.
+Owner resumed on 2026-09-29 with testing deferred until they say done; UX38
+records the new verification timing. UX37 remains unqualified for landing.
+
+
+## UX38 — Fresh Goal Recovery (2026-09-29) 🔵
+
+The owner resumed work with all testing deferred until they say done. Source
+inspection and independent review guide bounded local changes; no tests, builds,
+quick checks, browser checks or gates run meanwhile. Main stays at 5a941a46.
+[UX38](.codex/ux38-fresh-goal-recovery.md) addresses old local refusal presentation
+retained after an editable goal changes. Preserve actual stored receipts,
+current-source recapture warnings, locked decisions and authority boundaries.
+Native reproduction and combined qualification are explicitly deferred.

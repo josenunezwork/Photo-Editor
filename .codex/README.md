@@ -440,6 +440,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux35-responsive-run-history-header.md`](ux35-responsive-run-history-header.md) | UX35 — Readable History header and controls in narrow Agent Run panels (2026-09-29) |
 | [`ux36-contained-history-compare-rows.md`](ux36-contained-history-compare-rows.md) | UX36 — Native long-goal History Compare containment (2026-09-29) |
 | [`ux37-unsegmented-mixed-goals.md`](ux37-unsegmented-mixed-goals.md) | UX37 — Prevent incomplete single-intent plans for mixed goals (2026-09-29) |
+| [`ux38-fresh-goal-recovery.md`](ux38-fresh-goal-recovery.md) | UX38 — Retire old local refusal presentation when editing a fresh goal (2026-09-29) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
 | [`trim1-20260916-comment-conventions.md`](trim1-20260916-comment-conventions.md) | TRIM1 — comments that are wrong, duplicated or chronicled leave; a seven-rule standard, eleven glossary rows and six gates stop them coming back (2026-09-16) |
