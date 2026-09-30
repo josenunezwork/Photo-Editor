@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Recent goal handoff (2026-09-30)
+
+- Choosing a recent goal closes Starters & Recent Goals and returns focus to the editable goal, matching starter selection.
+
 ### Plan pace accessibility (2026-09-30)
 
 - The Review plan pace option begins its accessible name with the exact words visible on the button.

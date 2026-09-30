@@ -53,3 +53,10 @@ clearance only; the candidate is unqualified.
 
 Product and changelog staged diff SHA-256:
 c7ce16490b3bfddf19c2d32da6c3a8dbe523412b3134e103d68630b49d23dc72.
+
+## Discovery follow-up
+
+UX66 selects the source-supported Recent Goals handoff finding. The intake
+host already returns starter selection to the editable draft; the recent row
+omits that existing callback. UX66 remains a separate local, unqualified
+candidate and leaves this pace label unchanged.

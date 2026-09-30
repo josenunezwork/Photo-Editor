@@ -909,3 +909,20 @@ The sole product change is the shared accessible label. Independent GPT-6.1
 Sol source review is CLEAR; existing readers remain compatible. Native
 behavior, typing, source guards and combined emitted fit remain unverified.
 This candidate is unqualified.
+
+## UX66 — Recent Goal Handoff (2026-09-30) 🔵
+
+[UX66](.codex/ux66-recent-goal-handoff.md) follows independent intake discovery.
+Give recent-goal recall the same existing draft-selection handoff as starters:
+adopt the exact stored text, then let the production host close the chooser
+and reveal/focus the editable goal. Root is the sole writer; independent source
+review is read-only. Preserve goal locks, revocation, read retirement, callbacks
+and zero execution authority. No new fixture is needed for this small wiring
+correction; current recall fixtures remain unrun and do not prove the handoff.
+Native/mounted acceptance and all checks remain deferred; main stays unchanged.
+The local candidate invokes only the existing presentation callback after the
+unchanged verbatim goal update. Independent GPT-6.1 Sol architecture, product
+and adversarial source reviews are CLEAR. No acceptance ran; typing, native
+behavior, source guards and combined emitted fit remain unverified. This
+candidate is unqualified. A separate Reuse This Run clipboard/Download feedback
+finding is retained in the spec for later design.

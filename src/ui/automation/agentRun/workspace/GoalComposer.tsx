@@ -1361,7 +1361,10 @@ export function GoalComposerHelpers({
                       }
                       data-run-tone={tone}
                       disabled={readOnly}
-                      onClick={() => onChange(recent.goalText)}
+                      onClick={() => {
+                        onChange(recent.goalText);
+                        onDraftSelected?.();
+                      }}
                       type="button"
                     >
                       <span className="block whitespace-pre-wrap [overflow-wrap:anywhere] text-primary">
