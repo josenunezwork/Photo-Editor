@@ -336,13 +336,17 @@ describe('AX19 segment carry across the continuation seam', () => {
 
     // Continue in a new run: the goal is re-drafted, the posture survives,
     // and neither safety gesture does.
-    await user.click(
-      screen.getByRole('button', { name: 'Continue in a New Run' }),
-    );
+    const continueInNewRun = screen.getByRole('button', {
+      name: 'Continue in a New Run',
+    });
+    continueInNewRun.focus();
+    expect(document.activeElement).toBe(continueInNewRun);
+    await user.click(continueInNewRun);
     const goalInput = screen.getByRole('textbox', {
       name: 'Agent Run goal',
     }) as HTMLTextAreaElement;
     expect(goalInput.value).toBe('Set the active layer opacity to 50%.');
+    await waitFor(() => expect(document.activeElement).toBe(goalInput));
     // Fresh-gesture invariant, half one: no consent surface and no prepared
     // preview survive the seam.
     expect(

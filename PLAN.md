@@ -1110,3 +1110,17 @@ Both changes are implemented. Source review corrected the prepared continuation
 assertion to target the carried seed, with a positive assertion before rejection.
 The existing same-source context and plan list assertions are retained. No test,
 build, browser or other qualification command has run for this candidate.
+
+## UX40 — Continuation Focus (2026-09-29) 🔵
+
+[UX40](.codex/ux40-continuation-focus.md) addresses a source-proven focus gap:
+Continue in a New Run removes its focused button without focusing the retained
+editable goal. Use the existing focus registry after the transition, preserving
+any newer connected focus. Run preparation, consent, budgets and document state
+stay unchanged. Implementation and independent review are source-only; all
+testing and combined qualification remain deferred by the owner.
+Implementation returns to the retained goal after the existing state updates and
+preserves a newer connected focus owner. One existing assertion is prepared but
+unrun. The spec records a separate source-supported preview recovery candidate:
+a revoked capture can overwrite the new source's recapture status with a capture
+failure. Its lock-release/render implications need a separate bounded pass.

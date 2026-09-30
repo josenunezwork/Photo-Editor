@@ -10023,6 +10023,7 @@ export function AgentRunWorkspace({
   }, [pendingGoalDraftSeq, goalLocked, recipientActive]);
   const startContinuation = () => {
     if (!availableContinuationSeed) return;
+    const origin = document.activeElement;
     const handoff = availableSegmentHandoff;
     // This must remain the workspace's ordinary goal-edit path: it revokes
     // the prior preview and consent before clearing the prior run identity.
@@ -10044,6 +10045,17 @@ export function AgentRunWorkspace({
         handoff.planModeArmed ? 'plan' : pace === 'plan' ? 'review' : pace,
       );
     }
+    focus.afterFrame(() => {
+      const active = document.activeElement;
+      if (
+        active !== null &&
+        active !== document.body &&
+        active.isConnected &&
+        active !== origin
+      )
+        return null;
+      return { preventScroll: true, target: 'goalInput' };
+    });
   };
   const prepareReason = milestoneReviewBlocking
     ? 'Keep or undo each deferred edit in the milestone review before starting a new run.'

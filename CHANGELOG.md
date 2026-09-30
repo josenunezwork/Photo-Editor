@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Continued Agent Run focus (2026-09-29)
+
+- Continue in a New Run now returns keyboard focus to the retained editable goal.
+
 ### Clearer Agent Run plan and continuation states (2026-09-29)
 
 - A rejected continuation source change clears its prior segment context before the next run.
