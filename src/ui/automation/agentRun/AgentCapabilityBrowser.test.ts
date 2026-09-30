@@ -338,8 +338,13 @@ describe('AgentCapabilityBrowser', () => {
     const card = screen.getByTestId(
       'agent-capability-starter-improve-tone-and-color',
     );
+    const starter = AGENT_CAPABILITY_STARTERS_V1.find(
+      (item) => item.id === 'improve-tone-and-color',
+    )!;
     await user.click(
-      within(card).getByRole('button', { name: 'Use This Capability' }),
+      within(card).getByRole('button', {
+        name: `Use This Capability ${starter.title}`,
+      }),
     );
     expect(onSelection).toHaveBeenCalledWith({
       starterId: 'improve-tone-and-color',
@@ -378,8 +383,12 @@ describe('AgentCapabilityBrowser', () => {
         'Agent Run needs its local connection before it can run this capability. You can still use the example to draft the goal.',
       ),
     ).toBeTruthy();
+    const capability = AGENT_CAPABILITY_CATALOG_V1.find(
+      (item) => item.id === 'text-creation',
+    )!;
+    const exampleName = `Use Example ${capability.title}`;
     const useExample = within(unavailableCard).getByRole('button', {
-      name: 'Use Example',
+      name: exampleName,
     }) as HTMLButtonElement;
     expect(useExample.disabled).toBe(false);
     await user.click(useExample);
@@ -408,7 +417,7 @@ describe('AgentCapabilityBrowser', () => {
       document.querySelector(
         '[data-agent-capability="text-creation"]',
       ) as HTMLElement,
-    ).getByRole('button', { name: 'Use Example' }) as HTMLButtonElement;
+    ).getByRole('button', { name: exampleName }) as HTMLButtonElement;
     expect(disabled.disabled).toBe(true);
     cleanup();
   });
@@ -430,8 +439,11 @@ describe('AgentCapabilityBrowser', () => {
       ['export-reviewed-run', 'output-export'],
     ] as const) {
       const card = screen.getByTestId(`agent-capability-starter-${id}`);
+      const starter = AGENT_CAPABILITY_STARTERS_V1.find(
+        (item) => item.id === id,
+      )!;
       const button = within(card).getByRole('button', {
-        name: 'Open Local Handoff',
+        name: `Open Local Handoff ${starter.title}`,
       }) as HTMLButtonElement;
       expect(button.disabled).toBe(false);
       await user.click(button);
@@ -459,10 +471,13 @@ describe('AgentCapabilityBrowser', () => {
     const jobs = screen.getByTestId(
       'agent-capability-starter-review-agent-jobs',
     );
+    const starter = AGENT_CAPABILITY_STARTERS_V1.find(
+      (item) => item.id === 'review-agent-jobs',
+    )!;
     expect(
       (
         within(jobs).getByRole('button', {
-          name: 'Open Local Handoff',
+          name: `Open Local Handoff ${starter.title}`,
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
@@ -491,7 +506,7 @@ describe('AgentCapabilityBrowser', () => {
       ),
     );
     await user.click(
-      screen.getAllByRole('button', { name: 'Use This Capability' })[0]!,
+      screen.getAllByRole('button', { name: /^Use This Capability /u })[0]!,
     );
     expect(onSelection).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -982,7 +982,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
     '[data-agent-capability="text-creation"]',
   );
   const useExample = textCapability.getByRole('button', {
-    name: 'Use Example',
+    name: /^Use Example /u,
   });
   await expect(useExample).toBeEnabled();
   await expect
@@ -1030,7 +1030,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
   const jobsStarter = capabilityDialog.getByTestId(
     'agent-capability-starter-review-agent-jobs',
   );
-  await jobsStarter.getByRole('button', { name: 'Open Local Handoff' }).click();
+  await jobsStarter.getByRole('button', { name: /^Open Local Handoff /u }).click();
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
   await expect(jobs).toBeVisible();
   await jobs.getByRole('button', { name: 'Close automation jobs' }).click();
@@ -1042,7 +1042,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
     'agent-capability-starter-compare-active-layer-opacity',
   );
   await candidateStarter
-    .getByRole('button', { name: 'Use This Capability' })
+    .getByRole('button', { name: /^Use This Capability /u })
     .click();
   const generateCandidates = workspace.getByRole('button', {
     name: 'Generate Candidates',
@@ -1072,7 +1072,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
     'agent-capability-starter-blur-approved-background',
   );
   await backgroundStarter
-    .getByRole('button', { name: 'Open Local Handoff' })
+    .getByRole('button', { name: /^Open Local Handoff /u })
     .click();
   await expect(goal).toHaveValue(
     AGENT_LOCAL_REGION_STARTER_GOAL_COPY,

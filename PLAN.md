@@ -877,3 +877,20 @@ migrates six current reader fixtures, including exact operation context before
 and after pruning. Independent GPT-6.1 Sol architecture, product and adversarial
 source reviews are CLEAR. No acceptance ran; native behavior, typing, source
 guards and combined emitted fit remain unverified. This candidate is unqualified.
+
+## UX64 — Capability Action Context (2026-09-30) 🔵
+
+[UX64](.codex/ux64-capability-action-context.md) follows the retained capability
+naming finding. Associate each example or starter action with its existing
+card title, with the visible action first in its accessible name. Root is the
+sole writer; independent source design and review are read-only. Preserve
+compact controls, availability descriptions, disabled policy, zero-authority
+selection and existing handoff focus. Migrate current behavioral readers without
+running them; this low-impact ARIA change needs no new fixture. All acceptance
+and automated checks remain deferred; qualified published main stays unchanged.
+The local candidate names each action from its visible words and existing card
+heading, with per-card IDs for the new references. Three current reader files
+migrate while preserving selection, disabled and handoff evidence. Independent
+GPT-6.1 Sol architecture, product and adversarial source reviews are CLEAR.
+No acceptance ran; native behavior, typing, source guards and combined emitted
+fit remain unverified. This candidate is unqualified.

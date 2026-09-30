@@ -1103,7 +1103,7 @@ describe('Agent Run operational authority', () => {
     );
     expect(card).not.toBeNull();
     await user.click(
-      within(card as HTMLElement).getByRole('button', { name: 'Use Example' }),
+      within(card as HTMLElement).getByRole('button', { name: /^Use Example /u }),
     );
 
     const goal = within(workspace).getByRole('textbox', {
@@ -1136,7 +1136,7 @@ describe('Agent Run operational authority', () => {
       'agent-capability-starter-compare-active-layer-opacity',
     );
     await user.click(
-      within(starter).getByRole('button', { name: 'Use This Capability' }),
+      within(starter).getByRole('button', { name: /^Use This Capability /u }),
     );
 
     const generate = await screen.findByRole('button', {
@@ -1167,7 +1167,7 @@ describe('Agent Run operational authority', () => {
         `agent-capability-starter-${starterId}`,
       );
       await user.click(
-        within(starter).getByRole('button', { name: 'Open Local Handoff' }),
+        within(starter).getByRole('button', { name: /^Open Local Handoff /u }),
       );
 
       expect(
@@ -1196,7 +1196,7 @@ describe('Agent Run operational authority', () => {
       'agent-capability-starter-blur-approved-background',
     );
     await user.click(
-      within(starter).getByRole('button', { name: 'Open Local Handoff' }),
+      within(starter).getByRole('button', { name: /^Open Local Handoff /u }),
     );
 
     expect(goal.value).toBe(
@@ -1228,7 +1228,7 @@ describe('Agent Run operational authority', () => {
         'agent-capability-starter-review-agent-jobs',
       );
       await user.click(
-        within(starter).getByRole('button', { name: 'Open Local Handoff' }),
+        within(starter).getByRole('button', { name: /^Open Local Handoff /u }),
       );
       expect(events).toHaveLength(1);
       expect((events[0] as CustomEvent).detail).toEqual({

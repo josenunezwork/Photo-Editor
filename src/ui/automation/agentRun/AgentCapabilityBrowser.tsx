@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { CheckCircle2, CircleAlert, Hand, Sparkles } from 'lucide-react';
@@ -424,6 +424,7 @@ function CapabilityCard({
   /** Pure prop; the card never reads the policy store. */
   readonly policyState?: AgentOperationPolicyStateV1;
 }) {
+  const labelId = useId();
   const policyBadge = agentCapabilityPolicyBadgeV1(item, policyState);
   const presentation = agentCapabilityPresentation(item);
   const unavailableReason = agentCapabilityUnavailableReason(item, context);
@@ -459,7 +460,10 @@ function CapabilityCard({
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-[13px] font-medium text-primary">
+            <h3
+              className="text-[13px] font-medium text-primary"
+              id={`${labelId}-title`}
+            >
               {item.title}
             </h3>
             <Badge
@@ -517,6 +521,7 @@ function CapabilityCard({
               aria-describedby={
                 unavailableReason ? unavailableId : descriptionId
               }
+              aria-labelledby={`${labelId}-action ${labelId}-title`}
               className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
               disabled={draftBlocked}
               onClick={() => {
@@ -525,7 +530,7 @@ function CapabilityCard({
               }}
               type="button"
             >
-              Use Example
+              <span id={`${labelId}-action`}>Use Example</span>
             </button>
           ) : null}
         </div>
@@ -543,6 +548,7 @@ function StarterCard({
   readonly item: AgentCapabilityStarterV1;
   readonly onSelect?: (selection: AgentCapabilityStarterSelectionV1) => void;
 }) {
+  const labelId = useId();
   const unavailableReason = agentCapabilityStarterUnavailableReason(
     item,
     context,
@@ -579,7 +585,12 @@ function StarterCard({
           className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover"
         />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13px] font-medium text-primary">{item.title}</h3>
+          <h3
+            className="text-[13px] font-medium text-primary"
+            id={`${labelId}-title`}
+          >
+            {item.title}
+          </h3>
           <p
             className="mt-1 text-[12px] leading-4 text-secondary"
             id={descriptionId}
@@ -601,12 +612,13 @@ function StarterCard({
             aria-describedby={
               unavailableReason || item.notYetReason ? reasonId : undefined
             }
+            aria-labelledby={`${labelId}-action ${labelId}-title`}
             className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-panel px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
             disabled={disabled}
             onClick={select}
             type="button"
           >
-            {label}
+            <span id={`${labelId}-action`}>{label}</span>
           </button>
         </div>
       </div>

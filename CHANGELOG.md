@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Capability action context (2026-09-30)
+
+- Capability examples and local handoffs include their card title in the accessible action name, with the visible buttons kept compact.
+
 ### Milestone action context (2026-09-30)
 
 - Each milestone Keep and Undo action includes its edit's turn and title in its accessible name, while the visible buttons stay compact.

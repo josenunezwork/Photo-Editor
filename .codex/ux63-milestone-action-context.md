@@ -94,3 +94,9 @@ end before this candidate can land. Qualified published main stays unchanged.
 
 Product, migrated fixtures and changelog staged diff SHA-256:
 ac49dbe6c4872efd7f4dc89608572ef37fe1f34d0787145905ec70bdabe617ab.
+
+## Follow-up selection
+
+UX64 selects the retained capability action-context finding as a separate
+local candidate, preserving this milestone naming and focus. The Review plan
+pace label remains retained. UX64 is unqualified.
