@@ -2704,6 +2704,10 @@ Before edits, author/index a spec and obtain independent architecture/adversaria
 UX design. Deferred witnesses include exhausted A + eligible B, below-cap order,
 all-exhausted/custom policy, grants, schedules and genuine contention boundaries.
 
+*Status note (2026-10-01):* The later UX158–UX160 round implements this bounded
+candidate locally after independent source review; all executable acceptance
+remains deferred. This paragraph retains the earlier discovery scope.
+
 **UX159 candidate: saved Activity failure status.** Source discovery is GO for
 a checked refused series publication persisting terminal not-committed facts,
 which projectSavedSeriesManifestTargets retains as save-refused. Saved Activity
@@ -2716,6 +2720,9 @@ authority/resources. No copy/runtime/storage change or current reader migration
 is identified. Before edits, author/index and independently review a spec.
 Deferred witnesses cover definite refusal/reopen/exact review, mixed outcomes,
 genuine decisions, successful Put Back and unknown precedence. No native proof.
+
+*Status note (2026-10-01):* The later UX158–UX160 round implements this bounded
+candidate locally after independent source review; acceptance remains deferred.
 
 **Combined source receipt (2026-10-01):** Independent architecture review is
 CLEAR on frozen 26e3a18c against 575cfa15. Atomic brief append composes with the
@@ -2737,7 +2744,10 @@ counts and retained entries. Its metadata reads also confirm clean primary/origi
 and isolated status; process/heartbeat facts remain root's direct-read receipts.
 Root commits only these records after the frozen product and completed reviews.
 
-## UX158–UX160 — Queue Admission, Saved Activity and Context Inspection (2026-10-01) 🔵
+## UX158–UX160 — Queue Admission, Saved Activity and Context Inspection (2026-10-01) ⚠️
+
+*Status note (2026-10-01):* Three bounded local slices are source-reviewed and
+committed. They remain unqualified while the owner's testing deferral is active.
 
 The 20:05 heartbeat recovers clean engine f1245964, primary/origin main b2ddd3c1
 and isolated UX156 branch 1bd689b0. No owned checks/build/browser/server process
@@ -2775,3 +2785,88 @@ lists, unsupported-adaptive fallback, all later claim fences and record facts.
 No deviation, required reader migration or new test material. All acceptance
 remains deferred; own Resume guidance and genuine snapshot contention are outside
 this bounded repair.
+
+### Local source checkpoint
+
+UX158 source 27d0ae03 adds one combined-array cap filter. UX159 isolated source
+1b5d1f70 imports as a6dcc66f, +3/−1 in the saved Activity status only. Architecture,
+adversarial and matching UX actual-source reviews for both are CLEAR. Neither
+needs a reader migration, design deviation or new test material.
+
+UX160's reference-only design is falsified by the supported retained written
+context/missing-reference path. The dated deviation adds the exact missing-
+reference exclusion; existing disposition copy already names the unavailable
+reference. Architecture/adversarial/UX refined designs and actual source are
+CLEAR. Engine pre-edit refinement 23c8d1fc and GO d0d1b93e import as isolated
+d37c92cbf and 8f64f75dd. Source 1eb4986a imports as 9614f55cb, +5/−1 in the Inspect
+paragraph only. Reference-delete admission/storage, UX154 form ownership, copy
+exports and focus stay intact; no required reader migration or new test material.
+
+The UX159 CHANGELOG import conflict retains both queued-job and saved-Activity
+entries; UX160 imports without conflict. Both original/import product comparisons
+are empty. Old isolated UX156 branch remains preserved. One writer per checkout
+and explicit return precede every root record edit, commit and serial import.
+
+Combined product freezes at 9614f55cb3314988ff99487284a8028c8d55dd30 against
+f12459649c173f9ebb5f2f7359ec48185ee1ee21: three modules, +9/−2. Root records alone
+follow this freeze. Independent combined-source architecture review is CLEAR;
+completed-record review is CLEAR. No tests/quick checks/scanners/type/lint/docs/whitespace
+checks/build/browser/server/smoke/installs/gates run. All specified acceptance,
+native/accessibility, typing/closure and fixed emitted fit remain unqualified.
+
+Exhausted rows' own Resume guidance and genuine snapshot/claim contention remain
+separate limits. Saved Activity preserves each mixed target fact and unknown
+precedence; no historical review gains authority. Context ownership can change
+after the displayed snapshot; exact deletion remains authoritative. No record
+rewrite/backfill, authority/provider/resource/budget change or limit increase.
+Primary and local origin/main remain clean at b2ddd3c1. No owned executable check
+or server process is present. Heartbeat remains ACTIVE at its saved interval;
+no automation mutation. This resumed round stays local, with no main integration,
+push or deployment. Testing still waits for the owner's explicit end authority.
+
+### Next bounded discovery — no product edits
+
+**UX161 candidate: recovery versus newer goal edits.** Source discovery develops
+UX125's open goal-text ownership question. An idle composer stays editable while
+explicit Jobs recovery awaits its database read or subsequent parked-assignment
+lookup. updateGoal advances the checkpoint epoch, but recovery's currentness
+checks mount/latest recovery token/common-run admission only. A later accepted
+edit can therefore be cleared by checkpoint completion, or overwritten by the
+older parked brief. No affected owner draft or runtime reproduction is claimed.
+
+A future Workspace-only design needs a synchronous goal-edit generation captured
+at the recovery gesture, preserving intentional clearing of a pre-gesture draft
+and rejecting post-gesture changes including A→B→A. Generation alone is incomplete:
+recovery currently publishes through the text-only shared mailbox, whose consumer
+calls the ordinary goal updater. It can retire itself or leave a queued old draft
+able to overwrite later words. Design a guarded local owner-aware delivery through
+the same goal-edit implementation and existing trim/cap, preserving ordinary
+external mailbox/cold/Strict behavior, stable subscription, status and deferred
+focus ownership. This suggested delivery mechanism is not yet independently
+designed or implemented; no source assignment or new authority is implied.
+
+Before editing, author/index a bounded spec and obtain independent architecture,
+adversarial and UX design review, including the Workspace residency/closure rule.
+No mandatory existing reader migration is identified at discovery. Deferred
+witnesses hold both async phases while typing, then release them; preserve newer
+text/retained draft/status/focus, successful owned restoration, digest mismatch,
+pre-gesture draft retirement, latest explicit recovery and ordinary mailbox
+delivery. Keep every existing checkpoint/consent/Stop/provider/resource fence.
+
+**Combined source receipt (2026-10-01):** Architecture review is CLEAR on frozen
+9614f55cb against f1245964. Candidate selection leaves claim/grant/report fences
+authoritative; saved Activity changes no review/focus identity or capabilities;
+Inspect uses inventory ownership without altering UX154's form lifecycle or any
+deletion admission. The transaction still rechecks record/project revisions and
+exclusive ownership. No composition reader migration, new export/module/prop/
+handler/effect/loader/schema, authority/resource policy or fixed-limit change.
+Source clearance establishes none of the deferred executable/native/fit results.
+
+**Completed-record receipt (2026-10-01):** Independent review is CLEAR for all
+three indexed specs, exact commit/import mappings and +9/−2 source accounting.
+Read-first/deferred reader paths exist; all three CHANGELOG entries survive the
+serial imports. Both isolated/import product comparisons are empty. UX161 is
+explicitly unimplemented and needs its own spec/design. Engine's only post-freeze
+edits are these three spec receipts and PLAN; isolated 1eb4986a is clean. Primary,
+process and heartbeat facts are root's direct-read receipts. Root commits records
+only after all product writers return and the source/record reviews complete.

@@ -87,3 +87,9 @@ no further deviation or mandatory reader migration. Reference control admission,
 UX154 form lifecycle, storage/focus and all existing copy exports remain unchanged.
 No new test material. Snapshot freshness and all runtime/native/typing/closure/
 emitted-fit/combined acceptance remain deferred. Root commits before serial import.
+
+Engine refinement 23c8d1fc imports as d37c92cbf; final design GO d0d1b93e imports
+as isolated pre-edit 8f64f75dd. Isolated source 1eb4986a imports as 9614f55cb
+without conflict. Original/import product comparison is empty. The combined
+product tree freezes here against f1245964, with only root records afterward.
+Qualification and publication remain deferred; no executable evidence is claimed.

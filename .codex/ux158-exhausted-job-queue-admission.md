@@ -78,3 +78,7 @@ matching UX/engine actual-source reviews are CLEAR. No deviation or mandatory
 reader migration; no new test material. Exhausted Resume guidance and snapshot
 claim races retain their separate limitations. All executable/native/typing/
 closure/emitted-fit and shared acceptance remain deferred; root commits locally.
+
+Local source commit 27d0ae03 follows indexed pre-edit 8a74d715. The combined
+product tree is frozen at 9614f55cb against heartbeat baseline f1245964; root
+records alone follow. This is source bookkeeping, not landing qualification.

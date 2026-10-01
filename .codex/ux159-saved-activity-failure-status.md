@@ -78,3 +78,8 @@ projection and standalone restore remain unchanged. No design deviation or
 mandatory reader migration; no new test material. All runtime/native/typing/
 closure/emitted-fit and combined acceptance remain unrun. Root commits this
 local slice before serial import; qualified main stays unchanged.
+
+Isolated source 1b5d1f70 imports as a6dcc66f. Original/import product comparison
+is empty. The import's CHANGELOG conflict retains both UX158 and UX159 entries;
+no product conflict. Combined product freezes at 9614f55cb against f1245964.
+Only root records follow; qualification remains deferred.
