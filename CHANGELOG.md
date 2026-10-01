@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Automatic source clarity (2026-09-30)
+
+- Agent Run's automatic-choice note names the source shown in its summary, keeping the explanation aligned with the retained source as availability changes.
+
 ### Unreadable policy accessibility (2026-09-30)
 
 - The Agent Operation Policy button includes its existing unreadable policy warning in the accessible name, keeping the label for screen readers aligned with the visible review state.

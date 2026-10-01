@@ -1135,3 +1135,37 @@ prefix queries. All acceptance remains unrun. Native speech/name updates,
 keyboard/modal focus, actual repair/reset/storage, touch/narrow/zoom, typing/
 source/docs and fixed combined emitted fit remain unverified. Qualified main
 is unchanged; UX43–90 remain local/unqualified. No acceptance or gate ran.
+
+## UX91 — Automatic Source Clarity (2026-09-30) 🔵
+
+[UX91](.codex/ux91-automatic-source-clarity.md) selects UX89/90's retained
+automatic-source prose as a bounded clarity change. The old conditional
+fallback rule is valid for an unlocked draft; a ready summary alone is not
+defect evidence. A run retains its source independently of current readiness,
+which can change before final review completes. Name the source already shown
+in the summary through one existing-copy-module helper, with a neutral empty
+label fallback. Preserve automatic-note residency, explicit-choice radio
+semantics, source locks/resolution, detailed provider copy, direct callbacks,
+consent/Stop, data/Undo, provider/resource boundaries and fixed limits. Root
+is sole writer; independent GPT-6.1 Sol architecture, adversarial and product
+designs support the bounded change. Prepare existing selector rows with locked
+readiness transitions, a defensive empty-label case and the retained local
+derived-state witness; no new fixture file or style assertion. Native form
+ownership already isolates the two source pickers, so their radio names stay
+intact. All tests/checks/builds/native inspection and gates remain deferred.
+Qualified main stays unchanged; UX43–91 remain local/unqualified.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. The note now shares the displayed source
+label through one copy helper, with the mount condition, source selection/
+locking and detailed provider copy unchanged. No new dependency, lazy entry,
+authority or reader/pin migration is added. Four normal selector rows retain
+their source across locked readiness flips; the defensive empty-label case
+adds no hidden provider. Notes independently contain the expected label as
+well as exact helper copy. Net four additional cases and an extended existing
+pure retained-source case remain unrun. The latter holds unavailable Gemini
+and ready local; fixtures do not prove actual Workspace failure timing.
+One fixture comment's terminology and UX90's dated disposition are updated.
+No product correction or design deviation is needed. Native speech/keyboard/
+locking/form behavior, wrapping, typing/source/docs and fixed emitted fit stay
+unverified. Qualified main is unchanged; UX43–91 remain local/unqualified.
+No acceptance or gate ran.

@@ -4,6 +4,7 @@ import type {
   AgentRunSourceV1,
 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
+import { agentRunAutomaticSourceSentence } from '@/ui/automation/agentRun/workspace/copy';
 import { IntakeDisclosure } from '@/ui/automation/agentRun/workspace/intakeDisclosure';
 
 /**
@@ -143,9 +144,7 @@ export function AgentRunSourceSelector({
         <legend className="sr-only">Run source</legend>
         {showCompanion && choice === 'auto' ? (
           <p className="text-[11px] leading-4 text-muted">
-            {providerVariant === 'hosted'
-              ? 'Chosen automatically: the local planner is used while the hosted Gemini service is unavailable.'
-              : 'Chosen automatically: the local planner is used while the Gemini companion is unavailable.'}
+            {agentRunAutomaticSourceSentence(effectiveLabel)}
           </p>
         ) : null}
         {visibleOptions.map((option) => (

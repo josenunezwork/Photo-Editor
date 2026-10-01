@@ -140,3 +140,11 @@ Staged product/changelog binary-diff SHA-256:
 prepared fixture and planning records excluded). This is bookkeeping, not
 qualification. Commit with hooks bypassed for this invocation under the
 owner's deferral.
+
+> **Follow-up disposition (2026-09-30):** UX91 selects the retained automatic
+> source prose as a bounded clarity change. Fresh review confirms that the old
+> conditional sentence correctly describes unlocked defaulting; current
+> readiness can change independently of a live run's retained source. UX91
+> mirrors the displayed source label and preserves selection, locking and
+> detailed provider copy. UX90's policy product remains unchanged. Both slices
+> remain local/unqualified with all acceptance deferred.

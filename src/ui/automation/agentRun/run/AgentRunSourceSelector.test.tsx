@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { agentRunAutomaticSourceSentence } from '@/ui/automation/agentRun/workspace/copy';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
@@ -32,20 +33,86 @@ describe('Agent Run source selector presentations', () => {
     expect(screen.queryByTestId('agent-run-source-gemini')).toBeNull();
   });
 
-  it('keeps the development companion presentation intact', () => {
+  it.each([
+    ['companion', 'local-planner', false, 'Local planner'],
+    ['companion', 'gemini', true, 'Gemini (companion)'],
+    ['hosted', 'local-planner', false, 'Local planner'],
+    ['hosted', 'gemini', true, 'Gemini (hosted service)'],
+  ] as const)('keeps the %s automatic %s note on its retained source when readiness changes', (
+    providerVariant,
+    effective,
+    companionReady,
+    effectiveLabel,
+  ) => {
+    const onChoose = vi.fn();
+    const { rerender } = render(
+      <AgentRunSourceSelector
+        choice="auto"
+        companionReady={companionReady}
+        disabled={false}
+        effective={effective}
+        onChoose={onChoose}
+        providerVariant={providerVariant}
+        showCompanion
+      />,
+    );
+
+    expect(screen.getByTestId('agent-run-source-summary').textContent).toBe(effectiveLabel);
+    expect(screen.getByText(/chosen automatically/i).textContent)
+      .toBe(agentRunAutomaticSourceSentence(effectiveLabel));
+    expect(screen.getByText(/chosen automatically/i).textContent).toContain(effectiveLabel);
+    expect(screen.getByTestId('agent-run-source-gemini')).toBeTruthy();
+    for (const source of ['local-planner', 'gemini']) {
+      expect(screen.getByTestId<HTMLInputElement>(`agent-run-source-${source}`).checked)
+        .toBe(false);
+    }
+    expect(onChoose).not.toHaveBeenCalled();
+
+    rerender(
+      <AgentRunSourceSelector
+        choice="auto"
+        companionReady={!companionReady}
+        disabled
+        effective={effective}
+        onChoose={onChoose}
+        providerVariant={providerVariant}
+        showCompanion
+      />,
+    );
+
+    expect(screen.getByTestId('agent-run-source-summary').textContent).toBe(effectiveLabel);
+    expect(screen.getByText(/chosen automatically/i).textContent)
+      .toBe(agentRunAutomaticSourceSentence(effectiveLabel));
+    expect(screen.getByText(/chosen automatically/i).textContent).toContain(effectiveLabel);
+    expect(screen.getByTestId<HTMLFieldSetElement>('agent-run-source-selector').disabled)
+      .toBe(true);
+    for (const source of ['local-planner', 'gemini']) {
+      expect(screen.getByTestId<HTMLInputElement>(`agent-run-source-${source}`).checked)
+        .toBe(false);
+    }
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a defensive empty-label automatic note neutral without offering a browser provider', () => {
+    const onChoose = vi.fn();
     render(
       <AgentRunSourceSelector
         choice="auto"
         companionReady={false}
         disabled={false}
-        effective="local-planner"
-        onChoose={vi.fn()}
+        effective="openai-browser"
+        onChoose={onChoose}
         showCompanion
       />,
     );
 
-    expect(screen.getByText(/chosen automatically/i)).toBeTruthy();
-    expect(screen.getByTestId('agent-run-source-gemini')).toBeTruthy();
+    expect(screen.getByTestId('agent-run-source-summary').textContent).toBe('');
+    expect(screen.getByText(/chosen automatically/i).textContent)
+      .toBe(agentRunAutomaticSourceSentence(''));
+    expect(screen.queryByTestId('agent-run-source-openai-browser')).toBeNull();
+    expect(screen.queryByTestId('agent-run-source-gemini-browser')).toBeNull();
+    expect(screen.queryByText(/OpenAI|your API key/i)).toBeNull();
+    expect(onChoose).not.toHaveBeenCalled();
   });
 
   // IMP30 lane B: the disclosure now states that it opens, and the effective
@@ -224,7 +291,7 @@ describe('Agent Run source selector presentations', () => {
       screen.getByTestId<HTMLInputElement>('agent-run-source-local-planner')
         .checked,
     ).toBe(false);
-    // An explicit choice also retires the automatic-fallback sentence, which is
+    // An explicit choice also retires the automatic-choice note, which is
     // the auto state's only visible form on this seat.
     expect(screen.queryByText(/chosen automatically/i)).toBeNull();
   });

@@ -813,6 +813,12 @@ export function receiptHeading(entry: TimelineEntry): string {
 
 // ── 3. Provider recipients, transfer, and consent sentences ──
 
+export function agentRunAutomaticSourceSentence(effectiveLabel: string): string {
+  return effectiveLabel
+    ? `Chosen automatically: ${effectiveLabel}.`
+    : 'Chosen automatically.';
+}
+
 /**
  * ADR 0046 — the company that actually receives this run's bytes.
  *

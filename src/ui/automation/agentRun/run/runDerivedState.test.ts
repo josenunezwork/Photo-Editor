@@ -45,6 +45,7 @@ describe('deriveAgentRunWorkspaceStateV1', () => {
     expect(idle.activeRunSource).toBe('local-planner');
     const live = deriveAgentRunWorkspaceStateV1(
       snapshotFor({
+        companionState: 'unavailable',
         effectiveRunSource: 'local-planner',
         lockedRunSource: 'gemini',
         runId: 'run-1',
@@ -53,10 +54,24 @@ describe('deriveAgentRunWorkspaceStateV1', () => {
     );
     // ADR 0046: a live run's sentences must name where its bytes actually go,
     // never the source a new draft would use.
+    expect(live.companionReady).toBe(false);
     expect(live.activeRunSource).toBe('gemini');
     expect(live.providerRecipientLabel).toBe('Google Gemini');
     expect(live.goalLocked).toBe(true);
     expect(live.draftRunSource).toBe('gemini');
+
+    const lockedLocal = deriveAgentRunWorkspaceStateV1(
+      snapshotFor({
+        effectiveRunSource: 'gemini',
+        lockedRunSource: 'local-planner',
+        runId: 'run-1',
+        stage: 'executing',
+      }),
+    );
+    expect(lockedLocal.companionReady).toBe(true);
+    expect(lockedLocal.goalLocked).toBe(true);
+    expect(lockedLocal.activeRunSource).toBe('local-planner');
+    expect(lockedLocal.draftRunSource).toBe('local-planner');
   });
 
   it('demands the arming gesture for a fresh BYO-key run and only then', () => {
