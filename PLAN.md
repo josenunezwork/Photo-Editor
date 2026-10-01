@@ -1996,20 +1996,21 @@ execution/provider authority; accounting and fixed limits remain.
 
 [UX129](.codex/ux129-jobs-resume-evidence.md) aligns the retained legacy batch
 Resume offer with the existing durable safe-summary guard. A readable untouched
-paused legacy row currently passes the UI fallback while the database refuses
-Resume. The predicate removes that mismatch; copy describes missing
+paused legacy row passed the UI fallback while the database refused Resume.
+The predicate removes that mismatch; copy describes missing
 confirmed resume evidence without asserting absent ledger entries or attempted
 work. Independent engine/adversarial source designs are GO. One builder owns
 two products and one necessary existing expectation migration in the isolated
 attached agent-intake-clarity checkout at 91f053aa; UX128 has a separate writer.
 The builder returns ownership; final independent GPT-6.1 Sol adversarial,
 product/accessibility and reader actual-source reviews are CLEAR. No additional
-required migration or new cases/fixtures/assertions. Root serially integrates
-after UX128 returns the agent-engine-ux checkout. Storage/schema/coordinator,
+required migration or new cases/fixtures/assertions. Root serially imports
+74b63da4 as f697a9d9 after UX128's fcfed31b, preserving both slices' records
+during shared documentation conflict resolution. Storage/schema/coordinator,
 safe current Resume, uncertain refusal, records/history/consent/Stop/provider,
 accounting and limits stay unchanged. All held/native acceptance remains pending
 and no executable checks ran. The owner defers all testing until the end;
-this slice remains local/unqualified, integration pending and main unchanged.
+this slice remains local/unqualified and main unchanged.
 
 ## UX130 — Activity Review Focus (2026-10-01) 🔵
 
@@ -2017,8 +2018,9 @@ this slice remains local/unqualified, integration pending and main unchanged.
 ownership when runtime settlement moves an unchanged assignment between Activity
 sections and remounts its button. Independent product discovery and architecture
 source design are GO. One builder owns Panel/Card in the isolated attached
-agent-intake-clarity checkout at UX129's 74b63da4; root integrates serially into
-agent-engine-ux after UX128's coherent local commit. The local one-use handoff captures actual
+agent-intake-clarity checkout at UX129's 74b63da4. Root serially imports 96570816
+as 1f06b393a into agent-engine-ux after UX128/UX129, without further conflicts.
+The local one-use handoff captures actual
 departing focus, binds the same card/target/origin across different sections and
 consumes in the surviving Panel commit. Connected competing focus, blur/hidden,
 disabled/missing targets, same-section/Strict replay and panel unmount decline;
@@ -2029,5 +2031,22 @@ product/accessibility and reader actual-source reviews are CLEAR after root
 corrects mutable destination/setup rearming and Card-only Strict replay lifetime.
 Card setup discards exact connected-origin requests before replacement matching,
 preventing replay over later body departure. All native/held acceptance remains
-pending; all executable checks are deferred. This slice is local/unqualified,
-serial integration pending and main unchanged.
+pending; all executable checks are deferred. This slice is local/unqualified
+and main unchanged.
+
+### Combined local checkpoint (2026-10-01)
+
+UX128 Context, UX129 Jobs and UX130 Activity are combined serially in the
+attached agent-engine-ux checkout. Both isolated source commits remain retained
+on their branches. One writer per checkout is preserved; all writers have
+returned ownership. Independent actual-source slice reviews and final
+documentation reviews are CLEAR. A bounded combined architecture review is
+CLEAR on the frozen product tree at 1f06b393a: the Host supplies the same session
+Context channels above the keyed project child, the Activity handoff yields to
+connected or hidden competing presentation, and Jobs keeps its existing Dialog
+projection boundary. This is source review, not a landing gate. No tests,
+quick/source/type/lint/docs
+checks, builds, browser/server/smoke work, installs or landing gates ran during
+this heartbeat. All runtime acceptance and emitted fit stay pending until the
+owner authorizes the end-of-round shared gate. Qualified primary main remains
+b2ddd3c1; nothing is pushed. The improvement heartbeat remains active.

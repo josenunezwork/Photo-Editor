@@ -84,9 +84,11 @@ are aligned with the unchanged durable boundary. Final independent GPT-6.1
 Sol adversarial, product/accessibility and reader actual-source reviews are
 CLEAR. No additional required reader migration or new cases/assertions/fixtures.
 All executable acceptance remains deferred; source clearance does not prove
-mounted controls, native behavior, typing or fit. This slice is local/unqualified;
-serial integration into agent-engine-ux remains pending while UX128 owns that
-checkout. Main is unchanged and nothing is published.
+mounted controls, native behavior, typing or fit. This slice is local/unqualified.
+Root serially imports source commit 74b63da4 into agent-engine-ux as f697a9d9
+after UX128's fcfed31b. Only shared record conflicts require reconciliation;
+completed UX128 prose and all UX129 records are retained. Main is unchanged
+and nothing is published.
 
 ## Local commit receipt
 

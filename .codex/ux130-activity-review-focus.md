@@ -102,8 +102,10 @@ and reader actual-source reviews are CLEAR on the amended tree. Grouping,
 heading hierarchy, copy/names/descriptions, exact callbacks and Stop remain.
 Native focus/removal, Card-only replay, later body departure, foreground and
 keyboard acceptance are still unwritten/unrun, along with typing and fit.
-This slice remains local/unqualified. Root integrates after UX129 and UX128's
-coherent local commit; main is unchanged and no publication occurs.
+This slice remains local/unqualified. Root serially imports source commit
+96570816 into agent-engine-ux as 1f06b393a after UX128's fcfed31b and UX129's
+f697a9d9. The product and shared records merge without further conflicts.
+Main is unchanged and no publication occurs.
 
 ## Local commit receipt
 
