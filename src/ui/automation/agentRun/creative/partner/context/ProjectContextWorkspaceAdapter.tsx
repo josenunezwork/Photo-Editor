@@ -149,6 +149,9 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const inspectedRecordId = state.inspectedRecordId ?? (restoredInspectionId === dismissedInspectionId ? null : restoredInspectionId);
   const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
   const presentInspectionId = inspected?.id ?? null;
+  const inspectedResolvedChoice = inspected?.payload.kind === 'unresolved-choice'
+    && inspected.payload.status === 'resolved'
+    && inspected.disposition === 'unresolved';
   const instructionForegroundRef = useRef<InstructionForeground | null>(null);
   const instructionRequestRef = useRef<InstructionRequest | null>(null);
   const retireInstructionRequest = useCallback(() => { instructionRequestRef.current = null; }, []);
@@ -187,11 +190,14 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const records: ContextRecordPresentation[] = state.inventory?.code === 'ready' ? state.inventory.records.flatMap(record => {
     const dependency = state.dependencies[record.id];
     if (!dependency) return [];
+    const resolvedUnresolvedChoice = record.payload.kind === 'unresolved-choice'
+      && record.payload.status === 'resolved'
+      && record.disposition === 'unresolved';
     return [{ dependency, payload: record.payload, savedAtLabel: new Date(record.updatedAt).toLocaleString(),
       referenceLabel: record.payload.reference?.exampleId ?? null,
       previewUrl: record.payload.reference ? state.previewUrls[record.payload.reference.exampleId] ?? null : null,
       ownsPreview: record.ownsPreview === true,
-      disposition: <p className="text-[12px] text-secondary">{COPY.disposition[record.disposition]}</p>, inspect: available,
+      disposition: resolvedUnresolvedChoice ? null : <p className="text-[12px] text-secondary">{COPY.disposition[record.disposition]}</p>, inspect: available,
       include: record.disposition === 'usable' || record.disposition === 'unresolved' ? available : { enabled: false, reason: 'stale-context' },
       remove: available, delete: available }];
   }) : [];
@@ -270,7 +276,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       </section>} />
     {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded border border-border p-3">
       <p className="text-[12px] text-primary">{inspected.payload.kind === 'direction' ? inspected.payload.name : COPY.kind[inspected.payload.kind]}</p>
-      <p className="text-[12px] text-secondary">{COPY.disposition[inspected.disposition]}</p>
+      <p className="text-[12px] text-secondary">{inspectedResolvedChoice ? COPY.resolved : COPY.disposition[inspected.disposition]}</p>
       {inspected.payload.reference && inspected.disposition !== 'missing-reference' && <p className="text-[12px] text-secondary">
         {inspected.payload.kind === 'direction' && inspected.ownsPreview === true
           ? COPY.deleteOwnedDirectionMeaning

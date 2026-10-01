@@ -72,3 +72,14 @@ server/smoke/installs/gates remain unrun. The necessary existing query migration
 adds no test material. Runtime/native/typing/closure/emitted fit stays unqualified.
 Report source/reader delta, deviations, independent reviews and remaining limits;
 local commits only, keep main fixed.
+
+## Source outcome (2026-10-01)
+
+Sole builder returns Adapter +8/−2 and its required existing reader +2/−2
+against pre-edit e8ce635b. Exact kind/status/disposition predicates keep the
+Card's Resolved text and select it in Inspect, preserving unavailable/withdrawn
+alternatives. The single reader scope retains its existing assertion/action/
+timing/durable facts. Architecture, adversarial/reader and matching UX actual
+source reviews are CLEAR. No deviation, extra migration, new test material or
+storage/action/form/focus change. All executable/native/typing/closure/fit and
+combined acceptance remain deferred; root commits before serial import.

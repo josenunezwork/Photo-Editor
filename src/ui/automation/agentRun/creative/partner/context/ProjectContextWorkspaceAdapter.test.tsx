@@ -487,12 +487,12 @@ describe('CP13 project Forget and live preference leaf actions', () => {
 
   it('marks an explicitly saved unresolved choice resolved', async () => {
     await setup();
-    await saveNote('Review the evening sky');
+    const article = await saveNote('Review the evening sky');
     // The card's own status and the authoritative disposition both read Needs Interpretation.
     expect(screen.getAllByText(COPY.unresolved)).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.markResolved }));
-    await waitFor(() => expect(screen.getByText(COPY.resolved)).not.toBeNull());
+    await waitFor(() => expect(within(article).getByText(COPY.resolved)).not.toBeNull());
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ payload: { status: 'resolved' } }] });
   });
 });

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Resolved Context choices (2026-10-01)
+
+- Marking a saved choice resolved shows its resolved state consistently in the card and Inspect. Unavailable references and withdrawn context retain their existing explanations.
+
 ### Queued job fairness (2026-10-01)
 
 - Jobs at their attempt limit leave later eligible queued work available to run. The existing limits and saved job records remain intact.
