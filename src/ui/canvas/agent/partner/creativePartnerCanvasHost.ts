@@ -576,7 +576,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!raw || !draft || !brief?.context || view.sourceStatus !== 'current' || draft.intentRevision !== brief.intentRevision
         || raw.frame.branchId !== draft.branchId || raw.frame.graphDigest !== draft.graphDigest || !context.contextIsCurrent(brief.context)) return null;
       return { manifest: brief.context, dependencies: creativeAssignmentConsumedContextDependenciesV1(brief, draft.graph) };
-    }, install: context.install, invalidate: context.invalidate, canCaptureDirection: () => direction() !== null,
+    }, install: context.install, invalidate: context.invalidate, admission: context.admission, recovery: context.recovery, canCaptureDirection: () => direction() !== null,
       async captureDirection(projectId) {
         const held = direction(), adapter = native;
         if (!held || !adapter) return null;

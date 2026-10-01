@@ -1961,29 +1961,33 @@ refused/failed captures, both origin sequences, automatic preservation, native
 wiring/focus and combined fit remain unwritten/unrun. All checks/tests/builds/
 browser/installs/gates stay deferred; UX43–127 remain local/unqualified and main
 unchanged. Task, Instant, ordinary Run, goal edits, successful creative admission
-and already-open pauses remain separate. Complete Context recovery has a
-consolidated ten-product source design recorded in UX128; final architecture,
-product, adversarial and data-contract design reviews are GO. Implementation
-and actual-source review remain planned.
+and already-open pauses remain separate. At this checkpoint, complete Context
+recovery has a consolidated ten-product source design recorded in UX128;
+architecture, product, adversarial and data-contract design reviews are GO.
+The subsequent implementation is recorded below.
 
-## UX128 — Session Context Recovery (2026-10-01) ⬜
+## UX128 — Session Context Recovery (2026-10-01) 🔵
 
-[UX128](.codex/ux128-session-context-recovery.md) records the next planned
-ten-product seam and seven necessary existing fixture shapes; no Context code
-changed. A session-owned historical receipt and reused Fresh bundle survive
-selected-project replacement. Narrow shared admission covers Include/both Fresh
-through checked storage/local publication and exact finalization; other saved
-operations retain local busy exclusions. Captured ports, pre-callback ownership,
-exception-safe cleanup, disposal ordering and dedicated recovery subscribers
-preserve session/resource boundaries. Renewed product design is GO for stable
-historical guidance, one bundle and neutral busy copy. Adversarial refinement
-requires ack kind, exact adoption ownership even for unchanged tickets, retained
-teardown protecting same-host successors, and checked success after idle
-callbacks. The amended written contract receives adversarial GO; independent
-data-contract review returns GO after one capacity retry. Final architecture
-delta review is GO for the amended ownership/finalization contract. Actual-source
-and all held/native acceptance stay pending; no new cases/fixtures or executable
-checks. UX43–127 remain local/
-unqualified and main unchanged. One writer will own the whole overlapping seam
-serially; no schema/backfill/data rollback or new execution/provider authority
-is proposed.
+[UX128](.codex/ux128-session-context-recovery.md) implements the ten-product
+session seam and seven necessary existing typed fixture shapes in two readers.
+A session-owned historical receipt and shared Fresh bundle survive project
+replacement, missing selection/brief and unavailable inventory. Narrow shared
+admission covers Include/both Fresh through checked storage/local publication
+and finalization. Other saved operations retain local busy exclusions. Exact
+acknowledgement kind/adoption, captured ports and checked post-idle completion
+protect unchanged successors and session boundaries. Local busy precedes begin;
+pre-lease exceptions preserve prior installed context. Shared release is the
+last callback-producing step, followed by a read-only local retirement fence.
+Null-ack teardown retires acknowledgement/epoch quietly. Dedicated recovery
+subscribers retain native resource-change semantics. Retained refusal copy is
+historical; live busy copy follows current admission.
+
+One GPT-6.1 Sol worker owns the whole overlapping seam and returns ownership to
+root. Final independent architecture, adversarial, data-contract, product/
+accessibility and reader actual-source reviews are CLEAR. Source delta: 390
+insertions, 113 deletions; no new cases/assertions/fixtures. Held IDB, callback
+throw/reentry, succession, disposal/StrictMode, native focus/speech/layout,
+typing/source/docs and bundle fit remain unwritten/unrun. All executable
+acceptance stays deferred under “also dont test until end”. UX43–128 remain
+local/unqualified and main unchanged. No schema/backfill/data rollback or new
+execution/provider authority; accounting and fixed limits remain.

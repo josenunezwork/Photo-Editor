@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Session context recovery (2026-10-01)
+
+- Context keeps one explicit Start Fresh choice across project changes, missing briefs and unavailable inventory. Include and Start Fresh share admission through confirmation, so a pending inclusion cannot be cleared midway. Refused clearing keeps its guidance; confirmed clearing leaves saved records and kept edits intact.
+
 ### Reviewed preparation retirement (2026-10-01)
 
 - Accepted Prepare and reviewed Make It retire the older Mark they supersede before its delayed Library work can reopen region review. Refused preparation preserves Mark. Delayed creative fallbacks retain their originating record, so they cannot cancel a later Mark; automatic captures keep their existing behavior.

@@ -9,7 +9,7 @@ import type {
 import type { CreativePartnerProviderV1, CreativePartnerSharingScopeV1, CreativePartnerProviderImageV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { TastePreviewV1 } from '@/ui/automation/agentRun/creative/partner/taste/tastePresentationTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
-import type { ProjectContextControllerOptions } from '@/ui/automation/agentRun/creative/partner/context/projectContextController';
+import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextControllerOptions } from '@/ui/automation/agentRun/creative/partner/context/projectContextController';
 import type { Document } from '@/model/Document';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 
@@ -109,7 +109,9 @@ export interface CreativePartnerCanvasSessionV1 {
   readonly demonstration: DemonstrationWorkspaceControllerV1;
   readonly context: Readonly<{ getConsumed: () => Readonly<{ manifest: ProjectContextManifestV1; dependencies: readonly ContextDependencyV1[] }> | null; install: ProjectContextControllerOptions['installContext']; invalidate: () => void;
     canCaptureDirection: () => boolean;
-    captureDirection: (projectId: string) => ReturnType<NonNullable<ProjectContextControllerOptions['captureDirection']>> }>;
+    captureDirection: (projectId: string) => ReturnType<NonNullable<ProjectContextControllerOptions['captureDirection']>>;
+    admission: ProjectContextAdmissionV1;
+    recovery: ContextRecoveryControlsV1 }>;
   getTasteReview(decisionId: string): CreativePartnerTasteReviewV1 | null;
   /** Explicit first submission or Continue From This Photo; never on document-open alone. */
   admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | CreativeAssignmentRefusedV1>;

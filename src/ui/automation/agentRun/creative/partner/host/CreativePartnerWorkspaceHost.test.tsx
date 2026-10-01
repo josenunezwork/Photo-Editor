@@ -71,9 +71,10 @@ function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['con
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => ({ code: 'admitted' }));
   const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
+  const contextRecoveryView = Object.freeze({ retirement: null, busy: false, failure: null, notice: null });
   const session: CreativePartnerCanvasSessionV1 = {
     getTasteReview: () => null,
-    context: { getConsumed: () => consumed, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
+    context: { admission: { begin: () => null }, recovery: { getView: () => contextRecoveryView, subscribe: () => () => undefined, startFresh: async () => false }, getConsumed: () => consumed, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
     demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false, assignment: { client: { getView: () => view, subscribe: () => () => undefined, dispatch }, host: { notify: vi.fn(), dispose: vi.fn() } } }),
     provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
     protection: protectionFixture(),
@@ -125,9 +126,10 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     dispatch,
   };
+  const contextRecoveryView = Object.freeze({ retirement: null, busy: false, failure: null, notice: null });
   const session: CreativePartnerCanvasSessionV1 = {
     getTasteReview: () => null,
-    context: { getConsumed: () => null, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
+    context: { admission: { begin: () => null }, recovery: { getView: () => contextRecoveryView, subscribe: () => () => undefined, startFresh: async () => false }, getConsumed: () => null, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
     demonstration: demonstration ?? createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null,
       subscribeInvalidation: () => () => undefined, reconciled: () => false,
       assignment: { client, host: { notify: vi.fn(), dispose: vi.fn() } } }),

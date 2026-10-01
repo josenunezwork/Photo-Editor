@@ -3,14 +3,14 @@
 Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and
 ux109-acknowledged-start-fresh.md / ux114-start-fresh-refusal-clarity.md /
 ux118-retired-context-reset.md / ux127-reviewed-preparation-retirement.md.
-Baseline: clean d95a4cd6 in codex/agent-engine-ux. Qualified main stays
-b2ddd3c1. Date: 2026-10-01. DESIGN ONLY: no implementation started yet.
-Engine/architecture/product/adversarial source designs support the session
-boundary. Final architecture, renewed product/adversarial and independent data
-design reviews are GO for the amended completion-owned provenance contract.
-Root owns records; one builder
-will own the overlapping product/fixture seam serially. All executable acceptance
-stays deferred under “also dont test until end”.
+Design baseline: clean d95a4cd6 in codex/agent-engine-ux. Implementation baseline:
+91f053aa. Qualified main stays b2ddd3c1. Date: 2026-10-01. The ten-product seam
+and seven necessary existing fixture shapes are implemented locally. Final
+independent GPT-6.1 Sol architecture, adversarial, data-contract, product/
+accessibility and reader actual-source reviews are CLEAR. One worker owns the
+overlapping seam, then returns ownership to root for records and serial
+integration. All executable acceptance stays deferred under “also dont test
+until end”. This source review does not qualify runtime behavior or fit.
 
 ## Evidence and bounded goal
 
@@ -30,9 +30,9 @@ between those phases. Hold one exact shared admission/reset owner throughout.
 Keep one truthful, explicit Fresh choice above selected-project replacement,
 with checked null acknowledgement and shared admission. No automatic reset.
 
-## Suggested contracts
+## Reviewed contracts
 
-Falsify every seam before editing and record deviations here. Export the existing
+The design requires source falsification before implementation. Export the existing
 installer signature as ProjectContextInstallV1, retaining both five-argument
 tuple alternatives and existing boolean/refusal result. Add private composition:
 
@@ -165,8 +165,8 @@ receipt and exact shared owner before dedicated success/idle notification.
 This deliberately refines the earlier host-ack projection choice. Once the full
 lease exists, early clearing is also technically viable if failure recreates
 provenance before release. Completion-owned clearing better matches controller
-acceptance and avoids temporary bundle disappearance. It is a proposed design
-choice, not a proven defect in the unimplemented early-clear alternative.
+acceptance and avoids temporary bundle disappearance. It is the implemented
+design choice, not evidence of a defect in the unused early-clear alternative.
 Renewed adversarial review requires ack-kind matching, exact adopted-identity
 teardown and post-idle checked success; the suggested contract above records
 these corrections using boolean release, without widening admission scope.
@@ -179,7 +179,7 @@ without new evidence and a separate scope decision.
 
 ## Ownership and necessary reader migration
 
-One builder owns these ten product files:
+One worker owns these ten product files:
 
 - ui/canvas/agent/partner/creativePartnerContextHost.ts
 - ui/canvas/agent/partner/creativePartnerCanvasTypes.ts
@@ -227,21 +227,66 @@ Meaningful held/native extensions remain unwritten/unrun until authorized end:
 No tests/checks/builds/browser/server/installs/gates now. Main stays unchanged
 until an authorized shared gate passes on the combined frozen tree.
 
-## Design outcome
+## Implementation outcome and refinements
 
-Consolidated architecture design recorded. Renewed product design is GO for
-completion-owned historical guidance, one stable bundle and neutral busy copy.
-Renewed adversarial design identifies the three recorded ack-kind/adopted-
-teardown/post-idle corrections and returns GO on the amended written contract.
-Independent data-contract design returns GO after an initial capacity failure
-and one same-model retry. It preserves action-ran/literal-true/storage-completed
-acceptance, failed-after-action handling and checked ticket publication. The
-completion tag is private caller evidence; the host cannot reconstruct the IDB
-result, so actual review must prove only the successful branch chooses included.
-It provides no continuing storage freshness. No schema/backfill/data rollback.
-Final architecture delta review returns GO: checked boolean release preserves
-occupied-operation currentness, acknowledgement adoption protects unchanged
-successors, and pre-await cleanup/post-local-busy fencing preserve the narrow
-lease. These are written-contract reviews; actual-source review must establish
-the implementation's behavior. No Context product/fixture implementation or
-qualification; ten-product scope remains planned.
+The overlapping ten-product seam is implemented as one coherent slice. Seven
+existing typed fixture shapes migrate in two readers; no new cases, assertions
+or fixtures. The source delta adds 390 lines and removes 113. The worker returns
+writer ownership to root before documentation and commit.
+
+The surviving Mount subscribes to the session recovery channel above project
+selection and the keyed controller. AskContextFreshAction supplies one shared
+bundle through no selection, no brief and unavailable inventory; upper feedback
+suppresses duplicate local controls. Its click captures the rendered retirement
+identity and session channel. Local Include/Fresh clears older upper feedback
+without creating an upper success message. Retained busy refusal is historical;
+the live admission message remains present tense.
+
+The exact lease holds Include through action-ran, literal true, completed IDB
+storage and current local manifest publication. Positive unchanged installation
+adopts a successor identity while retaining its ticket. Canonical null adopts a
+fresh acknowledgement and advances epoch. Retained teardown can withdraw only
+its own acknowledged identity; old cleanup cannot clear an unchanged successor.
+Dedicated recovery publications preserve the native resource-change boundary.
+
+Source review refines the ordered design in these bounded ways:
+
+- Local busy publication precedes shared begin, excluding other local work during
+  callback reentry. All pre-await paths retain exact owning cleanup.
+- A begin callback throw self-releases the unreachable lease. Installation throws
+  propagate to the owning finalizer, so local cleanup precedes shared release.
+- Admission-backed exceptions before receipt of a lease skip host invalidation:
+  that attempt has only published busy and preserves prior ticket/port/inclusion.
+  Received leases use their captured port; standalone legacy cleanup is separate.
+- Null-ack teardown retires its exact acknowledgement/epoch without a resource
+  reset callback. Disposal retires ownership before notification.
+- Shared release is the last callback-producing step. A read-only local check
+  afterward rejects disposal, epoch retirement or a new local owner started by
+  idle subscribers, preventing an obsolete successful Return handoff.
+
+Final independent architecture, adversarial, data-contract, product/accessibility
+and reader actual-source reviews are CLEAR on this amended tree. No required
+source correction or additional reader migration remains. The Include acceptance
+triple and failed-after-action withdrawal are preserved; Library transactions
+have no changes. The completion tag is private caller evidence, not a host
+reconstruction of IDB success or a continuing storage-freshness guarantee.
+
+The occupied isCurrent fence protects operation ownership. The reviewed
+production retirement routes also advance local epoch or disposal. No independent
+production subscriber that directly invalidates the raw host during a held IDB
+transaction was established. Admitting that additional route would require an
+acknowledgement-currentness contract refinement; it is outside this slice's
+recorded boundary.
+
+Held transactions, callback throws/reentry, unchanged/null succession, disposal,
+StrictMode and native focus/speech/layout acceptance remain unwritten/unrun.
+Typing, source/docs checks and emitted bundle fit remain unqualified. No schema,
+backfill, pixel/history rollback, grant, provider, credential, accounting or
+fixed-limit change. This slice remains local/unqualified; main is unchanged.
+
+## Local commit receipt
+
+Staged product/reader/changelog binary-diff SHA-256:
+ced570cda66cce3872ba1b7173c505114dc557a3de5335e03a98dbd1dfde3c08
+(ten products, two existing readers and CHANGELOG only). This is bookkeeping,
+not qualification. Hooks are bypassed under the owner's testing deferral.

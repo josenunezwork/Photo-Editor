@@ -45,7 +45,9 @@ describe('mounted context adapter with real persistence', () => {
       brief: { objective: 'Soft light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
     await saveProject(other); useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, other] });
     const install = vi.fn();
-    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" admission={{ begin: () => null }} recovery={{ getView: (() => { const view = Object.freeze({ retirement: null, busy: false, failure: null, notice: null }); return () => view; })(),
+        subscribe: () => () => undefined, startFresh: async () => false }}
+      installContext={install} invalidateContext={vi.fn()}
       canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
     const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
     fireEvent.change(selector, { target: { value: 'project' } });
@@ -64,7 +66,9 @@ describe('mounted context adapter with real persistence', () => {
     const other = { id: 'other', name: 'Daylight Portraits', createdAt: 2, updatedAt: 2, documents: [],
       brief: { objective: 'Soft light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
     await saveProject(other); useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, other] });
-    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={vi.fn()} invalidateContext={vi.fn()}
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" admission={{ begin: () => null }} recovery={{ getView: (() => { const view = Object.freeze({ retirement: null, busy: false, failure: null, notice: null }); return () => view; })(),
+        subscribe: () => () => undefined, startFresh: async () => false }}
+      installContext={vi.fn()} invalidateContext={vi.fn()}
       canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
     const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
     fireEvent.change(selector, { target: { value: 'project' } });
@@ -90,7 +94,9 @@ describe('mounted context adapter with real persistence', () => {
     const other = { id: 'other', name: 'Daylight Portraits', createdAt: 2, updatedAt: 2, documents: [],
       brief: { objective: 'Soft light', keep: [], avoid: [], successChecks: [], updatedAt: 2 } };
     await saveProject(other); useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, other] });
-    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={vi.fn()} invalidateContext={vi.fn()}
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" admission={{ begin: () => null }} recovery={{ getView: (() => { const view = Object.freeze({ retirement: null, busy: false, failure: null, notice: null }); return () => view; })(),
+        subscribe: () => () => undefined, startFresh: async () => false }}
+      installContext={vi.fn()} invalidateContext={vi.fn()}
       captureDirection={async () => ({ example, preview: pngFixture(), isCurrent: () => true })} canCaptureDirection consumedManifest={null} onReturnToConversation={vi.fn()} />);
     const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
     fireEvent.change(selector, { target: { value: 'project' } });
@@ -109,7 +115,9 @@ describe('mounted context adapter with real persistence', () => {
 
   it('requires explicit project selection before mounting stored context or capturing a direction', async () => {
     const install = vi.fn(() => true), capture = vi.fn(async (_projectId: string) => ({ example, preview: pngFixture(), isCurrent: () => true }));
-    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" admission={{ begin: () => null }} recovery={{ getView: (() => { const view = Object.freeze({ retirement: null, busy: false, failure: null, notice: null }); return () => view; })(),
+        subscribe: () => () => undefined, startFresh: async () => false }}
+      installContext={install} invalidateContext={vi.fn()}
       captureDirection={capture} canCaptureDirection consumedManifest={null} onReturnToConversation={vi.fn()} />);
     expect(screen.getByText(COPY.noProject)).not.toBeNull();
     expect(screen.queryByRole('button', { name: COPY.saveDirectionOpen })).toBeNull();
@@ -126,7 +134,12 @@ describe('mounted context adapter with real persistence', () => {
     const inventory = await loadProjectContextV1('project');
     if (inventory.code !== 'ready') throw new Error('Missing inventory');
     const install = vi.fn(() => true);
-    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" admission={{ begin: () => {
+      let current = true;
+      return { port: { installContext: install, invalidateContext: vi.fn() }, isCurrent: () => current,
+        release: completion => { const accepted = current && completion !== null; current = false; return accepted; } };
+    } }} recovery={{ getView: (() => { const view = Object.freeze({ retirement: null, busy: false, failure: null, notice: null }); return () => view; })(),
+        subscribe: () => () => undefined, startFresh: async () => false }} installContext={install} invalidateContext={vi.fn()}
       canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()}
       handoff={{ recipient: 'creative-partner-ask-v1', id: 'handoff', mode: 'preview', projectId: 'project', projectRevision: inventory.projectRevision,
         records: [], briefRevision: inventory.brief?.updatedAt ?? null }} />);

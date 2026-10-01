@@ -23,7 +23,29 @@ type ProjectContextInstallationResultV1 = boolean | Readonly<{
   code: 'refused';
   reason: ProjectContextFreshInstallationRefusalV1;
 }>;
+export type ProjectContextInstallV1 = (...args:
+  | readonly [ProjectContextManifestV1, ProjectContextTicketV1, readonly ProjectContextRecordV1[], LibraryProjectBriefV1 | null, ProjectContextMaterialV1]
+  | readonly [null, null, readonly [], null, null]) => ProjectContextInstallationResultV1;
+export type ContextRetirementV1 = Readonly<{ projectId: string }>;
+export interface ProjectContextOperationLeaseV1 {
+  readonly port: Readonly<{ installContext: ProjectContextInstallV1; invalidateContext: () => void }>;
+  readonly isCurrent: () => boolean;
+  readonly release: (completion: 'included' | 'fresh' | null) => boolean;
+}
+export interface ProjectContextAdmissionV1 { readonly begin: () => ProjectContextOperationLeaseV1 | null; }
+export interface ContextRecoveryViewV1 {
+  readonly retirement: ContextRetirementV1 | null;
+  readonly busy: boolean;
+  readonly failure: Exclude<ProjectContextInstallationResultV1, true> | null;
+  readonly notice: 'fresh' | null;
+}
+export interface ContextRecoveryControlsV1 {
+  readonly getView: () => ContextRecoveryViewV1;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly startFresh: (expected: ContextRetirementV1) => Promise<boolean>;
+}
 type ProjectContextUiFailureV1 = ProjectContextRefusalV1
+  | 'context-busy'
   | 'fresh-busy'
   | 'fresh-publication-uncertain'
   | 'fresh-superseded'
@@ -33,10 +55,9 @@ export interface ProjectContextControllerOptions {
   readonly projectId: string;
   readonly assignmentId: string | null;
   /** Synchronous private composition only; must not dispatch or publish from the IDB callback. */
-  readonly installContext: (...args:
-    | readonly [ProjectContextManifestV1, ProjectContextTicketV1, readonly ProjectContextRecordV1[], LibraryProjectBriefV1 | null, ProjectContextMaterialV1]
-    | readonly [null, null, readonly [], null, null]) => ProjectContextInstallationResultV1;
+  readonly installContext: ProjectContextInstallV1;
   readonly invalidateContext: () => void;
+  readonly admission?: ProjectContextAdmissionV1;
   /** The Canvas owner supplies a current inspected candidate; this adapter fabricates no proof. */
   readonly captureDirection?: () => Promise<Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null>;
 }
@@ -66,10 +87,35 @@ export interface ProjectContextControllerSnapshot {
 /** One mounted project owner. Persistence and private admission use the real Library APIs. */
 export function createProjectContextController(options: ProjectContextControllerOptions) {
   const projectId = options.projectId;
-  let disposed = false, epoch = 0, refreshEpoch = 0;
+  let disposed = false, active = true, epoch = 0, refreshEpoch = 0;
   let privateTicket: ProjectContextTicketV1 | null = null;
   let hostInstalled = false;
-  let freshBusyOwner: object | null = null;
+  type ContextPort = ProjectContextOperationLeaseV1['port'];
+  type LocalOwner = { epoch: number; port: ContextPort; lease: ProjectContextOperationLeaseV1 | null };
+  let localOwner: LocalOwner | null = null;
+  let installedPort: ContextPort | null = null;
+  const admittedPorts = new WeakSet<ContextPort>();
+  const capturePort = (): ContextPort => Object.freeze({ installContext: options.installContext, invalidateContext: options.invalidateContext });
+  const ownerCurrent = (owner: LocalOwner) => !disposed && active && localOwner === owner && epoch === owner.epoch
+    && (owner.lease === null || owner.lease.isCurrent());
+  const finalize = (owner: LocalOwner, completion: 'included' | 'fresh' | null): boolean => {
+    let checked = false;
+    try {
+      checked = completion !== null && ownerCurrent(owner);
+      if (localOwner === owner) {
+        localOwner = null;
+        update({ busy: false });
+        checked = checked && !disposed && active && epoch === owner.epoch && localOwner === null;
+      } else checked = false;
+    } catch (error) { checked = false; throw error; }
+    finally {
+      if (owner.lease) {
+        const released = owner.lease.release(checked ? completion : null);
+        checked = checked && released;
+      }
+    }
+    return checked && !disposed && active && epoch === owner.epoch && localOwner === null;
+  };
   let directionCapture: Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null = null;
   let referenceAbort = new AbortController();
   const listeners = new Set<() => void>();
@@ -89,13 +135,14 @@ export function createProjectContextController(options: ProjectContextController
     if (installed.reason === 'stale-context') return 'fresh-superseded';
     return 'fresh-unconfirmed';
   };
-  const invalidate = () => {
-    epoch++;
+  const invalidate = (advanceEpoch = true, capturedPort = installedPort) => {
+    if (advanceEpoch) epoch++;
     const hadContext = hostInstalled || privateTicket !== null || snapshot.includedManifest !== null;
     const needsContextReset = snapshot.needsContextReset || hadContext;
-    privateTicket = null; hostInstalled = false;
-    update({ includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset });
-    if (hadContext) options.invalidateContext();
+    const invalidator = capturedPort ?? (hadContext ? capturePort() : null);
+    privateTicket = null; hostInstalled = false; installedPort = null;
+    try { update({ includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset }); }
+    finally { if (hadContext || (invalidator && admittedPorts.has(invalidator))) invalidator?.invalidateContext(); }
   };
   const referenceResources = createCreativeReferenceResourcesV1({
     inspect: blob => probeAiExampleEncodedDimensions(blob, blob.type), digest: sha256Blob,
@@ -104,6 +151,8 @@ export function createProjectContextController(options: ProjectContextController
   });
 
   async function refresh(): Promise<void> {
+    if (disposed) return;
+    active = true;
     const currentRefresh = ++refreshEpoch;
     const urls: Record<string, string> = {};
     try {
@@ -146,34 +195,100 @@ export function createProjectContextController(options: ProjectContextController
   }
 
   async function installSelection(ids: readonly string[], includeBrief: boolean): Promise<boolean> {
-    if (disposed || snapshot.busy || snapshot.inventory?.code !== 'ready') return false;
+    if (disposed || !active || snapshot.busy || localOwner || snapshot.inventory?.code !== 'ready') return false;
     const inventory = snapshot.inventory;
-    invalidate(); const currentEpoch = epoch;
-    update({ busy: true, failure: null, outcome: null, notice: null });
+    const port = capturePort(), admission = options.admission;
+    const owner: LocalOwner = { epoch: ++epoch, port, lease: null };
+    localOwner = owner;
+    let completion: 'included' | null = null;
+    let accepted = false;
     try {
+      update({ busy: true, failure: null, outcome: null, notice: null });
+      if (!ownerCurrent(owner)) return false;
+      if (admission) {
+        owner.lease = admission.begin();
+        if (!owner.lease) {
+          if (ownerCurrent(owner)) update({ failure: 'context-busy' });
+          return false;
+        }
+        owner.port = owner.lease.port;
+        admittedPorts.add(owner.port);
+      }
+      if (!ownerCurrent(owner)) return false;
+      invalidate(false, owner.port);
+      if (!ownerCurrent(owner)) return false;
       const selected = inventory.records.filter(record => ids.includes(record.id));
       if (selected.length !== ids.length) { update({ failure: 'stale' }); return false; }
       const result = await readProjectContextV1({ projectId: options.projectId, expectedProjectRevision: inventory.projectRevision,
         records: selected.map(record => ({ id: record.id, revision: record.revision })), briefRevision: includeBrief ? inventory.brief?.updatedAt ?? null : null });
-      if (disposed || epoch !== currentEpoch) return false;
+      if (!ownerCurrent(owner)) return false;
       if (result.status !== 'current') { update({ failure: result.reason }); return false; }
       const resolved = await resolveProjectContextMaterialV1(result.ticket, result.manifest.manifestDigest);
-      if (disposed || epoch !== currentEpoch) return false;
+      if (!ownerCurrent(owner)) return false;
       if (resolved.status !== 'current') { update({ failure: resolved.reason }); return false; }
       const installed = await withCurrentProjectContextV1(result.ticket, result.manifest.manifestDigest, () => {
-        if (disposed || epoch !== currentEpoch) return false;
-        // The host can be disposed before IDB completion delivers its result.
+        if (!ownerCurrent(owner)) return false;
         hostInstalled = true;
-        return options.installContext(result.manifest, result.ticket, selected, includeBrief ? inventory.brief : null, resolved.material);
+        installedPort = owner.port;
+        return owner.port.installContext(result.manifest, result.ticket, selected, includeBrief ? inventory.brief : null, resolved.material);
       });
-      if (disposed || epoch !== currentEpoch) return false;
+      if (!ownerCurrent(owner)) return false;
       if (installed.status !== 'action-ran' || installed.value !== true || installed.storage !== 'completed') {
-        invalidate(); update({ failure: 'stale' }); return false;
+        invalidate(false, owner.port);
+        if (ownerCurrent(owner)) update({ failure: 'stale' });
+        return false;
       }
       privateTicket = result.ticket;
       update({ includedManifest: result.manifest, selectedRecordIds: Object.freeze([...ids]), includeBrief, needsContextReset: false });
-      return true;
-    } finally { update({ busy: false }); }
+      if (!ownerCurrent(owner)) return false;
+      completion = 'included';
+    } catch (error) {
+      if (!disposed && localOwner === owner && epoch === owner.epoch) {
+        const cleanupPort = owner.lease?.port ?? (admission ? null : owner.port);
+        if (cleanupPort) invalidate(false, cleanupPort);
+      }
+      throw error;
+    } finally { accepted = finalize(owner, completion); }
+    return accepted;
+  }
+
+  async function startFresh(): Promise<boolean> {
+    if (disposed || !active || snapshot.busy || localOwner) return false;
+    const port = capturePort(), admission = options.admission;
+    const owner: LocalOwner = { epoch: ++epoch, port, lease: null };
+    localOwner = owner;
+    let completion: 'fresh' | null = null;
+    let accepted = false;
+    try {
+      update({ busy: true, failure: null, outcome: null, notice: null });
+      if (!ownerCurrent(owner)) return false;
+      if (admission) {
+        owner.lease = admission.begin();
+        if (!owner.lease) {
+          if (ownerCurrent(owner)) update({ failure: 'context-busy' });
+          return false;
+        }
+        owner.port = owner.lease.port;
+        admittedPorts.add(owner.port);
+      }
+      if (!ownerCurrent(owner)) return false;
+      const installed = await owner.port.installContext(null, null, [], null, null);
+      if (!ownerCurrent(owner)) return false;
+      if (installed !== true) { update({ failure: freshFailure(installed) }); return false; }
+      privateTicket = null;
+      hostInstalled = false;
+      installedPort = owner.port;
+      update({ includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset: false, notice: 'fresh', failure: null });
+      if (!ownerCurrent(owner)) return false;
+      completion = 'fresh';
+    } catch (error) {
+      if (!disposed && localOwner === owner && epoch === owner.epoch) {
+        const cleanupPort = owner.lease?.port ?? (admission ? null : owner.port);
+        if (cleanupPort) invalidate(false, cleanupPort);
+      }
+      throw error;
+    } finally { accepted = finalize(owner, completion); }
+    return accepted;
   }
 
   async function write(action: () => Promise<ProjectContextWriteResultV1 | null>): Promise<boolean> {
@@ -228,41 +343,7 @@ export function createProjectContextController(options: ProjectContextController
     },
     includeAll: () => installSelection(snapshot.inventory?.code === 'ready'
       ? snapshot.inventory.records.filter(record => record.disposition === 'usable' || record.disposition === 'unresolved').map(record => record.id) : [], true),
-    async startFresh(): Promise<boolean> {
-      if (disposed || snapshot.busy) return false;
-      const currentEpoch = ++epoch;
-      const busyOwner = {};
-      freshBusyOwner = busyOwner;
-      let accepted = false;
-      update({ busy: true, failure: null, outcome: null, notice: null });
-      try {
-        if (disposed || epoch !== currentEpoch) return false;
-        const installed = await options.installContext(null, null, [], null, null);
-        if (disposed || epoch !== currentEpoch) return false;
-        if (installed !== true) {
-          update({ failure: freshFailure(installed) });
-          return false;
-        }
-        privateTicket = null;
-        hostInstalled = false;
-        update({
-          includedManifest: null,
-          selectedRecordIds: [],
-          includeBrief: false,
-          needsContextReset: false,
-          notice: 'fresh',
-          failure: null,
-        });
-        if (disposed || epoch !== currentEpoch) return false;
-        accepted = true;
-      } finally {
-        if (!disposed && freshBusyOwner === busyOwner) {
-          freshBusyOwner = null;
-          update({ busy: false });
-        }
-      }
-      return accepted && !disposed && epoch === currentEpoch;
-    },
+    startFresh,
     inspect(id: string | null) { update({ inspectedRecordId: id }); },
     async save(payload: ProjectContextPayloadV1, id = `context-${crypto.randomUUID()}`) {
       if (snapshot.inventory?.code !== 'ready') return false;
@@ -298,11 +379,12 @@ export function createProjectContextController(options: ProjectContextController
       });
     },
     async prepareDirection() {
-      if (disposed || snapshot.busy || !options.captureDirection) return false;
+      const captureDirection = options.captureDirection;
+      if (disposed || snapshot.busy || !captureDirection) return false;
       const currentEpoch = ++epoch;
       update({ busy: true, failure: null, outcome: null, notice: null });
       try {
-        const captured = await options.captureDirection();
+        const captured = await captureDirection();
         if (disposed || epoch !== currentEpoch) return false;
         if (!captured || !captured.isCurrent() || captured.example.projectId !== options.projectId || captured.example.assignmentId !== options.assignmentId
           || captured.example.treatment.templateId !== 'temperature-v1' || await sha256Blob(captured.preview) !== captured.example.previewDigest) {
@@ -405,12 +487,37 @@ export function createProjectContextController(options: ProjectContextController
       } finally { update({ busy: false }); }
     },
     removeLocalReference() { referenceAbort.abort(); referenceResources.clear(); revokeUrl(snapshot.localReferenceUrl); update({ localReference: null, localReferenceUrl: null }); },
-    deactivate() { freshBusyOwner = null; invalidate(); refreshEpoch++; referenceAbort.abort(); update({ busy: false }); },
+    deactivate() {
+      active = false;
+      const retiredEpoch = ++epoch;
+      refreshEpoch++;
+      const owner = localOwner, port = owner?.lease ? owner.port : installedPort, abort = referenceAbort;
+      localOwner = null;
+      try {
+        try { invalidate(false, port); }
+        finally {
+          try { abort.abort(); }
+          finally { if (!disposed && !active && epoch === retiredEpoch && localOwner === null) update({ busy: false }); }
+        }
+      } finally { owner?.lease?.release(null); }
+    },
     dispose() {
       if (disposed) return;
-      freshBusyOwner = null; invalidate(); disposed = true; refreshEpoch++; referenceAbort.abort(); referenceResources.clear(); directionCapture = null;
-      for (const url of Object.values(snapshot.previewUrls)) revokeUrl(url);
-      revokeUrl(snapshot.directionPreviewUrl); revokeUrl(snapshot.localReferenceUrl); listeners.clear();
+      active = false; disposed = true;
+      epoch++; refreshEpoch++;
+      const owner = localOwner, port = owner?.lease ? owner.port : installedPort;
+      const hadContext = hostInstalled || privateTicket !== null || snapshot.includedManifest !== null;
+      localOwner = null; installedPort = null; privateTicket = null; hostInstalled = false;
+      snapshot = Object.freeze({ ...snapshot, busy: false, includedManifest: null, selectedRecordIds: [], includeBrief: false });
+      listeners.clear();
+      try {
+        try { if (hadContext || (port && admittedPorts.has(port))) (port ?? capturePort()).invalidateContext(); }
+        finally {
+          referenceAbort.abort(); referenceResources.clear(); directionCapture = null;
+          for (const url of Object.values(snapshot.previewUrls)) revokeUrl(url);
+          revokeUrl(snapshot.directionPreviewUrl); revokeUrl(snapshot.localReferenceUrl);
+        }
+      } finally { owner?.lease?.release(null); }
     },
   });
 }

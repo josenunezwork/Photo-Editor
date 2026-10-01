@@ -40,6 +40,7 @@ export interface AskContextPanelProps {
   /** Storage's content-free Forget fence; an empty list alone never implies it. */
   readonly forgotten?: boolean;
   readonly currentness: CreativeAssignmentActionAvailabilityV1;
+  readonly showStartFresh?: boolean;
   readonly startFreshAvailability?: CreativeAssignmentActionAvailabilityV1;
   readonly needsContextReset?: boolean;
   readonly startFreshProjectId?: string | null;

@@ -6,18 +6,19 @@ import { ReferenceTray } from '@/ui/automation/agentRun/creative/references/Refe
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
-import { AskContextPanel } from './AskContextPanel';
+import { AskContextFreshAction, AskContextPanel } from './AskContextPanel';
 import { SaveDirectionPanel } from './SaveDirectionPanel';
 import { SavePreferencePanel } from './SavePreferencePanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import { ProjectInstructionDiffPanel, type ProjectInstructionListV1, type ProjectInstructionStatusV1 } from './ProjectInstructionDiffPanel';
 import type { ContextRecordPresentation } from './contextPresentationTypes';
-import type { ProjectContextController, ProjectContextControllerOptions } from './projectContextController';
+import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
+  readonly showStartFresh?: boolean;
   readonly consumedManifest: ProjectContextManifestV1 | null;
   readonly consumedDependencies?: readonly ContextDependencyV1[];
   readonly canCaptureDirection: boolean;
@@ -46,6 +47,8 @@ export interface ProjectContextLocalDraft {
 
 export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
   & Omit<ProjectContextControllerOptions, 'projectId' | 'captureDirection'> & {
+    readonly admission: ProjectContextAdmissionV1;
+    readonly recovery: ContextRecoveryControlsV1;
     readonly captureDirection?: (projectId: string) => ReturnType<NonNullable<ProjectContextControllerOptions['captureDirection']>>;
     /** Explicitly claimed by the Ask host; identity selection remains inert until reviewed inclusion. */
     readonly handoff?: ProjectContextHandoffV1 | null;
@@ -54,6 +57,16 @@ export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdap
 /** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
   const projects = useLibraryStore(state => state.projects);
+  const recoveryChannel = props.recovery;
+  const recovery = useSyncExternalStore(recoveryChannel.subscribe, recoveryChannel.getView, recoveryChannel.getView);
+  const upperOwnsFresh = recovery.retirement !== null || recovery.failure !== null || recovery.notice !== null;
+  const renderedRetirement = recovery.retirement;
+  const recoveryFailure = recovery.failure;
+  const recoveryStatus = recovery.busy ? COPY.contextBusy : recoveryFailure === false ? COPY.storageFailure['fresh-unconfirmed']
+    : recoveryFailure ? recoveryFailure.reason === 'busy' ? COPY.storageFailure['fresh-busy']
+      : recoveryFailure.reason === 'publication-uncertain' ? COPY.storageFailure['fresh-publication-uncertain']
+        : recoveryFailure.reason === 'stale-context' ? COPY.storageFailure['fresh-superseded'] : COPY.storageFailure['fresh-unconfirmed']
+      : recovery.notice === 'fresh' ? COPY.freshConfirmed : null;
   const [projectId, setProjectId] = useState(props.handoff?.projectId ?? '');
   const [localDrafts, setLocalDrafts] = useState<Readonly<Record<string, ProjectContextLocalDraft>>>({});
   const retainLocalDraft = useCallback((selectedProjectId: string, draft: ProjectContextLocalDraft) => {
@@ -63,13 +76,19 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   useEffect(() => { if (handoffProjectId) setProjectId(handoffProjectId); }, [handoffProjectId, handoffId]);
   const selected = projects.find(project => project.id === projectId);
   return <div className="space-y-3">
+    {upperOwnsFresh && <section className="space-y-2 rounded border border-border p-3">
+      {renderedRetirement && <p className="text-[12px] text-secondary">{COPY.contextRetired}</p>}
+      <AskContextFreshAction enabled={renderedRetirement !== null && !recovery.busy} guidance
+        status={<p role="status" className="text-[12px] text-secondary">{recoveryStatus}</p>}
+        onStartFresh={() => { if (renderedRetirement) void recoveryChannel.startFresh(renderedRetirement); }} />
+    </section>}
     <label className="block space-y-1 text-[12px] text-primary">{COPY.projectSelection}
       <select className={CONTEXT_FIELD_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
         <option value="">{COPY.chooseProject}</option>
         {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
     </label>
-    {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} projectId={selected.id}
+    {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} showStartFresh={!upperOwnsFresh} projectId={selected.id}
       localDraft={localDrafts[selected.id]}
       onLocalDraftChange={draft => retainLocalDraft(selected.id, draft)} />
       : <><p className="text-[12px] text-secondary">{COPY.noProject}</p>
@@ -77,9 +96,9 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   </div>;
 }
 
-function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, captureDirection, handoff, localDraft, onLocalDraftChange, ...presentation }:
+function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, admission, recovery: _recovery, captureDirection, handoff, localDraft, onLocalDraftChange, ...presentation }:
   ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly localDraft?: ProjectContextLocalDraft; readonly onLocalDraftChange: (draft: ProjectContextLocalDraft) => void }) {
-  const { controller, snapshot } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext,
+  const { controller, snapshot } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext, admission,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
   return <>
     {handoff?.projectId === projectId && <section className="space-y-2 rounded border border-border p-3">
@@ -93,7 +112,7 @@ function SelectedProjectContextWorkspace({ projectId, assignmentId, installConte
 
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */
 export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
-  onReturnToConversation, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange }: ProjectContextWorkspaceAdapterProps) {
+  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange }: ProjectContextWorkspaceAdapterProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
   const [temperatureSelected, setTemperatureSelected] = useState(true);
@@ -182,6 +201,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       consumedDependencies={consumedDependencies}
       forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}
       currentness={available} startFreshAvailability={startFreshAvailability}
+      showStartFresh={showStartFresh}
       needsContextReset={state.needsContextReset}
       startFreshProjectId={state.needsContextReset ? controller.getProjectId() : null}
       operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}

@@ -1,15 +1,29 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ContextRecordCard } from './ContextRecordCard';
 import { contextConsumptionIsCurrent, contextContainsDependency, contextDependenciesContain, type AskContextPanelProps } from './contextPresentationTypes';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
+/** The action and its description remain together through pending and settled recovery. */
+export function AskContextFreshAction({ enabled, guidance = false, status, onStartFresh }: Readonly<{
+  enabled: boolean; guidance?: boolean; status?: ReactNode; onStartFresh: () => void;
+}>) {
+  const descriptionId = useId();
+  return <div className="space-y-2">
+    <button type="button" className={ASK_CONTROL_CLASS} disabled={!enabled}
+      aria-describedby={`${guidance ? `${descriptionId}-guidance ` : ''}${descriptionId}-meaning`}
+      onClick={() => { if (enabled) onStartFresh(); }}>{COPY.fresh}</button>
+    {guidance && <p id={`${descriptionId}-guidance`} className="text-[12px] text-secondary">{COPY.freshResetMeaning}</p>}
+    <p id={`${descriptionId}-meaning`} className="text-[12px] text-secondary">{COPY.freshMeaning}</p>
+    {status}
+  </div>;
+}
+
 /** The host supplies current manifests; mounting never loads, saves or interprets context. */
 export function AskContextPanel({ projectId, records, includedManifest, consumedManifest, consumedDependencies = [], forgotten = false, currentness, startFreshAvailability = currentness, operationStatus, brief, sharing,
-  needsContextReset = false, startFreshProjectId = null, onInspect, onSetIncluded, onDelete, onStartFresh, onStartFreshWithoutContext, onEditProjectBrief, onReturnToConversation }: AskContextPanelProps) {
+  needsContextReset = false, startFreshProjectId = null, showStartFresh = true, onInspect, onSetIncluded, onDelete, onStartFresh, onStartFreshWithoutContext, onEditProjectBrief, onReturnToConversation }: AskContextPanelProps) {
   const current = currentness.enabled && includedManifest?.projectId === projectId;
   const consumed = current && contextConsumptionIsCurrent(includedManifest, consumedManifest);
-  const freshGuidanceId = useId();
   const resetProjectId = startFreshProjectId?.trim() ?? '';
   const resetFresh = needsContextReset === true && includedManifest === null && resetProjectId.length > 0 && onStartFreshWithoutContext !== undefined;
   const fresh = startFreshAvailability.enabled && (resetFresh || (includedManifest !== null && includedManifest.projectId === projectId));
@@ -26,14 +40,11 @@ export function AskContextPanel({ projectId, records, includedManifest, consumed
     {operationStatus}
     {sharing}
     <p className="text-[12px] text-secondary">{COPY.deleteMeaning}</p>
+    {showStartFresh && <AskContextFreshAction enabled={fresh} guidance={resetFresh}
+      onStartFresh={() => { if (resetFresh) onStartFreshWithoutContext?.(); else if (includedManifest) onStartFresh(includedManifest); }} />}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={!fresh}
-        aria-describedby={resetFresh ? freshGuidanceId : undefined}
-        onClick={() => { if (!fresh) return; if (resetFresh) onStartFreshWithoutContext?.(); else if (includedManifest) onStartFresh(includedManifest); }}>{COPY.fresh}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!projectId} onClick={() => { if (projectId) onEditProjectBrief(); }}>{COPY.editBrief}</button>
       <button type="button" className={ASK_CONTROL_CLASS} onClick={onReturnToConversation}>{COPY.return}</button>
     </div>
-    {resetFresh && <p id={freshGuidanceId} className="text-[12px] text-secondary">{COPY.freshResetMeaning}</p>}
-    <p className="text-[12px] text-secondary">{COPY.freshMeaning}</p>
   </section>;
 }

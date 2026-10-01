@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useLibraryStore } from '@/state/libraryStore';
 import { createProjectContextController, type ProjectContextControllerOptions } from './projectContextController';
 
-/** Fixed project/session owner; callback refs follow the live Canvas host without remounting forms. */
+/** Fixed project/session owner; each operation captures the concrete current Canvas port. */
 export function useProjectContextController(options: ProjectContextControllerOptions) {
   const latest = useRef(options); latest.current = options;
   const { projectId, assignmentId } = options;
@@ -10,9 +10,10 @@ export function useProjectContextController(options: ProjectContextControllerOpt
   const owned = useMemo(() => {
     const callbacks = { current: latest.current };
     return { callbacks, controller: createProjectContextController({ projectId, assignmentId,
-      installContext: (...args) => callbacks.current.installContext(...args),
-      invalidateContext: () => callbacks.current.invalidateContext(),
-      captureDirection: () => callbacks.current.captureDirection?.() ?? Promise.resolve(null),
+      get installContext() { return callbacks.current.installContext; },
+      get invalidateContext() { return callbacks.current.invalidateContext; },
+      get admission() { return callbacks.current.admission; },
+      get captureDirection() { return callbacks.current.captureDirection; },
     }) };
   }, [projectId, assignmentId]);
   owned.callbacks.current = options;
