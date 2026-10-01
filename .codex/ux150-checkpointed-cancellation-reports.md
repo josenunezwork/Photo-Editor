@@ -67,3 +67,26 @@ retained Library receipts, retention limits and atomic write failure. Inconsiste
 ledgers remain refused. Report exact files/eligibility/payload/reader changes,
 rollback implications and unknowns. Native/runtime, typing/closure/emitted fit
 remain unqualified; keep qualified main unchanged.
+
+## Source outcome (2026-10-01)
+
+The sole data writer returned projectBatchReport.ts with a private exact-three-kind
+predicate in both cancellation builders and a private kind-aware renderer/notice.
+The exported one-argument summary helper retains ordinary-batch output. Series
+and look canonical/unavailable reports use the neutral filesystem sentence;
+ordinary-batch assembly order and bytes remain unchanged by source comparison.
+The one product diff is +38/−11. No database, schema, transaction, receipt,
+Resume, resource or fixed-limit change; no reader, assertion or fixture changes.
+No implementation deviation or mandatory reader migration was identified.
+
+Independent architecture, adversarial transaction and matching UX reviews are
+CLEAR on the actual frozen source against f5ebafff. Exact ledger admission,
+uncertainty, terminal prefix, export accounting and the 800-character ceiling
+remain. The existing sibling types module now contributes its two kind constants
+as values; emitted fit is unmeasured. No migration/backfill/manual job repair;
+rollback restores source admission/copy, and saved reports retain the existing
+decoder-compatible shape. Root owns this local commit and serial engine import.
+
+Only source/spec and ordinary Git reads ran. Every acceptance command and native
+cancel/recovery/atomic failure witness above is unrun. This is a source-reviewed
+local implementation, with runtime, typing, closure and emitted fit unqualified.

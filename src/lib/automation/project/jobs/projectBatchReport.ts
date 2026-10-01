@@ -1,8 +1,10 @@
-import type {
-  AutomationJobArtifact,
-  AutomationJobItem,
-  AutomationJobPlannerProvenance,
-  AutomationJobRecord,
+import {
+  CREATIVE_SERIES_JOB_KIND,
+  PROJECT_LOOK_ROLLOUT_JOB_KIND,
+  type AutomationJobArtifact,
+  type AutomationJobItem,
+  type AutomationJobPlannerProvenance,
+  type AutomationJobRecord,
 } from './types';
 
 const MAX_REPORT_SUMMARY_LENGTH = 800;
@@ -11,6 +13,24 @@ const MAX_PROJECT_FIELD_LENGTH = 32;
 const MAX_RECIPE_FIELD_LENGTH = 40;
 const MAX_REASON_LENGTH = 20;
 const MAX_COMPLETION_REASON_LENGTH = 64;
+
+function isCheckpointedProjectJobKind(
+  kind: AutomationJobRecord['plan']['kind'],
+): boolean {
+  return (
+    kind === 'project-batch-v1'
+    || kind === CREATIVE_SERIES_JOB_KIND
+    || kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+  );
+}
+
+function cancellationOutputNotice(
+  kind: AutomationJobRecord['plan']['kind'],
+): string {
+  return kind === CREATIVE_SERIES_JOB_KIND || kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
+    ? 'This record cannot confirm local filesystem persistence.'
+    : 'Outputs are not retained; this record cannot confirm local filesystem persistence.';
+}
 
 function reportTimestamp(time: number): string {
   return Number.isFinite(time) && Math.abs(time) <= 8.64e15
@@ -150,12 +170,19 @@ export function projectBatchCancellationReportSummary(input: {
   plannerProvenance?: AutomationJobPlannerProvenance;
   omitPlannerFingerprint?: boolean;
 }): string {
+  return renderCancellationReportSummary(input, 'project-batch-v1');
+}
+
+function renderCancellationReportSummary(
+  input: Parameters<typeof projectBatchCancellationReportSummary>[0],
+  kind: AutomationJobRecord['plan']['kind'],
+): string {
   return assembleReport([
     ...reportIdentity(input),
     `Cancelled outcome: ${input.processed} processed; ${input.skipped} skipped; ${input.remaining} remaining; ${input.uncertain} uncertain; browser download requests initiated: ${input.exports}.`,
     `Cancelled: ${reportTimestamp(input.cancelledAt)}`,
     plannerReportLine(input.plannerProvenance, input.omitPlannerFingerprint),
-    'Outputs are not retained; this record cannot confirm local filesystem persistence.',
+    cancellationOutputNotice(kind),
     boundedReasons('Skipped reasons', input.skippedReasons),
     boundedReasons('Uncertain reasons', input.uncertainReasons),
   ]);
@@ -168,7 +195,7 @@ export function buildProjectBatchUnavailableCancellationReport(
   projectName?: string,
 ): AutomationJobArtifact | null {
   if (
-    record.plan.kind !== 'project-batch-v1' ||
+    !isCheckpointedProjectJobKind(record.plan.kind) ||
     record.plan.target.kind !== 'project'
   )
     return null;
@@ -193,7 +220,7 @@ export function buildProjectBatchUnavailableCancellationReport(
         record.plan.plannerProvenance,
         record.plan.projectMissionScope !== undefined,
       ),
-      'Outputs are not retained; this record cannot confirm local filesystem persistence.',
+      cancellationOutputNotice(record.plan.kind),
       `Skipped and uncertain reasons are unavailable ${cause}.`,
     ]),
     createdAt: cancelledAt,
@@ -211,7 +238,7 @@ export function buildProjectBatchCancellationReport(
   cancelledAt: number,
   projectName?: string,
 ): AutomationJobArtifact | null {
-  if (record.plan.kind !== 'project-batch-v1') return null;
+  if (!isCheckpointedProjectJobKind(record.plan.kind)) return null;
   if (record.plan.target.kind !== 'project') {
     throw new Error('The project batch cancellation ledger is unavailable.');
   }
@@ -314,7 +341,7 @@ export function buildProjectBatchCancellationReport(
     kind: 'report',
     id: `report:${record.id}`,
     name: CANCELLATION_REPORT_NAME,
-    summary: projectBatchCancellationReportSummary({
+    summary: renderCancellationReportSummary({
       projectName:
         projectName ?? record.plan.target.projectName ?? 'Deleted Project',
       projectId: record.plan.target.projectId,
@@ -333,7 +360,7 @@ export function buildProjectBatchCancellationReport(
       ...(record.plan.projectMissionScope !== undefined
         ? { omitPlannerFingerprint: true }
         : {}),
-    }),
+    }, record.plan.kind),
     metrics: { processed, skipped, exported: exports },
     createdAt: cancelledAt,
   };

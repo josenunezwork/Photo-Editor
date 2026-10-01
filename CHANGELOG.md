@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - A provider run's late recovery capture or failure feedback stays tied to its original document and draft. Clearing the run, changing documents or editing a stopped goal retires that feedback; current local final-review recovery remains available.
 
+### Series and look cancellation reports (2026-10-01)
+
+- Cancelled creative series and look rollouts can record their existing checked target ledger. Their cancellation reports avoid claiming that confirmed Library versions were discarded; uncertain or unavailable records keep their existing evidence limits.
+
 ### Activity pending decisions (2026-10-01)
 
 - Activity says Needs a decision when a retained Ask draft is waiting for a comparison or Guide revision choice. Open Review returns to the existing exact decision; partial Keep and stopped draft feedback retain their meaning.
