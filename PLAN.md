@@ -1798,3 +1798,28 @@ lanes prepare execution-stage region retirement and exact-request Refresh;
 cross-project Context recovery requires a separately reviewed surviving-session
 owner, and the examined Activity navigation paths need no patch. Continuing
 snapshot currentness remains separate.
+
+## UX122 — Execution Region Retirement (2026-10-01) 🔵
+
+[UX122](.codex/ux122-execution-region-retirement.md) binds executeProposal's
+reviewed helper and task spatial opener to mounted ownership, existing exact
+controller/Stop/run/goal checks and the admitted document object. Both pass the
+existing optional predicate and recheck immediately after Library preparation;
+the reviewed helper also checks before required-review feedback. Retirement
+returns the existing stop outcome before paused/unsupported handling. Current
+positive/unavailable behavior and the driver's earlier-confirmed-mutation local
+review/cleanup remain intact. No mutation assertion, grant, counters, resource
+accounting, public protocol or fixed-limit change. Already-issued Library writes
+may complete; default pre-run Mark and already-open pause callbacks remain
+separate. One builder owns one product and two existing-reader migrations, then
+returns ownership to root. Root restores the existing total-four run-call
+assertion alongside guarded-four after adversarial review; no new cases or
+fixtures. Final independent GPT-6.1 Sol architecture, adversarial,
+product/accessibility and reader actual-source reviews are CLEAR; no remaining
+required correction or additional migration. Held completion, Stop/document/
+unmount, helper-return timing, current reviewed/task paths and native behavior
+remain unwritten/unrun. All checks/tests/builds/browser/installs/gates stay
+deferred; typing/source/docs and combined fixed fit remain unverified.
+UX43–122 remain local/unqualified and main unchanged. UX123's exact-request
+Refresh recovery has source design clearance and follows as a serial slice;
+pre-run Mark gesture ownership is under separate source discovery.

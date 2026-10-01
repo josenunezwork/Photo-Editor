@@ -161,7 +161,7 @@ describe('the region pause (ADR 0088)', () => {
     // for that case rather than leaving the run waiting for a surface.
     const [executing, commonPrelude] = spatialGoalBranches();
     expect(executing).toContain(
-      "const opened = (await openRegionPauseRef.current?.('run')) ?? false;",
+      "const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;",
     );
     expect(commonPrelude).toContain(
       "const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;",

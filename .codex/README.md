@@ -524,6 +524,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux119-region-preparation-retirement.md`](ux119-region-preparation-retirement.md) | UX119 — Retire obsolete common-run region presentation after held Library preparation (2026-10-01) |
 | [`ux120-exact-job-verification-ownership.md`](ux120-exact-job-verification-ownership.md) | UX120 — Bind exact job verification to its request and current refresh attempt (2026-10-01) |
 | [`ux121-jobs-refresh-admission.md`](ux121-jobs-refresh-admission.md) | UX121 — Preserve current-list admission through Jobs refresh (2026-10-01) |
+| [`ux122-execution-region-retirement.md`](ux122-execution-region-retirement.md) | UX122 — Retire obsolete execution-stage region presentation with the existing run owner (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

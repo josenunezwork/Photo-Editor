@@ -53,7 +53,7 @@ describe('the reviewed run pauses in place for a region (ruling 5b)', () => {
       workspace.indexOf('const pauseReviewedRunForLocalRegionReview = async'),
       workspace.indexOf('if (agentGoalRequiresLocalRegionReview(runGoal)) {'),
     );
-    expect(helper).toContain("openRegionPauseRef.current?.('run')");
+    expect(helper).toContain("openRegionPauseRef.current?.('run', regionPauseCurrent)");
     expect(helper).toContain(
       "return opened ? AGENT_RUN_REGION_PAUSE_OUTCOME_V1 : 'pause';",
     );
@@ -61,7 +61,7 @@ describe('the reviewed run pauses in place for a region (ruling 5b)', () => {
     // every live-run opening names the host `'run'` and only the Mark names
     // `'pre-run'`.
     expect(workspace.match(/openRegionPauseRef\.current\?\.\('run'(?:, regionPauseCurrent)?\)/gu)?.length).toBe(4);
-    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run', regionPauseCurrent\)/gu)?.length).toBe(2);
+    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run', regionPauseCurrent\)/gu)?.length).toBe(4);
     expect(workspace.match(/openRegionPauseRef\.current\?\.\('pre-run'\)/gu)?.length).toBe(1);
     expect(workspace.match(/openRegionPauseRef\.current\?\.\(\)/gu)).toBeNull();
   });

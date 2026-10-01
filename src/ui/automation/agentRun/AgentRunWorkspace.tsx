@@ -3843,6 +3843,10 @@ export function AgentRunWorkspace({
         controllerRef.current?.signal === signal &&
         runIdRef.current !== null &&
         runGoalRef.current === runGoal;
+      const regionPauseCurrent = () =>
+        mountedRef.current &&
+        assertRunStillActive() &&
+        useEditorStore.getState().document === observedDocument;
       if (stoppedBeforeExecution()) return 'stop';
       const revisionBefore = observedStatus.document?.revision ?? 0;
       /*
@@ -3857,10 +3861,12 @@ export function AgentRunWorkspace({
         than settling or offering a control that would refuse.
       */
       const pauseReviewedRunForLocalRegionReview = async (): Promise<
-        'pause' | 'region-pause'
+        'pause' | 'region-pause' | 'stop'
       > => {
+        if (!regionPauseCurrent()) return 'stop';
         addTimeline('local-region-review-required', 'ok', turn);
-        const opened = (await openRegionPauseRef.current?.('run')) ?? false;
+        const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;
+        if (!regionPauseCurrent()) return 'stop';
         setStage('paused');
         return opened ? AGENT_RUN_REGION_PAUSE_OUTCOME_V1 : 'pause';
       };
@@ -3944,7 +3950,8 @@ export function AgentRunWorkspace({
           // only once the pause has actually opened; when it cannot, the base
           // `unsupported` settlement stands rather than a run left waiting for
           // a surface that will not mount.
-          const opened = (await openRegionPauseRef.current?.('run')) ?? false;
+          const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;
+          if (!regionPauseCurrent()) return 'stop';
           if (!opened) {
             settleAutopilot('unsupported');
             return 'finish';

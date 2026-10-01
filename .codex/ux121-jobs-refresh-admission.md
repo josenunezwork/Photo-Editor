@@ -113,11 +113,12 @@ remain separate.
 ## Continuation
 
 Independent engine discovery confirms the remaining executeProposal region
-opening can survive Stop. A Workspace-only region predicate and existing stop
-outcome are under architecture/adversarial design review; pre-run Mark remains
+opening can survive Stop. UX122 implements the existing execution-owned region
+predicate and stop outcome with final source clearance; pre-run Mark remains
 separate. Product discovery also confirms the healthy-unverified exact-request
-recovery gap and proposes one persistent shared Refresh Jobs action, under
-independent lifecycle/focus design review.
+recovery gap. UX123 prepares one stable shared Refresh Jobs action after
+independent product/accessibility, architecture and adversarial design clearance.
+Both retain deferred executable acceptance.
 
 Context architecture confirms project-controller replacement inside a surviving
 Canvas session can retain stale runtime context while losing UX118's local reset

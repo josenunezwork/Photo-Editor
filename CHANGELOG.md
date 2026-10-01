@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Execution region retirement (2026-10-01)
+
+- Stop, document replacement and closing Agent Run retire a pending proposal-time region handoff before it can reopen review or restore paused state. Current reviewed and task pauses retain their existing outcomes, along with local review of earlier confirmed edits and already-issued Library saves.
+
 ### Jobs refresh admission (2026-10-01)
 
 - A Jobs read superseded by another refresh or a local job change cannot verify a requested job as missing. Refresh preserves the store's existing admission result; unverified requests remain available for recovery, while visible exact jobs retain their current focus rules.
