@@ -5285,6 +5285,32 @@ export function AgentRunWorkspace({
       }
     }
 
+    const providerRunId = runIdRef.current;
+    const providerBindings = runBindingsRef.current;
+    const providerCheckpointEpoch = checkpointEpochRef.current;
+    if (providerRunId === null || providerBindings === null) return;
+    type ProviderFinalReviewScope = Readonly<{
+      epoch: number;
+      document: EditorDocument;
+    }>;
+    const scopeCurrent = (scope: ProviderFinalReviewScope | null) =>
+      scope !== null &&
+      mountedRef.current &&
+      checkpointEpochRef.current === scope.epoch &&
+      useEditorStore.getState().document === scope.document;
+    const providerRunCurrent = () => {
+      const document = runDocumentRef.current;
+      return mountedRef.current &&
+        runIdRef.current === providerRunId &&
+        runBindingsRef.current === providerBindings &&
+        checkpointEpochRef.current === providerCheckpointEpoch &&
+        document !== null &&
+        useEditorStore.getState().document === document;
+    };
+    let retainedReviewScope: ProviderFinalReviewScope | null =
+      providerRunCurrent() && runDocumentRef.current === reviewedPreview.document
+        ? { epoch: providerCheckpointEpoch, document: reviewedPreview.document }
+        : null;
     providerExecutionGenerationRef.current += 1;
     executionOwnerRef.current = 'gemini';
     setExecutionOwner('gemini');
@@ -5336,6 +5362,8 @@ export function AgentRunWorkspace({
     const prepareLocalFinalReviewAfterConfirmedMutation = async (
       options: { readonly forceFreshAfterPriorEvidence?: boolean } = {},
     ): Promise<boolean> => {
+      const reviewEpoch = checkpointEpochRef.current;
+      const confirmedDocument = lastConfirmedMutationDocument;
       if (
         !options.forceFreshAfterPriorEvidence &&
         agentJournalHasPostMutationVisualEvidenceV1(
@@ -5359,8 +5387,8 @@ export function AgentRunWorkspace({
       }
       if (
         !mutation ||
-        !lastConfirmedMutationDocument ||
-        current !== lastConfirmedMutationDocument ||
+        !confirmedDocument ||
+        current !== confirmedDocument ||
         !documentMatchesConfirmedMutation(
           current,
           mutation,
@@ -5371,21 +5399,23 @@ export function AgentRunWorkspace({
       ) {
         return false;
       }
+      const reviewScope = { epoch: reviewEpoch, document: confirmedDocument };
+      if (!scopeCurrent(reviewScope)) return false;
       // This exact object/revision proof is deliberately installed immediately
       // before the automatic local capture. Stop may retain only this one
       // already-started capture; it cannot revive transport or mutation power.
       localReviewRecoveryRef.current = Object.freeze({
-        document: lastConfirmedMutationDocument,
+        document: confirmedDocument,
         revision: mutation.revisionAfter,
       });
 
       const prepared = await prepareExactPreview({
         purpose: 'post-commit-review',
       });
+      if (!scopeCurrent(reviewScope)) return false;
       if (
         !prepared ||
-        prepared.document !== lastConfirmedMutationDocument ||
-        useEditorStore.getState().document !== lastConfirmedMutationDocument
+        prepared.document !== confirmedDocument
       ) {
         if (prepared) {
           setPreview(null);
@@ -5401,6 +5431,7 @@ export function AgentRunWorkspace({
       try {
         afterStatus = api.getStatus();
       } catch {
+        if (!scopeCurrent(reviewScope)) return false;
         setPreview(null);
         setPreviewTransferState('awaiting-consent');
         previewPendingRef.current = false;
@@ -5409,6 +5440,7 @@ export function AgentRunWorkspace({
         setRendererRecoveryRequired(true);
         return false;
       }
+      if (!scopeCurrent(reviewScope)) return false;
       if (
         afterStatus.document?.id !== prepared.document.id ||
         afterStatus.document.revision !== mutation.revisionAfter
@@ -5473,6 +5505,12 @@ export function AgentRunWorkspace({
           observedDocument.revision !== status.document.revision
         ) {
           throw new Error('agent-local-status-fence-mismatch');
+        }
+        if (providerRunCurrent() && runDocumentRef.current === observedDocument) {
+          retainedReviewScope = {
+            epoch: providerCheckpointEpoch,
+            document: observedDocument,
+          };
         }
         // ADR 0062 (AX25 handoff H3): captured once, here, and reused for
         // both the mint and the consume call below. `agentRunDocumentGeneration`
@@ -7404,6 +7442,8 @@ export function AgentRunWorkspace({
           approvedProposal === response.proposal
             ? matchedPlanCursorCheckpoint
             : null;
+        const executionCheckpointEpoch = providerCheckpointEpoch;
+        const executionInputDocument = observedDocument;
         const next = await executeProposal(
           approvedProposal,
           response.actionId,
@@ -7420,12 +7460,24 @@ export function AgentRunWorkspace({
           // keyless release; see the consume point above.
           operatorReleasedProposal,
         );
-        rememberLatestConfirmedMutationDocument(
-          useEditorStore.getState().document,
-        );
+        if (
+          !mountedRef.current ||
+          checkpointEpochRef.current !== executionCheckpointEpoch
+        ) return;
+        const executionDocument = runDocumentRef.current ??
+          (next === 'stop' || next === 'finish' ? executionInputDocument : null);
+        if (!executionDocument) return;
+        const executionScope = {
+          epoch: executionCheckpointEpoch,
+          document: executionDocument,
+        };
+        if (!scopeCurrent(executionScope)) return;
+        retainedReviewScope = executionScope;
+        rememberLatestConfirmedMutationDocument(executionDocument);
         if (next === 'stop') {
           if (autopilotTaskRef.current !== null) settleThisAutopilot('uncertain');
           await prepareLocalFinalReviewAfterConfirmedMutation();
+          if (!scopeCurrent(executionScope)) return;
           setStage('stopped');
           return;
         }
@@ -8369,7 +8421,14 @@ export function AgentRunWorkspace({
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && providerRunCurrent()) {
+        const failureDocument = runDocumentRef.current;
+        if (failureDocument !== null) {
+          retainedReviewScope = {
+            epoch: providerCheckpointEpoch,
+            document: failureDocument,
+          };
+        }
         const code = fixedFailureCode(error);
         if (code === 'companion-unavailable') {
           setCompanionState('unavailable');
@@ -8382,6 +8441,7 @@ export function AgentRunWorkspace({
         await prepareLocalFinalReviewAfterConfirmedMutation({
           forceFreshAfterPriorEvidence: true,
         });
+        if (controller.signal.aborted || !providerRunCurrent()) return;
         addTimeline(
           code === 'local-action-failed' ? runPhase + '-failed' : code,
           'failed',
@@ -8395,7 +8455,10 @@ export function AgentRunWorkspace({
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;
-        if (stopRequestedRef.current) {
+        if (
+          stopRequestedRef.current &&
+          (providerRunCurrent() || scopeCurrent(retainedReviewScope))
+        ) {
           addTimeline('run-stopped', 'ok', turn);
           setStage('stopped');
           if (autopilotActive) settleThisAutopilot('stopped');

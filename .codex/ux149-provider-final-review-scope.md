@@ -87,6 +87,25 @@ Do not add cases/assertions/fixtures while acceptance is deferred.
 > its proven checked successor or unchanged fallback. Shared capture and catch
 > admission remain distinct; no behavior is removed to simplify ownership.
 
+> **DEVIATION (implementation, 2026-10-01):** Existing executeProposal paths
+> also intentionally settle Autopilot and clear runDocument before returning
+> finish, including visual-review, completed, capability-gap and unsupported
+> outcomes. A Stop-only fallback would skip their existing downstream caller
+> flow. The captured unchanged input fallback therefore admits stop OR finish,
+> while requiring the same pre-execution epoch, mount and exact live identity.
+> Checked successor proof and unconditional cleanup remain unchanged. Actual
+> source review evaluates this bounded refinement; no result/API is added.
+
+> **DEVIATION (source review, 2026-10-01):** Sampling executionCheckpointEpoch
+> from the live ref immediately before executeProposal is too late after held
+> pre-execution inspection/diff awaits. Stop unlocks the goal; updateGoal advances
+> checkpoint epoch and returns the new draft to idle while retaining the same
+> document. The old aborted execution then returns stop and can pair that old
+> document with the newly sampled epoch. Bind execution scope to the already
+> admitted providerCheckpointEpoch instead. Same-document Stop/intentional
+> terminal settlement keep that epoch and remain admitted; new goal/Clear/
+> replacement/hydration cannot be adopted by the retired continuation.
+
 ## Deferred acceptance and report
 
 `npm test -- src/ui/automation/agentRun/AgentRunWorkspace.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.hostedSource.test.tsx`
@@ -96,8 +115,34 @@ Witness confirmed mutation → provider failure → held capture → document sw
 Clear/unmount; same-document Stop during held capture; proof-refused/unchanged
 Stop after early settlement; checked successor plus Stop; current capture failure;
 and unconditional owning-controller/provider release after scope retirement.
+Also witness held pre-execution inspection/diff → Stop → goal edit → old read
+completion: the newer idle draft must retain its presentation.
 Report concrete source outcome, all owner witnesses/return paths, changed files,
 necessary reader migrations/deviations and remaining boundaries. All tests/quick
 checks/scanners/type/lint/docs/build/browser/server/smoke/installs/gates remain
 unrun; native, typing, closure and emitted fit unqualified. Source reviews are
 independent of runtime/release qualification; qualified main stays unchanged.
+
+## Source outcome (2026-10-01)
+
+The sole engine writer returned AgentRunWorkspace.tsx with private captured
+run/bindings/epoch and readonly document-scope witnesses. The shared helper
+fences recovery installation and both negative/positive capture completion.
+Catch fences companion degradation and later failure publication; finally gates
+presentation while exact-controller cleanup/provider release remain unconditional.
+Execution retains only its admitted input or existing checked successor, using
+the original providerCheckpointEpoch. The unchanged stop OR finish fallback
+preserves intentional terminal ref clearing. The product diff is +73/−10.
+
+Independent architecture, adversarial and matching UX actual-source reviews are
+CLEAR after the epoch correction. The dated deviations record why shared helper
+admission differs from live catch admission, why finish retains the input
+fallback, and why the execution epoch must come from original provider admission.
+No imports, public result/API, copy, loader, database or stored-data change;
+no reader migration, new case, assertion or fixture. Source rollback changes
+presentation admission only. Same-document Stop/capture and checked repair
+successors retain their reviewed source paths; no runtime success is claimed.
+
+Root owns local commit and serial integration. Only source/spec and ordinary Git
+reads ran. All held async, native focus/speech, Stop/finish/refusal, typing,
+closure/emitted fit and combined acceptance remain deferred and unqualified.

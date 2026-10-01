@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Provider recovery scope (2026-10-01)
+
+- A provider run's late recovery capture or failure feedback stays tied to its original document and draft. Clearing the run, changing documents or editing a stopped goal retires that feedback; current local final-review recovery remains available.
+
 ### Brief editor close acknowledgement (2026-10-01)
 
 - Close Brief Editor waits for its current valid draft's save acknowledgement. A failed save or newer typing keeps the editor open, and a failed Clear preserves edited words for the next save attempt. Unchanged loaded briefs retain their Close escape.
