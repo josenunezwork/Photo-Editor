@@ -2736,3 +2736,31 @@ review is CLEAR for all five specs, indexed/deferred paths, exact commit mapping
 counts and retained entries. Its metadata reads also confirm clean primary/origin
 and isolated status; process/heartbeat facts remain root's direct-read receipts.
 Root commits only these records after the frozen product and completed reviews.
+
+## UX158–UX160 — Queue Admission, Saved Activity and Context Inspection (2026-10-01) 🔵
+
+The 20:05 heartbeat recovers clean engine f1245964, primary/origin main b2ddd3c1
+and isolated UX156 branch 1bd689b0. No owned checks/build/browser/server process
+is present. Root reuses the two attached checkouts and preserves existing branches.
+Indexed pre-edit specs precede the two separate sole product writers. Independent
+architecture, adversarial and matching UX source design reviews run before edits;
+root owns all records and serial integration after explicit writer return.
+
+UX158 owns only coordinator.runNext's combined candidate eligibility: omit jobs
+at the existing database attempt cap before oldest-first selection. Preserve
+unsupported-adaptive fallback and all authoritative claim/schedule/grant/lock
+fences. UX159 owns only grouped saved-series Activity status: known failure uses
+existing failed copy after unknown precedence, before genuine decision attention.
+Counts/partial detail and exact inert review/focus remain unchanged.
+
+UX160 follows UX159 in the isolated checkout, with a separate pre-edit indexed
+spec and explicit writer handoff. Context Inspect currently contradicts its
+owned-direction card and describes an example for no-reference records. Reuse
+existing ownership copy only when the inspected payload has a reference, using
+storage ownsPreview for the named direction. No deletion/storage/focus changes.
+
+The owner defers testing until the end. No tests/quick checks/scanners/type/lint/
+docs/whitespace checks/builds/browser/server/smoke/installs/landing gate or new
+test material. Source inspection/review and ordinary Git metadata/diff reads only.
+All specified runtime/native/typing/closure/emitted-fit acceptance remains unrun.
+Main stays fixed; local commits only, no push/deployment or qualification claim.

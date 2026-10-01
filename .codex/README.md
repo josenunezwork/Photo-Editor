@@ -560,6 +560,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux155-interrupted-look-project-review.md`](ux155-interrupted-look-project-review.md) | UX155 — Interrupted Look Project Review (2026-10-01) |
 | [`ux156-comparison-focus-ownership.md`](ux156-comparison-focus-ownership.md) | UX156 — Comparison Focus Ownership (2026-10-01) |
 | [`ux157-instruction-save-confirmation-copy.md`](ux157-instruction-save-confirmation-copy.md) | UX157 — Instruction Save Confirmation Copy (2026-10-01) |
+| [`ux158-exhausted-job-queue-admission.md`](ux158-exhausted-job-queue-admission.md) | UX158 — Exhausted Job Queue Admission (2026-10-01) |
+| [`ux159-saved-activity-failure-status.md`](ux159-saved-activity-failure-status.md) | UX159 — Saved Activity Failure Status (2026-10-01) |
+| [`ux160-context-inspection-preview-ownership.md`](ux160-context-inspection-preview-ownership.md) | UX160 — Context Inspection Preview Ownership (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
