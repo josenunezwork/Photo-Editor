@@ -2602,3 +2602,23 @@ corrected actual-source reviews are CLEAR; this supersedes the withheld initial
 clearance. No reader migration/new test material or further scope change. Root
 records the local source checkpoint with all persistence/scheduling/Strict/native,
 typing/closure and emitted-fit acceptance still deferred. Main remains b2ddd3c1.
+
+## UX156 — Comparison Focus Ownership (2026-10-01) 🔵
+
+Independent source discovery finds two late focus moves after Compare Options:
+Workspace's completion frame and ContactSheet's mount autofocus. A newer enabled
+Stop/control focus choice can be overridden while previews render. Actual Stop
+request retirement is already correct. The separate lazy sheet also makes a
+single frame insufficient for the normal positive handoff when its radio binds
+later. Revised design uses the committed initial-radio callback as finite
+readiness, then exact comparison/review/attachment and fresh native-focus guards.
+Consume once or retire on deliberate refusal; do not create later focus debt.
+
+The separate indexed pre-edit spec assigns one isolated builder Workspace,
+DecisionRegion, ProposalPreviewControls and ContactSheet only. Optional callback/
+autofocus defaults preserve standalone readers; production hands ownership to
+Workspace. Revised architecture, matching UX and adversarial designs are GO;
+root commits records before edits. No authority/coordinator/Stop/provider/Undo/
+resource/limit change, no new tests or current reader migration. All native timing,
+speech, typing/closure and emitted-fit acceptance stays deferred. Primary main
+remains b2ddd3c1; engine instruction work proceeds in the distinct checkout.

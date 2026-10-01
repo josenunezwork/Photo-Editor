@@ -558,6 +558,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux153-completed-series-report-notice.md`](ux153-completed-series-report-notice.md) | UX153 — Completed Series and Look Report Notice (2026-10-01) |
 | [`ux154-instruction-append-and-acknowledgement.md`](ux154-instruction-append-and-acknowledgement.md) | UX154 — Instruction Append and Acknowledgement (2026-10-01) |
 | [`ux155-interrupted-look-project-review.md`](ux155-interrupted-look-project-review.md) | UX155 — Interrupted Look Project Review (2026-10-01) |
+| [`ux156-comparison-focus-ownership.md`](ux156-comparison-focus-ownership.md) | UX156 — Comparison Focus Ownership (2026-10-01) |
 | [`ux157-instruction-save-confirmation-copy.md`](ux157-instruction-save-confirmation-copy.md) | UX157 — Instruction Save Confirmation Copy (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
