@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -221,30 +221,82 @@ describe('ApplyRunToProject', () => {
     ).toContain('Edit 2:');
   });
 
-  it('saves the minted recipe with its provenance tag, then opens the chosen project', async () => {
-    const user = userEvent.setup();
-    const open = vi.fn(async () => undefined);
-    render(
-      <ApplyRunToProject
-        busy={false}
-        ledger={EXPRESSIBLE}
-        mutationsUsed={2}
-        onOpenAutomateProject={open}
-        projects={PROJECTS}
-        visible
-      />,
-    );
-    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
-    expect(persisted).toHaveBeenCalledTimes(1);
-    const savedRecipes = persisted.mock.calls[0]![0] as AutomationRecipe[];
-    const saved = savedRecipes[savedRecipes.length - 1]!;
-    expect(saved.tags).toContain(AGENT_RUN_MINTED_RECIPE_TAG);
-    expect(saved.steps).toHaveLength(2);
-    expect(open).toHaveBeenCalledWith('project-1');
-    expect(
-      await screen.findByText(/Recipe saved to this device/),
-    ).toBeTruthy();
-  });
+  it.each(['fulfilled', 'rejected'] as const)(
+    'holds the chosen project through a %s opening, then admits a fresh choice',
+    async (settlement) => {
+      const user = userEvent.setup();
+      let finishOpening!: () => void;
+      let failOpening!: (error: Error) => void;
+      const pending = new Promise<void>((resolve, reject) => {
+        finishOpening = () => resolve();
+        failOpening = (error) => reject(error);
+      });
+      const open = vi.fn((_projectId: string | null): Promise<void> => pending);
+      render(
+        <ApplyRunToProject
+          busy={false}
+          ledger={EXPRESSIBLE}
+          mutationsUsed={2}
+          onOpenAutomateProject={open}
+          projects={PROJECTS}
+          visible
+        />,
+      );
+      const select = screen.getByLabelText(
+        'Apply in a local project',
+      ) as HTMLSelectElement;
+      const offer = screen.getByTestId(
+        'agent-run-jobs-bridge-offer',
+      ) as HTMLButtonElement;
+      expect(select.disabled).toBe(false);
+      expect(select.value).toBe('project-1');
+      expect([...select.options].map((option) => option.value)).toContain(
+        'project-2',
+      );
+      await user.click(offer);
+      expect(persisted).toHaveBeenCalledTimes(1);
+      const savedRecipes = persisted.mock.calls[0]![0] as AutomationRecipe[];
+      const saved = savedRecipes[savedRecipes.length - 1]!;
+      expect(saved.tags).toContain(AGENT_RUN_MINTED_RECIPE_TAG);
+      expect(saved.steps).toHaveLength(2);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenNthCalledWith(1, 'project-1');
+      expect(select.disabled).toBe(true);
+      expect(offer.disabled).toBe(true);
+      expect(offer.textContent).toBe('Saving Recipe & Opening Automate Project…');
+      await user.selectOptions(select, 'project-2');
+      await user.click(offer);
+      expect(select.value).toBe('project-1');
+      expect(persisted).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        if (settlement === 'fulfilled') finishOpening();
+        else failOpening(new Error('project-unavailable'));
+      });
+      await waitFor(() => {
+        expect(select.disabled).toBe(false);
+        expect(offer.disabled).toBe(false);
+      });
+      expect(select.value).toBe('project-1');
+      expect(
+        await screen.findByText(
+          settlement === 'fulfilled'
+            ? /Recipe saved to this device/
+            : /saved to this device, but Automate Project/,
+        ),
+      ).toBeTruthy();
+      open.mockResolvedValueOnce(undefined);
+      await user.selectOptions(select, 'project-2');
+      expect(select.value).toBe('project-2');
+      await user.click(offer);
+      expect(persisted).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenNthCalledWith(2, 'project-2');
+      expect(
+        await screen.findByText(/Recipe saved to this device/),
+      ).toBeTruthy();
+    },
+  );
 
   it('preselects the scoped project while keeping target review explicit', async () => {
     const user = userEvent.setup();

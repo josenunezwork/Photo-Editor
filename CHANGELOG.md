@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Project handoff target clarity (2026-09-30)
+
+- The project picker stays on the chosen project while Agent Run saves a recipe and opens Automate Project. It unlocks after success or failure so a later choice starts a fresh handoff.
+
 ### Saved selection name readability (2026-09-30)
 
 - Long saved-selection names wrap within Agent Run's slot readout while retaining the full current name, selection summary, and policy guidance.

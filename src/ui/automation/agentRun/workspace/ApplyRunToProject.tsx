@@ -1075,6 +1075,7 @@ export function ApplyRunToProject({
               </label>
               <select
                 className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                disabled={applying}
                 id="agent-run-jobs-bridge-project"
                 onChange={(event) => setProjectChoice(event.currentTarget.value)}
                 value={selectedProjectId ?? ''}

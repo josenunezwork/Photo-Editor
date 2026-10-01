@@ -974,3 +974,33 @@ zoom layout, multiple slots, vertical scrolling, live updates, goal editing,
 keyboard/actions/focus/speech, utility emission, typing/source/docs and fixed
 combined emitted fit remain unverified. UX43–85 remain local/unqualified;
 no acceptance or gate ran.
+
+## UX86 — Project Handoff Target Lock (2026-09-30) 🔵
+
+[UX86](.codex/ux86-project-handoff-target-lock.md) selects the native project
+picker mismatch during Save Recipe & Open Automate Project. The callback
+captures A and awaits real thumbnail/snapshot/Library writes while the picker
+can display B. Add disabled={applying} to that existing select, preserving
+admitted A and releasing through the current finally. Keep save/open order,
+scope/defaults, copy, rollout/queue grants, focus, data/Undo, consent/Stop,
+providers/resources and fixed limits intact. Root is the sole writer;
+GPT-6.1 Sol specialists independently review source. Prepare held typed
+resolve/reject cases in the existing fixture with inert native B selection,
+one pending save/callback, truthful settlement/unlock and positive B admission.
+All tests/checks/builds/native inspection and gates remain deferred; qualified
+main stays unchanged and UX43–86 remain local/unqualified. Retain comparison
+no-op/stale recovery and repair-action descriptions for fresh bounded review.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. The product adds only the native disabled
+attribute under the existing applying flag, with release through finally and
+no copy, target derivation, callback, persistence, rollout or authority change.
+The existing provenance case becomes two held settlement rows, net one added
+case and no new fixture file; both prepare pending A/one save/one callback,
+inert native B/repeated press, truthful settlement/unlock retaining A and
+positive fresh B admission. The persistence port is mocked. No design deviation
+or reader migration is needed; all prepared and retained acceptance stays unrun.
+Real capture/Library timing, native disabled/speech/keyboard/focus and modal
+continuity, unlock/fresh choice/empty-project behavior, narrow/zoom layout,
+typing/source/docs and fixed combined emitted fit remain unverified.
+Qualified main is unchanged; UX43–86 remain local/unqualified. No acceptance
+or gate ran.
