@@ -1698,5 +1698,29 @@ acceptance remain unwritten/unrun. All checks/tests/builds/browser/installs/gate
 remain deferred; typing/source/docs and combined fixed fit remain unverified.
 UX43–117 remain local/unqualified; main stays unchanged. Late region UI/status,
 broader foreground/early admission/effect and terminal grant lifecycle remain
-separate. Context reset design is refined in UX118; invalidation reentry order
-requires source resolution before implementation.
+separate. Context reset design is refined and implemented in UX118; source review
+resolves the real host's invalidation reentry without changing callback order.
+
+## UX118 — Retired Context Reset (2026-10-01) 🔵
+
+[UX118](.codex/ux118-retired-context-reset.md) retains local retirement provenance
+when this mounted Context owner withdraws its inclusion. A distinct optional
+reset route uses captured controller identity and the existing acknowledged
+canonical-null Fresh, including when loaded project/inventory is unavailable.
+Only current accepted positive inclusion or Fresh clears the flag. Busy/refused
+work retains guidance; existing exact-manifest Fresh and loaded-project Edit
+Brief remain unchanged. Preserve ticket/manifest refresh and busy-owner guards,
+saved records/kept edits/Undo, consent/Stop/provider boundaries, resource
+accounting and fixed limits. One builder owns five products and returns
+ownership to root. Root host inspection and independent architecture/adversarial
+review resolve reentry with the existing invalidation order. Final independent
+GPT-6.1 Sol architecture, adversarial, product/accessibility and reader
+actual-source reviews are CLEAR; no required correction, reader migration or
+new cases/fixtures. Meaningful Delete/Forget, unavailable storage, accepted/
+refused/reentrant Fresh, held Refresh and native description/focus/wrapping
+acceptance remain unwritten/unrun. All checks/tests/builds/browser/installs/gates
+remain deferred; typing/source/docs and combined fixed fit remain unverified.
+UX43–118 remain local/unqualified; main stays unchanged. Provenance belongs to
+one controller; project/session replacement or true remount recovery remains
+separate. Parallel source lanes prepare late region presentation retirement
+and current-owned Jobs target verification for later serial slices.

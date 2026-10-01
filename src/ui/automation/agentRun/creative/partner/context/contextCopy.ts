@@ -20,6 +20,7 @@ export const CONTEXT_COPY = Object.freeze({
   inspect: 'Inspect', include: 'Include in This Ask', remove: 'Remove From This Ask', delete: 'Delete',
   deleteMeaning: 'Deleting saved context changes future use. It does not undo edits already kept.',
   fresh: 'Start Fresh for This Ask', freshMeaning: 'Leave saved project context out of this ask. Saved records and kept edits remain.',
+  freshResetMeaning: 'Choose Start Fresh to leave saved project context out of this ask, or review and include current context again.',
   editBrief: 'Edit Project Brief', return: 'Back to Conversation',
   saveDirection: 'Save Direction', directionName: 'Direction name', properties: 'Properties to Save', temperature: 'Temperature',
   directionMeaning: 'Saved preview and selected treatment properties; the full-resolution source is not duplicated.',

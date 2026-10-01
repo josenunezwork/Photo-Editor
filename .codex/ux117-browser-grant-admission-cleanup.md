@@ -107,3 +107,12 @@ af97373a1586b8c49b9f68d87bb904f1c257dc6c23ca34a480321a56fc00659a
 (one product file and CHANGELOG only). This is bookkeeping, not qualification.
 Hooks are bypassed under the owner's testing deferral; no main integration,
 publication or executable acceptance is implied.
+
+## Continuation
+
+UX118 implements the separate mounted Context reset route. Source inspection
+and independent architecture/adversarial review resolve its invalidation order
+against the real host; no callback reorder is needed. Late region UI/status
+retirement remains a prepared Workspace-only follow-up, and Jobs exact-target
+verification is under independent design review. Both remain unimplemented
+and all executable acceptance stays deferred.

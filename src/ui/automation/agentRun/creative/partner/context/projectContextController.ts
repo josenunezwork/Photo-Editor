@@ -49,6 +49,7 @@ export interface ProjectContextControllerSnapshot {
   readonly includedManifest: ProjectContextManifestV1 | null;
   readonly selectedRecordIds: readonly string[];
   readonly includeBrief: boolean;
+  readonly needsContextReset: boolean;
   readonly busy: boolean;
   readonly failure: ProjectContextUiFailureV1 | null;
   readonly outcome: ProjectContextWriteResultV1 | null;
@@ -64,6 +65,7 @@ export interface ProjectContextControllerSnapshot {
 
 /** One mounted project owner. Persistence and private admission use the real Library APIs. */
 export function createProjectContextController(options: ProjectContextControllerOptions) {
+  const projectId = options.projectId;
   let disposed = false, epoch = 0, refreshEpoch = 0;
   let privateTicket: ProjectContextTicketV1 | null = null;
   let hostInstalled = false;
@@ -72,7 +74,7 @@ export function createProjectContextController(options: ProjectContextController
   let referenceAbort = new AbortController();
   const listeners = new Set<() => void>();
   let snapshot: ProjectContextControllerSnapshot = Object.freeze({ project: null, inventory: null, dependencies: {}, previewUrls: {},
-    includedManifest: null, selectedRecordIds: [], includeBrief: false, busy: false, failure: null, outcome: null, notice: null,
+    includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset: false, busy: false, failure: null, outcome: null, notice: null,
     forgotten: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null });
   const update = (patch: Partial<ProjectContextControllerSnapshot>) => {
     if (disposed) return;
@@ -90,8 +92,9 @@ export function createProjectContextController(options: ProjectContextController
   const invalidate = () => {
     epoch++;
     const hadContext = hostInstalled || privateTicket !== null || snapshot.includedManifest !== null;
+    const needsContextReset = snapshot.needsContextReset || hadContext;
     privateTicket = null; hostInstalled = false;
-    update({ includedManifest: null, selectedRecordIds: [], includeBrief: false });
+    update({ includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset });
     if (hadContext) options.invalidateContext();
   };
   const referenceResources = createCreativeReferenceResourcesV1({
@@ -168,7 +171,7 @@ export function createProjectContextController(options: ProjectContextController
         invalidate(); update({ failure: 'stale' }); return false;
       }
       privateTicket = result.ticket;
-      update({ includedManifest: result.manifest, selectedRecordIds: Object.freeze([...ids]), includeBrief });
+      update({ includedManifest: result.manifest, selectedRecordIds: Object.freeze([...ids]), includeBrief, needsContextReset: false });
       return true;
     } finally { update({ busy: false }); }
   }
@@ -189,6 +192,7 @@ export function createProjectContextController(options: ProjectContextController
 
   return Object.freeze({
     getSnapshot: () => snapshot,
+    getProjectId: () => projectId,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
     /**
@@ -245,6 +249,7 @@ export function createProjectContextController(options: ProjectContextController
           includedManifest: null,
           selectedRecordIds: [],
           includeBrief: false,
+          needsContextReset: false,
           notice: 'fresh',
           failure: null,
         });

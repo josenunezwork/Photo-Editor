@@ -41,6 +41,8 @@ export interface AskContextPanelProps {
   readonly forgotten?: boolean;
   readonly currentness: CreativeAssignmentActionAvailabilityV1;
   readonly startFreshAvailability?: CreativeAssignmentActionAvailabilityV1;
+  readonly needsContextReset?: boolean;
+  readonly startFreshProjectId?: string | null;
   readonly operationStatus?: ReactNode;
   readonly brief?: ReactNode;
   readonly sharing?: ReactNode;
@@ -48,6 +50,7 @@ export interface AskContextPanelProps {
   readonly onSetIncluded: ContextRecordCardProps['onSetIncluded'];
   readonly onDelete: ContextRecordCardProps['onDelete'];
   readonly onStartFresh: (manifest: ProjectContextManifestV1) => void;
+  readonly onStartFreshWithoutContext?: () => void;
   readonly onEditProjectBrief: () => void;
   readonly onReturnToConversation: () => void;
 }

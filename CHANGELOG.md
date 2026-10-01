@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Retired context recovery (2026-10-01)
+
+- Context keeps an explicit Start Fresh choice after the current Ask owner withdraws its saved inclusion, including when the project inventory is unavailable. The checked reset leaves saved records and kept edits intact. Busy or refused resets retain the guidance; accepted clearing or current inclusion settles it.
+
 ### Browser grant admission cleanup (2026-10-01)
 
 - Failed or interrupted browser-provider setup releases the permission it just created, including setup that settles after Clear. Valid execution and paused continuation retain their current binding; cleanup preserves unrelated provider bindings.

@@ -109,6 +109,9 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const [savedIntentionFailure, setSavedIntentionFailure] = useState(false);
   const available: CreativeAssignmentActionAvailabilityV1 = state.busy ? { enabled: false, reason: 'busy' }
     : state.inventory?.code === 'ready' ? { enabled: true } : { enabled: false, reason: 'stale-context' };
+  const startFreshAvailability: CreativeAssignmentActionAvailabilityV1 = state.busy
+    ? { enabled: false, reason: 'busy' }
+    : { enabled: true };
   const directionAvailability: CreativeAssignmentActionAvailabilityV1 =
     available.enabled && !controller.isDirectionCaptureCurrent()
       ? { enabled: false, reason: 'stale-attempt' }
@@ -178,9 +181,13 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
       consumedDependencies={consumedDependencies}
       forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}
-      currentness={available} operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
+      currentness={available} startFreshAvailability={startFreshAvailability}
+      needsContextReset={state.needsContextReset}
+      startFreshProjectId={state.needsContextReset ? controller.getProjectId() : null}
+      operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
       onInspect={dependency => { setDismissedInspectionId(null); setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}
+      onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
       brief={state.project && <section className="space-y-2">
         {editingBrief ? <><AgentProjectBriefEditor project={state.project} consentCopy={COPY.local} />
