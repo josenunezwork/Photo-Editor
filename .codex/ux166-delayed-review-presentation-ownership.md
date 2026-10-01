@@ -138,3 +138,31 @@ Report actual scope/delta, callback and phase behavior, target distinction, read
 need, source reviews/deviations and limits. Root freezes the combined source for
 independent review, then records coherent local slices with hooks bypassed for
 owner deferral. Main remains unchanged until authorized shared qualification.
+
+## Implementation review correction — 2026-10-01
+
+Final indexed architecture, adversarial/readers and matching UX confirmations
+are GO on pre-edit 53a7573c. The sole named builder returned one dirty product;
+three independent actual-source passes require the same two corrections and
+identify no further blocker or mandatory reader migration. Root's source read
+agrees. The frozen initial delta is +219/−81 against pre-edit 53a7573c; the
+builder's reported −80 deletion count is corrected by ordinary Git metadata.
+This first implementation is not CLEAR or qualified.
+
+> **DEVIATION (implementation review, 2026-10-01):** The initial implementation
+> declares and supplies onReviewSettled but omits it from JobRow's destructured
+> props. markReviewed's finally references that unbound name before clearing
+> pending. Bind the private callback without changing exact pending settlement.
+
+> **DEVIATION (implementation review, 2026-10-01):** announceAcknowledgement
+> initially checks only once, although a negative queued frame calls it after
+> captured visit/root retirement. Recheck captured live visit, exact current
+> root and connection inside this helper before its flag/publication. Keep
+> factual acknowledgment independent of latest owner, focus and target token.
+> This restores the specified quiet successor-visit boundary.
+
+The corrective sole-writer pass is limited to these two changes. Begin functions
+and producer guard expressions remain locally duplicated; that bounded choice
+needs no broader framework/refactor. Corrected-source review must precede commit.
+All tests/checks/runtime/native/typing/closure/emitted-fit/gate acceptance remains
+unrun, and there is no new reader material or authority change.
