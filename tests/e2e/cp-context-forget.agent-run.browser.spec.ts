@@ -47,7 +47,7 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await secondHost.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await secondHost.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(projectA.id);
   const boundToA = secondHost.getByRole('article', { name: CONTEXT_COPY.record('Evening amber'), exact: true });
-  await boundToA.getByRole('button', { name: CONTEXT_COPY.include, exact: true }).click();
+  await boundToA.getByRole('button', { name: new RegExp(`^${CONTEXT_COPY.include} Evening amber$`) }).click();
   await expect(boundToA.getByText(CONTEXT_COPY.included, { exact: true })).toBeVisible();
   // Scope to the context panel's own control: the host still renders a second
   // "Back to Conversation" that Lane A1 owns removing.
@@ -84,7 +84,7 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await chooser.selectOption(projectB.id);
   const retained = host.getByRole('article', { name: CONTEXT_COPY.record('Quiet daylight'), exact: true });
   await expect(retained).toBeVisible();
-  await retained.getByRole('button', { name: CONTEXT_COPY.include, exact: true }).click();
+  await retained.getByRole('button', { name: new RegExp(`^${CONTEXT_COPY.include} Quiet daylight$`) }).click();
   await expect(retained.getByText(CONTEXT_COPY.included, { exact: true })).toBeVisible();
   await host.getByTestId('ask-context-panel').getByRole('button', { name: CONTEXT_COPY.return, exact: true }).click();
   await submitPublicAsk(page, 'Make it brighter');

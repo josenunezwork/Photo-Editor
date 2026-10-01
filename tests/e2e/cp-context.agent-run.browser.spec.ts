@@ -31,7 +31,7 @@ test('CP18 public context: saved direction influences an explicit request and cr
   await targetHost.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
   await targetHost.getByRole('combobox', { name: CONTEXT_COPY.projectSelection, exact: true }).selectOption(project.id);
   const included = targetHost.getByRole('article', { name: CONTEXT_COPY.record('Restrained warmth'), exact: true });
-  await included.getByRole('button', { name: CONTEXT_COPY.include, exact: true }).click();
+  await included.getByRole('button', { name: new RegExp(`^${CONTEXT_COPY.include} Restrained warmth$`) }).click();
   await expect(included.getByText(CONTEXT_COPY.included, { exact: true })).toBeVisible();
   await expect(included.getByText(CONTEXT_COPY.notConsumed, { exact: true })).toBeVisible();
   expect(await readCcDocument(second)).toEqual(target);
@@ -45,7 +45,7 @@ test('CP18 public context: saved direction influences an explicit request and cr
   await targetHost.locator('[data-ask-composer="true"]').fill('Do not lose these next words');
   // A direction names its own delete control, and Save Direction created this preview,
   // so deleting the record deletes those bytes and the card says exactly that.
-  await saved.getByRole('button', { name: CONTEXT_COPY.deleteSavedDirection, exact: true }).click();
+  await saved.getByRole('button', { name: new RegExp(`^${CONTEXT_COPY.deleteSavedDirection} Restrained warmth$`) }).click();
   await expect(saved).toHaveCount(0);
   await expect(host.getByText(CONTEXT_COPY.deletedPreview.deleted, { exact: true })).toBeVisible();
   // The second tab is told without being polled: the consumed context is gone, so the

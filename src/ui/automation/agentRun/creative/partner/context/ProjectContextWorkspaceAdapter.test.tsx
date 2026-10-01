@@ -99,7 +99,7 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: COPY.directionName }), { target: { value: 'Soft amber' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     const record = await screen.findByRole('article', { name: COPY.record('Soft amber') });
-    fireEvent.click(within(record).getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(within(record).getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.renameDirection }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Late amber' } });
     fireEvent.change(selector, { target: { value: 'other' } });
@@ -222,14 +222,14 @@ describe('mounted context adapter with real persistence', () => {
     await screen.findByRole('article', { name: COPY.record('Soft amber') });
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [{ example }] });
     expect(input.install).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: COPY.include }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.include} Soft amber$`) }));
     await waitFor(() => expect(input.install).toHaveBeenCalledOnce());
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
     // This direction created its own preview, so the card says the preview goes with it.
     expect(screen.getByText(COPY.deleteOwnedDirectionMeaning)).not.toBeNull();
     expect(screen.queryByText(COPY.deleteDirectionMeaning)).toBeNull();
-    await waitFor(() => expect((screen.getByRole('button', { name: COPY.deleteSavedDirection }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
+    await waitFor(() => expect((screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }));
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [] });
@@ -242,7 +242,7 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: COPY.directionName }), { target: { value: 'Soft amber' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     const record = await screen.findByRole('article', { name: COPY.record('Soft amber') });
-    fireEvent.click(within(record).getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(within(record).getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.renameDirection }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Late amber' } });
     const dependency = Object.values(input.owner.getSnapshot().dependencies)[0];
@@ -265,7 +265,7 @@ describe('mounted context adapter with real persistence', () => {
     expect(await saveCreativeExampleV1(example, pngFixture())).toMatchObject({ code: 'unchanged' });
     fireEvent.click(screen.getByRole('button', { name: COPY.refresh }));
     await waitFor(() => expect(screen.getByText(COPY.deleteDirectionMeaning)).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }));
     await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
     expect(screen.getByText(COPY.deletedPreview['retained-shared'])).not.toBeNull();
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [{ example }] });
@@ -295,7 +295,7 @@ describe('mounted context adapter with real persistence', () => {
     const input = await setup();
     await act(async () => { await input.owner.prepareDirection(); input.owner.setDirectionName('Soft amber'); await input.owner.saveDirection(input.owner.getSnapshot().direction!); });
     const before = await loadCreativeExamplesV1('project');
-    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }));
     fireEvent.click(screen.getByRole('button', { name: COPY.renameDirection }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Quiet amber' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));

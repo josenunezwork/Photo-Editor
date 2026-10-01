@@ -1375,3 +1375,24 @@ checks/tests/builds/browser/installs/gates ran. Native/storage/GPU behavior,
 typing/source/docs and combined fit remain unverified. UX43–102 remain local/
 unqualified; main stays unchanged. Expanded parallel continuation persists;
 initial Activity decision clarity and named-direction controls are queued.
+
+## UX103 — Ask Decision and Direction Context (2026-10-01) 🔵
+
+[UX103](.codex/ux103-ask-decision-and-direction-context.md) gives initial
+no-draft awaiting-choice assignments with a decision the existing Needs a
+decision status, preserving higher precedence, Stop/paused fallback and exact
+review identity. Named saved-direction actions reference their existing title
+in action-first order; Delete describes the existing preview-ownership
+consequence. Use one unconditional useId; generic record names and all visible
+copy/styles/callbacks remain. Sole builder writes two product files and 15
+existing query migrations across four readers, then returns ownership to root.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-source reviews are CLEAR. No test or fixture addition; all checks/tests/builds/
+browser/installs/gates remain deferred. Native/status behavior, typing/source/
+docs and combined fixed-budget fit remain unverified. UX43–103 remain local/
+unqualified; main stays unchanged. Expanded lanes continue series and key
+action discovery; repeated Activity action context remains queued. Source
+findings retained in UX103 include stale series Stop state on fresh reviewed
+publication, enabled-but-refused busy series controls, delayed Forget arming
+ownership and unreadable key listings. Series Stop design review proceeds
+first; runtime acceptance remains deferred.

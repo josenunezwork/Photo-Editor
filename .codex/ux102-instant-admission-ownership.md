@@ -120,3 +120,9 @@ Staged product/changelog binary-diff SHA-256:
 45b14fe83cde211198b54e913ffd0fa61df8e9deb275b0328fbb302cd7d32375
 (AgentRunWorkspace and CHANGELOG only). This records the local diff; it does
 not establish behavior, emitted fit, main integration or publication.
+
+## Continuation
+
+UX103 continues from 1ff55a9b with the independently reviewed initial Activity
+decision label and named-direction action/description associations. UX102
+held-promise acceptance and combined qualification remain deferred.

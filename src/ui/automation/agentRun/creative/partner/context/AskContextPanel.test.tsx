@@ -42,10 +42,10 @@ describe('authoritative Context presentation', () => {
   it('removes assignment inclusion separately from durable deletion and reports no optimistic success', () => {
     const input = props();
     const { rerender } = render(<AskContextPanel {...input} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.remove }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.remove} Soft amber$`) }));
     expect(input.onSetIncluded).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency, false);
     expect(input.onDelete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: COPY.deleteSavedDirection }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.deleteSavedDirection} Soft amber$`) }));
     expect(input.onDelete).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency);
     expect(screen.queryByText(COPY.deletedResult)).toBeNull();
     rerender(<AskContextPanel {...input} operationStatus={<p role="status">{COPY.uncertain}</p>}
@@ -53,7 +53,7 @@ describe('authoritative Context presentation', () => {
     expect(screen.getByText(COPY.uncertain)).not.toBeNull();
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
     expect(screen.getByText(COPY.included)).not.toBeNull();
-    expect((screen.getByRole('button', { name: COPY.remove }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: new RegExp(`^${COPY.remove} Soft amber$`) }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('keeps missing references inspectable while obeying the resolver refusal', () => {
@@ -63,7 +63,7 @@ describe('authoritative Context presentation', () => {
     expect(screen.getByText(COPY.previewUnavailable)).not.toBeNull();
     expect(screen.getByText(COPY.missing)).not.toBeNull();
     expect(screen.getByText(ASK_REFUSAL_COPY['stale-context'])).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }));
     expect(input.onInspect).toHaveBeenCalledExactlyOnceWith(contextRecordFixture().dependency);
   });
 
