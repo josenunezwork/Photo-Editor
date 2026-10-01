@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Closed Series comparison feedback (2026-10-01)
+
+- Closing a Series comparison keeps its late failure feedback out of the review panel. Current failures and Stop feedback remain available.
+
 ### Delayed alert acknowledgments (2026-10-01)
 
 - Delayed Acknowledge Alert replies preserve newer Search and focus choices. Confirmation stays with the original open Jobs dialog, while a reopened dialog receives only its own feedback.

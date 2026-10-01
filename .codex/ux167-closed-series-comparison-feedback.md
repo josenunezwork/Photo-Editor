@@ -90,3 +90,25 @@ focus/speech, storage/GPU timing, typing/closure and emitted fit remain unrun.
 
 Report actual delta/guard placement, resource-release/Stop distinction, reader
 necessity, independent reviews/deviations and all unrun acceptance. Keep main fixed.
+
+## Implementation receipt — 2026-10-01
+
+Combined indexed pre-edit records: 433570d76885834c81a207c3e7d361946b7205fa.
+Sole isolated builder returned ownership before root records or commits.
+Actual product delta is one existing runtime file, +4/−2, confined to inspectSource:
+the post-metadata guard precedes head refusal/native admission; native failure and
+catch feedback require the exact live inspection epoch. The existing late
+successful-token release, exact preview adoption and unconditional finally remain.
+No stopped predicate was added, preserving current Stop cancellation feedback.
+
+Independent architecture, adversarial/readers and matching UX actual-source reviews
+all returned CLEAR. Root read the complete scoped product diff. No design deviation,
+mandatory reader migration, import, state, public contract, storage or resource
+protocol change was identified. No reader/test/script/package/config files changed.
+CHANGELOG records the visible Close Comparison correction.
+
+Only source/document and ordinary Git metadata reads ran in this heartbeat. All
+named behavioral/native/typing/closure/emitted-fit/end-gate acceptance remains
+unrun under the owner's deferral. This is source clearance, without qualification.
+Held metadata reads still settle; no native cancellation-latency claim is made.
+Integration awaits explicit engine writer return and remains local.

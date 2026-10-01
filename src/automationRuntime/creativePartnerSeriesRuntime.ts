@@ -178,15 +178,17 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         const selected = JSON.parse(canonicalStableJson(configuration, { maxDepth: 8, maxNodes: 1024, maxStringCodeUnits: 16384, maxUtf8Bytes: 32768 })) as SeriesPreparationConfigurationV1;
         if (!Array.isArray(selected.targetRefIds) || selected.targetRefIds.length > 23 || ![selected.exampleRefId, ...selected.targetRefIds].includes(documentRefId)) return refuse('invalid-input');
         const project = await deps.readProject(selected.projectId); const incarnation = await deps.readIncarnation(selected.projectId);
+        if (disposed || ownedEpoch !== inspectionEpoch) return false;
         const head = project && headFor(project, documentRefId);
         if (!project || !incarnation || !head) return refuse('needs-source');
         const result = await timed(60000, signal => deps.native.preparation.inspectSource({ projectId: project.id, projectIncarnation: incarnation, head }, signal, true), true);
-        if (result.code !== 'inspected' || !result.preview) return refuse(result.code === 'refused' ? result.reason : 'proof-unavailable');
+        if (result.code !== 'inspected' || !result.preview) return !disposed && ownedEpoch === inspectionEpoch
+          ? refuse(result.code === 'refused' ? result.reason : 'proof-unavailable') : false;
         if (disposed || ownedEpoch !== inspectionEpoch) { deps.native.preparation.releaseSource(result.preview.token); return false; }
         sourceToken = result.preview.token;
         emit({ sourceInspection: Object.freeze({ documentRefId, head: Object.freeze(head), width: result.preview.width, height: result.preview.height, sourceDigest: result.sourceDigest, previewUrl: result.preview.previewUrl }) });
         return true;
-      } catch { return refuse('proof-unavailable'); }
+      } catch { return !disposed && ownedEpoch === inspectionEpoch ? refuse('proof-unavailable') : false; }
       finally { inspectionRunning = false; emit({ busy: false }); }
     },
     async prepare(configuration) {
