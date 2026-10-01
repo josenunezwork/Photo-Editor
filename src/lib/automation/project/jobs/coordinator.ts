@@ -361,6 +361,7 @@ export class AutomationJobCoordinator {
           .filter((job) => (job.plan.goalEnvelopeSnapshot === undefined) || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupported(job))),
         ...grantedRollouts,
       ]
+        .filter(job => job.attempts.length < this.options.database.policy.maxAttemptsPerJob)
         .sort(
           (left, right) =>
             left.createdAt - right.createdAt || left.id.localeCompare(right.id),

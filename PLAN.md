@@ -2767,3 +2767,11 @@ docs/whitespace checks/builds/browser/server/smoke/installs/landing gate or new
 test material. Source inspection/review and ordinary Git metadata/diff reads only.
 All specified runtime/native/typing/closure/emitted-fit acceptance remains unrun.
 Main stays fixed; local commits only, no push/deployment or qualification claim.
+
+**UX158 source note (2026-10-01):** Sole data writer returns one added coordinator
+filter after pre-edit 8a74d715. Actual architecture/adversarial/matching UX/engine
+source reviews are CLEAR. Combined candidate placement preserves both source
+lists, unsupported-adaptive fallback, all later claim fences and record facts.
+No deviation, required reader migration or new test material. All acceptance
+remains deferred; own Resume guidance and genuine snapshot contention are outside
+this bounded repair.

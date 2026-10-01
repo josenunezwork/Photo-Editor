@@ -67,3 +67,14 @@ All tests/quick checks/scanners/type/lint/docs/whitespace checks/builds/browser/
 server/smoke/installs/gates remain unrun. Source review is separate from executable,
 native, typing/closure and emitted-fit acceptance. Report delta, reader need,
 deviations, independent reviews and remaining limitations; keep main unchanged.
+
+## Source outcome (2026-10-01)
+
+Sole data writer returns coordinator.ts, +1/−0 against pre-edit 8a74d715.
+The combined-array cap filter immediately precedes the existing sort. Source
+lists, unsupported-adaptive fallback, grant evaluation, runtime/claim branches,
+ordering and durable accounting are unchanged. Architecture, adversarial and
+matching UX/engine actual-source reviews are CLEAR. No deviation or mandatory
+reader migration; no new test material. Exhausted Resume guidance and snapshot
+claim races retain their separate limitations. All executable/native/typing/
+closure/emitted-fit and shared acceptance remain deferred; root commits locally.
