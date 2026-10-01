@@ -1,7 +1,7 @@
 # UX175 — Cleared Run Preparation Presentation
 
 Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md,
-ux115-common-run-recovery-admission.md, ux117-retired-browser-grant-cleanup.md
+ux115-run-admission-recovery-ownership.md, ux117-browser-grant-admission-cleanup.md
 and the existing common-run and region admission contracts.
 Date: 2026-10-01. Engine discovery baseline 8355b0fab; main b2ddd3c1.
 Owner defers all executable checks and new acceptance material until the end.
