@@ -59,8 +59,9 @@ the paragraph selection; persisted data and deletion semantics stay unchanged.
 > disposition line already reports Reference Unavailable; no replacement copy or
 > deletion-control change is needed.
 
-Architecture, adversarial and matching UX review assess the refined guard before
-source assignment. No mandatory existing reader migration is identified.
+Architecture, adversarial and matching UX design reviews are GO for the refined
+reference/missing-reference/owned-direction predicates. No mandatory existing
+reader migration is identified.
 
 ## Deferred acceptance and report
 
