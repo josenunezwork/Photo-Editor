@@ -2870,3 +2870,30 @@ explicitly unimplemented and needs its own spec/design. Engine's only post-freez
 edits are these three spec receipts and PLAN; isolated 1eb4986a is clean. Primary,
 process and heartbeat facts are root's direct-read receipts. Root commits records
 only after all product writers return and the source/record reviews complete.
+
+## UX161–UX162 — Recovery Draft Ownership and Resolved Context (2026-10-01) 🔵
+
+The 20:25 heartbeat recovers clean engine 231f526f, primary/local origin main
+b2ddd3c1 and isolated 1eb4986a. No owned checks/build/browser/server process is
+present. AGENTS' fully read contract is unchanged; current plan, source and
+UX125/UX160 specifications guide the bounded round. Root reuses the two attached
+checkouts, preserves old branches, and commits indexed specs before writers.
+
+UX161 develops the prior recovery-versus-newer-goal discovery. A private changed-
+goal generation must fence both asynchronous phases/status/focus. Architecture
+falsifies direct immediate restored-text delivery: the current mailbox waits for
+an active/editable recipient even though recovery subscribes while inactive.
+An owned private pending draft must preserve that gate without leaving a stale
+global-mailbox entry; final source design/spec is pending before assignment.
+
+UX162 owns the Context Adapter's exact resolved-choice presentation and one
+necessary existing reader scope. Resolved payload + unresolved disposition
+keeps the Card's existing Resolved text and lets Inspect report that same result;
+missing-reference/revoked guidance and every storage/action rule remain intact.
+No new cases/assertions/fixtures. Architecture/adversarial/UX design precedes
+source, with one writer per checkout and explicit root handoff/serial imports.
+
+The owner's testing deferral remains active: no tests/quick checks/scanners/type/
+lint/docs/whitespace checks/build/browser/server/smoke/installs/landing gate.
+All runtime/native/typing/closure/emitted-fit acceptance remains unrun. Keep the
+qualified primary main unchanged and this resumed round local; no publication.
