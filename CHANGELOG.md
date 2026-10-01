@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Checkpointed target progress (2026-10-01)
+
+- Jobs and Current Run show confirmed target progress for creative series and project look rollouts. Existing processed/skipped counts and running target feedback use the durable summary; records without one retain step progress.
+
 ### Current Park save (2026-10-01)
 
 - Park Run & Close requires confirmation of the current checkpoint save before closing. A refused, failed or mismatched save keeps the workspace open; the prior checkpoint and undoable edits remain available.

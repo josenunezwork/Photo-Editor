@@ -1,4 +1,6 @@
 import {
+  CREATIVE_SERIES_JOB_KIND,
+  PROJECT_LOOK_ROLLOUT_JOB_KIND,
   automationJobNeedsAttention,
   automationPlanningReceiptIdentity,
   buildAutomationPlanningReceipt,
@@ -349,14 +351,20 @@ export function automationJobProgress(
 }
 
 /**
- * New project batches checkpoint target work independently of the three coarse
- * plan steps. Older records intentionally retain their step-only display.
+ * Project batches, creative series and look rollouts checkpoint target work
+ * independently of coarse plan steps. Records without a summary retain their
+ * step-only display.
  */
 export function automationJobBatchProgress(
   job: Pick<AutomationJobRecord, 'batchSummary' | 'plan' | 'steps'>,
 ): AutomationJobBatchProgress | null {
   const summary = job.batchSummary;
-  if (!summary || job.plan.kind !== 'project-batch-v1') return null;
+  if (
+    !summary ||
+    (job.plan.kind !== 'project-batch-v1' &&
+      job.plan.kind !== CREATIVE_SERIES_JOB_KIND &&
+      job.plan.kind !== PROJECT_LOOK_ROLLOUT_JOB_KIND)
+  ) return null;
   return {
     completed: summary.completed,
     exported: summary.exported,
