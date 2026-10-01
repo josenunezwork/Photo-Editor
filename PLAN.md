@@ -1261,3 +1261,15 @@ tests/checks/builds/browser/installs/gates remain deferred; native description/
 speech/focus, typing/source/docs and emitted fit remain unverified. UX43–95
 remain local/unqualified; main stays unchanged. Unused allowed-feedback copy
 remains separately retained debt.
+
+## UX96 — Onion-skin Slider Name (2026-09-30) 🔵
+
+[UX96](.codex/ux96-onion-skin-slider-name.md) matches the comparator's native
+range name to its visible After opacity label. Preserve its explicit name,
+readout, native range/value, images, focus and review authority. Root is sole
+writer; independent GPT-6.1 Sol product and adversarial designs are GO.
+Migrate three existing selector queries and the manual; add no test/fixture.
+Both actual-diff source reviews are CLEAR. All tests/checks/builds/browser/installs/
+gates remain deferred; native naming/voice/keyboard, typing/source/docs and
+combined fixed-budget fit remain unverified. UX43–96 remain local/unqualified;
+main stays unchanged. Terminal provider-copy discovery stays separately bounded.

@@ -54,6 +54,10 @@ remains separately retained debt.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX96 aligns the Onion-skin range's accessible name
+with its visible label and migrates existing name readers. UX95 remains
+unchanged and unqualified; no acceptance ran.
+
 Staged product/changelog binary-diff SHA-256:
 bcc558659eebc8e50961b14ebba28201c4ceab99b245ec6f70c07b7cbb3b14f1
 (Thread and CHANGELOG only). This is bookkeeping, not qualification.

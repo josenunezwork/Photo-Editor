@@ -354,7 +354,7 @@ export function AgentDiffViewer({
           <label className="mt-2 flex min-h-11 items-center gap-3 text-[12px] text-secondary">
             <span className="whitespace-nowrap">After opacity</span>
             <input
-              aria-label="After-image opacity"
+              aria-label="After opacity"
               className="focus-ring min-h-11 w-full accent-accent"
               max="100"
               min="0"

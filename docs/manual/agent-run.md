@@ -1201,7 +1201,7 @@ Decide then shows the before/after evidence and two answers, **Keep Result** and
 
 **The diff viewer.** Where both a before and an after raster exist, they are shown through an
 interactive comparator with a segmented **Comparison mode** control: **Side-by-side**, **Wipe**
-(draggable and arrow-key divider), **Onion-skin** (an "After-image opacity" slider), and **Heatmap**
+(draggable and arrow-key divider), **Onion-skin** (an **After opacity** slider), and **Heatmap**
 (a locally computed **Change heatmap**; unavailable modes say "No heatmap was produced for this
 checkpoint"). A **Changed parameters** row lists each scalar delta as its own chip. The images are
 locally derived and the captions are local text — no model prose enters this component. There is no

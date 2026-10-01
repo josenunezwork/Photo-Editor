@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Onion-skin slider clarity (2026-09-30)
+
+- The Onion-skin slider's accessible name matches its visible After opacity label.
+
 ### Feedback field accessibility (2026-09-30)
 
 - The feedback field includes its existing recipient, sharing, turn cost and approval explanation as an accessible description.
