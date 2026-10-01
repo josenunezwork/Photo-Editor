@@ -97,3 +97,16 @@ server/smoke/install/landing gate. No qualification now; no new test material.
 The prior UX161 accidental mechanical check stays documented in that round and
 must not recur. Report actual delta, helper preservation, map/edge cost, reviews,
 deviations/readers and remaining limits. Local commits only; main unchanged.
+
+## Source outcome (2026-10-01)
+
+Sole isolated writer returns two products +16/−5 against pre-edit 2cda554c.
+Architecture, adversarial/readers and matching UX actual source reviews are
+CLEAR. The helper gains export only; its exact body/callers/find stay unchanged.
+One local map shares the existing recovered objects and holds one numeric outer
+time each; one extra correlation pass over displayed manifest targets expires
+with the projection. Existing module edge, statuses/counts/keys/inert review and
+standalone handling remain intact. No deviation or mandatory reader migration,
+new test material or resource/authority/budget change. Distinct-time/first-match/
+reopen/native reorder/typing/emitted-fit and combined acceptance remain unrun.
+Root records/commits after explicit return, then serially imports locally.

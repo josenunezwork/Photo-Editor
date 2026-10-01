@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved Activity restore time (2026-10-01)
+
+- Saved Activity uses the update time of the exact matching Put Back receipt for its displayed time and ordering. Target status and the reviewed destination retain their existing meaning.
+
 ### Recovery goal ownership (2026-10-01)
 
 - Newer goals typed during saved-run recovery stay in the composer. Matching saved goals wait for a visible, editable composer, with restoration feedback after the words arrive.

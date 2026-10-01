@@ -115,7 +115,7 @@ export function projectSavedSeriesManifestTargets(manifest: SeriesDraftManifestV
 }
 
 /** Correlates a separate observed restore receipt; a Library head match alone proves nothing. */
-function correlatedSeriesPutBack(journal: SeriesPublicationJournalV1, documentRefId: string, restores: readonly SeriesPutBackJournalV1[]) {
+export function correlatedSeriesPutBack(journal: SeriesPublicationJournalV1, documentRefId: string, restores: readonly SeriesPutBackJournalV1[]) {
   const target = journal.targets.find(item => item.documentRefId === documentRefId);
   const source = journal.manifest.targets.find(item => item.documentRefId === documentRefId)?.sourceHead;
   return target?.status === 'committed' && source ? restores.find(restore => restore.jobId === journal.jobId

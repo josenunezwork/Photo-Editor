@@ -2,7 +2,7 @@ import { projectRecoveredSeriesPutBackV1, type SeriesPutBackJournalV1 } from '@/
 import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { projectRecoveredSeriesJournalV1, projectRecoveredSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesProjection';
 import type { SeriesDraftManifestV1, SeriesPublicationJournalV1, SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { countSeriesTargets, projectSavedSeriesManifestTargets, projectSeriesTargets, type SeriesTargetView, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
+import { correlatedSeriesPutBack, countSeriesTargets, projectSavedSeriesManifestTargets, projectSeriesTargets, type SeriesTargetView, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
 import { seriesBudgetCopy, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -136,9 +136,10 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
   type Group = { updatedAt: number; state: SeriesPreparationStateV1 | null; manifest: SeriesDraftManifestV1 | null; journal: SeriesPublicationJournalV1 | null };
   const groups = new Map<string, Group>();
   const restores: SeriesPutBackJournalV1[] = [];
+  const restoreUpdatedAt = new Map<SeriesPutBackJournalV1, number>();
   for (const record of [...records].sort((a, b) => a.updatedAt - b.updatedAt)) {
     const value = record.payload;
-    if (value.version === 'series-put-back-journal-v1') { const restored = await projectRecoveredSeriesPutBackV1(value); if (restored) restores.push(restored); continue; }
+    if (value.version === 'series-put-back-journal-v1') { const restored = await projectRecoveredSeriesPutBackV1(value); if (restored) { restores.push(restored); restoreUpdatedAt.set(restored, record.updatedAt); } continue; }
     const scope = value.version === 'series-publication-journal-v1' ? value.manifest.scope : value.scope;
     const group = groups.get(scope.seriesId) ?? { updatedAt: 0, state: null, manifest: null, journal: null };
     group.updatedAt = Math.max(group.updatedAt, record.updatedAt);
@@ -157,8 +158,18 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
     const counts = countSeriesTargets(targets);
     const unknown = targets.filter(target => target.status === 'unknown').length;
     const partial = counts.attention > 0 || counts.unavailable > 0 || counts.pending > 0;
-    const savedAt = COPY.savedAt(new Date(group.updatedAt).toLocaleString());
-    const card: ActivityCardView = { ...identity, title: COPY.savedSeries(seriesId), updatedAt: group.updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
+    const updatedAt = group.journal && manifest
+      ? manifest.targets.reduce((latest, target) => {
+        const restore = correlatedSeriesPutBack(
+          group.journal!,
+          target.documentRefId,
+          restores,
+        );
+        return Math.max(latest, restore ? restoreUpdatedAt.get(restore) ?? latest : latest);
+      }, group.updatedAt)
+      : group.updatedAt;
+    const savedAt = COPY.savedAt(new Date(updatedAt).toLocaleString());
+    const card: ActivityCardView = { ...identity, title: COPY.savedSeries(seriesId), updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
       origin: 'metadata', section: partial || counts.ready > 0 ? 'attention' : counts.saved + counts.unchanged > 0 ? 'completed' : 'parked',
       status: unknown ? COPY.unknown
         : targets.some(target => target.status === 'failed' || target.status === 'save-refused' || target.status === 'put-back-refused') ? COPY.failed
