@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Exhausted job guidance (2026-10-01)
+
+- Safe ordinary batches at the attempt limit explain why they cannot run again, and omit the unusable Resume offer.
+
 ### Delayed Resume presentation (2026-10-01)
 
 - Delayed Resume responses preserve newer Search edits and focus choices. Saved confirmation remains available in its original open Jobs dialog, while newer confirmation and recovery actions retire the older focus request.

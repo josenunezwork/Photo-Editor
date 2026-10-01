@@ -103,3 +103,25 @@ Report actual delta, exact predicate/precedence, import/copy cost, reader need,
 reviews/deviations and limitations. All executable acceptance stays unrun; keep
 main unchanged and publication local. The earlier UX161 mechanical exception
 did not recur; do not repeat it.
+
+## Implementation receipt — 2026-10-01
+
+Pre-edit spec/index/PLAN commit a1e62b29. The sole isolated builder returned
+ownership with exactly the two owned products changed: +18/−1. ViewModel adds
+two named bindings through existing imports, retains all ordinary saved/safe
+gates, and compares attempt capacity with the shared default policy. Its exact
+safe exhausted ordinary queued/paused/interrupted notice precedes the saved-only
+early return. Copy adds the approved sentence. No other branch or reader changes.
+
+Independent architecture, adversarial/readers and matching UX actual-source
+reviews are CLEAR on this frozen delta. No required correction, specification
+deviation or mandatory reader migration identified. Root records and commits
+this local slice after explicit writer return, then imports it serially into
+the attached engine. This is source review only: all acceptance above remains
+unrun, including typing, runtime and emitted fit. Primary main stays unchanged.
+
+Custom-policy presentation and stale/direct transactional control admission
+remain bounded limits. Database claim and UX158 scheduling remain authoritative;
+no refusal/refund/backfill, durable mutation, authority or fixed-limit change.
+Native focus when Resume disappears, keyboard/speech discoverability and wrapping
+remain unverified. No executable check or new test material ran in this heartbeat.

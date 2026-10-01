@@ -1,5 +1,6 @@
 import {
   CREATIVE_SERIES_JOB_KIND,
+  DEFAULT_AUTOMATION_JOBS_POLICY,
   PROJECT_LOOK_ROLLOUT_JOB_KIND,
   automationJobNeedsAttention,
   automationPlanningReceiptIdentity,
@@ -14,6 +15,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import {
   AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY,
+  AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY,
   AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY,
   automationJobsBatchOutcomeSummary,
 } from './automationJobsCopy';
@@ -673,7 +675,10 @@ export function canResumeAutomationJob(
   )
     return false;
   // V3 batches explicitly certify that no dispatched target is ambiguous.
-  return job.batchSummary?.resumeSafety === 'safe';
+  return (
+    job.batchSummary?.resumeSafety === 'safe' &&
+    job.attempts.length < DEFAULT_AUTOMATION_JOBS_POLICY.maxAttemptsPerJob
+  );
 }
 
 export function automationJobResumeMessage(
@@ -682,6 +687,15 @@ export function automationJobResumeMessage(
     'status' | 'plan' | 'attempts' | 'steps' | 'batchSummary'
   >,
 ): string | null {
+  if (
+    (job.status === 'queued' ||
+      job.status === 'paused' ||
+      job.status === 'interrupted') &&
+    job.plan.kind === 'project-batch-v1' &&
+    job.batchSummary?.resumeSafety === 'safe' &&
+    job.attempts.length >= DEFAULT_AUTOMATION_JOBS_POLICY.maxAttemptsPerJob
+  )
+    return AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY;
   if (job.status !== 'paused' && job.status !== 'interrupted') return null;
   if (job.status === 'interrupted' && canResumeAutomationJob(job)) {
     return 'The runner stopped at a completed target boundary. Resume continues only the remaining targets.';
