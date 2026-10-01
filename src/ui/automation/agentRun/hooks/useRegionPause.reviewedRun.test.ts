@@ -60,7 +60,8 @@ describe('the reviewed run pauses in place for a region (ruling 5b)', () => {
     // The pre-dispatch gate in `run()` opens the pause as the run's host too;
     // every live-run opening names the host `'run'` and only the Mark names
     // `'pre-run'`.
-    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run'\)/gu)?.length).toBe(4);
+    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run'(?:, regionPauseCurrent)?\)/gu)?.length).toBe(4);
+    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run', regionPauseCurrent\)/gu)?.length).toBe(2);
     expect(workspace.match(/openRegionPauseRef\.current\?\.\('pre-run'\)/gu)?.length).toBe(1);
     expect(workspace.match(/openRegionPauseRef\.current\?\.\(\)/gu)).toBeNull();
   });

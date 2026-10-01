@@ -1724,3 +1724,29 @@ UX43–118 remain local/unqualified; main stays unchanged. Provenance belongs to
 one controller; project/session replacement or true remount recovery remains
 separate. Parallel source lanes prepare late region presentation retirement
 and current-owned Jobs target verification for later serial slices.
+
+## UX119 — Region Preparation Retirement (2026-10-01) 🔵
+
+[UX119](.codex/ux119-region-preparation-retirement.md) fences the two common-run
+region handoffs with captured run/admission/mount/exact document currentness.
+The private opener checks before advice/Library work and after target await,
+before failure or region presentation. Both callers recheck immediately after
+await before unsupported, grant transfer or paused state. Obsolete completion
+stays quiet after Clear/Stop/document replacement/unmount; busy cleanup remains
+in finally. Preserve ordinary ignored opener result, valid task unsupported/
+success and all execution/pre-run default calls, issued Library records,
+capabilities/counters/grants, data/Undo, consent/Stop/provider boundaries,
+resource accounting and fixed limits. One builder owns one product plus two
+necessary existing source-reader migrations, then returns ownership to root.
+Final independent GPT-6.1 Sol architecture, adversarial, product/accessibility
+and reader actual-source reviews are CLEAR; no required correction, further
+migration or new cases/fixtures. Readers retain four named run sites, one
+pre-run site, exactly two guarded calls and existing outcome/settlement/timeline
+bindings. Meaningful held create/add success/failure, helper-return/caller-resume
+retirement, positive/default continuation and native acceptance remain
+unwritten/unrun. All checks/tests/builds/browser/installs/gates remain deferred;
+typing/source/docs and combined fixed fit remain unverified. UX43–119 remain
+local/unqualified; main stays unchanged. Other asynchronous region callers,
+already-open pause callbacks and broader foreground/effect ownership remain
+separate. Jobs current-owned verification is designed for the next serial
+slice; a separate data-boundary lane examines snapshot-admission semantics.

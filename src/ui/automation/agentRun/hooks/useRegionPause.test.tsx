@@ -159,11 +159,14 @@ describe('the region pause (ADR 0088)', () => {
     // F3: the opener is asynchronous and can report that it could not mount.
     // Both branches await it, and both keep the base `unsupported` settlement
     // for that case rather than leaving the run waiting for a surface.
-    for (const branch of spatialGoalBranches()) {
-      expect(branch).toContain(
-        // OAS M4c (ruling 5b): the opener names its host; a live run is `'run'`.
-        "const opened = (await openRegionPauseRef.current?.('run')) ?? false;",
-      );
+    const [executing, commonPrelude] = spatialGoalBranches();
+    expect(executing).toContain(
+      "const opened = (await openRegionPauseRef.current?.('run')) ?? false;",
+    );
+    expect(commonPrelude).toContain(
+      "const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;",
+    );
+    for (const branch of [executing, commonPrelude]) {
       expect(branch).toMatch(/if \(!opened\) \{\n\s+settle\w+\('unsupported'\)/u);
       expect(branch.indexOf('!opened')).toBeLessThan(
         branch.indexOf("setStage('paused')"),
@@ -174,7 +177,6 @@ describe('the region pause (ADR 0088)', () => {
           ?.length ?? 0,
       ).toBeLessThanOrEqual(1);
     }
-    const [executing] = spatialGoalBranches();
     expect(
       agentRunPauseSettlementV1(outcomeReturnedBySpatialBranch(executing), {
         autopilotActive: true,

@@ -1411,7 +1411,7 @@ export function AgentRunWorkspace({
    * pins — unchanged, and a ref read cannot make the pause a render input.
    */
   const openRegionPauseRef = useRef<
-    ((host: RegionPauseHostV1) => Promise<boolean>) | null
+    ((host: RegionPauseHostV1, isCurrent?: () => boolean) => Promise<boolean>) | null
   >(null);
   /**
    * OAS M4c (ruling 5b) — who opened the pause. `'pre-run'` is M4's Mark with
@@ -5163,6 +5163,14 @@ export function AgentRunWorkspace({
         if (autopilotTask) settleThisAutopilot('uncertain');
         return;
       }
+      const regionPauseRunId = runIdRef.current;
+      const regionPauseCurrent = () =>
+        regionPauseRunId !== null &&
+        mountedRef.current &&
+        commonRunAdmissionRef.current === commonRunAdmission &&
+        runIdRef.current === regionPauseRunId &&
+        runDocumentRef.current === reviewedPreview.document &&
+        useEditorStore.getState().document === reviewedPreview.document;
       pauseRequestedRef.current = false;
       stopRequestedRef.current = false;
 
@@ -5176,7 +5184,8 @@ export function AgentRunWorkspace({
           // moves only after the pause has opened; an opener that cannot mount
           // leaves the base `unsupported` settlement in place. The opener names
           // the opening in the timeline, so this branch adds no second entry.
-          const opened = (await openRegionPauseRef.current?.('run')) ?? false;
+          const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;
+          if (!regionPauseCurrent()) return;
           if (!opened) {
             settleThisAutopilot('unsupported');
             return;
@@ -5195,7 +5204,8 @@ export function AgentRunWorkspace({
         setPreviewTransferState('local-only');
         setConsented(false);
         addTimeline('local-region-review-required', 'ok');
-        await openRegionPauseRef.current?.('run');
+        await openRegionPauseRef.current?.('run', regionPauseCurrent);
+        if (!regionPauseCurrent()) return;
         browserGrantTransferred = true;
         setStage('paused');
         return;
@@ -9660,8 +9670,9 @@ export function AgentRunWorkspace({
    */
   const openRegionPauseForCurrentDocument = async (
     host: RegionPauseHostV1,
+    isCurrent: () => boolean = () => true,
   ): Promise<boolean> => {
-    if (!currentDocument || !actions || handoffBusy) return false;
+    if (!isCurrent() || !currentDocument || !actions || handoffBusy) return false;
     const reviewedGoal = goal.trim();
     const advisory = resolveAgentSelectRectAdvisoryBindingV2(
       selectRectReviewProposalRef.current,
@@ -9710,6 +9721,7 @@ export function AgentRunWorkspace({
               );
         },
       });
+      if (!isCurrent()) return false;
       if (target.code !== 'opened') {
         addTimeline('local-review-project-add-failed', 'failed');
         return false;

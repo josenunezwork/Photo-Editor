@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Region preparation retirement (2026-10-01)
+
+- Clear, Stop, document replacement and closing Agent Run retire an older shared run's pending region-view handoff. Its late preparation no longer reopens the old review, adds stale opening or failure feedback, or restores paused state. Current reviews and already-issued Library saves keep their existing behavior.
+
 ### Retired context recovery (2026-10-01)
 
 - Context keeps an explicit Start Fresh choice after the current Ask owner withdraws its saved inclusion, including when the project inventory is unavailable. The checked reset leaves saved records and kept edits intact. Busy or refused resets retain the guidance; accepted clearing or current inclusion settles it.
