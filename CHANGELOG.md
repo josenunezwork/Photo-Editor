@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Close Brief Editor waits for its current valid draft's save acknowledgement. A failed save or newer typing keeps the editor open, and a failed Clear preserves edited words for the next save attempt. Unchanged loaded briefs retain their Close escape.
 
+### Retained Ask correction words (2026-10-01)
+
+- Ask keeps unsent words tied to the view where they began. When the exact current draft is displayed, Use on Current Draft can attach those words to it; sending remains a separate action. An empty composer stays free of stale-word guidance.
+
 ### Paused series project review (2026-10-01)
 
 - Safely paused creative series and look rollouts offer Review Project when their project is available. The action opens that exact project; Resume and series-review decisions keep their existing eligibility.

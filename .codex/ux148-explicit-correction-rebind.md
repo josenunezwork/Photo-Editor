@@ -41,7 +41,8 @@ then focuses existing inputRef with preventScroll. Keep textarea node/value/
 selection; no emit/onInput/Keep, automatic dispatch, resource or History work.
 Other source reconciliation/demonstrated-anchor and host initial admission stay.
 The pure lifecycle matcher adds a direct source import through assignmentScheduling;
-both stay under existing agent-run pin. Emitted size is unmeasured, budgets fixed.
+the full source matcher adds assignmentInterruption. These helper modules stay
+under the existing agent-run pin. Emitted size is unmeasured, budgets fixed.
 No npm dependency/schema/backfill/provider/grant/consent/Stop/Undo change.
 
 Required reader migration: replace only the obsolete stale-context dispatch
@@ -61,3 +62,29 @@ and zero automatic work from rebind. All tests/checks/scanners/type/lint/docs/
 build/browser/server/smoke/installs/gates unrun; native/typing/closure/fit unqualified.
 Report exact source outcomes/readers/deviations and excluded states. Source
 rollback only; no durable-data rewrite. Keep round local and qualified main unchanged.
+
+> **DEVIATION (source review, 2026-10-01):** The first implementation compared
+> currentDraft.sourceDigest with the live view source. Canonical derives the
+> draft digest from its immutable graph source S0; assignmentCoordinator's Keep
+> settlement retains that graph while advancing the live anchor Hn, and
+> assignmentEvidence:64–69 fences those identities separately. The corrected
+> predicate checks graph.sourceDigest against draft.sourceDigest and the full
+> frame-attempt source against the live view, with draft intent and frame parent
+> correlation. The first implementation also exposed stale-word feedback for
+> the normal empty composer after accepted submission; mismatch now requires
+> nonempty trimmed words. Exact admission for nonempty requests stays closed.
+
+## Implementation outcome
+
+Ask uses the shared five-field context matcher with explicit null/null initial
+admission. Nonempty stale words cannot dispatch; runtime availability retains
+feedback priority. The exact displayed-draft proof exposes Use on Current Draft
+only in the admitted decision/execution/publication states. Its local gesture
+retains the words, changes their context and focuses the same composer; sending
+remains separate. The composer has a fixed sibling position across this action.
+One existing stale-send expectation migrates to no dispatch; all existing
+capture, original-context, typing and editability assertions remain. No new
+cases/assertions/fixtures. Architecture, adversarial and matching UX actual-source
+reviews are CLEAR on the corrected source. Root owns local
+commits and serial integration after writer return. Runtime/native node/caret,
+IME, Stop/Keep races, typing/closure and emitted fit remain unrun and unqualified.

@@ -78,7 +78,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onDraftChange).toHaveBeenLastCalledWith({ text: 'less warmth everywhere', context: view.inputContext });
     expect(field.readOnly).toBe(false);
     fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
-    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'less', context: view.inputContext });
+    expect(input.onInput).not.toHaveBeenCalled();
   });
 
   it('submits a short answer with its decision context and never turns yes into Keep', async () => {

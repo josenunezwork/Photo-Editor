@@ -1,5 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
+import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskComposer } from './AskComposer';
@@ -17,10 +19,8 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   else if (ref) (ref as { current: T | null }).current = value;
 }
 
-function sameInputSource(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
-  // New frames/attempt epochs never silently rebind existing words. The runtime
-  // admits their original context; source drift is immediately visible here.
-  return a === null || b === null || a.sourceDigest === b.sourceDigest;
+function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
+  return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
 }
 
 export function AskExperience(props: AskExperienceProps) {
@@ -67,12 +67,34 @@ export function AskExperience(props: AskExperienceProps) {
   const availability = view.actions[action];
   const unboundAdmission = !view.source && canAdmitCurrentPhoto && action === 'submit'
     && (availability.enabled || availability.reason === 'needs-source');
-  const sourceMismatch = !sameInputSource(draft.context, view.inputContext);
+  const inputContextMatches = inputContextsMatch(draft.context, view.inputContext);
+  const sourceMismatch = draft.text.trim().length > 0 && !inputContextMatches;
   const unsafe = (!unboundAdmission && view.sourceStatus !== 'current') || view.publication === 'uncertain' || sourceMismatch;
   const canSubmit = (Boolean(view.source) || unboundAdmission) && draft.text.trim().length > 0 && (availability.enabled || unboundAdmission) && !unsafe;
   const disabledReason = view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? ASK_COPY.noSource
     : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
-    : sourceMismatch ? ASK_COPY.staleDraft : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : null;
+    : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : sourceMismatch ? ASK_COPY.staleDraft : null;
+  const currentDraft = view.currentDraft;
+  const displayedFrame = view.displayedFrame;
+  const currentContext = view.inputContext;
+  const canRebindCurrentDraft = draft.text.trim().length > 0 && draft.context !== null && currentContext !== null
+    && !inputContextMatches && draft.context.sourceDigest === currentContext.sourceDigest
+    && view.source !== null && view.sourceStatus === 'current' && view.actions.steer.enabled
+    && (view.execution === 'idle' || view.execution === 'awaiting-choice')
+    && view.publication !== 'committing' && view.publication !== 'uncertain'
+    && view.presentation === 'exact-draft' && currentDraft !== null
+    && currentDraft.assignmentId === view.assignmentId && currentDraft.intentRevision === currentContext.intentRevision
+    && currentDraft.graph.sourceDigest === currentDraft.sourceDigest
+    && displayedFrame !== null && displayedFrame.quality === 'exact'
+    && displayedFrame.branchId === currentDraft.branchId && displayedFrame.graphDigest === currentDraft.graphDigest
+    && displayedFrame.attempt.sessionId === view.sessionId && displayedFrame.attempt.assignmentId === view.assignmentId
+    && displayedFrame.attempt.intentRevision === currentContext.intentRevision
+    && displayedFrame.attempt.workEpoch === currentContext.workEpoch
+    && displayedFrame.attempt.parentBranchId === currentDraft.parentBranchId
+    && assignmentSourcesMatchV1(displayedFrame.attempt.source, view.source)
+    && displayedFrame.attempt.source.sourceDigest === currentContext.sourceDigest
+    && currentContext.parentBranchId === currentDraft.branchId
+    && (view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial');
   const submit = () => {
     if (!canSubmit) return;
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
@@ -179,11 +201,17 @@ export function AskExperience(props: AskExperienceProps) {
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
-    composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
-      disabledReason={duplicateReason ? null : disabledReason}
-      reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
-      primary={view.decision === null && view.publicationReview === null}
-      submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
-      onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-      onSubmit={submit} inputRef={bindComposer} />} />;
+    composer={<>
+      {canRebindCurrentDraft ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+        onDraftChange({ text: draft.text, context: currentContext });
+        inputRef.current?.focus({ preventScroll: true });
+      }}>{ASK_COPY.useCurrentDraft}</button> : null}
+      <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
+        disabledReason={duplicateReason ? null : disabledReason}
+        reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
+        primary={view.decision === null && view.publicationReview === null}
+        submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
+        onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
+        onSubmit={submit} inputRef={bindComposer} />
+    </>} />;
 }

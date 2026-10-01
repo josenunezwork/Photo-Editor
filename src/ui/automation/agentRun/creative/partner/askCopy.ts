@@ -60,6 +60,7 @@ export const ASK_COPY = Object.freeze({
   finishMeaning: 'Prepares a draft; Keep applies it.',
   failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
   staleDraft: 'These words refer to an earlier view. Review their context before sending.',
+  useCurrentDraft: 'Use on Current Draft',
   copyOnly: 'Your draft is preserved while this action is unavailable.',
   conversationEmptyTitle: 'Describe the Change',
   conversationEmptyPrimer: 'Describe the change you want. Ask prepares a draft on this photo; your document changes only when you choose Keep.',
