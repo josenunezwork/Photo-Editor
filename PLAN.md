@@ -2162,8 +2162,12 @@ snapshot with an allowance object but no ledger ID. SharingReview's truthiness
 selects retained-agreement prose before approval. Independent UX discovery and
 adversarial design are GO for existing initial limits when the ID is null.
 Retained IDs keep remaining counts/original expiry through revoked/expired states;
-no authority or consent change. Implementation follows UX136 in one isolated
-checkout. All runtime/native/typing/fit acceptance remains deferred; no checks
+no authority or consent change. The sole builder implements that paragraph after
+UX136 and returns ownership. Independent GPT-6.1 Sol adversarial and product
+actual-source reviews are CLEAR, including reader compatibility; no required
+migration, new cases/fixtures/assertions or copy/API/dependency change. Root commits
+locally after UX136; serial engine integration remains pending.
+All runtime/native/typing/fit acceptance remains deferred; no checks
 run, local/unqualified and primary main unchanged.
 
 ## UX135 — Pending Instant Auditions (2026-10-01) 🔵

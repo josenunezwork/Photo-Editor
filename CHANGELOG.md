@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### First sharing limits (2026-10-01)
+
+- The first Ask model-sharing review shows the initial revision, active-work and expiry limits. Later reviews retain the existing agreement's remaining allowance and original expiry; sharing approval and provider controls are unchanged.
+
 ### Unclaimed job recovery copy (2026-10-01)
 
 - Saved-job recovery asks for project review without claiming work was attempted. An interrupted series can be retained before a worker claims it; evidence-specific Resume and uncertainty guidance remains available.

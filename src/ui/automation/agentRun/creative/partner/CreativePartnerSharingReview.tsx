@@ -30,7 +30,7 @@ export function CreativePartnerSharingReview({ review, status, onSendReviewedReq
     <div aria-label={COPY.text} className="space-y-2 whitespace-pre-wrap break-words text-[12px] text-primary" role="group">{scope.selectedText.map((text, index) => <p key={index}>{text}</p>)}</div>
     {scope.context ? <p className="text-[12px] text-secondary">{COPY.context}</p> : null}
     <p aria-label={COPY.operations} className="text-[12px] text-secondary" role="group">{scope.operations.map(operation => CREATIVE_PARTNER_OPERATION_COPY[operation]).join(' · ')}</p>
-    <p className="text-[12px] text-primary">{allowance ? COPY.retainedLimits : COPY.limits}</p>
+    <p className="text-[12px] text-primary">{allowance !== null && allowance.allowanceId !== null ? COPY.retainedLimits : COPY.limits}</p>
     {allowance?.expiresAt ? <p className="text-[12px] text-primary">{COPY.expiry(allowance.expiresAt)}</p> : null}
     {allowance ? <p className="text-[12px] text-primary">{COPY.remaining(Math.max(0, allowance.requestsLimit - allowance.requestsSpent), Math.max(0, allowance.modelAttemptsLimit - allowance.modelAttemptsSpent))}</p> : null}
     <p className="text-[12px] text-secondary">{COPY.accounting}</p><p className="text-[12px] text-secondary">{COPY.cost}</p>

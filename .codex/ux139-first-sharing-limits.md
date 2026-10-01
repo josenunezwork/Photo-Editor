@@ -55,3 +55,17 @@ fail-closed approval. Longer first-review layout, native focus/speech, typing/
 source/docs and emitted fit remain unwritten/unrun. All tests/checks/scanners/
 type/lint/docs/build/browser/server/smoke/installs/gates stay deferred.
 Local/unqualified; keep main unchanged until the authorized combined gate passes.
+
+## Implementation outcome
+
+The sole builder changes only the existing limits paragraph's predicate to require
+a non-null allowance and ledger ID for retained prose. Initial snapshots select
+full initial limits; status/expiry never imply a new allowance. Counts, expiry,
+recipient, status gating and callbacks are unchanged. Independent GPT-6.1 Sol
+adversarial and product actual-source reviews are CLEAR, including current-reader
+compatibility. No required migration, new cases/fixtures/assertions, copy/API/
+dependency change or design deviation. Writer ownership is returned to root.
+Initial Host/cancel/reopen and retained agreement behavior, longer layout/native,
+typing/source/docs and emitted fit remain unwritten/unrun. Root commits locally
+after UX136, with hooks bypassed; serial engine integration remains pending.
+No executable checks or publication; primary main is unchanged.
