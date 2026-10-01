@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Activity review focus (2026-10-01)
+
+- Open Review can retain keyboard focus when its unchanged Activity card moves between sections. The handoff respects another focused control, hidden navigation, window focus and unavailable review actions. Existing sections, review targets and Stop controls remain.
+
 ### Jobs resume evidence (2026-10-01)
 
 - Saved project batches offer Resume only with confirmed safe checkpoint evidence. Retained legacy batches without that evidence stay readable and explain how to review the project for a new batch, without claiming work was attempted. Current batches with safe checkpoints retain Resume.
