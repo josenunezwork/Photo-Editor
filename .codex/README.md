@@ -555,6 +555,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux150-checkpointed-cancellation-reports.md`](ux150-checkpointed-cancellation-reports.md) | UX150 — Checkpointed Cancellation Reports (2026-10-01) |
 | [`ux151-activity-pending-decisions.md`](ux151-activity-pending-decisions.md) | UX151 — Activity Pending Decisions (2026-10-01) |
 | [`ux152-context-pending-feedback.md`](ux152-context-pending-feedback.md) | UX152 — Context Pending Feedback (2026-10-01) |
+| [`ux153-completed-series-report-notice.md`](ux153-completed-series-report-notice.md) | UX153 — Completed Series and Look Report Notice (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
