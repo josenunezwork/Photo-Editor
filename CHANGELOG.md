@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Start Fresh refusal clarity (2026-10-01)
+
+- Context explains when Start Fresh must wait for an edit to be kept, when the last edit's outcome needs review, or when the assignment superseded its reply. An unconfirmed reset has a neutral retry message. Successful clearing and ordinary saved-context feedback retain their existing behavior.
+
 ### Recovery gesture ownership (2026-10-01)
 
 - A newer recovery choice retires an older queued checkpoint and its pending read, goal restoration and focus work, even if the newer choice cannot be verified. Dismissed Jobs visits cannot navigate or close a later visit. Current checkpoint read failures explain how to retry; superseded failures stay quiet. Successful recovery remains available after Jobs closes and Agent Run loads.

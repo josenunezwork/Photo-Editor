@@ -193,3 +193,11 @@ Staged product/changelog binary-diff SHA-256:
 (four product files and CHANGELOG only). This is bookkeeping, not
 qualification. Hooks are bypassed under the owner's testing deferral.
 No main integration, publication or executable acceptance is implied.
+
+## Continuation note (2026-10-01)
+
+UX114 writes the refined Fresh-only refusal/copy path. Positive booleans and
+ordinary stale feedback stay intact; both consumers accept exact true. Source
+review corrects post-acknowledgement retirement priority before runtime refusal.
+The broader recovery foreground/source/admission/mailbox/effect-generation
+work remains separate from UX113's latest-gesture correction.

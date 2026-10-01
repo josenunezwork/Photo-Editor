@@ -1603,3 +1603,29 @@ source/run-admission/mailbox/effect-generation ownership remains separate;
 typing/source/docs and combined fixed-budget fit remain unverified.
 UX43–113 remain local/unqualified; main stays unchanged. Precise Fresh-only
 refusal design is recorded in UX113 for the next bounded serial slice.
+
+## UX114 — Start Fresh Refusal Clarity (2026-10-01) 🔵
+
+[UX114](.codex/ux114-start-fresh-refusal-clarity.md) reports private null/Fresh
+installation refusal through four UI-local status reasons, preserving positive
+host booleans and ordinary Library/runtime results. Both controller acceptance
+sites require exact true. Busy, publication uncertainty and supersession remain
+distinct; legacy false and unavailable acknowledgement report unconfirmed
+Fresh. Use existing failure map/status renderers, with outcome review still
+visible while Context is open. Preserve inclusion/forms until accepted,
+positive unchanged ticket, accepted null capture retirement, Fresh busy-owner
+finalization, refresh ticket/manifest identity, saved records, data/Undo,
+consent/Stop/provider boundaries, accounting and limits. One builder owns three
+product files, then returns ownership to root. Review corrects null post-ack
+refusal priority so disposal/supersession precede interpreting the runtime
+reply, and removes a duplicate contract comment. Product review also changes
+busy wording to describe the refused attempt, because that feedback survives
+Keep settlement/healthy refresh. Final independent GPT-6.1 Sol architecture,
+adversarial, product/accessibility and reader actual-source reviews are CLEAR;
+no reader migration/new cases/fixtures. Meaningful held Keep,
+uncertainty/missing-channel/reentrant refusal, exact admission, null unchanged,
+refresh settlement and native acceptance remain unwritten/unrun. All checks/
+tests/builds/browser/installs/gates remain deferred; typing/source/docs and fixed
+combined fit remain unverified. UX43–114 remain local/unqualified; main stays
+unchanged. Broader recovery admission/foreground and automatic-invalidated
+Context recovery remain separate follow-ups.

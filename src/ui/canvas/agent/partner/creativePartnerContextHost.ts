@@ -16,19 +16,28 @@ export function createCreativePartnerContextHostV1(options: Readonly<{
   const attempts = new WeakMap<CreativeAssignmentAttemptV1, Readonly<{ selection: Selection | null; epoch: number; draft: CreativeAssignmentDraftV1 }>>();
   const current = (held: Selection | null) => !disposed && selected === held;
   const install: ProjectContextControllerOptions['installContext'] = (...args) => {
+    if (args[0] === null && disposed) return { code: 'refused', reason: 'cancelled' };
     const assignment = options.assignment(), before = assignment.client.getView();
-    if (disposed || before.publication === 'committing' || before.publication === 'uncertain') return false;
     if (args[0] === null) {
       const [, ticket, records, brief, materialValue] = args;
-      if (args.length !== 5 || ticket !== null || !Array.isArray(records) || records.length !== 0 || brief !== null || materialValue !== null || !assignment.host.installContext) return false;
+      if (before.publication === 'committing') return { code: 'refused', reason: 'busy' };
+      if (before.publication === 'uncertain') return { code: 'refused', reason: 'publication-uncertain' };
+      if (args.length !== 5 || ticket !== null || !Array.isArray(records) || records.length !== 0 || brief !== null || materialValue !== null) return { code: 'refused', reason: 'invalid-input' };
+      if (!assignment.host.installContext) return { code: 'refused', reason: 'acknowledgement-unavailable' };
       const capturedEpoch = epoch;
+      const held = selected;
       const result = assignment.host.installContext({ type: 'context-installed', manifest: null, material: null });
-      if (disposed || epoch !== capturedEpoch || result.code === 'refused') return false;
+      if (disposed) return { code: 'refused', reason: 'cancelled' };
+      if (epoch !== capturedEpoch || selected !== held) return { code: 'refused', reason: 'stale-context' };
+      if (result.code === 'refused') return result;
       const clearedEpoch = ++epoch;
       selected = null;
       options.changed();
-      return !disposed && epoch === clearedEpoch && selected === null;
+      if (disposed) return { code: 'refused', reason: 'cancelled' };
+      if (epoch !== clearedEpoch || selected !== null) return { code: 'refused', reason: 'stale-context' };
+      return true;
     }
+    if (disposed || before.publication === 'committing' || before.publication === 'uncertain') return false;
     const [manifestValue, ticket,,, materialValue] = args;
     const manifest = parseProjectContextManifestV1(manifestValue), material = manifest && parseProjectContextMaterialV1(materialValue, manifest);
     if (!manifest || !material) return false;

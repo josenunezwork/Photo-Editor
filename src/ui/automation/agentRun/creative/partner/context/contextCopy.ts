@@ -97,6 +97,10 @@ export const CONTEXT_COPY = Object.freeze({
     'context-paused': 'Saved context is paused. Its influence is withheld.', 'reference-unavailable': 'This reference is unavailable or no longer current.',
     'provenance-unavailable': 'The compared evidence is unavailable.', 'record-revoked': 'This saved record was withdrawn.',
     'storage-unavailable': 'The storage operation could not be confirmed. Refresh before continuing.',
+    'fresh-busy': 'Start Fresh could not be confirmed while an edit was being kept. Try again after it finishes.',
+    'fresh-publication-uncertain': 'Start Fresh could not be confirmed. Review the last edit’s outcome before trying again.',
+    'fresh-superseded': 'The assignment changed before Start Fresh could be confirmed. Review the current assignment before trying again.',
+    'fresh-unconfirmed': 'Start Fresh could not be confirmed. Review the current assignment before trying again.',
   },
   kind: { 'project-brief': 'Project Brief', direction: 'Named Direction', preference: 'Saved Compared Choice', veto: 'Veto', 'unresolved-choice': 'Saved Choice' },
 });

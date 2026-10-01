@@ -13,6 +13,21 @@ import { clearCreativeExampleDataV1, loadProjectStrict, MAX_PROJECT_BRIEF_LINE_C
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject, LibraryProjectBriefV1 } from '@/lib/library/types';
 import type { ProjectContextSelectionV1 } from '@/lib/shell/projectContextHandoff';
+import type { CreativeAssignmentContextInstallationRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+
+type ProjectContextFreshInstallationRefusalV1 =
+  | CreativeAssignmentContextInstallationRefusalV1
+  | 'publication-uncertain'
+  | 'acknowledgement-unavailable';
+type ProjectContextInstallationResultV1 = boolean | Readonly<{
+  code: 'refused';
+  reason: ProjectContextFreshInstallationRefusalV1;
+}>;
+type ProjectContextUiFailureV1 = ProjectContextRefusalV1
+  | 'fresh-busy'
+  | 'fresh-publication-uncertain'
+  | 'fresh-superseded'
+  | 'fresh-unconfirmed';
 
 export interface ProjectContextControllerOptions {
   readonly projectId: string;
@@ -20,7 +35,7 @@ export interface ProjectContextControllerOptions {
   /** Synchronous private composition only; must not dispatch or publish from the IDB callback. */
   readonly installContext: (...args:
     | readonly [ProjectContextManifestV1, ProjectContextTicketV1, readonly ProjectContextRecordV1[], LibraryProjectBriefV1 | null, ProjectContextMaterialV1]
-    | readonly [null, null, readonly [], null, null]) => boolean;
+    | readonly [null, null, readonly [], null, null]) => ProjectContextInstallationResultV1;
   readonly invalidateContext: () => void;
   /** The Canvas owner supplies a current inspected candidate; this adapter fabricates no proof. */
   readonly captureDirection?: () => Promise<Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null>;
@@ -35,7 +50,7 @@ export interface ProjectContextControllerSnapshot {
   readonly selectedRecordIds: readonly string[];
   readonly includeBrief: boolean;
   readonly busy: boolean;
-  readonly failure: ProjectContextRefusalV1 | null;
+  readonly failure: ProjectContextUiFailureV1 | null;
   readonly outcome: ProjectContextWriteResultV1 | null;
   readonly notice: 'fresh' | 'erased' | 'reference-deleted' | 'forgotten' | 'instruction-saved' | null;
   /** Factual counts from the last Forget; never a claim about what remains elsewhere. */
@@ -65,6 +80,13 @@ export function createProjectContextController(options: ProjectContextController
     for (const listener of listeners) listener();
   };
   const revokeUrl = (url: string | null) => { if (url) URL.revokeObjectURL(url); };
+  const freshFailure = (installed: Exclude<ProjectContextInstallationResultV1, true>): ProjectContextUiFailureV1 => {
+    if (installed === false) return 'fresh-unconfirmed';
+    if (installed.reason === 'busy') return 'fresh-busy';
+    if (installed.reason === 'publication-uncertain') return 'fresh-publication-uncertain';
+    if (installed.reason === 'stale-context') return 'fresh-superseded';
+    return 'fresh-unconfirmed';
+  };
   const invalidate = () => {
     epoch++;
     const hadContext = hostInstalled || privateTicket !== null || snapshot.includedManifest !== null;
@@ -142,7 +164,7 @@ export function createProjectContextController(options: ProjectContextController
         return options.installContext(result.manifest, result.ticket, selected, includeBrief ? inventory.brief : null, resolved.material);
       });
       if (disposed || epoch !== currentEpoch) return false;
-      if (installed.status !== 'action-ran' || !installed.value || installed.storage !== 'completed') {
+      if (installed.status !== 'action-ran' || installed.value !== true || installed.storage !== 'completed') {
         invalidate(); update({ failure: 'stale' }); return false;
       }
       privateTicket = result.ticket;
@@ -213,8 +235,8 @@ export function createProjectContextController(options: ProjectContextController
         if (disposed || epoch !== currentEpoch) return false;
         const installed = await options.installContext(null, null, [], null, null);
         if (disposed || epoch !== currentEpoch) return false;
-        if (!installed) {
-          update({ failure: 'stale' });
+        if (installed !== true) {
+          update({ failure: freshFailure(installed) });
           return false;
         }
         privateTicket = null;
