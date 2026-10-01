@@ -1037,6 +1037,14 @@ function JobRow({
     job.batchSummary.activeOrdinal === null &&
     project?.available === true &&
     typeof onOpenProject === 'function';
+  const interruptedLookProjectReview =
+    job.status === 'interrupted' &&
+    job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND &&
+    job.batchSummary !== undefined &&
+    job.batchSummary.resumeSafety === 'safe' &&
+    job.batchSummary.activeOrdinal === null &&
+    project?.available === true &&
+    typeof onOpenProject === 'function';
   const displayedProgress = batchProgress ?? progress;
   const progressUnit = batchProgress ? 'targets' : 'steps';
   const progressLabel = batchProgress
@@ -1518,7 +1526,7 @@ function JobRow({
               : 'Cancel'}
           </button>
         ) : null}
-        {project?.available && (requiresReview || pausedSeriesProjectReview) ? (
+        {project?.available && (requiresReview || pausedSeriesProjectReview || interruptedLookProjectReview) ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             onClick={() => onOpenProject?.(project.id)}

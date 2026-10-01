@@ -56,3 +56,18 @@ No tests, quick checks, scanners, type/lint/docs checks, builds, browser/server/
 smoke, installs or gates. Native recovery/navigation/focus/speech, typing, closure
 and emitted fit remain unqualified. Report source delta, readers/deviations,
 independent reviews, rollback and all unrun acceptance; keep main unchanged.
+
+## Source outcome (2026-10-01)
+
+The sole isolated builder returns AutomationJobsDialog.tsx with the exact private
+Interrupted-look predicate and one existing button-condition alternative. Every
+required safe-summary/project/callback gate and outer project narrowing remains.
+No ledger/count requirement, copy, prop, import, host or stored-state change.
+Architecture, adversarial and matching UX actual-source reviews are CLEAR against
+44ad1483. No implementation deviation or mandatory reader migration; no new test
+material. Resume, series review/continuation, warnings and Cancel stay unchanged.
+
+Only source/spec and ordinary Git reads ran. All recovery, exact navigation/focus,
+missing project/callback, speech, typing, closure and emitted-fit acceptance is
+deferred and unqualified. Root owns local commit/serial import after writer return;
+source rollback changes navigation only. Primary main remains b2ddd3c1.

@@ -22,6 +22,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Newly generated completed series and look reports avoid saying that saved outputs were discarded. Counts and download requests keep their existing meaning, and earlier stored reports remain available with their original text.
 
+### Interrupted look project review (2026-10-01)
+
+- Safely interrupted look runs offer Review Project when their project is available. The action opens the exact project for inspection; saved targets and existing run decisions retain their meaning.
+
 ### Provider recovery scope (2026-10-01)
 
 - A provider run's late recovery capture or failure feedback stays tied to its original document and draft. Clearing the run, changing documents or editing a stopped goal retires that feedback; current local final-review recovery remains available.
