@@ -73,3 +73,17 @@ witnesses remain unwritten/unrun:
 
 Report exact delta, independent actual-source review, migration/deviation evidence
 and deferred limits. Source clearance does not qualify runtime or landing.
+
+## Implementation receipt — 2026-10-01
+
+Indexed pre-edit f93dd321 receives architecture/adversarial/readers/matching UX
+final GO. Sole builder works from combined indexed 144245d2, changes one product
++1/−1 and explicitly returns checkout ownership. Root reads the complete diff.
+The only change is the exact put-back-refused operand in the live failure predicate.
+Unknown remains first; every fact, count, review identity and action stays intact.
+
+Independent architecture, adversarial/readers and matching UX actual-source CLEAR
+find no correction or mandatory migration. Cost and rollback match the spec.
+CHANGELOG records the factual headline correction. No new acceptance material,
+executable check or hook runs. Held conflicts/mixed/unknown/native/typing/closure/
+fit/end acceptance remains unrun; source clearance is local, with main fixed.

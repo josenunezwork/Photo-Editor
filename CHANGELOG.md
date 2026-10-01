@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Live Activity restoration outcomes (2026-10-01)
+
+- Live Activity shows “Could not complete” when a reviewed Put Back is refused, while keeping each saved target's outcome visible.
+
 ### Returning to Ask (2026-10-01)
 
 - Ending Ask and returning from Agent Run preserves unsent words and lets the next explicit request use the current photo.

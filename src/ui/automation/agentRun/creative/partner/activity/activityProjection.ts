@@ -105,7 +105,7 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
     ...identity, key: `series:${state.scope.seriesId}`, review: { kind: 'series', id: state.scope.seriesId },
     section: attention ? 'attention' : busy ? 'current' : complete ? 'completed' : 'parked',
     origin: context.live ? 'live' : 'preparation', status: unknown ? COPY.unknown
-      : targets.some(target => target.status === 'failed' || target.status === 'save-refused') ? COPY.failed
+      : targets.some(target => target.status === 'failed' || target.status === 'save-refused' || target.status === 'put-back-refused') ? COPY.failed
       : targets.some(target => target.status === 'needs-decision') ? COPY.needsDecision
       : counts.unavailable > 0 ? COPY.unavailable
       : busy ? COPY.working : counts.ready > 0 ? COPY.draft : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved > 0 ? COPY.saved

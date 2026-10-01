@@ -3497,7 +3497,11 @@ testing-deferred/multi-agent/Sol-6.1 prompt. The historic UX161 diff-check excep
 stays recorded; no executable check runs in this heartbeat. The next bounded loop
 continues from this source checkpoint; acceptance waits for the owner's end request.
 
-## UX173 — Live Series Put Back Refusal Status (2026-10-01) 🔵
+## UX173 — Live Series Put Back Refusal Status (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+adversarial/readers and matching UX actual-source review are complete. All
+owner-deferred acceptance remains unrun.
 
 Independent architecture, adversarial/readers and matching UX confirm the mounted
 reviewed Put Back → held canonical restore → peer Library rename → exactly
@@ -3512,6 +3516,14 @@ authority/budget or mandatory reader migration. Final indexed three-role GO prec
 sole engine builder; root records after return and actual-source reviews. All held
 conflict/mixed/unknown/native/typing/closure/fit/end acceptance and new material stay
 deferred. This round stays local with qualified main fixed.
+
+Final indexed f93dd321 receives three role confirmations; sole engine builder works
+from combined pre-edit 144245d2 and explicitly returns one product +1/−1. Only
+put-back-refused joins the live known-failure predicate. Independent three-role
+actual-source CLEAR and root's full diff read find no correction or mandatory
+migration. CHANGELOG records the outcome; all held/native/typing/closure/fit/end
+acceptance and new material stay deferred. Root resumes engine ownership before
+assigning the separate serial UX175 product writer. Main remains fixed.
 
 ## UX174 — Current Region Mark Presentation (2026-10-01) 🔵
 
