@@ -44,3 +44,14 @@ fixtures now. Every test/check/scanner/type/lint/docs/build/browser/server/smoke
 install/gate remains unrun; native/typing/closure/emitted fit unqualified.
 Report concrete source outcome/readers/deviations and remaining witnesses.
 Keep this round local and qualified main unchanged.
+
+## Implementation outcome
+
+The sole engine worker adds the six-line mounted/epoch/exact-bindings guard
+after built-checkpoint validation and before prior-link selection/invocation.
+No intervening await; post-call owner/digest adoption, boolean receipts,
+catch/journal accounting and finally lock release are unchanged.
+Adversarial and matching product actual-source reviews are CLEAR. No required
+reader migration or design deviation; no new cases/assertions/fixtures.
+Writer ownership returned; root commits locally with hooks bypassed.
+Held retirement, already-admitted completion and native/typing/fit remain unrun.

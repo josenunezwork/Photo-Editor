@@ -12325,6 +12325,12 @@ export function AgentRunWorkspace({
         journal,
       });
       if (!checkpoint) throw new Error('unsafe-checkpoint');
+      if (
+        checkpointEpoch !== checkpointEpochRef.current ||
+        runBindingsRef.current !== bindings ||
+        !mountedRef.current
+      )
+        return false;
       const prior = interactiveCheckpointRef.current;
       const saved = prior
         ? await automationJobsDatabase.updateInteractiveRunCheckpoint(

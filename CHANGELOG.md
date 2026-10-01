@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Checkpoint write admission (2026-10-01)
+
+- Clearing or leaving an Agent Run retires a checkpoint still being prepared before it can request another storage write. Existing saved checkpoints remain available; a storage transaction already started keeps its existing settlement behavior.
+
 ### Sharing review refusal guidance (2026-10-01)
 
 - A sharing review whose approval is refused explains that it can no longer be approved and offers Cancel. Provider availability, retained allowance and explicit sharing decisions keep their existing behavior.
