@@ -67,3 +67,14 @@ No tests/quick checks/scanners/type/lint/docs/whitespace checks/build/browser/
 server/smoke/installs/gates now. Typing/closure/emitted fit and runtime/native
 acceptance remain unqualified. Report actual delta, necessary reader migration,
 deviations/reviews and remaining limitations; keep main unchanged.
+
+## Source outcome (2026-10-01)
+
+Sole builder returns activityProjection.ts, +3/−1 against pre-edit 8a74d715.
+Only the grouped saved-series status gains the exact known-failure predicate
+after unknown. Architecture, adversarial and matching UX actual-source reviews
+are CLEAR. Counts/partial/grouping/details and exact inert review/focus, live
+projection and standalone restore remain unchanged. No design deviation or
+mandatory reader migration; no new test material. All runtime/native/typing/
+closure/emitted-fit and combined acceptance remain unrun. Root commits this
+local slice before serial import; qualified main stays unchanged.

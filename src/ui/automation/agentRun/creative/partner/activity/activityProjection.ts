@@ -160,7 +160,9 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
     const savedAt = COPY.savedAt(new Date(group.updatedAt).toLocaleString());
     const card: ActivityCardView = { ...identity, title: COPY.savedSeries(seriesId), updatedAt: group.updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
       origin: 'metadata', section: partial || counts.ready > 0 ? 'attention' : counts.saved + counts.unchanged > 0 ? 'completed' : 'parked',
-      status: unknown ? COPY.unknown : counts.attention ? COPY.needsDecision : counts.unavailable ? COPY.unavailable
+      status: unknown ? COPY.unknown
+        : targets.some(target => target.status === 'failed' || target.status === 'save-refused' || target.status === 'put-back-refused') ? COPY.failed
+        : counts.attention ? COPY.needsDecision : counts.unavailable ? COPY.unavailable
         : counts.ready ? COPY.draft : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved ? COPY.saved : counts.unchanged ? COPY.unchanged : COPY.stopped,
       progress: activityProgressCopy(counts.total - counts.pending - unknown, counts.total),
       detail: `${savedAt} · ${seriesCountCopy(counts.total, 0, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)}`,
