@@ -537,6 +537,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux132-stopped-draft-activity.md`](ux132-stopped-draft-activity.md) | UX132 — Describe a retained stopped Ask draft as stopped in Activity (2026-10-01) |
 | [`ux133-ask-refusal-events.md`](ux133-ask-refusal-events.md) | UX133 — Give repeated explicit local Ask refusals distinct feedback events (2026-10-01) |
 | [`ux134-jobs-active-target-status.md`](ux134-jobs-active-target-status.md) | UX134 — Keep Jobs active-target feedback with Running status (2026-10-01) |
+| [`ux136-unclaimed-job-recovery-copy.md`](ux136-unclaimed-job-recovery-copy.md) | UX136 — Keep saved-job recovery guidance neutral about unclaimed work (2026-10-01) |
+| [`ux139-first-sharing-limits.md`](ux139-first-sharing-limits.md) | UX139 — Disclose initial Ask sharing limits before an agreement exists (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

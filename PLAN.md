@@ -2137,3 +2137,26 @@ changelog and checkpoint records. All tests/checks/scanners/
 type/lint/docs/build/browser/server/smoke/installs/gates remain deferred. Runtime
 acceptance, native speech/focus, typing and emitted fit are unqualified; no landing
 or publication. Qualified primary main remains b2ddd3c1. The heartbeat stays active.
+
+## UX136 — Unclaimed Job Recovery Copy (2026-10-01) 🔵
+
+[UX136](.codex/ux136-unclaimed-job-recovery-copy.md) records late Created series
+submission after owner retirement, revoked before registration and saved as
+Interrupted by the exact unclaimed transaction. Jobs' generic recovery fallback
+asserts attempted work despite zero attempts and pending targets. Independent
+data discovery and adversarial source design are GO for neutral copy-owned
+guidance, preserving all evidence-specific branches. Root records scope before
+one isolated writer; no implementation or executable acceptance yet. Tests/
+checks/build/browser/installs/gates remain deferred; local/unqualified, main
+unchanged. Data/Undo/consent/Stop/provider, accounting and limits remain.
+
+## UX139 — First Sharing Limits (2026-10-01) 🔵
+
+[UX139](.codex/ux139-first-sharing-limits.md) records the real first provider
+snapshot with an allowance object but no ledger ID. SharingReview's truthiness
+selects retained-agreement prose before approval. Independent UX discovery and
+adversarial design are GO for existing initial limits when the ID is null.
+Retained IDs keep remaining counts/original expiry through revoked/expired states;
+no authority or consent change. Implementation follows UX136 in one isolated
+checkout. All runtime/native/typing/fit acceptance remains deferred; no checks
+run, local/unqualified and primary main unchanged.
