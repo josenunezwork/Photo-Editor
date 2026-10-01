@@ -2524,3 +2524,11 @@ two report/coordinator products only after all designs return and root records
 are committed. Parallel read-only lanes examine distinct Activity durable
 outcomes, Context save acknowledgement and other Agent Run recovery controls.
 No tests, checks, builds, browser, installs, main landing or publication starts.
+
+**Design receipt (2026-10-01):** Architecture, adversarial transaction and matching
+UX designs are GO. The new sibling helper accepts the existing full plan-kind
+type and selects neutral copy only for the exact series/look constants. The spec
+records that series skip paths interrupt: normal all-skipped completion is proven
+only for look rollout, and the series report-only user entry remains unproven.
+No required reader migration or authority/transaction/limit change. Root commits
+these records before the sole data writer begins; acceptance remains deferred.

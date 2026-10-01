@@ -44,6 +44,9 @@ them. Do not silently widen the scope to simplify the implementation.
    checkpointedProjectReportSummary(input, kind). Its input may derive from
    Parameters<typeof projectBatchReportSummary>[0]. No new coordinator or barrel
    re-export. This private caller path avoids extending the old signature.
+   Use AutomationJobRecord['plan']['kind'] for kind: the normal loop retains
+   the full declared union. Select neutral copy only for the exact two constants;
+   avoid unrelated narrowing/casts or caller changes.
 3. Switch only checkpointed completion calls :607/:1168, passing the captured
    claimed.job.plan.kind/job.plan.kind respectively. Preserve every input,
    surrounding ledger check, report-phase ordering, existing-report reuse and
@@ -63,12 +66,23 @@ saved neutral summaries remain decoder-compatible. No mandatory existing reader
 migration identified at design; validate this against actual consumers. No new
 cases/assertions/fixtures while testing is deferred.
 
+> **DEVIATION (design review, 2026-10-01):** Current series skip paths interrupt
+> immediately (coordinator:881/:929), so an all-skipped normal series completion
+> is not established. The neutral renderer remains truthful for such metadata,
+> but normal all-skipped acceptance belongs to look rollout; series report-only
+> admission is witnessed only where its recovery entry is available. Do not claim
+> that unproven user entry or alter skip/interrupt behavior to exercise the copy.
+
+Architecture, adversarial transaction and matching UX designs are GO for this
+bounded two-product implementation. All source discovery remains separate from
+runtime acceptance; no mandatory reader migration is identified at design.
+
 ## Deferred acceptance and report
 
 `npm test -- src/lib/automation/project/jobs/coordinator.test.ts src/lib/automation/project/jobs/database.test.ts`
 and one frozen combined `npm run gate` remain deferred until owner authorization.
 Witness successful series and look completion with confirmed Library receipts,
-zero exports, all-skipped targets, ordinary helper byte compatibility, cancelled
+zero exports, supported all-skipped look targets, ordinary helper byte compatibility, cancelled
 report preservation, report-only metadata generation/reuse and display/copy/
 download notices. Qualify the unproven series/look report-only user entry.
 All tests, quick checks, scanners, type/lint/docs checks, builds, browser/server/
