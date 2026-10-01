@@ -1,5 +1,8 @@
 import {
   lazy,
+  useCallback,
+  useMemo,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -432,6 +435,11 @@ export interface AgentRunDecisionRegionProps {
   readonly canvasReplySelectProposalFrame: () => void;
   readonly previewPendingProposal: () => Promise<void>;
   readonly proposalOptionComparison: ProposalOptionComparison | null;
+  readonly onProposalOptionInitialAttachment?: (
+    comparison: ProposalOptionComparison,
+    node: HTMLInputElement | null,
+    ticket: object,
+  ) => void;
   readonly proposalOutcomeMemory: ProposalOutcomeMemoryPresentationV1 | null;
   readonly proposalPreviewBusy: boolean;
   readonly proposalPreviewImage: Readonly<{
@@ -561,6 +569,7 @@ export function AgentRunDecisionRegion({
   preauthorizeRepairRetryEligible,
   previewPendingProposal,
   proposalOptionComparison,
+  onProposalOptionInitialAttachment,
   proposalOutcomeMemory,
   proposalPreviewBusy,
   proposalPreviewImage,
@@ -606,6 +615,58 @@ export function AgentRunDecisionRegion({
    */
   const [strengthPresentation, setStrengthPresentation] =
     useState<AgentProposalStrengthPresentationV1 | null>(null);
+  const proposalOptionInitialRegistry = focus.bind<HTMLInputElement>(
+    'proposalOptionInitial',
+  );
+  const proposalOptionInitialRegistration = useMemo(
+    () => Object.freeze({}),
+    [
+      onProposalOptionInitialAttachment,
+      proposalOptionComparison,
+      proposalOptionInitialRegistry,
+    ],
+  );
+  const proposalOptionInitialAttachmentRef = useRef<Readonly<{
+    registration: object;
+    ticket: object;
+  }> | null>(null);
+  const bindProposalOptionInitial = useCallback(
+    (node: HTMLInputElement | null) => {
+      const current = proposalOptionInitialAttachmentRef.current;
+      if (node === null) {
+        if (
+          current === null ||
+          current.registration !== proposalOptionInitialRegistration
+        )
+          return;
+        proposalOptionInitialRegistry(null);
+        proposalOptionInitialAttachmentRef.current = null;
+        onProposalOptionInitialAttachment?.(
+          proposalOptionComparison!,
+          null,
+          current.ticket,
+        );
+        return;
+      }
+      const ticket = Object.freeze({});
+      proposalOptionInitialRegistry(node);
+      proposalOptionInitialAttachmentRef.current = Object.freeze({
+        registration: proposalOptionInitialRegistration,
+        ticket,
+      });
+      onProposalOptionInitialAttachment?.(
+        proposalOptionComparison!,
+        node,
+        ticket,
+      );
+    },
+    [
+      onProposalOptionInitialAttachment,
+      proposalOptionComparison,
+      proposalOptionInitialRegistration,
+      proposalOptionInitialRegistry,
+    ],
+  );
   /**
    * CR4-mount — the one host's second occupant, when cr1 has no frame to show.
    * `null` in every other state, including every provider seat, so nothing
@@ -745,7 +806,10 @@ export function AgentRunDecisionRegion({
           {proposalOptionComparison ? (
             <AgentRunDeferredSurface>
               <ProposalOptionsSheet
-                initialOptionRef={focus.bind('proposalOptionInitial')}
+                autoFocusInitial={
+                  onProposalOptionInitialAttachment === undefined
+                }
+                initialOptionRef={bindProposalOptionInitial}
                 key={proposalOptionComparison.generation}
                 onDiscard={discardProposalOptions}
                 onSelectVariant={selectStrengthVariant}

@@ -2603,7 +2603,7 @@ clearance. No reader migration/new test material or further scope change. Root
 records the local source checkpoint with all persistence/scheduling/Strict/native,
 typing/closure and emitted-fit acceptance still deferred. Main remains b2ddd3c1.
 
-## UX156 — Comparison Focus Ownership (2026-10-01) 🔵
+## UX156 — Comparison Focus Ownership (2026-10-01) ⚠️
 
 Independent source discovery finds two late focus moves after Compare Options:
 Workspace's completion frame and ContactSheet's mount autofocus. A newer enabled
@@ -2622,3 +2622,13 @@ root commits records before edits. No authority/coordinator/Stop/provider/Undo/
 resource/limit change, no new tests or current reader migration. All native timing,
 speech, typing/closure and emitted-fit acceptance stays deferred. Primary main
 remains b2ddd3c1; engine instruction work proceeds in the distinct checkout.
+
+**Corrected source status (2026-10-01):** The isolated sole writer returns four
+assigned products at +185/−14 against pre-edita45e2735. Root catches and requires
+autofocus declaration/forwarding and full registration-owner dependencies before
+the frozen actual review; the dated spec deviation records those corrections.
+Architecture, adversarial and matching UX actual-source reviews are CLEAR for
+the corrected committed-ref/ticket/frame and default-compatible autofocus path.
+No reader migration/new test material or further scope change. Root owns local
+commit and serial import; native/lazy/Strict/speech/scroll, typing/closure and
+emitted-fit acceptance stays deferred. Primary main remains unchanged b2ddd3c1.

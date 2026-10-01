@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Keep and Avoid shortcuts append to the latest saved brief, preserving earlier instructions through retries and reopening. Late save replies stay with their submitted preview and preserve newer drafts and list choices.
 
+### Compare Options focus (2026-10-01)
+
+- Compare Options waits for its Proposed control to be ready and respects a newer focus choice while previews finish. Dismissing the options keeps the existing return to Compare Options.
+
 ### Instruction save confirmation (2026-10-01)
 
 - An unconfirmed project-instruction save asks for a refresh and brief review. Its feedback no longer claims that nothing changed when the save may have completed.

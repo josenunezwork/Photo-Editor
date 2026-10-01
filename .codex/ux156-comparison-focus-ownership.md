@@ -105,3 +105,32 @@ separate approval. Typing/closure and fixed emitted fit remain unqualified.
 No tests/quick checks/scanners/type/lint/docs/whitespace checks/build/browser/
 server/smoke/installs/gates. Return actual delta, exact source mechanism, reader
 necessities/deviations, independent reviews, all unrun acceptance and writer return.
+
+## Corrected source outcome (2026-10-01)
+
+> **DEVIATION (implementation, 2026-10-01):** The first returned draft omitted
+> the Sheet's optional autofocus prop declaration/forwarding, leaving native
+> autofocus enabled despite the Workspace opt-out. Its registration identity
+> also omitted callback/registry ownership. Root source inspection requires both
+> corrections before freezing: declare/default/forward the prop and include
+> comparison, callback and registry in registration ownership. No scope expansion
+> or executable witness. The corrected tree is the one independently reviewed.
+
+The isolated sole writer returns exactly four assigned products, +185/−14 against
+a45e2735. Workspace captures origin and creates exact intent before comparison
+publication; committed binding and per-attachment tickets replace the unconditional
+completion frame. Frames require exact current comparison/review/intent/attachment,
+mounted/connected target and registry identity. Current handoff or deliberate
+focus/typing/modal/hidden refusal consumes once; real missing-target reattachment
+can settle a pending request without polling. All existing retirement routes clear
+private intent while preserving execution/approval and shared resolver behavior.
+
+The typed optional autofocus policy is forwarded end to end and defaults true for
+direct callers. Only the callback-owned route opts out. Registration identity
+includes every composed-binder owner; nullable cleanup reports its matching ticket.
+Same-callback detach/rebind uses React's ordered ref lifecycle and fresh tickets.
+Architecture, adversarial and matching UX actual-source reviews are CLEAR.
+No mandatory reader migration, new cases/assertions/fixtures, copy/control, loader,
+authority/provider/Undo/resource or fixed-limit change. Root owns local commit and
+serial import after writer return. All native/lazy/Strict/speech/scroll, typing/
+closure and emitted-fit acceptance remains deferred; this checkpoint is unqualified.

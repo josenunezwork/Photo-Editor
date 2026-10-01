@@ -112,8 +112,10 @@ export interface AgentProposalVariantContactSheetProps {
    */
   readonly onSelectVariant: (variant: ProposalStrengthVariantEntryV1) => void;
   readonly onDiscard?: () => void;
-  /** Focus lands on the exact Proposed option when the comparison opens. */
+  /** Registers the exact Proposed option when the comparison opens. */
   readonly initialOptionRef?: (node: HTMLInputElement | null) => void;
+  /** Direct callers retain native autofocus unless a handoff owner opts out. */
+  readonly autoFocusInitial?: boolean;
   /** Local review target already derived for the proposal card. */
   readonly target?: string | null;
   /** Presentation-only relationship to the exact reviewed plan step. */
@@ -146,6 +148,7 @@ function optionSummary(variant: ProposalStrengthVariantEntryV1): string {
  * normal approve/execute flow.
  */
 export function AgentProposalVariantContactSheet({
+  autoFocusInitial = true,
   initialOptionRef,
   onDiscard,
   onSelectVariant,
@@ -235,7 +238,7 @@ export function AgentProposalVariantContactSheet({
                 <span className="flex items-start gap-2">
                   <input
                     aria-label={`${tier}, ${summary}`}
-                    autoFocus={isInitial}
+                    autoFocus={autoFocusInitial && isInitial}
                     checked={checked}
                     className="focus-ring mt-0.5"
                     data-option-index={index}

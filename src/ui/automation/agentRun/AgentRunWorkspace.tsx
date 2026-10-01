@@ -1737,6 +1737,17 @@ export function AgentRunWorkspace({
   const proposalOptionComparisonRef = useRef<ProposalOptionComparison | null>(
     null,
   );
+  const proposalOptionFocusIntentRef = useRef<Readonly<{
+    comparison: ProposalOptionComparison;
+    origin: Element | null;
+    review: PendingProposalReview;
+    attachment: Readonly<{ node: HTMLInputElement; ticket: object }> | null;
+  }> | null>(null);
+
+  const retireProposalOptionFocusIntent = useCallback(() => {
+    proposalOptionFocusIntentRef.current = null;
+  }, []);
+
   /** Synchronous same-tick lock plus cooperative cancellation per request. */
   const proposalPreviewOperationRef = useRef<Readonly<{
     controller: AbortController;
@@ -2921,6 +2932,7 @@ export function AgentRunWorkspace({
   const teardownProposalPreview = useCallback(() => {
     const coordinator = proposalPreviewCoordinatorRef.current;
     const comparison = proposalOptionComparisonRef.current;
+    retireProposalOptionFocusIntent();
     if (comparison) coordinator?.discardStrengthVariants(comparison.set);
     proposalOptionComparisonRef.current = null;
     proposalPreviewOperationRef.current?.controller.abort();
@@ -2932,7 +2944,7 @@ export function AgentRunWorkspace({
     setProposalPreviewNotice(null);
     setProposalPreviewBusy(false);
     setProposalOptionComparison(null);
-  }, []);
+  }, [retireProposalOptionFocusIntent]);
 
   /**
    * ADR 0013. Declining is the fail-closed outcome for a plan card that is
@@ -3241,6 +3253,7 @@ export function AgentRunWorkspace({
           goalInput: 'goalInput',
         });
       }
+      retireProposalOptionFocusIntent();
       pendingProposalReviewRef.current = null;
       // A staged strength-variant swap belongs to this review alone.
       if (decision !== 'approve') approvedProposalOverrideRef.current = null;
@@ -3265,7 +3278,13 @@ export function AgentRunWorkspace({
       setFeedbackNotice(null);
       revisionSettled = pending.resolve(decision);
     },
-    [clearCanvasReplyFrame, focus, resolvePendingPlanReview, teardownProposalPreview],
+    [
+      clearCanvasReplyFrame,
+      focus,
+      resolvePendingPlanReview,
+      retireProposalOptionFocusIntent,
+      teardownProposalPreview,
+    ],
   );
 
   const awaitProposalReview = useCallback(
@@ -3304,6 +3323,7 @@ export function AgentRunWorkspace({
           previewRequest: proposalPreviewableRequest(proposal, reviewDocument),
           resolve: finish,
         });
+        retireProposalOptionFocusIntent();
         pendingProposalReviewRef.current = pending;
         // ADR 0062: the opt-in is card-local and default-unchecked, exactly
         // like the plan card's share-previews checkbox above.
@@ -3311,7 +3331,7 @@ export function AgentRunWorkspace({
         setPreauthorizeRepairChecked(false);
         setPendingProposalReview(pending);
       }),
-    [],
+    [retireProposalOptionFocusIntent],
   );
 
   /** ADR 0062 — the opt-in's onChange; consumed at approve time, below. */
@@ -3344,6 +3364,7 @@ export function AgentRunWorkspace({
   }, [hotspotMarksOwnerToken]);
 
   const clearRunForDocumentChange = useCallback(() => {
+    retireProposalOptionFocusIntent();
     retirePendingInstantAudition();
     const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
     if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
@@ -3417,6 +3438,7 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority,
     resetRepairState,
     retirePendingInstantAudition,
+    retireProposalOptionFocusIntent,
     resolvePendingProposalReview,
     revokePreviewConsentGrants,
     settleAutopilot,
@@ -3536,6 +3558,7 @@ export function AgentRunWorkspace({
 
   useEffect(
     () => () => {
+      retireProposalOptionFocusIntent();
       retirePendingInstantAudition();
       const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
       if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
@@ -3590,7 +3613,13 @@ export function AgentRunWorkspace({
       // tokens, so a stale one can never erase a newer presentation.
       clearHotspotMarks();
     },
-    [clearHotspotMarks, discardPlanStrengthRelease, retirePendingInstantAudition, settleAutopilot],
+    [
+      clearHotspotMarks,
+      discardPlanStrengthRelease,
+      retirePendingInstantAudition,
+      retireProposalOptionFocusIntent,
+      settleAutopilot,
+    ],
   );
 
   // ── 4. Exact preview preparation ──
@@ -9566,6 +9595,7 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
+    retireProposalOptionFocusIntent();
     retirePendingInstantAudition();
     const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
     if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
@@ -11023,6 +11053,8 @@ export function AgentRunWorkspace({
 
   /** Derives bounded exact options and previews them as one atomic set. */
   const compareProposalOptions = () => {
+    const proposalOptionFocusOrigin = document.activeElement;
+    retireProposalOptionFocusIntent();
     const previous = proposalOptionComparisonRef.current;
     if (previous)
       proposalPreviewCoordinatorRef.current?.discardStrengthVariants(
@@ -11041,13 +11073,14 @@ export function AgentRunWorkspace({
             review: pending,
             set: outcome,
           });
+          proposalOptionFocusIntentRef.current = Object.freeze({
+            attachment: null,
+            comparison,
+            origin: proposalOptionFocusOrigin,
+            review: pending,
+          });
           proposalOptionComparisonRef.current = comparison;
           setProposalOptionComparison(comparison);
-          focus.afterFrame({
-            preventScroll: true,
-            scrollIntoView: { block: 'start' },
-            target: 'proposalOptionInitial',
-          });
         } else {
           proposalOptionComparisonRef.current = null;
           setProposalOptionComparison(null);
@@ -11057,7 +11090,70 @@ export function AgentRunWorkspace({
     );
   };
 
+  const onProposalOptionInitialAttachment = useCallback(
+    (
+      comparison: ProposalOptionComparison,
+      node: HTMLInputElement | null,
+      ticket: object,
+    ) => {
+      const intent = proposalOptionFocusIntentRef.current;
+      if (
+        intent === null ||
+        intent.comparison !== comparison ||
+        intent.review !== pendingProposalReviewRef.current
+      )
+        return;
+      if (node === null) {
+        if (intent.attachment?.ticket !== ticket) return;
+        proposalOptionFocusIntentRef.current = Object.freeze({
+          ...intent,
+          attachment: null,
+        });
+        return;
+      }
+      const attachment = Object.freeze({ node, ticket });
+      const nextIntent = Object.freeze({ ...intent, attachment });
+      proposalOptionFocusIntentRef.current = nextIntent;
+      focus.afterFrame(() => {
+        const current = proposalOptionFocusIntentRef.current;
+        if (
+          !mountedRef.current ||
+          current !== nextIntent ||
+          proposalOptionComparisonRef.current !== comparison ||
+          pendingProposalReviewRef.current !== nextIntent.review ||
+          current.attachment !== attachment ||
+          !node.isConnected ||
+          focus.peek('proposalOptionInitial') !== node
+        )
+          return null;
+        proposalOptionFocusIntentRef.current = null;
+        const ownerDocument = node.ownerDocument;
+        const active = ownerDocument.activeElement;
+        if (
+          active !== nextIntent.origin &&
+          active !== null &&
+          active !== ownerDocument.body &&
+          active.isConnected
+        )
+          return null;
+        if (
+          node.closest(
+            '[hidden], [inert], [aria-hidden="true"], [data-agent-workspace-preserved="hidden"]',
+          )
+        )
+          return null;
+        return {
+          preventScroll: true,
+          scrollIntoView: { block: 'start' as const },
+          target: 'proposalOptionInitial' as const,
+        };
+      });
+    },
+    [focus],
+  );
+
   const discardProposalOptions = () => {
+    retireProposalOptionFocusIntent();
     const comparison = proposalOptionComparisonRef.current;
     if (comparison)
       proposalPreviewCoordinatorRef.current?.discardStrengthVariants(
@@ -12118,6 +12214,7 @@ export function AgentRunWorkspace({
    * dropped because it predicted the original strength.
    */
   const selectStrengthVariant = (variant: ProposalStrengthVariantEntryV1) => {
+    retireProposalOptionFocusIntent();
     const pending = pendingProposalReviewRef.current;
     const comparison = proposalOptionComparisonRef.current;
     const coordinator = proposalPreviewCoordinatorRef.current;
@@ -14197,6 +14294,9 @@ export function AgentRunWorkspace({
               }
               previewPendingProposal={previewPendingProposal}
               proposalOptionComparison={proposalOptionComparison}
+              onProposalOptionInitialAttachment={
+                onProposalOptionInitialAttachment
+              }
               proposalOutcomeMemory={proposalOutcomeMemory}
               proposalPreviewBusy={proposalPreviewBusy}
               proposalPreviewImage={proposalPreviewImage}

@@ -129,13 +129,14 @@ export function ProposalPreviewControls({
 }
 
 /**
- * The exact-options sheet for one proposal. Focus lands on its Proposed radio
- * when ready and returns to Compare Options when it is dismissed.
+ * The exact-options sheet for one proposal. It may hand focus to its Proposed
+ * radio when ready and returns to Compare Options when it is dismissed.
  *
  * Choosing a variant only swaps which exact proposal object is under review;
  * it never approves one.
  */
 export function ProposalOptionsSheet({
+  autoFocusInitial = true,
   initialOptionRef,
   onDiscard,
   onSelectVariant,
@@ -145,6 +146,8 @@ export function ProposalOptionsSheet({
 }: {
   /** Focus-registry binder for the initially selected Proposed option. */
   readonly initialOptionRef: (node: HTMLInputElement | null) => void;
+  /** Native autofocus remains available to direct callers. */
+  readonly autoFocusInitial?: boolean;
   readonly onDiscard: () => void;
   readonly onSelectVariant: (variant: ProposalStrengthVariantEntryV1) => void;
   readonly planRelation: ProposalPlanRelation;
@@ -154,6 +157,7 @@ export function ProposalOptionsSheet({
   return (
     <div className="mt-3">
       <AgentProposalVariantContactSheet
+        autoFocusInitial={autoFocusInitial}
         initialOptionRef={initialOptionRef}
         onDiscard={onDiscard}
         onSelectVariant={onSelectVariant}
