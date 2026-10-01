@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Cancellation notice ownership (2026-10-01)
+
+- Jobs keeps transient cancellation feedback tied to the latest confirmed request, including retries for the same job. Older results leave that notice alone while durable cancellation outcomes and health updates continue. Closing Jobs clears its transient confirmation and notice.
+
 ### Saved direction currentness (2026-10-01)
 
 - A retained Save Direction form disables Save when its captured work is no longer current, with the existing changed-work explanation. Its name, preview, temperature choice, and Cancel remain available; busy and storage failures keep their existing feedback.

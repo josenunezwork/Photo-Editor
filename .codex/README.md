@@ -513,6 +513,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux108-saved-review-destination.md`](ux108-saved-review-destination.md) | UX108 — Keep an unavailable saved review at its selected destination with explicit Activity navigation (2026-10-01) |
 | [`ux109-acknowledged-start-fresh.md`](ux109-acknowledged-start-fresh.md) | UX109 — Acknowledge explicit context clearing while preserving reset and refresh ownership (2026-10-01) |
 | [`ux110-saved-direction-currentness.md`](ux110-saved-direction-currentness.md) | UX110 — Show when the exact retained direction capture can still be saved (2026-10-01) |
+| [`ux111-cancellation-notice-ownership.md`](ux111-cancellation-notice-ownership.md) | UX111 — Keep transient cancellation feedback owned by its exact confirmed attempt (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

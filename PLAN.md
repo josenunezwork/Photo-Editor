@@ -1534,3 +1534,24 @@ the checked handler still refuses. Typing/source/docs and fixed combined fit
 remain unverified. UX43–110 remain local/unqualified; main stays unchanged.
 Jobs cancellation ownership proceeds with independent architecture design;
 Jobs recovery gets further adversarial review before implementation.
+
+## UX111 — Cancellation Notice Ownership (2026-10-01) 🔵
+
+[UX111](.codex/ux111-cancellation-notice-ownership.md) binds the existing Jobs
+notice to each exact confirmed attempt. Both result branches use pure functional
+setters; old settlement cannot replace the newest notice, including same-job
+retries. Committed close clears transient confirmation/notice through a separate
+open-only layout effect, preserving Strict replay, refresh and row reclassification.
+Continue every authorized exact-ID durable cancellation and shared mutation
+health; preserve result copy/status, confirmation focus, UX101 controls,
+data/Undo, consent/Stop/provider boundaries, accounting and fixed limits. One
+builder owns JobsDialog, then returns ownership to root. Final independent
+GPT-6.1 Sol architecture, adversarial, product/accessibility and reader actual-
+source reviews are CLEAR, with no required correction or reader migration.
+No new cases/fixtures; held overlapping attempt/retry, close/reopen and native
+acceptance remain unwritten/unrun. All checks/tests/builds/browser/installs/gates
+remain deferred; React/storage/native scheduling, typing/source/docs and fixed
+combined fit remain unverified. UX43–111 remain local/unqualified; main stays
+unchanged. Retained busy-series design proceeds; recovery design refinements
+around synchronous navigation, brief-pump mailbox identity and pre-controller
+admission are recorded in UX111 before any recovery implementation.

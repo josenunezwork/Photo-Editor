@@ -1737,9 +1737,16 @@ export function AutomationJobsDialog({
     jobId: string;
   } | null>(null);
   const [cancelNotice, setCancelNotice] = useState<{
+    attempt: object;
     jobId: string;
     text: string;
   } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) {
+      setCancelConfirmation(null);
+      setCancelNotice(null);
+    }
+  }, [open]);
   const requestCancel = useCallback(
     (jobId: string, copy: AutomationJobCancelCopy) => {
       setCancelConfirmation({ copy, jobId });
@@ -1749,6 +1756,7 @@ export function AutomationJobsDialog({
   const confirmCancel = useCallback(() => {
     if (!cancelConfirmation) return;
     const { jobId } = cancelConfirmation;
+    const attempt = {};
     setCancelConfirmation(null);
     // The durable record queues behind the runner's own IndexedDB transactions
     // on a live batch (14.1 s measured on the shipped artifact). Nothing here
@@ -1756,19 +1764,37 @@ export function AutomationJobsDialog({
     // pending, and the settled record replaces the sentence with what actually
     // happened. Pressing again meanwhile is harmless — a repeated cancel is
     // idempotent in the ledger.
-    setCancelNotice({ jobId, text: AUTOMATION_JOB_LATE_CANCEL_COPY.requested });
+    setCancelNotice({
+      attempt,
+      jobId,
+      text: AUTOMATION_JOB_LATE_CANCEL_COPY.requested,
+    });
     void requestJobControl(jobId, 'cancel').then(
       (result) => {
-        setCancelNotice({
-          jobId,
-          text:
-            result.status === 'updated'
-              ? (automationJobLateCancelNotice(result.job) ??
-                'Cancel request recorded.')
-              : automationJobControlError(result.status),
-        });
+        setCancelNotice((current) =>
+          current?.attempt === attempt
+            ? {
+                attempt,
+                jobId,
+                text:
+                  result.status === 'updated'
+                    ? (automationJobLateCancelNotice(result.job) ??
+                      'Cancel request recorded.')
+                    : automationJobControlError(result.status),
+              }
+            : current,
+        );
       },
-      () => setCancelNotice({ jobId, text: AUTOMATION_JOB_CONTROL_SAVE_FAILED }),
+      () =>
+        setCancelNotice((current) =>
+          current?.attempt === attempt
+            ? {
+                attempt,
+                jobId,
+                text: AUTOMATION_JOB_CONTROL_SAVE_FAILED,
+              }
+            : current,
+        ),
     );
   }, [cancelConfirmation, requestJobControl]);
   const planningReceipts = useMemo(

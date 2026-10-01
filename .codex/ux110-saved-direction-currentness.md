@@ -89,3 +89,10 @@ Staged product/changelog binary-diff SHA-256:
 (the two product files and CHANGELOG only). This is bookkeeping, not
 qualification. Commit hooks are bypassed under testing deferral; main
 integration and publication remain deferred.
+
+## Continuation note (2026-10-01)
+
+UX111 writes exact cancellation-attempt notice ownership and committed-close
+retirement. All independent actual-source reviews are CLEAR; executable
+acceptance remains deferred. Further recovery design refinements are retained
+there for serial implementation.
