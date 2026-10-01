@@ -2884,7 +2884,9 @@ goal generation must fence both asynchronous phases/status/focus. Architecture
 falsifies direct immediate restored-text delivery: the current mailbox waits for
 an active/editable recipient even though recovery subscribes while inactive.
 An owned private pending draft must preserve that gate without leaving a stale
-global-mailbox entry; final source design/spec is pending before assignment.
+global-mailbox entry. Indexed UX161 now records the complete suggested design,
+the dated AX9/generation deviations, exact external reader preservation and
+committed recipient/focus gate. Final spec confirmation precedes sole writer.
 
 UX162 owns the Context Adapter's exact resolved-choice presentation and one
 necessary existing reader scope. Resolved payload + unresolved disposition
@@ -2892,6 +2894,12 @@ keeps the Card's existing Resolved text and lets Inspect report that same result
 missing-reference/revoked guidance and every storage/action rule remain intact.
 No new cases/assertions/fixtures. Architecture/adversarial/UX design precedes
 source, with one writer per checkout and explicit root handoff/serial imports.
+
+UX162 source is complete with architecture/adversarial/reader/matching UX CLEAR:
+Adapter +8/−2 and one required existing assertion scope +2/−2. Isolated source
+302bdf11 imports as df7f75e7 without conflict; original/import product comparison
+is empty. No deviation, extra migration or action/storage/form/focus change.
+All acceptance remains unrun. Root owns the clean engine before UX161 assignment.
 
 The owner's testing deferral remains active: no tests/quick checks/scanners/type/
 lint/docs/whitespace checks/build/browser/server/smoke/installs/landing gate.
