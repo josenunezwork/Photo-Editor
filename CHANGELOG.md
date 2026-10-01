@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Jobs row focus choices (2026-10-01)
+
+- Start Now and Pin or Unpin preserve the newer focus choice while earlier Review, Resume or Refresh work finishes. Current saved feedback remains available.
+
 ### Closed Series comparison feedback (2026-10-01)
 
 - Closing a Series comparison keeps its late failure feedback out of the review panel. Current failures and Stop feedback remain available.

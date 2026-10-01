@@ -923,6 +923,7 @@ function JobRow({
   onBeginReview,
   onContinueInteractiveAgentRun,
   onBeginResume,
+  onRetireRowGesturePresentation,
   onRequestCancel,
   onResumed,
   onResumeSettled,
@@ -948,6 +949,7 @@ function JobRow({
   onBeginReview: (trigger: HTMLElement) => JobPresentationRequest | null;
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
   onBeginResume: (trigger: HTMLElement) => JobPresentationRequest | null;
+  onRetireRowGesturePresentation: () => void;
   onRequestCancel: (jobId: string, copy: AutomationJobCancelCopy) => void;
   onResumed: (
     job: AutomationJobRecord,
@@ -1118,6 +1120,7 @@ function JobRow({
     }
   };
   const startNow = async () => {
+    onRetireRowGesturePresentation();
     setPending('not-before');
     setFeedback(null);
     try {
@@ -1650,6 +1653,7 @@ function JobRow({
           className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
           disabled={pending !== null}
           onClick={() => {
+            onRetireRowGesturePresentation();
             void (async () => {
               setPending('pin');
               try {
@@ -2033,6 +2037,12 @@ export function AutomationJobsDialog({
     if (presentationOwnerRef.current === request)
       presentationOwnerRef.current = null;
   }, []);
+  const retireRowGesturePresentation = useCallback(() => {
+    retirePresentation();
+    ordinaryHealthRefreshOwnerRef.current = null;
+    latestHealthRefreshFeedbackRef.current = null;
+    setFocusAfterHealthRecovery(false);
+  }, [retirePresentation]);
   const retireResumePresentation = useCallback(() => {
     if (presentationOwnerRef.current?.producer !== 'resume') return;
     retirePresentation();
@@ -3201,6 +3211,7 @@ export function AutomationJobsDialog({
                                 onBeginReview={beginReviewPresentation}
                                 onBeginResume={beginResumePresentation}
                                 onOpenProject={onOpenProject}
+                                onRetireRowGesturePresentation={retireRowGesturePresentation}
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
@@ -3445,6 +3456,7 @@ export function AutomationJobsDialog({
                                 onBeginReview={beginReviewPresentation}
                                 onBeginResume={beginResumePresentation}
                                 onOpenProject={onOpenProject}
+                                onRetireRowGesturePresentation={retireRowGesturePresentation}
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}

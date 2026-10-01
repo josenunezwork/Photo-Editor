@@ -86,3 +86,25 @@ reader path does not exist. Corrected it to the existing home-library spec, whos
 Pin and Start Now positives remain binding. No product design or reader migration
 changes; no reader was executed or edited. Corrected indexed confirmation precedes
 assignment.
+
+## Implementation receipt — 2026-10-01
+
+Corrected indexed pre-edit: fc1eaeee27caed779898c6d3c513d17a97c10e21.
+Sole isolated builder returned ownership before root records/commits. Actual delta:
+AutomationJobsDialog.tsx only, +12/−0. retireRowGesturePresentation uses the exact
+existing refs/flag, is declared/destructured/passed through both JobRow compositions,
+and runs first in Start Now and Pin/Unpin before pending/feedback/persistence work.
+Visible health feedback, History query, durable calls, controls and factual retired
+Review/Resume acknowledgments remain unchanged.
+
+Independent architecture, adversarial/readers and matching UX actual-source reviews
+all returned CLEAR. Root read the complete scoped product diff. No product design
+deviation or mandatory reader migration was found. QR1/external helpers remain
+binding; no reader/test/script/package/config change. CHANGELOG records the newer
+gesture preserving focus. Cost remains one callback/private prop and its wiring,
+without state/ref/receipt/import/storage/authority or resource-accounting changes.
+
+All named held/native/typing/closure/emitted-fit/end-gate acceptance is unrun.
+Only source/document and ordinary Git metadata reads ran; commit hooks remain
+bypassed for the owner's deferral. This is source clearance, without runtime
+qualification. Serial integration awaits engine ownership and remains local.
