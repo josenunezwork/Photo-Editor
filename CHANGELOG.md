@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Paused series project review (2026-10-01)
+
+- Safely paused creative series and look rollouts offer Review Project when their project is available. The action opens that exact project; Resume and series-review decisions keep their existing eligibility.
+
 ### Checkpoint write admission (2026-10-01)
 
 - Clearing or leaving an Agent Run retires a checkpoint still being prepared before it can request another storage write. Existing saved checkpoints remain available; a storage transaction already started keeps its existing settlement behavior.

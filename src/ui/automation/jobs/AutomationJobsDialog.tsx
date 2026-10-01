@@ -50,7 +50,11 @@ import {
   isInteractiveAgentRunRecoveryRequestCurrent,
   type InteractiveAgentRunRecoveryRequestToken,
 } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
-import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
+import {
+  automationJobAllowsSeriesReviewV1,
+  CREATIVE_SERIES_JOB_KIND,
+  PROJECT_LOOK_ROLLOUT_JOB_KIND,
+} from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -1024,6 +1028,15 @@ function JobRow({
   const resumeAvailability = automationJobResumeAvailability(runner);
   const resumeUnavailableDescriptionId = `automation-job-${job.id}-resume-unavailable`;
   const requiresReview = automationJobRequiresReview(job);
+  const pausedSeriesProjectReview =
+    job.status === 'paused' &&
+    (job.plan.kind === CREATIVE_SERIES_JOB_KIND ||
+      job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND) &&
+    job.batchSummary !== undefined &&
+    job.batchSummary.resumeSafety === 'safe' &&
+    job.batchSummary.activeOrdinal === null &&
+    project?.available === true &&
+    typeof onOpenProject === 'function';
   const displayedProgress = batchProgress ?? progress;
   const progressUnit = batchProgress ? 'targets' : 'steps';
   const progressLabel = batchProgress
@@ -1505,7 +1518,7 @@ function JobRow({
               : 'Cancel'}
           </button>
         ) : null}
-        {project?.available && requiresReview ? (
+        {project?.available && (requiresReview || pausedSeriesProjectReview) ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             onClick={() => onOpenProject?.(project.id)}
