@@ -59,6 +59,10 @@ UX43–97 remain local/unqualified; main is unchanged. No acceptance ran.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX98 selects two independent review-instruction findings.
+UX97 is locally committed at 5cefc6f6; its provider copy remains unchanged and
+unqualified. No acceptance ran.
+
 Staged product/changelog binary-diff SHA-256:
 0445d8ca949004fffc4aa6f611cf3052496f814e7a7c81007a651cfb435a66f3
 (workspace/copy.ts and CHANGELOG only). This is bookkeeping, not qualification.

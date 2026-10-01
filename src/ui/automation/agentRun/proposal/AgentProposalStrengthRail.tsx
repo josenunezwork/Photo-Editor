@@ -70,6 +70,7 @@ import {
   AGENT_PROPOSAL_STRENGTH_FRAME_NEUTRAL_COPY,
   AGENT_PROPOSAL_STRENGTH_FRAME_PROPOSED_COPY,
   AGENT_PROPOSAL_STRENGTH_INSTRUCTION_COPY,
+  AGENT_PROPOSAL_STRENGTH_PLAN_INSTRUCTION_COPY,
   AGENT_PROPOSAL_STRENGTH_REGION_COPY,
   AGENT_PROPOSAL_STRENGTH_RESET_FAILURE_COPY,
   AGENT_PROPOSAL_STRENGTH_RESET_SUCCESS_COPY,
@@ -937,7 +938,11 @@ export function AgentProposalStrengthRail({
       >
         <p className="font-medium tabular-nums">{percentText}</p>
         <p className="text-secondary">{exactValuesText}</p>
-        <p className="mt-1 text-secondary">{AGENT_PROPOSAL_STRENGTH_INSTRUCTION_COPY}</p>
+        <p className="mt-1 text-secondary">
+          {binding.planSeat !== null
+            ? AGENT_PROPOSAL_STRENGTH_PLAN_INSTRUCTION_COPY
+            : AGENT_PROPOSAL_STRENGTH_INSTRUCTION_COPY}
+        </p>
         {displayedPermille === PROPOSAL_STRENGTH_MIN_PERMILLE_V2 ? (
           <p className="mt-1 text-secondary">{AGENT_PROPOSAL_STRENGTH_ZERO_ENDPOINT_COPY}</p>
         ) : null}

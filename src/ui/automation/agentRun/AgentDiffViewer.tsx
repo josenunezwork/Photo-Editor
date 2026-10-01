@@ -6,6 +6,7 @@ import type {
   ReactNode,
 } from 'react';
 
+import { AGENT_DIFF_COMPARISON_DETAIL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import {
   agentProposalParameterLabel,
   agentProposalScalarValue,
@@ -200,7 +201,7 @@ export function AgentDiffViewer({
         Checkpoint Visual Diff
       </h3>
       <p className="mt-2 text-[12px] leading-5 text-muted">
-        Local before/after comparison of the last applied edit. Rendered on this device; nothing here is sent anywhere.
+        {AGENT_DIFF_COMPARISON_DETAIL_COPY}
       </p>
       {/*
         One segmented control instead of four loose buttons. The hairlines are

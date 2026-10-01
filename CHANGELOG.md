@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Review instruction clarity (2026-09-30)
+
+- Each before/after comparison describes its own edit, including older milestone cards. The strength control explains that releasing updates the pending plan and that Approve Plan is still required.
+
 ### Run ending provider clarity (2026-09-30)
 
 - Completed, budget and no-safe-action messages name the browser provider recorded for the reviewed run, including OpenAI. The completion message keeps its reference to the last verified view of the document.

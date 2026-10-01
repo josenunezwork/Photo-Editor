@@ -1045,6 +1045,8 @@ export const AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY =
   'A guess from local evidence only; it approves nothing and blocks nothing.';
 export const AGENT_RUN_DECISION_REGION_SUMMARY_COPY =
   'Every edit is reviewable and reversible from here.';
+export const AGENT_DIFF_COMPARISON_DETAIL_COPY =
+  'Local before/after comparison of this edit. Rendered on this device; nothing here is sent anywhere.';
 export const AGENT_COMPLETED_STATUS_COPY =
   'Gemini says it is done, judged against the last verified look at the document.';
 export const AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY =
@@ -1201,6 +1203,8 @@ export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls
 export const AGENT_PROPOSAL_STRENGTH_REGION_COPY = 'Proposal Strength';
 export const AGENT_PROPOSAL_STRENGTH_INSTRUCTION_COPY =
   'Drag to choose strength. Release to apply the displayed edit.';
+export const AGENT_PROPOSAL_STRENGTH_PLAN_INSTRUCTION_COPY =
+  'Drag to choose strength. Release to update the plan. Approve Plan is still required.';
 export const AGENT_PROPOSAL_STRENGTH_SLIDER_LABEL_COPY = 'Proposal strength';
 export const AGENT_PROPOSAL_STRENGTH_SETTLING_COPY = 'Finishing the displayed strength…';
 export const AGENT_PROPOSAL_STRENGTH_ZERO_ENDPOINT_COPY =

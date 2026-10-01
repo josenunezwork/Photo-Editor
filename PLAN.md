@@ -1288,3 +1288,18 @@ tests/checks/builds/browser/installs/gates remain deferred. Native prose,
 typing/source/docs and combined fixed-budget fit remain unverified. Source
 retirement and stored historical attribution remain outside this correction.
 UX43–97 remain local/unqualified; qualified main stays unchanged.
+
+## UX98 — Review Instructions (2026-09-30) 🔵
+
+[UX98](.codex/ux98-review-instructions.md) scopes each comparator explanation
+to its own edit and distinguishes pending-plan strength releases from
+proposal releases. Select the new plan instruction only by binding.planSeat;
+its release stages displayed review values and still requires Approve Plan.
+Preserve proposal text, images/markup/focus, state/handlers, data/Undo,
+consent/Stop/provider boundaries, resource accounting and fixed limits.
+Root is sole writer; independent GPT-6.1 Sol product/adversarial designs
+are GO for both corrections, with architectural support for plan semantics.
+No reader migration or new mirror fixture is needed. All three actual-diff
+source reviews are CLEAR; all tests/checks/builds/browser/installs/gates remain
+deferred. Native wording/fit, typing/source/docs and combined emitted fit
+remain unverified. UX43–98 remain local/unqualified; main stays unchanged.
