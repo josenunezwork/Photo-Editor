@@ -1,0 +1,42 @@
+# UX151 — Activity Pending Decisions
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md,
+ux130-activity-review-focus.md and ux132-stopped-draft-activity.md.
+Date: 2026-10-01. Source baseline clean a4a8db70; isolated branch starts
+833d9e5f. Primary main clean b2ddd3c1. Owner says “also dont test until end”.
+
+## Evidence and goal
+
+Compare Looks invokes runTaste:800, installs an exact checked draft/frame with
+a taste decision and awaiting-choice, then waits for the explicit answer.
+Guide revision-choice:631–640 reaches the same retained-draft wait.
+Canvas.prepareReview:513–516 excludes these decisions from publication review.
+Activity projection:44 picks developingDraft before needsDecision, so Needs
+Attention says “Draft in progress; not saved” while awaiting the person's answer.
+UX and independent adversarial source designs are GO for factual status precedence.
+
+## Ownership and suggested design
+
+One isolated builder owns only creative/partner/activity/activityProjection.ts
+under agentRun. Add a branch before currentDraft for execution awaiting-choice,
+nonnull decision, null publicationReview and decision kind neither partial nor
+keep-review. Use existing COPY.needsDecision. Preserve uncertain/busy/committed/
+stopped prefix, current checked/developing draft meanings and no-draft fallback.
+No copy/import, grouping/count/partial flag, snapshots, Panel/Card, review target,
+navigation/focus, action name, handler, Stop/Keep or runtime changes.
+This is status projection only; no consent/provider/data/Undo/resources/budget/
+schema/backfill/dependency change. Source rollback restores status precedence.
+No mandatory reader migration identified; no new cases/assertions/fixtures now.
+Falsify design and record dated deviations. Root owns records/commits/serial
+integration; one writer/checkout, preserve unrelated edits and retained branches.
+
+## Deferred acceptance
+
+`npm test -- src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts`
+and one frozen combined `npm run gate` stay deferred until owner authorization.
+Hold native Compare Looks and Guide revision decisions, open Activity, confirm
+Needs a decision and exact Open Review; resolve explicitly with no auto work.
+Preserve partial/keep-review, busy, stopped retained decision, committed/uncertain,
+ordinary draft and grouping/Stop/UX130 focus. All tests/checks/scanners/type/lint/
+docs/build/browser/server/smoke/installs/gates remain unrun; native/runtime/typing/
+closure/fit unqualified. Report source outcome/readers/deviations accurately.

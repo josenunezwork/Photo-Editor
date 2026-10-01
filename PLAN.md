@@ -2430,3 +2430,20 @@ early settlement and unconditional cleanup. Parallel read-only discovery covers
 Ask Activity, Context controls and durable jobs with distinct ownership. The old
 legacy Resume mismatch is already corrected by the current source; no duplicate
 implementation is scheduled. Testing and all landing/publication remain deferred.
+
+## UX150–UX152 — Cancellation and Waiting Feedback (2026-10-01) 🔵
+
+Read-only discovery from clean a4a8db70 found three independent source gaps.
+UX150 aligns cancellation report builders with the existing exact batch/series/
+look transaction kinds and uses neutral new-kind output prose; preserve batch
+bytes and every ledger fence. UX151 gives real pending non-publication decisions
+precedence over retained-draft progress in Activity. UX152 makes globally busy
+Context form captions neutral rather than claiming an unrelated Save occurred.
+Independent matching designs are GO; specs are indexed before implementation.
+
+The engine worker separately owns UX149 Workspace. One isolated builder owns
+Activity projection and Context copy serially; after return, one data engineer
+owns the cancellation report module. Root alone owns records/local commits and
+serial integration. No new cases/assertions/fixtures or mandatory reader migration
+identified. All executable/native/typing/closure/fit acceptance remains deferred;
+qualified main stays b2ddd3c1 and this round remains local/unqualified.
