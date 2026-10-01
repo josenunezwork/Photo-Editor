@@ -9498,6 +9498,7 @@ export function AgentRunWorkspace({
     instantGrant !== null && !agentInstantWindowExhaustedV1(instantGrant);
 
   const pause = () => {
+    if (pendingPlanReviewRef.current || pendingProposalReviewRef.current) return;
     pauseRequestedRef.current = true;
     addTimeline('pause-requested', 'ok', turns);
   };

@@ -203,6 +203,7 @@ export function AgentRunStreamRegion({
         turns: telemetryLive?.turns ?? null,
       });
   const previewOnly = renderedPreview !== null && runIdRef.current === null;
+  const pendingReview = Boolean(pendingPlanReview || pendingProposalReview);
   return (
     <AgentRunRegion
       region="stream"
@@ -532,8 +533,16 @@ export function AgentRunStreamRegion({
               >
                 {controllerRef.current ? (
                   <button
+                    aria-describedby={
+                      pendingReview &&
+                      !availableContinuationSeed &&
+                      !failureStory &&
+                      !rendererRecoveryRequired
+                        ? 'agent-run-run-detail'
+                        : undefined
+                    }
                     className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                    disabled={pausePending || stopRequestedRef.current}
+                    disabled={pausePending || stopRequestedRef.current || pendingReview}
                     onClick={pause}
                     type="button"
                   >

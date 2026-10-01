@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Pause during explicit review (2026-10-01)
+
+- Pause stays disabled while a Plan or Proposal review awaits a decision, keeping the review guidance visible. A Pause already requested remains queued; review decisions, navigation and Stop remain available.
+
 ### Context consumption during inspection (2026-10-01)
 
 - Context keeps “Used for This Draft” on records with exact consumption evidence while a local reference image is being inspected. Context actions remain disabled until inspection settles; stale or mismatched evidence still withholds the label.
