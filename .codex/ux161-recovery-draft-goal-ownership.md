@@ -135,11 +135,46 @@ inactive→active delivery, pending external draft precedence, successor/stale s
 Strict once-only delivery, cold/latest explicit recovery, native caret/IME/focus/
 speech and closure/emitted fit. Keep all checkpoint/consent/Stop/provider fences.
 
-Every test/quick check/scanner/type/lint/docs/whitespace check/build/browser/server/
-smoke/install/gate is unrun by owner direction. No new cases/assertions/fixtures.
+Defer every test/quick check/scanner/type/lint/docs/whitespace check/build/browser/
+server/smoke/install/gate by owner direction. No new cases/assertions/fixtures.
 Source review does not qualify runtime, native accessibility, typing or fixed fit.
 This boundary covers accepted ordinary goal changes, not every unpublished or
 unconsumed external draft, Prepare/source transition or other foreground event.
 Rollback reverts the private ownership/delivery; durable data remains unchanged.
 Report actual delta/local cost, deviations/readers, reviews and remaining limits;
 local coherent commits only, primary main unchanged.
+
+## Source outcome (2026-10-01)
+
+Sole builder returns Workspace +106/−10 against pre-edit e2f2e613. Architecture,
+adversarial behavior/readers and matching UX actual source reviews are CLEAR,
+subject only to the dependency-comment correction below. Independent reader
+inventory identifies no mandatory migration: ordinary publishers/cap exports,
+QR1 region/deps, region membership, checkpoint copy, rollback, consent, grant,
+Look and spatial/steps source readers retain their affected contracts.
+
+Actual local price: four refs, one state value, one layout effect, one passive
+effect and a private writer around the unchanged ordinary updater interface.
+The extra recoveryGoalOwnerRef provides distinct per-invocation retirement in
+addition to the eager accepted-goal generation and existing bridge/admission
+fences. Pending ref/state share one capped string/currentness record; its
+predicate holds ownership identities/refs, not checkpoint or Assignment data.
+The existing shell import exchanges publisher for cap; no new dependency edge,
+exported port, authority, resource or budget change. Manual redacted clearing,
+ordinary teardown, external consumer order and stable subscription remain intact.
+
+> **DEVIATION (implementation, 2026-10-01):** The new drain comment claimed
+> writer dependency changes could replay delivery. Exact authoritative-ref
+> consumption at :10519 and ref/state identity at :10509 prevent that replay.
+> Root corrects the comment to describe pending identity/recipient triggers and
+> the committed render's writer. Behavior and reader contracts do not change.
+
+**Process exception:** The independent reader-inventory lane reports accidentally
+running git diff --check despite the explicit prohibition. It reports no output;
+root corrects the lane instruction and records this exception. No runtime or
+landing qualification follows from that mechanical command. All tests, quick
+checks, scanners, typing/lint/docs, builds, browser/server/smoke, installs and
+gates remain unrun; all behavioral/native/closure/emitted-fit acceptance remains
+deferred. No new test material or product reader edits. Final independent
+comment-correction confirmation is CLEAR with no behavior change or migration;
+root commits this local slice after the writer return and final receipt.

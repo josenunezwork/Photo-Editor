@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Recovery goal ownership (2026-10-01)
+
+- Newer goals typed during saved-run recovery stay in the composer. Matching saved goals wait for a visible, editable composer, with restoration feedback after the words arrive.
+
 ### Resolved Context choices (2026-10-01)
 
 - Marking a saved choice resolved shows its resolved state consistently in the card and Inspect. Unavailable references and withdrawn context retain their existing explanations.

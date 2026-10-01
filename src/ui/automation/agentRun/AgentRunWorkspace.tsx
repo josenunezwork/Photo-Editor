@@ -366,8 +366,8 @@ import {
   type AgentRunTelemetryRecorder,
 } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
+  AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP,
   consumeAgentWorkspaceGoalDraft,
-  publishAgentWorkspaceGoalDraft,
   setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/shell/agentWorkspaceGoalDraft';
@@ -938,6 +938,22 @@ export function AgentRunWorkspace({
     (unboundDraftAdoptedRef.current ? readUnsubmittedGoal(null) : null) ?? '');
   const goalRef = useRef(goal);
   goalRef.current = goal;
+  const acceptedGoalRef = useRef<Readonly<{ generation: object; text: string }>>(
+    Object.freeze({ generation: Object.freeze({}), text: goal }),
+  );
+  const recoveryGoalOwnerRef = useRef<object | null>(null);
+  const pendingRecoveryGoalRef = useRef<Readonly<{
+    isCurrent: () => boolean;
+    text: string;
+  }> | null>(null);
+  const [pendingRecoveryGoal, setPendingRecoveryGoal] = useState<Readonly<{
+    isCurrent: () => boolean;
+    text: string;
+  }> | null>(null);
+  const recoveryGoalFocusGatesRef = useRef({
+    editable: false,
+    recipientActive,
+  });
   const unfinishedGoalRef = useRef(goal.trim().length > 0);
   useEffect(() => {
     if (unboundDraftAdoptedRef.current) clearUnsubmittedGoal(null);
@@ -10310,7 +10326,29 @@ export function AgentRunWorkspace({
     runSourceLive,
     runUnservedClauses,
   ]);
-  const updateGoal = (nextGoal: string) => {
+  const writeGoal = (
+    nextGoal: string,
+    recoveryCurrent?: () => boolean,
+  ): boolean => {
+    if (recoveryCurrent && !recoveryCurrent()) return false;
+    const acceptedGoal = acceptedGoalRef.current;
+    if (recoveryCurrent) {
+      acceptedGoalRef.current = Object.freeze({
+        generation: acceptedGoal.generation,
+        text: nextGoal,
+      });
+    } else if (nextGoal !== acceptedGoal.text) {
+      acceptedGoalRef.current = Object.freeze({
+        generation: Object.freeze({}),
+        text: nextGoal,
+      });
+      recoveryGoalOwnerRef.current = null;
+      const pending = pendingRecoveryGoalRef.current;
+      if (pending) {
+        pendingRecoveryGoalRef.current = null;
+        setPendingRecoveryGoal((current) => current === pending ? null : current);
+      }
+    }
     if (nextGoal !== goalRef.current) instantAdmissionEpochRef.current += 1;
     const sourceId = currentDocument?.id ?? null;
     if (!goalLocked && sourceId !== draftSourceIdRef.current) {
@@ -10376,6 +10414,10 @@ export function AgentRunWorkspace({
     selectRectReviewProposalRef.current = null;
     selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
+    return true;
+  };
+  const updateGoal = (nextGoal: string) => {
+    void writeGoal(nextGoal);
   };
 
   // An idle draft belongs to the document it was written beside. Switching
@@ -10454,6 +10496,42 @@ export function AgentRunWorkspace({
       return { preventScroll: true, target: 'goalInput' };
     });
   };
+  useLayoutEffect(() => {
+    recoveryGoalFocusGatesRef.current = {
+      editable: !goalLocked,
+      recipientActive,
+    };
+  }, [goalLocked, recipientActive]);
+
+  useEffect(() => {
+    const pending = pendingRecoveryGoal;
+    if (!pending) return;
+    if (pendingRecoveryGoalRef.current !== pending) {
+      setPendingRecoveryGoal((current) => current === pending ? null : current);
+      return;
+    }
+    if (!pending.isCurrent()) {
+      pendingRecoveryGoalRef.current = null;
+      setPendingRecoveryGoal((current) => current === pending ? null : current);
+      return;
+    }
+    if (!recipientActive || goalLocked || runIdRef.current !== null) return;
+    pendingRecoveryGoalRef.current = null;
+    setPendingRecoveryGoal((current) => current === pending ? null : current);
+    if (!writeGoal(pending.text, pending.isCurrent)) return;
+    if (!pending.isCurrent()) return;
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-resumed-with-goal']);
+    focus.afterFrame(() => {
+      const gates = recoveryGoalFocusGatesRef.current;
+      if (!pending.isCurrent() || !gates.recipientActive || !gates.editable)
+        return null;
+      return { preventScroll: true, target: 'goalInput' };
+    });
+    // Pending identity and recipient gates trigger this committed drain;
+    // the current render supplies its ordinary writer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Pending identity and recipient gates own delivery.
+  }, [goalLocked, pendingRecoveryGoal, recipientActive]);
+
   const prepareReason = milestoneReviewBlocking
     ? 'Keep or undo each deferred edit in the milestone review before starting a new run.'
     : !rendererRecoveryRequired && !runSourceReady
@@ -12796,8 +12874,8 @@ export function AgentRunWorkspace({
    * comes from the local Assignment store and is admitted only when its
    * digest equals the checkpoint's own plan digest, so a superseded or
    * edited sentence can never masquerade as this checkpoint's goal. It
-   * re-enters as a draft through the one-shot mailbox and the ordinary
-   * goal-edit path, exactly like a hand-typed goal: the run identity stays
+   * re-enters through private owned delivery and the ordinary goal-edit path,
+   * exactly like a hand-typed goal: the run identity stays
    * cleared, the stage stays idle, and every preview and consent step still
    * stands between the redrafted goal and any edit.
    */
@@ -12820,11 +12898,13 @@ export function AgentRunWorkspace({
         if (!isCurrent()) return;
         if (briefDigest !== planDigest) continue;
         if (!isCurrent() || runIdRef.current !== null) return;
-        publishAgentWorkspaceGoalDraft(record.brief);
-        if (!isCurrent()) return;
-        setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY['checkpoint-resumed-with-goal'],
-        );
+        const text = record.brief
+          .trim()
+          .slice(0, AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP);
+        if (text.length === 0) return;
+        const pending = Object.freeze({ isCurrent, text });
+        pendingRecoveryGoalRef.current = pending;
+        setPendingRecoveryGoal(pending);
         return;
       }
     } catch {
@@ -12836,11 +12916,23 @@ export function AgentRunWorkspace({
     const resume = (detail: InteractiveAgentRunRecoveryLocator) => {
       const recoveryRequestToken = readInteractiveAgentRunRecoveryRequestToken();
       const recoveryAdmission = commonRunAdmissionRef.current;
+      if (detail.authorityGranted !== false) return;
+      const recoveryOwner = Object.freeze({});
+      const acceptedGoalGeneration = acceptedGoalRef.current.generation;
+      recoveryGoalOwnerRef.current = recoveryOwner;
+      const priorPending = pendingRecoveryGoalRef.current;
+      if (priorPending) {
+        pendingRecoveryGoalRef.current = null;
+        setPendingRecoveryGoal((current) =>
+          current === priorPending ? null : current,
+        );
+      }
       const isCurrent = () =>
         mountedRef.current &&
+        recoveryGoalOwnerRef.current === recoveryOwner &&
+        acceptedGoalRef.current.generation === acceptedGoalGeneration &&
         isInteractiveAgentRunRecoveryRequestCurrent(recoveryRequestToken) &&
         commonRunAdmissionRef.current === recoveryAdmission;
-      if (detail.authorityGranted !== false) return;
       if (!isCurrent()) return;
       // Do not race a live transport/executor with a hydration request. The
       // person can Stop, wait for settlement, then Continue from Jobs.
@@ -12929,6 +13021,10 @@ export function AgentRunWorkspace({
           runGoalRef.current = null;
           runDocumentRef.current = null;
           unfinishedGoalRef.current = false;
+          acceptedGoalRef.current = Object.freeze({
+            generation: acceptedGoalGeneration,
+            text: '',
+          });
           goalRef.current = '';
           clearUnsubmittedGoal(draftSourceIdRef.current);
           if (!isCurrent()) return;
