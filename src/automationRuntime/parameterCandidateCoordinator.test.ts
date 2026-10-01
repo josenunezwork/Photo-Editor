@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as parameterCandidates from '@/lib/automation/project/parameterCandidates';
+import { AutomationExecutionGate, type AutomationLockManager } from '@/lib/automation/recipe/executionGate';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -55,6 +57,7 @@ function runtime(options: { readonly failSnapshotAt?: number } = {}) {
 }
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
+afterEach(() => vi.restoreAllMocks());
 
 describe('parameter candidate coordinator', () => {
   it('renders 2–6 transient local previews under one gate and does not mutate before Apply Selected', async () => {
@@ -141,6 +144,110 @@ describe('parameter candidate coordinator', () => {
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(source);
   });
+
+  it.each(['before-entry', 'after-callback'] as const)(
+    'settles a held %s lock rejection and retires the spent selection',
+    async (phase) => {
+      const source = documentFixture();
+      useEditorStore.getState().setDocument(source);
+      const history = useEditorStore.getState().history;
+      const subject = runtime();
+      const renderSpy = vi.spyOn(parameterCandidates, 'renderParameterCandidates');
+      let requests = 0;
+      let applicationCallbacks = 0;
+      let releaseApplication: () => void = () => undefined;
+      const applicationRelease = new Promise<void>((resolve) => {
+        releaseApplication = resolve;
+      });
+      let announceApplicationRequest: () => void = () => undefined;
+      const applicationRequested = new Promise<void>((resolve) => {
+        announceApplicationRequest = resolve;
+      });
+      const lockManager: AutomationLockManager = {
+        request: async <T>(
+          _name: string,
+          _options: { mode: 'exclusive'; signal?: AbortSignal },
+          callback: () => Promise<T> | T,
+        ): Promise<T> => {
+          requests += 1;
+          if (requests === 1) return callback();
+          if (phase === 'after-callback') {
+            applicationCallbacks += 1;
+            await callback();
+          }
+          announceApplicationRequest();
+          await applicationRelease;
+          throw new Error('application lock request rejected');
+        },
+      };
+      const gate = new AutomationExecutionGate({ lockManager });
+      const session = await createActiveLayerOpacityCandidateSession(
+        { ...subject, gate },
+        { values: [0.4, 1] },
+      );
+      expect(renderSpy).toHaveBeenCalledOnce();
+      const renderedResult = renderSpy.mock.results[0];
+      if (!renderedResult || renderedResult.type !== 'return') {
+        throw new Error('Candidate generation did not return its real result.');
+      }
+      const rendered = await renderedResult.value;
+      expect(parameterCandidates.readParameterCandidatePreviewBytes(
+        rendered.selectionToken, 0,
+      )).toEqual(new Uint8Array([1]));
+      expect(subject.branches()).toBe(2);
+      expect(subject.restores()).toBe(2);
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useEditorStore.getState().history).toBe(history);
+      let settled = false;
+      const application = session.applySelected(0).then((result) => {
+        settled = true;
+        return result;
+      });
+      try {
+        await applicationRequested;
+        expect(settled).toBe(false);
+        expect(requests).toBe(2);
+        expect(applicationCallbacks).toBe(phase === 'before-entry' ? 0 : 1);
+        if (phase === 'before-entry') {
+          expect(parameterCandidates.readParameterCandidatePreviewBytes(
+            rendered.selectionToken, 0,
+          )).toEqual(new Uint8Array([1]));
+          expect(useEditorStore.getState().document).toBe(source);
+          expect(useEditorStore.getState().history).toBe(history);
+          expect(history.undoStack).toHaveLength(0);
+        } else {
+          expect(useEditorStore.getState().document?.layers[0]?.opacity).toBe(0.4);
+          expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+        }
+        releaseApplication();
+        await expect(application).resolves.toEqual({ code: 'commit-failed' });
+        expect(parameterCandidates.readParameterCandidatePreviewBytes(
+          rendered.selectionToken, 0,
+        )).toBeNull();
+        expect(parameterCandidates.revokeParameterCandidateSelection(
+          rendered.selectionToken,
+        )).toBe(false);
+        await expect(session.applySelected(1)).resolves.toEqual({ code: 'selection-stale' });
+        session.discard();
+        expect(requests).toBe(2);
+        expect(applicationCallbacks).toBe(phase === 'before-entry' ? 0 : 1);
+        if (phase === 'before-entry') {
+          expect(useEditorStore.getState().document).toBe(source);
+          expect(useEditorStore.getState().history).toBe(history);
+        } else {
+          expect(useEditorStore.getState().document).not.toBe(source);
+          expect(useEditorStore.getState().document?.layers[0]?.opacity).toBe(0.4);
+          expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+          useEditorStore.getState().undo();
+          expect(useEditorStore.getState().document).toBe(source);
+        }
+      } finally {
+        releaseApplication();
+        await application.catch(() => undefined);
+        parameterCandidates.revokeParameterCandidateSelection(rendered.selectionToken);
+      }
+    },
+  );
 
   it('restores every disposable branch when capture fails and never leaves a usable session', async () => {
     const source = documentFixture();

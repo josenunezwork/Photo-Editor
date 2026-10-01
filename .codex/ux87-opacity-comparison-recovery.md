@@ -160,3 +160,10 @@ Staged product/changelog binary-diff SHA-256:
 CHANGELOG.md only; prepared fixtures and planning records excluded). This is
 bookkeeping, not qualification. Commit with hooks bypassed for this invocation
 under the owner's deferral.
+
+## Follow-up disposition (2026-09-30)
+
+UX89 selects rejected application settlement in the coordinator, preserving
+this slice's UI and truthful recovery copy. Replacement/remount lifetime
+fencing remains outside both slices. UX89 acceptance stays unrun; this is no
+qualification update.

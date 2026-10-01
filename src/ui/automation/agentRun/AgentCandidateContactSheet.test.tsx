@@ -103,15 +103,16 @@ describe('AgentCandidateContactSheet', () => {
     },
   );
 
-  it('requires Discard before a fresh explicit generation after a no-op', async () => {
+  it.each(['no-op', 'commit-failed'] as const)('requires Discard before a fresh explicit generation after %s', async (code) => {
     const revokeObjectUrl = vi.fn();
     Object.assign(URL, {
       createObjectURL: () => 'blob:preview',
       revokeObjectURL: revokeObjectUrl,
     });
-    const applySelected = vi.fn(
-      async (): Promise<ParameterCandidateApplyResult> => ({ code: 'no-op' }),
-    );
+    let settle: ((result: ParameterCandidateApplyResult) => void) | null = null;
+    const applySelected = vi.fn(() => new Promise<ParameterCandidateApplyResult>((resolve) => {
+      settle = resolve;
+    }));
     const candidateSession = session({ applySelected });
     const onApplied = vi.fn();
     const onDiscard = vi.fn();
@@ -143,9 +144,35 @@ describe('AgentCandidateContactSheet', () => {
     expect(generate.disabled).toBe(true);
     await user.click(screen.getByRole('radio', { name: /40% opacity/i }));
     await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
+    const applying = screen.getByRole('button', {
+      name: 'Applying Selected Candidate…',
+    }) as HTMLButtonElement;
+    const discard = screen.getByRole('button', {
+      name: 'Discard Candidate Sheet',
+    }) as HTMLButtonElement;
+    expect(applying.disabled).toBe(true);
+    expect(discard.disabled).toBe(true);
+    expect(screen.getAllByRole('radio').every(
+      (radio) => (radio as HTMLInputElement).disabled,
+    )).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+    await user.click(applying);
+    await user.click(discard);
+    await user.click(generate);
+    expect(applySelected).toHaveBeenCalledOnce();
+    expect(onApplied).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onGenerate).not.toHaveBeenCalled();
+    settle!({ code });
+    await screen.findByRole('status');
     expect(screen.getByRole('status').textContent).toBe(
-      candidateOpacityNotAppliedMessage('no-op'),
+      candidateOpacityNotAppliedMessage(code),
     );
+    expect((screen.getByRole('button', { name: 'Apply Selected' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(discard.disabled).toBe(false);
+    expect(screen.getAllByRole('radio').every(
+      (radio) => !(radio as HTMLInputElement).disabled,
+    )).toBe(true);
     expect(generate.disabled).toBe(true);
     expect(applySelected).toHaveBeenCalledOnce();
     expect(applySelected).toHaveBeenCalledWith(0);

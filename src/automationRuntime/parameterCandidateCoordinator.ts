@@ -191,31 +191,37 @@ export async function createActiveLayerOpacityCandidateSession(
         const activeToken = token;
         token = null;
         disposed = true;
-        return gate.runExclusive(async () => {
-          const selection = selectParameterCandidate(activeToken, index);
-          if (!selection || selection.operation !== 'active-layer-opacity' || selection.parameter !== 'opacity' || typeof selection.value !== 'number') {
-            return Object.freeze({ code: 'selection-stale' });
-          }
-          const selectedOpacity = selection.value;
-          const exact = await executeExactAgentDocumentCommand<{ readonly opacity: number; readonly revisionAfter: number }, 'target-unavailable' | 'no-op'>({
-            expectedDocument: source,
-            executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
-            label: 'Apply Selected Active Layer Opacity',
-            rejectionCodes: ['target-unavailable', 'no-op'] as const,
-            build: (current) => {
-              const after = exactOpacityAfter(current, target.id, selectedOpacity);
-              if (!targetLayer(current, target.id)) return { ok: false, code: 'target-unavailable' };
-              if (!after) return { ok: false, code: 'no-op' };
-              return { ok: true, after, receipt: { opacity: selectedOpacity, revisionAfter: current.revision + 1 } };
-            },
+        try {
+          return await gate.runExclusive(async () => {
+            const selection = selectParameterCandidate(activeToken, index);
+            if (!selection || selection.operation !== 'active-layer-opacity' || selection.parameter !== 'opacity' || typeof selection.value !== 'number') {
+              return Object.freeze({ code: 'selection-stale' });
+            }
+            const selectedOpacity = selection.value;
+            const exact = await executeExactAgentDocumentCommand<{ readonly opacity: number; readonly revisionAfter: number }, 'target-unavailable' | 'no-op'>({
+              expectedDocument: source,
+              executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
+              label: 'Apply Selected Active Layer Opacity',
+              rejectionCodes: ['target-unavailable', 'no-op'] as const,
+              build: (current) => {
+                const after = exactOpacityAfter(current, target.id, selectedOpacity);
+                if (!targetLayer(current, target.id)) return { ok: false, code: 'target-unavailable' };
+                if (!after) return { ok: false, code: 'no-op' };
+                return { ok: true, after, receipt: { opacity: selectedOpacity, revisionAfter: current.revision + 1 } };
+              },
+            });
+            if (exact.code === 'committed' && exact.receipt) return Object.freeze({ code: 'applied', ...exact.receipt });
+            if (exact.code === 'document-changed' || exact.code === 'document-missing') return Object.freeze({ code: 'document-changed' });
+            if (exact.code === 'target-unavailable') return Object.freeze({ code: 'target-unavailable' });
+            if (exact.code === 'no-op') return Object.freeze({ code: 'no-op' });
+            if (exact.code === 'cancelled') return Object.freeze({ code: 'cancelled' });
+            return Object.freeze({ code: 'commit-failed' });
           });
-          if (exact.code === 'committed' && exact.receipt) return Object.freeze({ code: 'applied', ...exact.receipt });
-          if (exact.code === 'document-changed' || exact.code === 'document-missing') return Object.freeze({ code: 'document-changed' });
-          if (exact.code === 'target-unavailable') return Object.freeze({ code: 'target-unavailable' });
-          if (exact.code === 'no-op') return Object.freeze({ code: 'no-op' });
-          if (exact.code === 'cancelled') return Object.freeze({ code: 'cancelled' });
+        } catch {
           return Object.freeze({ code: 'commit-failed' });
-        });
+        } finally {
+          revokeParameterCandidateSelection(activeToken);
+        }
       },
     });
   } catch (error) {

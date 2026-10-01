@@ -1068,3 +1068,37 @@ unrun. Native speech/repetition/verbosity, keyboard/activation/focus, touch/
 narrow/zoom layout, actual checked Undo/refund/review/decline, typing/source/
 docs and fixed combined emitted fit remain unverified. Qualified main stays
 unchanged; UX43–88 remain local/unqualified. No acceptance or gate ran.
+
+## UX89 — Opacity Application Settlement (2026-09-30) 🔵
+
+[UX89](.codex/ux89-opacity-application-settlement.md) selects rejected opacity
+application settlement. A later Web Locks request may reject before or after
+its callback; the UI handles resolved codes and otherwise unlocks silently.
+Wrap only the coordinator's awaited gate request, preserve all resolved
+outcomes, normalize rejection to existing uncertain commit-failed recovery,
+and finally revoke its spent core token. Preserve one-use admission, exact
+execution, published edits/Undo, explicit recovery, consent/Stop, provider/
+resource boundaries and fixed limits. Root is sole writer; independent
+GPT-6.1 Sol specialists read source. Prepare real-gate before-entry and after-
+callback rejection cases with actual token-byte retirement, inert replay and
+retained publication/Undo; keep them unrun. The core WeakMap permits garbage
+collection, so this makes no measured heap or permanent-leak claim. All tests,
+checks, builds, native inspection and gates remain deferred. Qualified main
+stays unchanged; UX43–89 remain local/unqualified. Retain a separate unreadable
+policy opener name mismatch and automatic source fallback prose for fresh
+review; neither is changed in this slice.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. The coordinator now awaits the same
+gate callback, preserves resolved results, normalizes rejection to existing
+uncertainty feedback and revokes the spent token at settlement. UI/copy,
+generation, exact execution, published edits/Undo and gate/core stay intact.
+No design deviation or reader/pin migration is needed. Two held real-gate
+coordinator rows prepare before-entry/after-callback rejection, positive token
+bytes/delayed retirement, inert replay and retained publication/Undo. The
+existing Panel/Sheet composition becomes held no-op/commit-failed recovery
+rows, preparing inert busy controls, truthful settlement/unlock and explicit
+Discard then Generate. Net three cases in existing files stay unrun; snapshot/
+revert ports and UI session are simulated. No native failure or heap claim is
+made. Native locks/recovery/focus/speech/layout, actual Workspace retirement,
+typing/source/docs and fixed emitted fit remain unverified. UX43–89 remain
+local/unqualified; qualified main is unchanged. No acceptance or gate ran.
