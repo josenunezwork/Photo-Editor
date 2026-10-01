@@ -2422,3 +2422,11 @@ revocation, journals/resources and budgets. No new API/result/copy or mandatory
 reader migration identified. The next isolated source slice needs a pre-edit
 spec, exact witness-provenance review and held refusal/commit/Stop/Clear/document/
 unmount/provider-release acceptance at the authorized end.
+
+**Status note (2026-10-01):** The next heartbeat recovered clean a4a8db70 and
+minted/indexed UX149 before implementation. One engine worker will own Workspace;
+independent architecture/adversarial/UX lanes review exact witness provenance,
+early settlement and unconditional cleanup. Parallel read-only discovery covers
+Ask Activity, Context controls and durable jobs with distinct ownership. The old
+legacy Resume mismatch is already corrected by the current source; no duplicate
+implementation is scheduled. Testing and all landing/publication remain deferred.
