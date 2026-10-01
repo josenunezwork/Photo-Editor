@@ -88,3 +88,10 @@ cases/assertions/fixtures. Architecture, adversarial and matching UX actual-sour
 reviews are CLEAR on the corrected source. Root owns local
 commits and serial integration after writer return. Runtime/native node/caret,
 IME, Stop/Keep races, typing/closure and emitted fit remain unrun and unqualified.
+
+## Serial integration
+
+Isolated commit a95f7b8b is imported as 30582c1e after UX146 710da1a6.
+The sole CHANGELOG conflict retains both entries and prior history. Scoped
+original/imported product and existing-reader diffs are empty; the old isolated
+branches and original commit remain retained. No gate or main integration runs.

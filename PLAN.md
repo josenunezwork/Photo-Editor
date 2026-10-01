@@ -2330,7 +2330,7 @@ excluded. No mandatory reader migration or new cases/assertions/fixtures.
 Source complete locally; every executable/native/typing/closure/fit criterion
 remains deferred. Pre-edit specs/index/ownership were committed as 4bd30c5c.
 
-## UX146/UX148 — Preserve Brief and Correction Words (2026-10-01) 🔵
+## UX146/UX148 — Preserve Brief and Correction Words (2026-10-01) ⚪
 
 Architecture/adversarial/product source designs are GO at clean dde73bba for
 acknowledged Context Close and explicit local Ask correction rebinding.
@@ -2346,3 +2346,79 @@ Root owns records/commits/serial integration; all tests/checks/build/browser/
 installs/gates and native/typing/closure/fit remain deferred. Primary main stays
 b2ddd3c1. UX149 provider-final-review discovery requires its separate Autopilot
 revocation/terminal-presentation contract resolved before any implementation.
+
+**Status note (2026-10-01):** Corrected implementations and architecture,
+adversarial and matching UX actual-source reviews are CLEAR. UX146 is 710da1a6;
+isolated UX148 a95f7b8b is imported as 30582c1e. The sole CHANGELOG conflict
+retains both entries and prior history; the scoped original/imported UX148 source
+diff is empty. Pre-edit specs/index/ownership were committed as da2f64d3.
+UX146's dated deviation repairs failed Clear dropping an unsaved draft queue;
+opted-in Close retries that exact admitted draft, while default callers keep
+their existing behavior. UX148's deviation separates immutable graph source
+from the post-Keep live anchor and limits stale-word feedback to nonempty words.
+One existing stale-dispatch expectation migrates to no dispatch; no new cases,
+assertions or fixtures. Both runtime helper import edges are recorded and stay
+under the existing agent-run source pin; emitted size is unmeasured.
+
+### Combined checkpoint admission and retained words (2026-10-01)
+
+Baseline is clean 9a490651. Local product order is UX145 13c122ab, UX147
+b181dc12 imported as dde73bba, UX146 710da1a6, then UX148 a95f7b8b imported as
+30582c1e. Root serially imported after both writers returned; retained isolated
+branches and original commits remain available. Docs-only ebba68b8 records the
+first pair's outcome. Each import's sole CHANGELOG conflict preserves all entries
+and prior history; product source has no integration conflict.
+
+Six product files change by 207 insertions/30 deletions. One existing reader
+changes one expectation (1 insertion/1 deletion); no new test material. No data
+rewrite, schema/backfill, npm dependency, provider transport, grant, editor command
+or fixed-limit change. Checkpoint admission retires only unstarted writes;
+already admitted transactions retain settlement behavior. Paused project recovery
+navigates without Resume or series-review authority. Explicit Close uses the
+existing save acknowledgement, which does not prove independent durable row
+existence. Ask rebind changes local word context; ordinary sending remains separate.
+
+The combined product source is frozen at 30582c1e. Final combined architecture
+source and completed-record reviews are CLEAR. Source review confirms brief-save
+refresh cannot restore withdrawn Context influence through the current-draft
+rebind: current steer admission and the exact displayed draft remain required.
+Scoped original/imported UX147 and UX148 product diffs are empty.
+No test/check/scanner/type/lint/
+docs/build/browser/server/smoke/install/gate ran. Held storage failures/retirement,
+exact navigation, native textarea/caret/focus/speech/IME/layout, Strict replay,
+typing/closure and fixed bundle fit remain unrun. Source review provides no
+landing or publication qualification. Primary main is clean b2ddd3c1 and the
+retained isolated branch is clean a95f7b8b. The
+improvement heartbeat remains active.
+
+## UX149 — Provider Final-Review Scope Follow-up (2026-10-01) ⬜
+
+Source confirms a separate retained-mutation failure path: provider failure
+awaits exact local final-review capture; document replacement advances checkpoint
+epoch and clears recovery, but the helper/catch/finally can then publish the old
+scope's recovery/failure/stopped feedback. Architecture, adversarial and UX design
+are GO conditional on the exact terminal witness below. No UX149 implementation
+or specification is minted in this checkpoint.
+
+The first global non-null run-ID/bindings helper guard is rejected: terminal
+Autopilot revocation intentionally clears those refs before local capture.
+Capture execution epoch and admitted observedDocument BEFORE executeProposal;
+that call can itself settle/null the run document on proof refusal. For next-stop,
+reject retirement, then use the retained checked successor ref or captured input
+for unchanged/refused Stop and require exact live identity. Carry that validated
+scope through caller settlement, helper and finally; never adopt a late live
+document as ownership. Preserve revoke → local review → stopped, including
+unchanged/refused Stop and already-started same-document capture.
+
+Shared helper fences mount/epoch/exact validated confirmed document before and
+after capture. Catch uses narrower captured non-null run ID/exact bindings/current
+run-document admission before all failure presentation (including companion
+degradation) and after helper. Finally always clears its exact controller and
+releases provider execution; only presentation/terminal settlement is gated.
+Same-document Stop/settlement leave checkpoint epoch unchanged; Clear/document
+replacement/new-run/hydration advance it. Existing execution ownership excludes
+successor provider admission until release. Preserve output/History/Undo, synchronous
+revocation, journals/resources and budgets. No new API/result/copy or mandatory
+reader migration identified. The next isolated source slice needs a pre-edit
+spec, exact witness-provenance review and held refusal/commit/Stop/Clear/document/
+unmount/provider-release acceptance at the authorized end.
