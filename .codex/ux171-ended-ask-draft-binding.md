@@ -105,3 +105,13 @@ All held End/return/admission/completion/native focus/speech/Strict/typing/closu
 emitted-fit/end-gate evidence stays unrun; no new material or executable checks.
 Commit hooks remain bypassed. Serial engine integration waits for explicit engine
 writer return; no main integration, runtime or landing qualification is claimed.
+
+## Serial integration and combined checkpoint — 2026-10-01
+
+Isolated f1a941c67b830cbd8bf43060a8ef416ce57b603f imports to engine
+55909104cc9c7ad9acf4a25279f62fc0bf0757fc after both explicit writer returns and
+individual source CLEAR. CHANGELOG merges automatically; no conflict or product
+correction. Scoped Host comparison is empty. One independent combined architecture/
+source review is CLEAR: four products +153/−42 versus 5f57813ab, including this
++1/−0; six record files and no reader/test/script/config/package changes. All named
+held/native/typing/closure/emitted-fit/shared acceptance remains unrun; main fixed.

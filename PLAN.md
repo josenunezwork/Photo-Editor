@@ -3387,7 +3387,11 @@ or authority change. CHANGELOG records the exhausted stale Resume refusal. Hooks
 are bypassed; no executable checks or new material. Held timing/full state/custom
 cap/native/typing/closure/fit and shared qualification remain deferred.
 
-## UX171 — Ended Ask Draft Binding (2026-10-01) 🔵
+## UX171 — Ended Ask Draft Binding (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local source f1a941c6 imports serially to engine
+55909104c after explicit writer returns and independent source CLEAR. Acceptance
+is owner-deferred and unrun; main stays fixed.
 
 Parallel architecture and adversarial source tracing confirm a stuck retained
 correction: explicit End Ask & Open Agent Run revokes session/view while the Shell
@@ -3442,3 +3446,53 @@ the behavior. All held/native/Strict/typing/closure/fit/shared qualification is 
 no new acceptance material or checks and commit hooks are bypassed. UX171 isolated
 source f1a941c6 has the same three source CLEAR receipts and awaits serial engine
 integration now that both writers have returned. Main stays fixed.
+
+### Local source checkpoint — UX170/171/172
+
+- UX170: indexed efc6f930 → source 86b212b3, database.ts +4/−0. Canonical ordinary
+  paused/interrupted Resume at the instance attempt cap refuses after unsafe evidence
+  and before attention removal or writes. Existing UI refusal creates no saved handoff;
+  complete canonical state, accounting and queued idempotence stay intact.
+- UX171: initial indexed 08d2e366 → records clarity 57ab001a → isolated source
+  f1a941c67b830cbd8bf43060a8ef416ce57b603f → engine
+  55909104cc9c7ad9acf4a25279f62fc0bf0757fc, Host +1/−0. Explicit successful End
+  retires only expired word context, preserves current text and keeps publication
+  refusal/fresh explicit admission/UX148 exact matching. Show Me and the separate
+  existing reader contracts are clarified before assignment. Import has no conflict
+  or product correction; scoped Host comparison is empty.
+- UX172: indexed 4f5378de → source cd51d3d6, two Context products +148/−42.
+  Canonical rename confirmation consumes its exact controlled retained/local form
+  across project switching, with record provenance distinct from current Ask scope.
+  Newer gestures and independent projects retain ownership; ordinary boolean write,
+  inclusion, status and storage semantics stay intact.
+
+Each slice has independent architecture/adversarial/readers/matching UX actual-source
+CLEAR, complete root diff reads and explicit checkout writer return before root records/
+commits/imports. Named Sol specialists use GPT-6.1; the Context implementation worker
+uses explicitly routed GPT-6.1 Sol. Fixed builder/verifier profiles retain their routes.
+All Git mutation hooks are bypassed for the owner's deferral. No new acceptance
+material or executable test/check/scanner/build/browser/server/install/gate runs.
+
+Frozen combined source 55909104cc9c7ad9acf4a25279f62fc0bf0757fc receives one
+independent combined architecture/source CLEAR: four products +153/−42 versus
+5f57813ab, plus six records. No reader/test/script/config/package changes or new
+import edge/module/loader. No provider/consent/Stop/Undo/pixel/schema/resource/
+accounting/budget authority changes. This is source clearance, without qualification.
+
+The separate read-only verifier inventories existing positives and gaps: held canonical
+Resume lock/full no-write/cap/custom instance, End/return/explicit admission, rename
+canonical-versus-refresh/remount/ABA/independent B/record-versus-Ask/refusal/Strict,
+native focus/speech, typing/closure/fit and the one shared owner-authorized end gate
+remain unwritten/unrun. Older job writers/already queued exhausted rows and delayed
+snapshot reconciliation remain limits; newer externally stale rename dependencies
+remain preserved and fail closed. Activity delayed-destination discovery is NO-GO
+for a new slice: actual selected-review routes are synchronous and held refresh does
+not select or focus a body; no new cosmetic or speculative patch is made.
+
+Fresh primary HEAD/main/local origin reference is clean b2ddd3c1; no live remote
+verification, push, deployment or main integration. Both attached worktrees are
+clean at source checkpoint; fresh process reads show no owned acceptance or preview
+process. The saved heartbeat remains ACTIVE at 20 minutes with the current local/
+testing-deferred/multi-agent/Sol-6.1 prompt. The historic UX161 diff-check exception
+stays recorded; no executable check runs in this heartbeat. The next bounded loop
+continues from this source checkpoint; acceptance waits for the owner's end request.

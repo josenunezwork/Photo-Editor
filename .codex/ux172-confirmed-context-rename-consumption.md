@@ -147,3 +147,12 @@ All held write/refresh/remount/ABA/independent B/record-versus-Ask/refusal/Stric
 typing/closure/emitted-fit/end-gate evidence is unrun. No new material or executable
 checks; commit hooks bypassed. No automatic rebase or general focus guarantee. This
 is local source clearance, with main fixed and runtime/landing qualification deferred.
+
+## Local combined checkpoint — 2026-10-01
+
+Source cd51d3d6 precedes serial Host import and frozen combined
+55909104cc9c7ad9acf4a25279f62fc0bf0757fc. One independent combined architecture/
+source review is CLEAR: four products +153/−42 versus 5f57813ab, including these
+two +148/−42; six records and no reader/test/script/config/package changes. All
+named held/native/typing/closure/emitted-fit/shared acceptance remains unrun.
+Primary main remains fixed; no runtime or landing qualification is claimed.

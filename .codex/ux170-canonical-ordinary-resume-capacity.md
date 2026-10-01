@@ -115,3 +115,11 @@ All held-lock/full persisted no-write/boundary/custom-policy/native/typing/closu
 emitted-fit/end-gate evidence is unrun. No new acceptance material or executable
 check runs. Commit hooks are bypassed under the owner's deferral. Source clearance
 remains local; main is fixed and no landing or runtime qualification is claimed.
+
+## Local combined checkpoint — 2026-10-01
+
+Source commit 86b212b3 is included in frozen combined
+55909104cc9c7ad9acf4a25279f62fc0bf0757fc. One independent combined architecture/
+source review is CLEAR: four products +153/−42 versus 5f57813ab, including this
++4/−0; six records and no reader/test/script/config/package changes. All named
+held/native/typing/closure/emitted-fit/shared acceptance remains unrun; main fixed.
