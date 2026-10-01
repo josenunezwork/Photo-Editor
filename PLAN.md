@@ -1886,3 +1886,30 @@ for previously queued ordinary health focus; Resume acknowledgement has
 historical-copy design clearance with current row narration intact. Complete
 Context reset needs shared positive-admission/reset ownership before upper
 session reset can safely acknowledge canonical null.
+
+## UX125 — Jobs Recovery Focus Ownership (2026-10-01) 🔵
+
+[UX125](.codex/ux125-jobs-recovery-focus-ownership.md) owns ordinary refresh
+feedback and queued generic focus with an exact attempt, existing open visit,
+original trigger and feedback object. Committed open/exact-token transitions,
+new admitted Refresh, Resume/Review and matching feedback withdrawal retire it.
+Pending settles before stale returns; captured-null/no-visit work cannot publish
+exact feedback. Effect and frame require current ownership/visit/feedback,
+absent exact request, eligible latest health and a connected root; focus is
+limited to original trigger/root/body. One-shot flag clearing leaves the owner
+alive for the frame; exact-only consumption precedes a focus decision, with no
+self-cancelling effect cleanup. Exact Retry/verification, store admission,
+dialog-wide pending lifetime, row routing, copy, data/Undo, consent/Stop/provider,
+resource accounting and fixed limits remain. One builder owns one product and
+one necessary existing dependency-reader migration, then returns ownership to
+root. Root preserves the reader's prior null-target restriction within its
+same existing assertion; no new cases/fixtures. Final independent GPT-6.1 Sol
+architecture, adversarial, product/accessibility and revised reader actual-source
+reviews are CLEAR; no remaining required correction or migration. Held admitted
+frames, exact Review/consumption, protected controls/
+portals, current positive recovery, withdrawal/replacement, close/Strict and
+native acceptance remain unwritten/unrun. All checks/tests/builds/browser/
+installs/gates stay deferred; UX43–125 remain local/unqualified and main unchanged.
+Historical Resume copy and private event identity have separate design clearance;
+complete Context recovery requires surviving-session admission and lifecycle
+ordering before its shared reset can safely acknowledge canonical null.

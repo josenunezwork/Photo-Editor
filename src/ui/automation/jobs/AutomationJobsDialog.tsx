@@ -1923,6 +1923,13 @@ export function AutomationJobsDialog({
   const recoveryOpenVisitRef = useRef<object | null>(null);
   const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
+  const ordinaryHealthRefreshOwnerRef = useRef<{
+    feedback: AutomationJobsRefreshFeedback | null;
+    trigger: HTMLElement;
+    visit: object;
+  } | null>(null);
+  const latestHealthRefreshFeedbackRef =
+    useRef<AutomationJobsRefreshFeedback | null>(null);
   exactTargetTokenRef.current = exactTarget?.requestToken ?? null;
   useLayoutEffect(() => {
     const visit = open ? {} : null;
@@ -1944,6 +1951,7 @@ export function AutomationJobsDialog({
   );
   const [healthRefreshFeedback, setHealthRefreshFeedback] =
     useState<AutomationJobsRefreshFeedback | null>(null);
+  latestHealthRefreshFeedbackRef.current = healthRefreshFeedback;
   const visibleHealthRefreshFeedback = automationJobsVisibleRefreshFeedback(
     healthRefreshFeedback,
     { error, refreshError },
@@ -1959,6 +1967,10 @@ export function AutomationJobsDialog({
   }> | null>(null);
   const [focusAfterHealthRecovery, setFocusAfterHealthRecovery] =
     useState(false);
+  useLayoutEffect(() => {
+    ordinaryHealthRefreshOwnerRef.current = null;
+    setFocusAfterHealthRecovery(false);
+  }, [exactTargetRequestToken, open]);
   const exactRequestRetryCurrent =
     exactRequestRetryToken !== null &&
     exactRequestRetryToken === exactTargetRequestToken;
@@ -2302,35 +2314,89 @@ export function AutomationJobsDialog({
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();
-    if (!focusAfterHealthRecovery || loading) return;
+    const ordinaryRefreshOwner = ordinaryHealthRefreshOwnerRef.current;
+    const feedback = ordinaryRefreshOwner?.feedback ?? null;
     if (
+      !focusAfterHealthRecovery ||
+      loading ||
+      ordinaryRefreshOwner === null ||
+      feedback === null
+    )
+      return;
+    const root = contentRef.current;
+    if (
+      ordinaryHealthRefreshOwnerRef.current !== ordinaryRefreshOwner ||
+      ordinaryRefreshOwner.visit !== recoveryOpenVisitRef.current ||
+      exactTargetTokenRef.current !== null ||
+      latestHealthRefreshFeedbackRef.current !== feedback ||
+      root === null ||
+      !root.isConnected ||
       !automationJobsMayFocusAfterRefresh(
-        healthRefreshFeedback,
+        feedback,
         currentStore,
         health.issues.length > 0,
       )
     ) {
       setFocusAfterHealthRecovery(false);
+      if (
+        ordinaryHealthRefreshOwnerRef.current === ordinaryRefreshOwner &&
+        ordinaryRefreshOwner.feedback === feedback
+      )
+        ordinaryHealthRefreshOwnerRef.current = null;
+      return;
+    }
+    const activeElement = document.activeElement;
+    if (
+      activeElement !== ordinaryRefreshOwner.trigger &&
+      activeElement !== root &&
+      activeElement !== document.body
+    ) {
+      setFocusAfterHealthRecovery(false);
+      if (
+        ordinaryHealthRefreshOwnerRef.current === ordinaryRefreshOwner &&
+        ordinaryRefreshOwner.feedback === feedback
+      )
+        ordinaryHealthRefreshOwnerRef.current = null;
       return;
     }
     setFocusAfterHealthRecovery(false);
     window.requestAnimationFrame(() => {
       const latestStore = useAutomationJobsStore.getState();
+      const latestOwner = ordinaryHealthRefreshOwnerRef.current;
+      const latestRoot = contentRef.current;
+      if (latestOwner !== ordinaryRefreshOwner) return;
       if (
+        ordinaryRefreshOwner.visit !== recoveryOpenVisitRef.current ||
+        exactTargetTokenRef.current !== null ||
+        ordinaryRefreshOwner.feedback !== feedback ||
+        latestHealthRefreshFeedbackRef.current !== feedback ||
+        latestRoot === null ||
+        !latestRoot.isConnected ||
         !automationJobsMayFocusAfterRefresh(
-          healthRefreshFeedback,
+          feedback,
           latestStore,
           healthIssueCountRef.current > 0,
         )
+      ) {
+        if (ordinaryHealthRefreshOwnerRef.current === ordinaryRefreshOwner)
+          ordinaryHealthRefreshOwnerRef.current = null;
+        return;
+      }
+      ordinaryHealthRefreshOwnerRef.current = null;
+      const activeElement = document.activeElement;
+      if (
+        activeElement !== ordinaryRefreshOwner.trigger &&
+        activeElement !== latestRoot &&
+        activeElement !== document.body
       )
         return;
       const destination = automationJobsFocusDestination(
-        contentRef.current,
+        latestRoot,
         automationJobsFocusCandidates(focusAttention, false),
       );
       destination?.focus({ preventScroll: true });
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Feedback is a one-shot focus handoff; object identity must not retrigger focus after the semantic kind has been consumed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Feedback identity remains in the exact owner until its frame resolves; semantic changes alone schedule the one-shot handoff.
   }, [
     focusAfterHealthRecovery,
     focusAttention,
@@ -2346,8 +2412,16 @@ export function AutomationJobsDialog({
       { error, refreshError },
       health.issues.length > 0,
     );
-    if (visibleFeedback === null && healthRefreshFeedback !== null)
+    if (visibleFeedback === null && healthRefreshFeedback !== null) {
+      const ordinaryRefreshOwner = ordinaryHealthRefreshOwnerRef.current;
+      if (ordinaryRefreshOwner?.feedback === healthRefreshFeedback) {
+        ordinaryHealthRefreshOwnerRef.current = null;
+        if (latestHealthRefreshFeedbackRef.current === healthRefreshFeedback)
+          latestHealthRefreshFeedbackRef.current = null;
+        setFocusAfterHealthRecovery(false);
+      }
       setHealthRefreshFeedback(null);
+    }
   }, [error, health.issues.length, healthRefreshFeedback, refreshError]);
 
   useEffect(() => {
@@ -2438,9 +2512,23 @@ export function AutomationJobsDialog({
 
   const refreshHealth = async (trigger: HTMLElement) => {
     if (healthRefreshPending) return;
+    ordinaryHealthRefreshOwnerRef.current = null;
+    latestHealthRefreshFeedbackRef.current = null;
+    setFocusAfterHealthRecovery(false);
     setHealthRefreshFeedback(null);
     setHealthRefreshPending(true);
     const targetToken = exactTargetTokenRef.current;
+    const visit = recoveryOpenVisitRef.current;
+    const ordinaryRefreshOwner: {
+      feedback: AutomationJobsRefreshFeedback | null;
+      trigger: HTMLElement;
+      visit: object;
+    } | null =
+      targetToken === null && visit !== null
+        ? { feedback: null, trigger, visit }
+        : null;
+    if (ordinaryRefreshOwner !== null)
+      ordinaryHealthRefreshOwnerRef.current = ordinaryRefreshOwner;
     const verificationGeneration = targetToken === null
       ? null
       : ++exactTargetVerificationGeneration.current;
@@ -2458,27 +2546,50 @@ export function AutomationJobsDialog({
       setOpeningRefreshRecord({ requestToken: targetToken, generation: verificationGeneration, status: refreshResolved ? 'succeeded' : 'failed' });
     }
     setHealthRefreshPending(false);
+    if (ordinaryRefreshOwner !== null) {
+      if (
+        ordinaryHealthRefreshOwnerRef.current !== ordinaryRefreshOwner ||
+        recoveryOpenVisitRef.current !== ordinaryRefreshOwner.visit ||
+        exactTargetTokenRef.current !== null
+      )
+        return;
+      const feedback = automationJobsRefreshFeedback(
+        ++healthRefreshFeedbackId.current,
+        refreshResolved,
+        useAutomationJobsStore.getState(),
+      );
+      ordinaryRefreshOwner.feedback = feedback;
+      latestHealthRefreshFeedbackRef.current = feedback;
+      setHealthRefreshFeedback(feedback);
+      if (feedback.kind === 'status') setFocusAfterHealthRecovery(true);
+      return;
+    }
+    if (targetToken === null) return;
     const feedback = automationJobsRefreshFeedback(
       ++healthRefreshFeedbackId.current,
       refreshResolved,
       useAutomationJobsStore.getState(),
     );
+    latestHealthRefreshFeedbackRef.current = feedback;
     setHealthRefreshFeedback(feedback);
-    if (feedback.kind === 'status' && targetToken === null) {
-      setFocusAfterHealthRecovery(true);
-    }
   };
 
   /** Keep a newly settled History row visible for the existing focus handoff. */
   const handleResumedJob = (resumedJob: AutomationJobRecord) => {
     const handoff = automationJobResumeHandoff(resumedJob);
     if (handoff.destination === 'history') setHistoryQuery('');
+    ordinaryHealthRefreshOwnerRef.current = null;
+    latestHealthRefreshFeedbackRef.current = null;
+    setFocusAfterHealthRecovery(false);
     setHealthRefreshFeedback(null);
     setResumeHandoff(handoff);
   };
   const handleReviewedJob = (reviewedJob: AutomationJobRecord) => {
     const acknowledgement = automationJobReviewAcknowledgement(reviewedJob);
     if (acknowledgement.destination === 'history') setHistoryQuery('');
+    ordinaryHealthRefreshOwnerRef.current = null;
+    latestHealthRefreshFeedbackRef.current = null;
+    setFocusAfterHealthRecovery(false);
     setHealthRefreshFeedback(null);
     setReviewAcknowledgement({ ...acknowledgement, jobId: reviewedJob.id });
   };

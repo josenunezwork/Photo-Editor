@@ -112,12 +112,14 @@ separate presentation ownership gap: after true admission/frame scheduling,
 a newer exact Review may focus/consume and return its token to null before the
 old generic frame. User typing/modal focus can also be displaced. A visit/attempt
 owner, committed exact-transition retirement and protected focus are under
-separate design; do not infer every held read succeeds, or a cross-instance
+separate UX125 implementation and actual-source review; do not infer every held read succeeds, or a cross-instance
 reopen failure (production close unmounts Jobs).
 
 Durable-state, product and adversarial source designs are GO for a separate
 historical Resume saved acknowledgement, with current row narration and
-returned-record routing unchanged. Full Context reset still needs an owner
+returned-record routing unchanged. A private announcement event is designed to
+preserve distinct explicit feedback after shortening repeated copy; DOM change
+does not guarantee speech repetition. Full Context reset still needs an owner
 above project-controller replacement; its positive admission interval must
 not publish an old included manifest after a separately acknowledged null reset.
 These are source findings/designs, with their own implementation and end
