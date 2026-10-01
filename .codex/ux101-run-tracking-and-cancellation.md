@@ -88,3 +88,8 @@ Staged product/reader/changelog binary-diff SHA-256:
 reader and CHANGELOG only). This is bookkeeping, not qualification. Commit
 hooks are bypassed to respect the testing deferral; no gate, main integration
 or publication is implied. Expanded parallel continuation remains active.
+
+## Continuation
+
+UX102 continues locally from 3886a420 with Instant admission/preparation
+ownership. UX101 acceptance remains deferred and its qualification unchanged.

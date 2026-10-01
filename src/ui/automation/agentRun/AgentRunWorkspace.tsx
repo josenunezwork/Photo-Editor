@@ -1462,6 +1462,8 @@ export function AgentRunWorkspace({
     useState<AgentInstantAdmissionRefusalV1 | null>(null);
   const [instantGrant, setInstantGrant] = useState<AgentInstantSessionGrantV1 | null>(null);
   const instantGrantRef = useRef<AgentInstantSessionGrantV1 | null>(null);
+  /** Owns this admission's first internal preview preparation until it settles or retires. */
+  const instantPreparationOwnerRef = useRef<AgentInstantSessionGrantV1 | null>(null);
   /** Bumped by every cancellation, so a late admission can see it is stale. */
   const instantAdmissionEpochRef = useRef(0);
   const instantParentSessionIdRef = useRef<string | null>(null);
@@ -2739,7 +2741,11 @@ export function AgentRunWorkspace({
     if (autopilotTaskRef.current !== null || autopilotAdmissionControllerRef.current !== null) return;
     if (runSourceInvalidationRef.current === effectivePreviewBindingKey) return;
     runSourceInvalidationRef.current = effectivePreviewBindingKey;
+    const retiresPendingInstant =
+      instantAdmitting || instantPreparationOwnerRef.current !== null;
+    if (retiresPendingInstant) instantAdmissionEpochRef.current += 1;
     if (controllerRef.current || runIdRef.current !== null) return;
+    if (!retiresPendingInstant) instantAdmissionEpochRef.current += 1;
     const hadPreparedPreview =
       previewPendingRef.current ||
       consentGenerationRef.current !== null ||
@@ -2765,6 +2771,7 @@ export function AgentRunWorkspace({
   }, [
     effectivePreviewBindingKey,
     invalidatePreviewAuthority,
+    instantAdmitting,
     revokePreviewConsentGrants,
     settleAutopilot,
     setStage,
@@ -3462,6 +3469,17 @@ export function AgentRunWorkspace({
     () => () => {
       settleAutopilot('stopped');
       mountedRef.current = false;
+      instantAdmissionEpochRef.current += 1;
+      const instantTeardownGrant =
+        instantPreparationOwnerRef.current ?? instantGrantRef.current;
+      instantPreparationOwnerRef.current = null;
+      instantGrantRef.current = null;
+      instantAdmissionRestoreRef.current = null;
+      if (instantTeardownGrant) {
+        actionsRef.current?.releaseTransientComparisonCheckpoint(
+          instantTeardownGrant.comparisonHandle,
+        );
+      }
       previewGenerationRef.current += 1;
       consentGenerationRef.current = null;
       consentProfileRef.current = null;
@@ -8299,7 +8317,7 @@ export function AgentRunWorkspace({
    */
   const instantPlanDigest = useCallback((): string => {
     const live = planStateRef.current;
-    const text = (runGoalRef.current ?? goal).trim().slice(0, 200);
+    const text = (runGoalRef.current ?? goalRef.current).trim().slice(0, 200);
     // Sliced to the 256 the grant's own `boundedText` admits, identity first,
     // so a long goal can never push the plan's identity out of the fence.
     return live
@@ -8314,12 +8332,15 @@ export function AgentRunWorkspace({
           text
         ).slice(0, 256)
       : 'goal:' + text;
-  }, [goal]);
+  }, []);
 
   /** Releases this window's GPU checkpoint and drops the grant. Idempotent. */
   const releaseInstantWindow = useCallback(() => {
     const held = instantGrantRef.current;
     instantGrantRef.current = null;
+    if (instantPreparationOwnerRef.current === held) {
+      instantPreparationOwnerRef.current = null;
+    }
     setInstantGrant(null);
     // CR4-restore § 11.25 — the admission's restore proof dies with the window
     // that minted it. A later ordinary run gets no adopted point and mints its
@@ -8554,6 +8575,7 @@ export function AgentRunWorkspace({
   const runInstantly = useCallback(async () => {
     if (instantAdmitting || instantGrantRef.current || !actions) return;
     if (!goal.trim()) return;
+    const admissionActions = actions;
     instantRevokingRef.current = false;
     setInstantRefusal(null);
     setInstantAdmitting(true);
@@ -8562,8 +8584,8 @@ export function AgentRunWorkspace({
     instantParentSessionIdRef.current = parentSessionId;
     const childRunId = nowRunId();
     const windowIndex = instantWindowIndexRef.current;
-    const planDigest = instantPlanDigest();
     const library = useLibraryStore.getState();
+    let admittedGrant: AgentInstantSessionGrantV1 | null = null;
     try {
       const admission = await admitAgentInstantWindowV1({
         mintDeps: {
@@ -8579,11 +8601,11 @@ export function AgentRunWorkspace({
           return {
             document,
             documentGeneration: document ? agentRunDocumentGeneration(document) : -1,
-            runSource: effectiveRunSource,
+            runSource: effectiveRunSourceRef.current,
             providerTransportsPresent:
               providerTransportKindRef.current !== null ||
               runBrowserTransportRef.current !== null,
-            planDigest,
+            planDigest: instantPlanDigest(),
           };
         },
         readPolicy: () => operationPolicyRef.current ?? null,
@@ -8602,7 +8624,16 @@ export function AgentRunWorkspace({
         childRunId,
         windowIndex,
       });
-      if (!mountedRef.current) return;
+      if (
+        !mountedRef.current ||
+        instantAdmissionEpochRef.current !== admissionEpoch ||
+        instantRevokingRef.current
+      ) {
+        if (admission.eligible) {
+          admissionActions.releaseTransientComparisonCheckpoint(admission.grant.comparisonHandle);
+        }
+        return;
+      }
       if (!admission.eligible) {
         // Every refusal applies ZERO edits and lands on "Review each edit".
         // It is not a warning to click past, and no compensation deletes a
@@ -8612,12 +8643,11 @@ export function AgentRunWorkspace({
         addTimeline('instant-admission-refused', 'rejected');
         return;
       }
-      if (instantAdmissionEpochRef.current !== admissionEpoch || instantRevokingRef.current) {
-        actions.releaseTransientComparisonCheckpoint(admission.grant.comparisonHandle);
-        return;
-      }
-      instantGrantRef.current = admission.grant;
-      setInstantGrant(admission.grant);
+      const grant = admission.grant;
+      admittedGrant = grant;
+      instantGrantRef.current = grant;
+      instantPreparationOwnerRef.current = grant;
+      setInstantGrant(grant);
       instantCheckpointIndexRef.current = 0;
       instantChildRunIdRef.current = null;
       // CR4-restore § 11.25 — this window's ONE Library version, published for
@@ -8627,26 +8657,65 @@ export function AgentRunWorkspace({
       // here grants nothing that admission did not already prove.
       instantAdmissionRestoreRef.current = {
         claimedByRunId: null,
-        point: admission.grant.restorePoint,
+        point: grant.restorePoint,
       };
       addTimeline('instant-admitted', 'ok');
     } finally {
       if (mountedRef.current) setInstantAdmitting(false);
     }
-    // Dispatch only after the grant is published: the internal preparation
-    // below is the same call the Prepare button makes, so an admitted child
-    // never runs on less proof than an Ask run does.
-    const prepared = await prepareExactPreview();
-    if (!prepared || !mountedRef.current || instantRevokingRef.current) return;
-    // ARM, never call: `run()` reads the preview from state, and this closure
-    // predates the preview just prepared. The arm carries that preview's exact
-    // generation, so it can only ever spend the one it was minted for.
-    armInstantWindowDispatch(prepared.generation);
+    if (!admittedGrant) return;
+    const grant = admittedGrant;
+    const retireGrant = () => {
+      if (instantPreparationOwnerRef.current !== grant) return;
+      instantPreparationOwnerRef.current = null;
+      if (instantGrantRef.current === grant) {
+        instantGrantRef.current = null;
+        instantAdmissionRestoreRef.current = null;
+        if (mountedRef.current) {
+          setInstantGrant(null);
+          setInstantDispatchGeneration(null);
+        }
+      }
+      admissionActions.releaseTransientComparisonCheckpoint(grant.comparisonHandle);
+    };
+    try {
+      // Dispatch only after the grant is published: the internal preparation
+      // below is the same call the Prepare button makes, so an admitted child
+      // never runs on less proof than an Ask run does.
+      const prepared = await prepareExactPreview();
+      if (
+        !mountedRef.current ||
+        instantAdmissionEpochRef.current !== admissionEpoch ||
+        instantRevokingRef.current ||
+        instantGrantRef.current !== grant ||
+        instantPreparationOwnerRef.current !== grant
+      ) {
+        retireGrant();
+        return;
+      }
+      if (!prepared) return;
+      // ARM, never call: `run()` reads the preview from state, and this closure
+      // predates the preview just prepared. The arm carries that preview's exact
+      // generation, so it can only ever spend the one it was minted for.
+      armInstantWindowDispatch(prepared.generation);
+    } finally {
+      if (instantPreparationOwnerRef.current === grant) {
+        if (
+          !mountedRef.current ||
+          instantAdmissionEpochRef.current !== admissionEpoch ||
+          instantRevokingRef.current ||
+          instantGrantRef.current !== grant
+        ) {
+          retireGrant();
+        } else {
+          instantPreparationOwnerRef.current = null;
+        }
+      }
+    }
   }, [
     actions,
     addTimeline,
     armInstantWindowDispatch,
-    effectiveRunSource,
     goal,
     instantAdmitting,
     instantPlanDigest,
@@ -9946,6 +10015,7 @@ export function AgentRunWorkspace({
     runUnservedClauses,
   ]);
   const updateGoal = (nextGoal: string) => {
+    if (nextGoal !== goalRef.current) instantAdmissionEpochRef.current += 1;
     const sourceId = currentDocument?.id ?? null;
     if (!goalLocked && sourceId !== draftSourceIdRef.current) {
       // A completed task may have switched to its new editable output while

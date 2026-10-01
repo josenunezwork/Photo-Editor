@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Instant setup ownership (2026-10-01)
+
+- Changing the goal or source, or closing Agent Run, retires delayed Instant setup. Old setup cannot arm a run or replace a newer comparison checkpoint, and completed Library restore versions remain saved. An older preview finishing also leaves a newer setup's busy state intact.
+
 ### Run tracking and cancellation (2026-09-30)
 
 - OpenAI reviewed runs name the dispatched OpenAI model in new live and saved receipts. Cancel stays available while Jobs reads target results for CSV download. Current Batch Treatment retains the existing explanation when cancellation arrives after the batch has settled.

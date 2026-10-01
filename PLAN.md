@@ -1355,3 +1355,23 @@ All tests/checks/builds/browser/installs/gates remain deferred; native and
 concurrent storage behavior, exports/persistence, typing/source/docs and
 combined emitted fit remain unverified. UX43–101 remain local/unqualified;
 qualified main stays unchanged.
+
+## UX102 — Instant Admission Ownership (2026-10-01) 🔵
+
+[UX102](.codex/ux102-instant-admission-ownership.md) retires Instant setup on
+Workspace teardown and exact goal/source changes, rereads live admission
+fences, and binds the first internal preparation to its exact grant. Retired
+admission/refusal/preparation settlement cannot publish old setup or clear a
+newer owner. Preserve completed Library versions, exact checkpoint release,
+successful internal preparation, consent/Stop/provider boundaries, data/Undo,
+accounting and fixed limits. Sole builder implementation returns to root;
+independent GPT-6.1 Sol actual-source review identifies and corrects an old
+preparation clearing a newer admission's busy state by restoring separate
+admission/preparation try/finally scopes. Revised architecture, adversarial,
+product/accessibility and focused overlap actual-source reviews are CLEAR.
+Meaningful held-mint/preparation overlap acceptance remains unwritten/unrun.
+The builder inadvertently ran one whitespace check, with no output; no other
+checks/tests/builds/browser/installs/gates ran. Native/storage/GPU behavior,
+typing/source/docs and combined fit remain unverified. UX43–102 remain local/
+unqualified; main stays unchanged. Expanded parallel continuation persists;
+initial Activity decision clarity and named-direction controls are queued.
