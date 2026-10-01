@@ -174,3 +174,34 @@ smoke/installs/landing gates are unrun. No new test material, qualification,
 main integration, push or deployment. UX161's earlier mechanical-check exception
 stays documented there; it did not recur in this heartbeat. Record actual delta,
 private local cost, reader status and source-review limits after writer return.
+
+## Source outcome (2026-10-01)
+
+Initial sole writer returns JobsDialog +191/−27. Root records and commits the
+Cancel-only deviation at 23ef415a before authorizing that correction; corrected
+writer returns the same single product +198/−33 against d4589a11. Architecture,
+adversarial/readers and matching UX actual corrected-source reviews are CLEAR.
+No mandatory reader migration, new cases/assertions/fixtures or other deviation.
+
+Private capture precedes the control await and the row's presentation setters;
+targeted requests retain permanently retired receipt scope. The passive effect
+preserves !loading, exact matching-wrapper consumption and per-request once
+acknowledgment independently of focus. Latest pending/ready/queued ownership
+guards cleanup/scheduling/every existing retry, consumes before focus and survives
+one-shot state clear and source-row unmount. Search/competing gestures and
+committed visit/root/target transitions retire at the specified boundaries.
+Cancel callback relocation follows initialized stable retirement with its correct
+dependency; no cancellation transaction, notice or dismissal semantics change.
+
+Cost: one added private owner ref, two private types, a wrapper replacing existing
+state and one small captured record per existing Resume invocation. Existing
+control-await closures/queued frames may retain their request until settlement;
+there is no new ledger or concurrency cap. Private callback transport updates
+both internal rows; existing layout effects gain retirement and remain bounded
+to their declared transitions. No import/module/public API, persistence, resource,
+authority or fixed-limit change. Typing/closure/emitted fit remains unmeasured.
+
+Root commits only after explicit writer return. Runtime/native/held-lock/Strict/
+retry/speech and shared frozen-tree gate acceptance remain unrun. Single-slot
+coalescing, earlier Review's separate unowned presentation and historic Pin/
+Start Now gestures after returning to body remain the explicit bounded residuals.

@@ -401,6 +401,19 @@ export interface AutomationJobResumeHandoff {
   jobId: string;
 }
 
+type ResumePresentationRequest = {
+  acknowledged: boolean;
+  phase: 'pending' | 'ready' | 'queued' | 'retired';
+  root: HTMLDivElement;
+  trigger: HTMLElement;
+  visit: object;
+};
+
+type ResumeHandoffReceipt = Readonly<{
+  handoff: AutomationJobResumeHandoff;
+  request: ResumePresentationRequest;
+}>;
+
 /**
  * Resume changes a paused/interrupted row's section immediately. Keep the
  * returned durable record as the source of truth: the row that initiated the
@@ -900,8 +913,11 @@ function JobRow({
   onClipboardBusyChange,
   onOpenProject,
   onContinueInteractiveAgentRun,
+  onBeginResume,
   onRequestCancel,
   onResumed,
+  onResumeSettled,
+  onRetireResumeFocus,
   onReviewed,
   queuePosition,
   runner,
@@ -921,8 +937,14 @@ function JobRow({
   onClipboardBusyChange: (busy: boolean) => void;
   onOpenProject?: (projectId: string) => void;
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
+  onBeginResume: (trigger: HTMLElement) => ResumePresentationRequest | null;
   onRequestCancel: (jobId: string, copy: AutomationJobCancelCopy) => void;
-  onResumed: (job: AutomationJobRecord) => void;
+  onResumed: (
+    job: AutomationJobRecord,
+    request: ResumePresentationRequest | null,
+  ) => void;
+  onResumeSettled: (request: ResumePresentationRequest | null) => void;
+  onRetireResumeFocus: () => void;
   onReviewed: (job: AutomationJobRecord) => void;
   queuePosition?: number;
   runner?: AutomationJobRunnerState;
@@ -1057,13 +1079,18 @@ function JobRow({
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
   const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
-  const runControl = async (action: 'pause' | 'resume') => {
+  const runControl = async (
+    action: 'pause' | 'resume',
+    trigger?: HTMLElement,
+  ) => {
+    const resumeRequest =
+      action === 'resume' && trigger ? onBeginResume(trigger) : null;
     setPending(action);
     setFeedback(null);
     try {
       const result = await requestJobControl(job.id, action);
       if (result.status === 'updated' && action === 'resume') {
-        onResumed(result.job);
+        onResumed(result.job, resumeRequest);
         return;
       }
       setFeedback(
@@ -1076,6 +1103,7 @@ function JobRow({
     } catch {
       setFeedback(AUTOMATION_JOB_CONTROL_SAVE_FAILED);
     } finally {
+      if (action === 'resume') onResumeSettled(resumeRequest);
       setPending(null);
     }
   };
@@ -1186,6 +1214,7 @@ function JobRow({
 
   const cancelCopy = automationJobCancelCopy(job);
   const markReviewed = async () => {
+    onRetireResumeFocus();
     setPending('review');
     setFeedback(null);
     try {
@@ -1494,7 +1523,7 @@ function JobRow({
               }
               className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
               disabled={pending !== null || resumeAvailability.disabled}
-              onClick={() => void runControl('resume')}
+              onClick={(event) => void runControl('resume', event.currentTarget)}
               type="button"
             >
               <Play className="h-3.5 w-3.5" />
@@ -1809,12 +1838,6 @@ export function AutomationJobsDialog({
       setCancelNotice(null);
     }
   }, [open]);
-  const requestCancel = useCallback(
-    (jobId: string, copy: AutomationJobCancelCopy) => {
-      setCancelConfirmation({ copy, jobId });
-    },
-    [],
-  );
   const confirmCancel = useCallback(() => {
     if (!cancelConfirmation) return;
     const { jobId } = cancelConfirmation;
@@ -1945,6 +1968,7 @@ export function AutomationJobsDialog({
   const exactTargetTokenRef = useRef(exactTarget?.requestToken ?? null);
   const recoveryOpenVisitRef = useRef<object | null>(null);
   const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
+  const resumePresentationOwnerRef = useRef<ResumePresentationRequest | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
   const ordinaryHealthRefreshOwnerRef = useRef<{
     feedback: AutomationJobsRefreshFeedback | null;
@@ -1954,20 +1978,13 @@ export function AutomationJobsDialog({
   const latestHealthRefreshFeedbackRef =
     useRef<AutomationJobsRefreshFeedback | null>(null);
   exactTargetTokenRef.current = exactTarget?.requestToken ?? null;
-  useLayoutEffect(() => {
-    const visit = open ? {} : null;
-    recoveryOpenVisitRef.current = visit;
-    return () => {
-      if (recoveryOpenVisitRef.current === visit) recoveryOpenVisitRef.current = null;
-    };
-  }, [open]);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [reviewAcknowledgement, setReviewAcknowledgement] = useState<
     (AutomationJobReviewAcknowledgement & { jobId: string }) | null
   >(null);
   const [resumeHandoff, setResumeHandoff] =
-    useState<AutomationJobResumeHandoff | null>(null);
+    useState<ResumeHandoffReceipt | null>(null);
   const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null);
   const dialogAnnouncementSequence = useRef(0);
   const [dialogAnnouncement, setDialogAnnouncement] = useState<Readonly<{
@@ -1999,10 +2016,34 @@ export function AutomationJobsDialog({
   }> | null>(null);
   const [focusAfterHealthRecovery, setFocusAfterHealthRecovery] =
     useState(false);
+  const retireResumePresentation = useCallback(() => {
+    const request = resumePresentationOwnerRef.current;
+    if (request === null) return;
+    request.phase = 'retired';
+    if (resumePresentationOwnerRef.current === request)
+      resumePresentationOwnerRef.current = null;
+  }, []);
+  const requestCancel = useCallback(
+    (jobId: string, copy: AutomationJobCancelCopy) => {
+      retireResumePresentation();
+      setCancelConfirmation({ copy, jobId });
+    },
+    [retireResumePresentation],
+  );
   useLayoutEffect(() => {
+    retireResumePresentation();
+    const visit = open ? {} : null;
+    recoveryOpenVisitRef.current = visit;
+    return () => {
+      retireResumePresentation();
+      if (recoveryOpenVisitRef.current === visit) recoveryOpenVisitRef.current = null;
+    };
+  }, [open, retireResumePresentation]);
+  useLayoutEffect(() => {
+    retireResumePresentation();
     ordinaryHealthRefreshOwnerRef.current = null;
     setFocusAfterHealthRecovery(false);
-  }, [exactTargetRequestToken, open]);
+  }, [exactTargetRequestToken, open, retireResumePresentation]);
   const exactRequestRetryCurrent =
     exactRequestRetryToken !== null &&
     exactRequestRetryToken === exactTargetRequestToken;
@@ -2065,6 +2106,7 @@ export function AutomationJobsDialog({
     async (job: AutomationJobRecord) => {
       const openVisit = recoveryOpenVisitRef.current;
       if (openVisit === null) return;
+      retireResumePresentation();
       const token = beginInteractiveAgentRunRecoveryRequest();
       recoveryRequestTokenRef.current = token;
       const isCurrent = () =>
@@ -2107,7 +2149,7 @@ export function AutomationJobsDialog({
       if (!isCurrent()) return;
       onOpenChange(false);
     },
-    [onOpenChange],
+    [onOpenChange, retireResumePresentation],
   );
 
   useEffect(() => {
@@ -2174,9 +2216,10 @@ export function AutomationJobsDialog({
   );
 
   const setContent = useCallback((node: HTMLDivElement | null) => {
+    if (contentRef.current !== node) retireResumePresentation();
     contentRef.current = node;
     setContentNode(node);
-  }, []);
+  }, [retireResumePresentation]);
 
   useLayoutEffect(() => {
     if (!open || !contentNode) return;
@@ -2289,6 +2332,7 @@ export function AutomationJobsDialog({
 
   useEffect(() => {
     if (!open || loading || !exactTarget) return;
+    retireResumePresentation();
     if (!automationJobsShouldResolveExactTarget(resolvedExactTargetToken.current, exactTarget)) return;
     const root = contentRef.current;
     const openingRefreshState =
@@ -2343,7 +2387,7 @@ export function AutomationJobsDialog({
       destination.focus({ preventScroll: true });
     }
     onExactTargetResolved?.(exactTarget);
-  }, [announceDialog, exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshRecord, sections]);
+  }, [announceDialog, exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshRecord, retireResumePresentation, sections]);
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();
@@ -2500,12 +2544,57 @@ export function AutomationJobsDialog({
 
   useEffect(() => {
     if (!resumeHandoff || loading) return;
-    const handoff = resumeHandoff;
-    setResumeHandoff(null);
-    announceDialog(handoff.announcement);
+    const receipt = resumeHandoff;
+    setResumeHandoff((current) => (current === receipt ? null : current));
+    const { handoff, request } = receipt;
+    if (
+      request.visit !== recoveryOpenVisitRef.current ||
+      request.root !== contentRef.current ||
+      !request.root.isConnected
+    )
+      return;
+    if (!request.acknowledged) {
+      request.acknowledged = true;
+      announceDialog(handoff.announcement);
+    }
+    if (
+      resumePresentationOwnerRef.current !== request ||
+      request.phase !== 'ready' ||
+      exactTargetTokenRef.current !== null
+    )
+      return;
+    const activeElement = request.root.ownerDocument.activeElement;
+    if (
+      activeElement !== request.trigger &&
+      activeElement !== request.root &&
+      activeElement !== request.root.ownerDocument.body
+    ) {
+      request.phase = 'retired';
+      if (resumePresentationOwnerRef.current === request)
+        resumePresentationOwnerRef.current = null;
+      return;
+    }
+    request.phase = 'queued';
     let frames = 2;
     const focusResumedJob = () => {
-      const root = contentRef.current;
+      const root = request.root;
+      const currentActiveElement = root.ownerDocument.activeElement;
+      if (
+        resumePresentationOwnerRef.current !== request ||
+        request.phase !== 'queued' ||
+        request.visit !== recoveryOpenVisitRef.current ||
+        root !== contentRef.current ||
+        !root.isConnected ||
+        exactTargetTokenRef.current !== null ||
+        (currentActiveElement !== request.trigger &&
+          currentActiveElement !== root &&
+          currentActiveElement !== root.ownerDocument.body)
+      ) {
+        request.phase = 'retired';
+        if (resumePresentationOwnerRef.current === request)
+          resumePresentationOwnerRef.current = null;
+        return;
+      }
       const exactRow =
         root?.querySelector<HTMLElement>(
           `[data-automation-job="${CSS.escape(handoff.jobId)}"]`,
@@ -2519,6 +2608,9 @@ export function AutomationJobsDialog({
         window.requestAnimationFrame(focusResumedJob);
         return;
       }
+      request.phase = 'retired';
+      if (resumePresentationOwnerRef.current === request)
+        resumePresentationOwnerRef.current = null;
       if (!destination) return;
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
@@ -2545,6 +2637,7 @@ export function AutomationJobsDialog({
 
   const refreshHealth = async (trigger: HTMLElement) => {
     if (healthRefreshPending) return;
+    retireResumePresentation();
     ordinaryHealthRefreshOwnerRef.current = null;
     latestHealthRefreshFeedbackRef.current = null;
     setFocusAfterHealthRecovery(false);
@@ -2607,15 +2700,78 @@ export function AutomationJobsDialog({
     setHealthRefreshFeedback(feedback);
   };
 
-  /** Keep a newly settled History row visible for the existing focus handoff. */
-  const handleResumedJob = (resumedJob: AutomationJobRecord) => {
-    const handoff = automationJobResumeHandoff(resumedJob);
-    if (handoff.destination === 'history') setHistoryQuery('');
+  const beginResumePresentation = (
+    trigger: HTMLElement,
+  ): ResumePresentationRequest | null => {
+    retireResumePresentation();
     ordinaryHealthRefreshOwnerRef.current = null;
     latestHealthRefreshFeedbackRef.current = null;
     setFocusAfterHealthRecovery(false);
-    setHealthRefreshFeedback(null);
-    setResumeHandoff(handoff);
+    const visit = recoveryOpenVisitRef.current;
+    const root = contentRef.current;
+    if (
+      visit === null ||
+      root === null ||
+      !root.isConnected ||
+      !root.contains(trigger)
+    )
+      return null;
+    const request: ResumePresentationRequest = {
+      acknowledged: false,
+      phase: exactTargetTokenRef.current === null ? 'pending' : 'retired',
+      root,
+      trigger,
+      visit,
+    };
+    if (request.phase === 'pending') resumePresentationOwnerRef.current = request;
+    return request;
+  };
+  const settleResumePresentation = (request: ResumePresentationRequest | null) => {
+    if (
+      request !== null &&
+      request.phase === 'pending' &&
+      resumePresentationOwnerRef.current === request
+    ) {
+      request.phase = 'retired';
+      resumePresentationOwnerRef.current = null;
+    }
+  };
+  /** Keep a newly settled History row visible for the existing focus handoff. */
+  const handleResumedJob = (
+    resumedJob: AutomationJobRecord,
+    request: ResumePresentationRequest | null,
+  ) => {
+    if (
+      request === null ||
+      request.visit !== recoveryOpenVisitRef.current ||
+      request.root !== contentRef.current ||
+      !request.root.isConnected
+    ) {
+      if (request !== null) request.phase = 'retired';
+      return;
+    }
+    const handoff = automationJobResumeHandoff(resumedJob);
+    const activeElement = request.root.ownerDocument.activeElement;
+    const mayPresent =
+      resumePresentationOwnerRef.current === request &&
+      request.phase === 'pending' &&
+      exactTargetTokenRef.current === null &&
+      (activeElement === request.trigger ||
+        activeElement === request.root ||
+        activeElement === request.root.ownerDocument.body);
+    if (mayPresent) {
+      if (handoff.destination === 'history') setHistoryQuery('');
+      ordinaryHealthRefreshOwnerRef.current = null;
+      latestHealthRefreshFeedbackRef.current = null;
+      setFocusAfterHealthRecovery(false);
+      setHealthRefreshFeedback(null);
+      request.phase = 'ready';
+    } else {
+      request.phase = 'retired';
+      if (resumePresentationOwnerRef.current === request)
+        resumePresentationOwnerRef.current = null;
+    }
+    setResumeHandoff({ handoff, request });
   };
   const handleReviewedJob = (reviewedJob: AutomationJobRecord) => {
     const acknowledgement = automationJobReviewAcknowledgement(reviewedJob);
@@ -2899,11 +3055,14 @@ export function AutomationJobsDialog({
                                 onContinueInteractiveAgentRun={
                                   continueInteractiveAgentRun
                                 }
+                                onBeginResume={beginResumePresentation}
                                 onOpenProject={onOpenProject}
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
                                 onResumed={handleResumedJob}
+                                onResumeSettled={settleResumePresentation}
+                                onRetireResumeFocus={retireResumePresentation}
                                 onReviewed={handleReviewedJob}
                                 queuePosition={
                                   section.id === 'queued'
@@ -3105,7 +3264,10 @@ export function AutomationJobsDialog({
                           </div>
                           <AutomationJobsHistorySearch
                             disabled={exactTargetRequestToken !== null}
-                            onQueryChange={setHistoryQuery}
+                            onQueryChange={(query) => {
+                              retireResumePresentation();
+                              setHistoryQuery(query);
+                            }}
                             query={historyQuery}
                             total={section.jobs.length}
                             visible={visibleHistoryJobs.length}
@@ -3136,11 +3298,14 @@ export function AutomationJobsDialog({
                                 onContinueInteractiveAgentRun={
                                   continueInteractiveAgentRun
                                 }
+                                onBeginResume={beginResumePresentation}
                                 onOpenProject={onOpenProject}
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
                                 onResumed={handleResumedJob}
+                                onResumeSettled={settleResumePresentation}
+                                onRetireResumeFocus={retireResumePresentation}
                                 onReviewed={() => undefined}
                                 scopeProjects={scopeProjects}
                                 scopeRevalidationStatus={

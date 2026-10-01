@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Delayed Resume presentation (2026-10-01)
+
+- Delayed Resume responses preserve newer Search edits and focus choices. Saved confirmation remains available in its original open Jobs dialog, while newer confirmation and recovery actions retire the older focus request.
+
 ### Saved Activity restore time (2026-10-01)
 
 - Saved Activity uses the update time of the exact matching Put Back receipt for its displayed time and ordering. Target status and the reviewed destination retain their existing meaning.
