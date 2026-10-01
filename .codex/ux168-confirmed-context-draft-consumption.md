@@ -142,3 +142,26 @@ inclusion/consumption, selector availability and native focus/speech. All unrun.
 Report actual delta, exact receipt timing and non-admission resolution, parent/local
 ownership and mirroring, reader need/cost, reviews/deviations and remaining limits.
 Keep main fixed until authorized combined qualification.
+
+## DEVIATION — First source pass misses draft ownership (2026-10-01)
+
+After explicit builder return, root and independent architecture/UX source reviews
+found that the +104/−10 first pass does not implement constraints 3–6. The early
+controller receipt is promising, but Mount still retains whole drafts through
+useState, Adapter still initializes note/choice/scope once and passively mirrors
+them, and the added callback clears only the retained parent entry. A remounted A
+can keep displaying the submitted form and later mirror it back over that clear.
+Submit-time closure comparisons and payload-only useState clears do not establish
+current field generation, latest request, scope ABA, incoming controller or
+committed lifetime at completion application. This implementation is not cleared
+or committed as a product slice.
+
+Correction keeps the approved two-product ownership and early canonical receipt.
+Replace the incomplete callback with the indexed controlled parent fields and pure
+completion-data reducer; allocate per-project/field gesture generations and exact
+Save requests in handlers; mirror only rename/instruction/inspection; and use the
+guarded standalone completion reducer. Preserve the public local draft shape and
+ordinary save semantics. The private connection must not become a public consumed
+callback. Reassign only after this correction record is committed, and review the
+whole corrected source independently after explicit writer return. No acceptance
+has run and no new reader/test material is authorized.
