@@ -72,8 +72,10 @@ their preceding branches; grouping and all controls/review identity are unchange
 
 Stop/Continue mounted behavior, late publication variants, native focus/speech,
 typing/source/docs and fit remain unwritten/unrun. No executable checks ran.
-This slice is local/unqualified; serial import into agent-engine-ux is pending.
-Primary main remains unchanged and nothing is published.
+This slice is local/unqualified. Root serially imports source commit da9e7c94
+as 9239d650 after engine UX131's 4a9498d8 and UX134's 7a0525d0. Only CHANGELOG
+requires reconciliation; all entries remain. Primary main is unchanged and
+nothing is published.
 
 ## Local commit receipt
 

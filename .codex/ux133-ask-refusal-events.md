@@ -82,8 +82,9 @@ accessibility and reader actual-source reviews are CLEAR. Composer/focus/action
 wiring and revision retirement are unchanged. Distinct committed DOM events
 remain source-supported; actual DOM replacement, native speech/coalescing,
 event batching/Strict behavior, typing/source/docs and fit are unwritten/unrun.
-No executable checks ran. This is local/unqualified; serial import is pending,
-main is unchanged and nothing is published.
+No executable checks ran. This is local/unqualified. Root serially imports
+source commit a4205fb0 as 28029f556 after UX132's 9239d650, without further
+conflicts. Main is unchanged and nothing is published.
 
 ## Local commit receipt
 

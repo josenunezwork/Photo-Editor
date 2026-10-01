@@ -2055,8 +2055,8 @@ b2ddd3c1; nothing is pushed. The improvement heartbeat remains active.
 
 [UX131](.codex/ux131-repair-settlement-ownership.md) records a production
 Undo & Try Again caller waiting on the shared execution lock while Clear remains
-available. Its checked helper refuses a retired Undo, but the unfenced caller
-publishes stopped/refusal and can detach newer work afterward. Architecture
+available. Its checked helper refused a retired Undo, but the unfenced caller
+published stopped/refusal and could detach newer work afterward. Architecture
 discovery and independent adversarial/product source designs are GO for a
 mounted/exact-result-eligibility fence immediately after the await. Preserve
 predecessor adoption, current-owner repair/refund/cursor behavior and separate
@@ -2072,7 +2072,7 @@ local/unqualified, main unchanged.
 ## UX132 — Stopped Draft Activity (2026-10-01) 🔵
 
 [UX132](.codex/ux132-stopped-draft-activity.md) records retained unkept Ask
-drafts after real Stop. Activity's currentDraft precedence claims work is still
+drafts after real Stop. Activity's currentDraft precedence claimed work was still
 in progress. Product discovery and independent adversarial/product source designs
 are GO for an exact stopped branch after unknown/busy/committed precedence using
 existing copy. Preserve grouping, partials, drafts, review identity, explicit
@@ -2081,8 +2081,9 @@ attached checkout, then returns ownership after disjoint UX133. Final independen
 GPT-6.1 Sol adversarial, product/accessibility and reader actual-source reviews
 are CLEAR. No reader migration, copy/API/dependency change or new cases/fixtures/
 assertions. Stop/Continue, held/late publication, native focus/speech, typing/
-source/docs and emitted fit stay unwritten/unrun. No executable checks;
-local/unqualified, serial integration pending, main unchanged.
+source/docs and emitted fit stay unwritten/unrun. Root imports da9e7c94 as
+9239d650 after UX131/UX134, preserving every CHANGELOG entry through its sole
+record conflict. No executable checks; local/unqualified, main unchanged.
 
 ## UX133 — Ask Refusal Events (2026-10-01) 🔵
 
@@ -2100,14 +2101,14 @@ product/accessibility and reader actual-source reviews are CLEAR. Source delta:
 assertions, public API/copy/dependency change. The runtime revision key and outer
 region/descriptions, prompt/focus/action wiring remain. Actual DOM events,
 speech/coalescing/Strict behavior, typing/source/docs and fit stay unwritten/
-unrun. All executable acceptance deferred; local/unqualified, serial integration
-pending, main unchanged.
+unrun. Root imports a4205fb0 as 28029f556 after UX132, without further conflicts.
+All executable acceptance deferred; local/unqualified, main unchanged.
 
 ## UX134 — Jobs Active Target Status (2026-10-01) 🔵
 
 [UX134](.codex/ux134-jobs-active-target-status.md) records a failed uncertainty
 settlement followed by a successful job-only Failed transition retaining the
-active ordinal. The visible row claims current work; narration already gates
+active ordinal. The visible row claimed current work; narration already gates
 on Running. Independent data discovery and adversarial design are GO for that
 same guard on visible feedback. Keep retained metadata/progress/artifacts and
 all existing controls. The sole builder adds that condition after UX131 and
@@ -2118,3 +2119,21 @@ new cases/fixtures/assertions, API/dependency/schema/backfill/data rollback.
 Fault reproduction, mounted/native, typing/source/docs and bundle-fit acceptance
 remain unwritten/unrun. All checks/tests/build/browser/installs/gates stay
 deferred under owner direction; local/unqualified, main and publication unchanged.
+
+### Combined repair and feedback checkpoint (2026-10-01)
+
+UX131/UX134 are coherent engine commits 4a9498d8/7a0525d0; isolated UX132/UX133
+are serially imported as 9239d650/28029f556. Original isolated commits and branch
+remain retained. Four product files change in total, with no tests, fixtures,
+schemas, providers, budgets or dependencies changed. All independent slice
+actual-source and reader/product reviews are CLEAR. Root is the sole writer;
+every implementation worker has returned ownership. Final independent combined
+architecture source review is CLEAR on the frozen product tree at 28029f556:
+private Ask status identity preserves the outer composer/Activity composition;
+the stopped label changes no grouping/focus; the repair fence preserves checked
+predecessor adoption; and visible Jobs target feedback matches narration.
+Independent documentation source review is CLEAR on the four specs, index,
+changelog and checkpoint records. All tests/checks/scanners/
+type/lint/docs/build/browser/server/smoke/installs/gates remain deferred. Runtime
+acceptance, native speech/focus, typing and emitted fit are unqualified; no landing
+or publication. Qualified primary main remains b2ddd3c1. The heartbeat stays active.
