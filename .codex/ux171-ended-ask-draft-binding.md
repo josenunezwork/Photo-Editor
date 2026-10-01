@@ -17,12 +17,12 @@ session/view. It currently preserves both words and their expired context.
 AgentWorkspaceShell keeps that Host mounted when opening the legacy surface, and
 Try Ask returns to it. The new production canvas session initializes source/graph
 null; its initial inputContext/currentDraft are null. UX148 sourceMismatch therefore
-disables the retained correction's initial Submit despite an open photo and unbound
+disables the retained correction's initial Show Me action despite an open photo and unbound
 admission. Nonempty editing keeps the old context, and Use on Current Draft has no
 current draft to bind. Emptying and retyping is the remaining ordinary escape.
 
 Preserve the words and detach only their revoked referents at the successful
-explicit End gesture. Later explicit Submit still admits the fresh source through
+explicit End gesture. A later explicit submit action still admits the fresh source through
 existing runtime fences. No provider send or automatic new-context binding occurs
 at End. This is a source-reachable stuck draft, without native/runtime reproduction.
 
@@ -55,8 +55,10 @@ ownership and root performs no overlapping checkout writes.
 
 Independent architecture and adversarial source tracing establish the actual Shell
 return and initial null context. Matching UX and final indexed confirmations precede
-writer assignment. Existing Host safe-exit/retained-words, Ask initial admission and
-UX148 readers retain their contracts; no mandatory reader migration identified.
+writer assignment. Existing Host safe-exit and words-through-body/presentation
+readers, Ask initial admission and UX148 readers retain their separate contracts;
+none witnesses the complete End → Try Ask sequence with retained non-null context.
+No mandatory reader migration identified.
 
 Cost is one functional update of existing draft state at explicit End, allocating
 only when a non-null binding is retired. No new request, resource or durable write.
@@ -78,3 +80,8 @@ Native focus/speech, timing, typing, closure and emitted fit remain unrun.
 No new acceptance material now. Report exact gesture placement/delta, preserved
 words/admission/refusals, readers, independent source reviews and deferred limits.
 Source clearance is local and does not qualify runtime or landing; keep main fixed.
+
+> **DEVIATION (implementation, 2026-10-01):** Final indexed adversarial review
+> clarifies that the visible initial action is Show Me; submit names the action.
+> Existing exit and retained-words readers are separate, without a combined return
+> witness. Corrected these records before writer assignment; product scope is unchanged.
