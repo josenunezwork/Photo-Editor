@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Stopped draft activity (2026-10-01)
+
+- Activity describes an unkept Ask draft as “Work stopped” after Stop settles. The draft stays available for explicit continuation; pending work, unconfirmed outcomes and confirmed kept edits retain their existing descriptions.
+
 ### Jobs active target status (2026-10-01)
 
 - Saved batches show “Working on target” while their displayed status is Running. A failed batch can retain its target metadata for review without claiming work is continuing; progress, artifacts and elapsed information remain available.

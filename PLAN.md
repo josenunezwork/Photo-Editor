@@ -2069,16 +2069,20 @@ Held/native, typing/source/docs/closure and bundle-fit acceptance remains
 unwritten/unrun. All checks/tests/build/browser/installs/gates are deferred;
 local/unqualified, main unchanged.
 
-## UX132 — Stopped Draft Activity (2026-10-01) ⬜
+## UX132 — Stopped Draft Activity (2026-10-01) 🔵
 
 [UX132](.codex/ux132-stopped-draft-activity.md) records retained unkept Ask
 drafts after real Stop. Activity's currentDraft precedence claims work is still
 in progress. Product discovery and independent adversarial/product source designs
 are GO for an exact stopped branch after unknown/busy/committed precedence using
 existing copy. Preserve grouping, partials, drafts, review identity, explicit
-Continue and Stop. Isolated one-file implementation/actual review remain pending.
-No new cases/fixtures or
-executable checks; local/unqualified, main unchanged.
+Continue and Stop. The sole worker adds one projection branch in the isolated
+attached checkout, then returns ownership after disjoint UX133. Final independent
+GPT-6.1 Sol adversarial, product/accessibility and reader actual-source reviews
+are CLEAR. No reader migration, copy/API/dependency change or new cases/fixtures/
+assertions. Stop/Continue, held/late publication, native focus/speech, typing/
+source/docs and emitted fit stay unwritten/unrun. No executable checks;
+local/unqualified, serial integration pending, main unchanged.
 
 ## UX133 — Ask Refusal Events (2026-10-01) ⬜
 
