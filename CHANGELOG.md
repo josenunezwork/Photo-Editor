@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Unreadable policy accessibility (2026-09-30)
+
+- The Agent Operation Policy button includes its existing unreadable policy warning in the accessible name, keeping the label for screen readers aligned with the visible review state.
+
 ### Opacity application feedback (2026-09-30)
 
 - A rejected opacity application now explains that its result could not be confirmed, asks you to check the layer and History, and names the explicit comparison recovery path. Any completed edit and its Undo remain available.

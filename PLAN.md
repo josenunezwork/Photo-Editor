@@ -1102,3 +1102,36 @@ revert ports and UI session are simulated. No native failure or heap claim is
 made. Native locks/recovery/focus/speech/layout, actual Workspace retirement,
 typing/source/docs and fixed emitted fit remain unverified. UX43–89 remain
 local/unqualified; qualified main is unchanged. No acceptance or gate ran.
+
+## UX90 — Unreadable Policy Name (2026-09-30) 🔵
+
+[UX90](.codex/ux90-unreadable-policy-name.md) selects UX89's retained policy
+opener mismatch. Unreadable policy supplies default counts, so its button's
+name announces zero tightened classes while the visible detail warns that
+everything is reviewed. Extract that exact warning into the existing copy
+module and include it in the unreadable name; preserve the ready count name
+and the Agent Operation Policy prefix. Keep visible words, layout, direct
+opener, policy defaults/ref/storage/evaluation and all data/Undo/consent/Stop/
+provider/resource boundaries and fixed limits intact. Root is sole writer;
+independent GPT-6.1 Sol architecture, adversarial and product designs are GO.
+Extend the existing corrupt-storage/failed-repair Workspace case with the
+actual computed warning name/detail before opening and after Escape, retained
+opener identity/popup/collapsed semantics and zero execution. Add no case/file
+or style assertion; all prepared and retained acceptance stays unrun. Testing,
+checks, builds, native inspection and gates remain deferred. Qualified main
+stays unchanged; UX43–90 remain local/unqualified. Automatic source fallback
+prose remains outside this slice for fresh evidence review.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. One copy constant now supplies both the
+visible unreadable warning and its accessible name; ready count copy is
+source-identical. No new state/focus/handler, dependency, lazy entry, policy
+authority or reader/pin migration is added. The existing failed-repair case
+uses actual corrupt storage/hook/mount, preserves its opening/failure/storage
+assertions and prepares computed warning names/details, popup/collapsed
+semantics, Escape to the same connected opener and zero provider/execution.
+No case/file or style assertion is added; provider/executor ports are mocked.
+The reader record now distinguishes one exact-name case from three retained
+prefix queries. All acceptance remains unrun. Native speech/name updates,
+keyboard/modal focus, actual repair/reset/storage, touch/narrow/zoom, typing/
+source/docs and fixed combined emitted fit remain unverified. Qualified main
+is unchanged; UX43–90 remain local/unqualified. No acceptance or gate ran.

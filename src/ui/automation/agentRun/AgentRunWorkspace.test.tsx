@@ -58,6 +58,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,
+  AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_PROPOSAL_PREVIEW_ALT_COPY,
   CHECKPOINT_STATUS_COPY,
@@ -3552,11 +3553,20 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     installDocument();
     renderWorkspace();
 
+    const unreadablePolicyName = `Agent Operation Policy: ${AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY}`;
+    const policyOpener = screen.getByRole('button', {
+      name: unreadablePolicyName,
+    });
+    expect(within(policyOpener).getByText(
+      AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY,
+    ).textContent).toBe(AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY);
+    expect(policyOpener.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(policyOpener.getAttribute('aria-expanded')).toBe('false');
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
     await user.click(screen.getByText('Run Settings & Privacy'));
     expect(screen.getByTestId('agent-run-settings-policy-degraded')).toBeTruthy();
-    await user.click(
-      screen.getByRole('button', { name: /^Agent Operation Policy:/ }),
-    );
+    await user.click(policyOpener);
     const editor = await screen.findByTestId('agent-operation-policy-editor');
     expect(within(editor).getByTestId('agent-operation-policy-degraded')).toBeTruthy();
 
@@ -3582,6 +3592,17 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     expect(screen.getByTestId('agent-operation-policy-degraded')).toBeTruthy();
     expect(screen.getByTestId('agent-run-settings-policy-degraded')).toBeTruthy();
     expect(localStorage.getItem(AGENT_OPERATION_POLICY_STORAGE_KEY)).toBe(corrupt);
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('button', {
+      name: unreadablePolicyName,
+    })).toBe(policyOpener);
+    expect(policyOpener.isConnected).toBe(true);
+    expect(policyOpener.getAttribute('aria-expanded')).toBe('false');
+    expect(within(policyOpener).getByText(
+      AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY,
+    ).textContent).toBe(AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY);
+    expect(companion.requestTurn).not.toHaveBeenCalled();
+    expect(localExecution.execute).not.toHaveBeenCalled();
   }, 15000);
 
   it('refuses a blocked class before any review card exists and terminates a looping provider', async () => {

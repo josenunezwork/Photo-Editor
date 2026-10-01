@@ -153,3 +153,10 @@ Staged product/changelog binary-diff SHA-256:
 (parameterCandidateCoordinator.ts and CHANGELOG.md only; prepared fixtures
 and planning records excluded). This is bookkeeping, not qualification.
 Commit with hooks bypassed for this invocation under the owner's deferral.
+
+## Follow-up disposition (2026-09-30)
+
+UX90 selects the retained unreadable policy opener name mismatch. This slice's
+coordinator and acceptance remain unchanged. Automatic source fallback prose
+and replacement/remount lifetime fencing remain for fresh evidence review.
+UX90 acceptance stays unrun; this is no qualification update.

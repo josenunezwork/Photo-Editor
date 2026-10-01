@@ -1057,6 +1057,9 @@ export function agentBrowserProviderSpendSentenceV1({
 export const AGENT_AUTHORITY_PROFILE_LOCKED_COPY =
   'Authority profiles are temporarily unavailable while a bounded action or exact recovery holds the execution lease.';
 
+export const AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY =
+  'Unreadable · reviewing everything';
+
 export function agentOperationPolicyDegradedSentenceV1(
   refusalCode: string,
 ): string {

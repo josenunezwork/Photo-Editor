@@ -11,6 +11,7 @@ import {
   AgentRunHeaderStatus,
 } from './AgentRunHeaderControls';
 import { GOAL_HELP_DISCLOSURE_ID } from '@/ui/automation/agentRun/workspace/GoalComposer';
+import { AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
@@ -187,10 +188,14 @@ export function AgentRunReferenceDisclosures({
         popup={providerSourceOffered ? 'dialog' : false}
       />
       <AgentRunHeaderDisclosure
-        ariaLabel={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
+        ariaLabel={
+          operationPolicyUnreadable
+            ? `Agent Operation Policy: ${AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY}`
+            : `Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`
+        }
         detail={
           operationPolicyUnreadable
-            ? 'Unreadable \u00b7 reviewing everything'
+            ? AGENT_OPERATION_POLICY_UNREADABLE_DETAIL_COPY
             : operationPolicySummary.tightenedCount === 0
               ? 'No classes tightened'
               : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`
