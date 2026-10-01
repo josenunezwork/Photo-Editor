@@ -1653,3 +1653,28 @@ main stays unchanged. Existing late browser-grant retention and region
 settlement, earlier admissions and broader foreground/mailbox/effect retirement
 remain separate. UX116's independent Jobs cancellation visibility design is
 prepared for the next serial slice.
+
+## UX116 — Cancellation Feedback Visibility (2026-10-01) 🔵
+
+[UX116](.codex/ux116-cancellation-feedback-visibility.md) renders current
+cancellation acknowledgement first and unrelated row feedback second, each
+with existing truthy/status/style/copy. Prior pin feedback and later held CSV
+settlement can no longer mask the exact-attempt notice or its factual result.
+Preserve parent attempt ownership, close retirement, exact-job active/History
+routing, Cancel availability, pending controls, durable writes/health/narration,
+data/Undo, consent/Stop/provider boundaries, accounting and fixed limits. One
+builder owns one product and returns ownership to root. Final independent
+architecture, discovery, adversarial, product/accessibility and reader
+actual-source reviews are CLEAR; no necessary correction, migration or new
+cases/fixtures. Meaningful pin/CSV plus held Cancel, settlement/reclassification,
+close/reopen and native speech/focus/wrapping remain unwritten/unrun. All checks/
+tests/builds/browser/installs/gates remain deferred; typing/source/docs and
+combined fixed fit remain unverified. UX43–116 remain local/unqualified; main
+stays unchanged. UX116 records a source-backed next Context recovery design:
+same-mounted-owner invalidation can remove the manifest required by Fresh while
+runtime remains stale. Expose a provenance-based retained reset flag and
+optional checked null-reset route; snapshot/panel reader inventory is clear,
+but selected mount identity needs an explicit Adapter seam and may require its
+caller/existing-reader migrations. Implementation remains pending. Broader
+foreground/early admission/effect and late browser-grant
+retention remain separate.

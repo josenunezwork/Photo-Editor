@@ -518,6 +518,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux113-recovery-gesture-ownership.md`](ux113-recovery-gesture-ownership.md) | UX113 — Retire older recovery work at the latest explicit gesture and report current read failure (2026-10-01) |
 | [`ux114-start-fresh-refusal-clarity.md`](ux114-start-fresh-refusal-clarity.md) | UX114 — Explain refused Start Fresh using the actual private acknowledgement reason (2026-10-01) |
 | [`ux115-run-admission-recovery-ownership.md`](ux115-run-admission-recovery-ownership.md) | UX115 — Keep recovery owned across newer accepted shared-run preparation and settlement (2026-10-01) |
+| [`ux116-cancellation-feedback-visibility.md`](ux116-cancellation-feedback-visibility.md) | UX116 — Keep cancellation acknowledgement visible beside unrelated job feedback (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Cancellation feedback visibility (2026-10-01)
+
+- Jobs shows the current cancellation acknowledgement alongside pin, control or download feedback. Earlier row feedback and later CSV preparation results can no longer hide that acknowledgement or its settled outcome.
+
 ### Run admission recovery ownership (2026-10-01)
 
 - Recovery explains when a shared run's preparation prevents opening a checkpoint. A newer accepted run retires older checkpoint reads, goal restoration and focus work through preparation and settlement, including task-mode shared-run entry. Later explicit recovery remains available after preparation settles.

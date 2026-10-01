@@ -1621,9 +1621,14 @@ function JobRow({
             : 'Pausing after the current target reaches a safe checkpoint.'}
         </p>
       ) : null}
-      {(feedback ?? cancelNotice) ? (
+      {cancelNotice ? (
         <p className="mt-2 text-[11px] text-secondary" role="status">
-          {feedback ?? cancelNotice}
+          {cancelNotice}
+        </p>
+      ) : null}
+      {feedback ? (
+        <p className="mt-2 text-[11px] text-secondary" role="status">
+          {feedback}
         </p>
       ) : null}
       <details className="mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">

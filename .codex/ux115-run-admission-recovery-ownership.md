@@ -138,3 +138,9 @@ ec43e8c04fefa3fbe4dc7c5f203763737a76c3221f5d104dc7d52f6941bb9d1e
 (two product files and CHANGELOG only). This is bookkeeping, not
 qualification. Hooks are bypassed under the owner's testing deferral;
 no main integration, publication or executable acceptance is implied.
+
+## Continuation
+
+UX116 follows this local slice and exposes the current cancellation notice
+alongside unrelated Jobs row feedback. Recovery ownership is unchanged. Its
+acceptance and UX115's combined qualification remain deferred.
