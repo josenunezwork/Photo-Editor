@@ -2758,6 +2758,9 @@ spec and explicit writer handoff. Context Inspect currently contradicts its
 owned-direction card and describes an example for no-reference records. Reuse
 existing ownership copy only when the inspected payload has a reference, using
 storage ownsPreview for the named direction. No deletion/storage/focus changes.
+A dated UX160 design deviation also omits the paragraph for missing-reference:
+written context can survive reference deletion with its payload link intact.
+Its existing disposition already reports the unavailable reference.
 
 The owner defers testing until the end. No tests/quick checks/scanners/type/lint/
 docs/whitespace checks/builds/browser/server/smoke/installs/landing gate or new

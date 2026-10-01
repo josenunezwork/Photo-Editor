@@ -29,7 +29,8 @@ commits the pre-edit indexed spec and records before any product edit. UX158's
 engine writer owns only its separate checkout. Root owns outcomes/commits/serial
 integration after writer return; no concurrent root write in an owned checkout.
 
-Suggested design: wrap the existing Inspect paragraph in payload.reference.
+Suggested design: show the existing Inspect paragraph only when payload.reference
+is present and disposition is not missing-reference.
 Select COPY.deleteOwnedDirectionMeaning only for payload.kind === 'direction'
 and ownsPreview === true; otherwise retain COPY.independentReference. Use the
 storage fact, never preview URL presence. No new string/export/prop/handler,
@@ -48,6 +49,18 @@ relying on them. Independent architecture, adversarial and matching UX designs
 must be GO. Report mandatory existing reader needs before migrating one; no
 new cases/assertions/fixtures during testing deferral. Rollback restores only
 the paragraph selection; persisted data and deletion semantics stay unchanged.
+
+> **DEVIATION (design, 2026-10-01):** Reference presence does not prove the
+> example remains. An independent written veto has StoredContext.exampleId=null;
+> Delete Reference can remove its example while retaining that written row.
+> loadProjectContextV1 then returns missing-reference (creativeContinuityDb.ts:245),
+> with its reference payload intact; the existing database reader (:73–79)
+> covers this path. Also omit the paragraph for missing-reference. The existing
+> disposition line already reports Reference Unavailable; no replacement copy or
+> deletion-control change is needed.
+
+Architecture, adversarial and matching UX review assess the refined guard before
+source assignment. No mandatory existing reader migration is identified.
 
 ## Deferred acceptance and report
 
