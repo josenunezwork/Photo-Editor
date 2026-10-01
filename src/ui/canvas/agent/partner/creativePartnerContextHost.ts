@@ -9,23 +9,36 @@ export function createCreativePartnerContextHostV1(options: Readonly<{
   assignment: () => CreativeAssignmentControllerV1;
   changed: () => void;
 }>) {
-  type Selection = Readonly<{ manifest: ProjectContextManifestV1; ticket: Parameters<ProjectContextControllerOptions['installContext']>[1] }>;
+  type Selection = Readonly<{ manifest: ProjectContextManifestV1; ticket: NonNullable<Parameters<ProjectContextControllerOptions['installContext']>[1]> }>;
   let selected: Selection | null = null;
   let disposed = false;
   let epoch = 0;
   const attempts = new WeakMap<CreativeAssignmentAttemptV1, Readonly<{ selection: Selection | null; epoch: number; draft: CreativeAssignmentDraftV1 }>>();
   const current = (held: Selection | null) => !disposed && selected === held;
-  const install: ProjectContextControllerOptions['installContext'] = (manifestValue, ticket, _records, _brief, materialValue) => {
+  const install: ProjectContextControllerOptions['installContext'] = (...args) => {
     const assignment = options.assignment(), before = assignment.client.getView();
     if (disposed || before.publication === 'committing' || before.publication === 'uncertain') return false;
+    if (args[0] === null) {
+      const [, ticket, records, brief, materialValue] = args;
+      if (args.length !== 5 || ticket !== null || !Array.isArray(records) || records.length !== 0 || brief !== null || materialValue !== null || !assignment.host.installContext) return false;
+      const capturedEpoch = epoch;
+      const result = assignment.host.installContext({ type: 'context-installed', manifest: null, material: null });
+      if (disposed || epoch !== capturedEpoch || result.code === 'refused') return false;
+      const clearedEpoch = ++epoch;
+      selected = null;
+      options.changed();
+      return !disposed && epoch === clearedEpoch && selected === null;
+    }
+    const [manifestValue, ticket,,, materialValue] = args;
     const manifest = parseProjectContextManifestV1(manifestValue), material = manifest && parseProjectContextMaterialV1(materialValue, manifest);
     if (!manifest || !material) return false;
     if (selected?.manifest.manifestDigest === manifest.manifestDigest) return true;
     // Only an explicit acknowledgment establishes installation. A coordinator without the
     // acknowledging channel cannot state one, and a generic view change never proves it.
     if (!assignment.host.installContext) return false;
+    const capturedEpoch = epoch;
     const result = assignment.host.installContext({ type: 'context-installed', manifest, material });
-    if (result.code === 'refused') return false;
+    if (disposed || epoch !== capturedEpoch || result.code === 'refused') return false;
     // `unchanged` means the canonical selection was byte-equal and no view was produced, so
     // this host keeps the private ticket it already holds rather than adopting a new one.
     if (result.code === 'unchanged') return true;

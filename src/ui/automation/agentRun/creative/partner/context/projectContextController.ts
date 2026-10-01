@@ -18,8 +18,9 @@ export interface ProjectContextControllerOptions {
   readonly projectId: string;
   readonly assignmentId: string | null;
   /** Synchronous private composition only; must not dispatch or publish from the IDB callback. */
-  readonly installContext: (manifest: ProjectContextManifestV1, ticket: ProjectContextTicketV1,
-    records: readonly ProjectContextRecordV1[], brief: LibraryProjectBriefV1 | null, material: ProjectContextMaterialV1) => boolean;
+  readonly installContext: (...args:
+    | readonly [ProjectContextManifestV1, ProjectContextTicketV1, readonly ProjectContextRecordV1[], LibraryProjectBriefV1 | null, ProjectContextMaterialV1]
+    | readonly [null, null, readonly [], null, null]) => boolean;
   readonly invalidateContext: () => void;
   /** The Canvas owner supplies a current inspected candidate; this adapter fabricates no proof. */
   readonly captureDirection?: () => Promise<Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null>;
@@ -51,6 +52,7 @@ export function createProjectContextController(options: ProjectContextController
   let disposed = false, epoch = 0, refreshEpoch = 0;
   let privateTicket: ProjectContextTicketV1 | null = null;
   let hostInstalled = false;
+  let freshBusyOwner: object | null = null;
   let directionCapture: Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null = null;
   let referenceAbort = new AbortController();
   const listeners = new Set<() => void>();
@@ -99,7 +101,14 @@ export function createProjectContextController(options: ProjectContextController
         const ticket = privateTicket, manifest = snapshot.includedManifest;
         const result = await withCurrentProjectContextV1(ticket, manifest.manifestDigest, () => true);
         if (disposed || currentRefresh !== refreshEpoch) return;
-        if (result.status !== 'action-ran' || result.storage !== 'completed') { invalidate(); update({ failure: 'stale' }); }
+        if (
+          (result.status !== 'action-ran' || result.storage !== 'completed') &&
+          privateTicket === ticket &&
+          snapshot.includedManifest === manifest
+        ) {
+          invalidate();
+          update({ failure: 'stale' });
+        }
       }
       if (disposed || currentRefresh !== refreshEpoch) return;
       const previousUrls = snapshot.previewUrls;
@@ -193,7 +202,40 @@ export function createProjectContextController(options: ProjectContextController
     },
     includeAll: () => installSelection(snapshot.inventory?.code === 'ready'
       ? snapshot.inventory.records.filter(record => record.disposition === 'usable' || record.disposition === 'unresolved').map(record => record.id) : [], true),
-    startFresh() { if (disposed || snapshot.busy) return; invalidate(); update({ selectedRecordIds: [], includeBrief: false, notice: 'fresh', failure: null }); },
+    async startFresh(): Promise<boolean> {
+      if (disposed || snapshot.busy) return false;
+      const currentEpoch = ++epoch;
+      const busyOwner = {};
+      freshBusyOwner = busyOwner;
+      let accepted = false;
+      update({ busy: true, failure: null, outcome: null, notice: null });
+      try {
+        if (disposed || epoch !== currentEpoch) return false;
+        const installed = await options.installContext(null, null, [], null, null);
+        if (disposed || epoch !== currentEpoch) return false;
+        if (!installed) {
+          update({ failure: 'stale' });
+          return false;
+        }
+        privateTicket = null;
+        hostInstalled = false;
+        update({
+          includedManifest: null,
+          selectedRecordIds: [],
+          includeBrief: false,
+          notice: 'fresh',
+          failure: null,
+        });
+        if (disposed || epoch !== currentEpoch) return false;
+        accepted = true;
+      } finally {
+        if (!disposed && freshBusyOwner === busyOwner) {
+          freshBusyOwner = null;
+          update({ busy: false });
+        }
+      }
+      return accepted && !disposed && epoch === currentEpoch;
+    },
     inspect(id: string | null) { update({ inspectedRecordId: id }); },
     async save(payload: ProjectContextPayloadV1, id = `context-${crypto.randomUUID()}`) {
       if (snapshot.inventory?.code !== 'ready') return false;
@@ -335,10 +377,10 @@ export function createProjectContextController(options: ProjectContextController
       } finally { update({ busy: false }); }
     },
     removeLocalReference() { referenceAbort.abort(); referenceResources.clear(); revokeUrl(snapshot.localReferenceUrl); update({ localReference: null, localReferenceUrl: null }); },
-    deactivate() { invalidate(); refreshEpoch++; referenceAbort.abort(); update({ busy: false }); },
+    deactivate() { freshBusyOwner = null; invalidate(); refreshEpoch++; referenceAbort.abort(); update({ busy: false }); },
     dispose() {
       if (disposed) return;
-      invalidate(); disposed = true; refreshEpoch++; referenceAbort.abort(); referenceResources.clear(); directionCapture = null;
+      freshBusyOwner = null; invalidate(); disposed = true; refreshEpoch++; referenceAbort.abort(); referenceResources.clear(); directionCapture = null;
       for (const url of Object.values(snapshot.previewUrls)) revokeUrl(url);
       revokeUrl(snapshot.directionPreviewUrl); revokeUrl(snapshot.localReferenceUrl); listeners.clear();
     },

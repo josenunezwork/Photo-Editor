@@ -44,8 +44,10 @@ describe('project Context controller with actual Library transactions', () => {
     expect(reopened.installContext).not.toHaveBeenCalled();
     expect(await reopened.owner.setIncluded(reopened.owner.getSnapshot().dependencies.written!, true)).toBe(true);
     expect(reopened.installContext).toHaveBeenCalledOnce();
-    const [manifest, ticket] = reopened.installContext.mock.calls[0]!;
-    expect(reopened.installContext.mock.calls[0]![4]).toMatchObject({ manifestDigest: manifest.manifestDigest,
+    const installed = reopened.installContext.mock.calls[0]!;
+    if (installed[0] === null) throw new Error('Expected selected context installation.');
+    const [manifest, ticket] = installed;
+    expect(installed[4]).toMatchObject({ manifestDigest: manifest.manifestDigest,
       entries: [{ payload: written, temperaturePermille: null }] });
     expect(await withCurrentProjectContextV1(ticket, manifest.manifestDigest, () => 'checked')).toMatchObject({ status: 'action-ran', value: 'checked' });
     expect(reopened.owner.getSnapshot()).not.toHaveProperty('ticket');
@@ -85,7 +87,9 @@ describe('project Context controller with actual Library transactions', () => {
     const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
     const dependency = input.owner.getSnapshot().dependencies.written!;
     await input.owner.setIncluded(dependency, true);
-    const [manifest, ticket] = input.installContext.mock.calls[0]!;
+    const installed = input.installContext.mock.calls[0]!;
+    if (installed[0] === null) throw new Error('Expected selected context installation.');
+    const [manifest, ticket] = installed;
     const deleting = input.owner.delete(dependency);
     expect(input.invalidateContext).toHaveBeenCalledOnce();
     expect(input.owner.getSnapshot().includedManifest).toBeNull();
@@ -107,7 +111,7 @@ describe('project Context controller with actual Library transactions', () => {
 
   it('Start Fresh omits without deleting; global companion erase retains the authored brief', async () => {
     const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written'); await input.owner.includeAll();
-    input.owner.startFresh();
+    await input.owner.startFresh();
     expect(input.owner.getSnapshot()).toMatchObject({ includedManifest: null, selectedRecordIds: [], includeBrief: false });
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ id: 'written' }] });
     expect(await input.owner.eraseAllCompanionContext()).toBe(true);
@@ -138,7 +142,7 @@ describe('project Context controller with actual Library transactions', () => {
     if (inventory?.code !== 'ready') throw new Error('Missing inventory');
     const selection = { projectId: 'project', projectRevision: inventory.projectRevision, records: [{ id: 'written', revision: 1 }], briefRevision: null };
     expect(await input.owner.includeReviewed(selection)).toBe(true);
-    input.owner.startFresh(); input.installContext.mockClear();
+    await input.owner.startFresh(); input.installContext.mockClear();
     await input.owner.save({ ...written, text: 'Keep natural skin' }, 'written');
     expect(await input.owner.includeReviewed(selection)).toBe(false);
     expect(input.installContext).not.toHaveBeenCalled();

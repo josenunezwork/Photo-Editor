@@ -1489,3 +1489,28 @@ scheduling, typing/source/docs and fixed combined fit remain unverified.
 UX43–108 remain local/unqualified; main stays unchanged. Exact-title capture and
 missing-read detail stay separate; Context Start Fresh design proceeds next,
 with the other bounded UX107 findings retained.
+
+## UX109 — Acknowledged Start Fresh (2026-10-01) 🔵
+
+[UX109](.codex/ux109-acknowledged-start-fresh.md) uses the existing private
+acknowledging null installation for deliberate Ask context clearing. Keep
+inclusion/ticket/forms until accepted, preserve ordinary invalidation and
+positive unchanged tickets, and retire held captures on every accepted null.
+ReturnAdapter awaits true; its current production mount is absent. Preserve
+saved records, kept edits/Undo, source/Stop/consent/provider fences, resource
+accounting and fixed limits. One builder owns three product files and one
+necessary existing reader migration, then returns ownership to root. Actual
+source review identifies and corrects epoch-retired reset leaving busy stuck
+with separate Fresh busy ownership, and obsolete refresh verdicts withdrawing
+new inclusion with exact ticket/manifest identity. Shared operation epoch is
+removed from that identity guard so unchanged stale inclusion still retires
+after refused Fresh or Prepare Direction. Final independent GPT-6.1 Sol
+architecture, adversarial, product/accessibility and reader reviews are CLEAR.
+No new cases/fixtures; meaningful real context-free continuation, held refresh/
+refusal/replacement and native acceptance remain unwritten/unrun. All checks/
+tests/builds/browser/installs/gates remain deferred. Generic refusal wording,
+automatic-invalidated recovery, typing/source/docs and combined fixed-budget
+fit remain unverified. UX43–109 remain local/unqualified; main stays unchanged.
+Expanded source designs for captured-direction currentness, Jobs cancellation
+notice/recovery ownership and retained busy-series reviews are recorded in
+UX109, with distinct ownership and end-only witnesses for continuation.

@@ -511,6 +511,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux106-provider-forget-acknowledgement-ownership.md`](ux106-provider-forget-acknowledgement-ownership.md) | UX106 — Keep delayed provider-key deletion from clearing a newer acknowledgement (2026-10-01) |
 | [`ux107-provider-key-status.md`](ux107-provider-key-status.md) | UX107 — Show truthful provider-key read status independently of source eligibility (2026-10-01) |
 | [`ux108-saved-review-destination.md`](ux108-saved-review-destination.md) | UX108 — Keep an unavailable saved review at its selected destination with explicit Activity navigation (2026-10-01) |
+| [`ux109-acknowledged-start-fresh.md`](ux109-acknowledged-start-fresh.md) | UX109 — Acknowledge explicit context clearing while preserving reset and refresh ownership (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

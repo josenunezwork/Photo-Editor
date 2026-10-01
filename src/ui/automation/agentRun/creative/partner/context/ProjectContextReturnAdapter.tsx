@@ -80,11 +80,14 @@ export function ProjectContextReturnAdapter({ controller, activeAssignment, onPr
     const manifest = controller.getSnapshot().includedManifest;
     if (manifest) onPreview(manifest);
   }
+  async function startFresh() {
+    if (!state.busy && await controller.startFresh()) onStartFresh();
+  }
   return <ProjectContextReturnCard projectName={state.project?.name ?? ''} objective={state.inventory?.code === 'ready' ? state.inventory.brief?.objective ?? null : null}
     manifest={state.includedManifest} activeAssignment={activeAssignment}
     availability={state.busy ? { enabled: false, reason: 'busy' } : ready ? { enabled: true } : { enabled: false, reason: 'stale-context' }}
     canPreparePreview={ready} onPreparePreview={() => { void preparePreview(); }}
-    onPreview={() => { void preparePreview(); }} onEditContext={onEditContext} onStartFresh={() => { if (!state.busy) { controller.startFresh(); onStartFresh(); } }} onReturnToActive={onReturnToActive}
+    onPreview={() => { void preparePreview(); }} onEditContext={onEditContext} onStartFresh={() => { void startFresh(); }} onReturnToActive={onReturnToActive}
     onQueueProject={onQueueProject && state.project ? () => { if (state.project) onQueueProject(state.project.id); } : undefined}
     savedContext={<div className="space-y-2">
       {state.inventory?.code === 'ready' && state.inventory.records.map(record => <p key={record.id} className="text-[12px] text-secondary">

@@ -112,3 +112,10 @@ Staged product/changelog binary-diff SHA-256:
 (SeriesWorkspace and CHANGELOG only). This is bookkeeping, not qualification.
 Commit hooks are bypassed under the testing deferral; no main integration,
 publication or acceptance is implied.
+
+## Continuation note (2026-10-01)
+
+UX109 writes the acknowledged Start Fresh seam and existing reader migrations,
+with actual-source corrections for reset busy ownership and exact refresh ticket
+identity. Expanded independent continuation designs are recorded in UX109.
+All executable acceptance remains deferred; this note does not qualify UX108.

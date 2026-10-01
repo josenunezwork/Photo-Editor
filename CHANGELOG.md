@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Acknowledged Start Fresh (2026-10-01)
+
+- Start Fresh asks Ask to acknowledge clearing included saved context, so a later request can continue without it. Refused clearing retains the inclusion; superseded completions cannot replace a newer state. Context refreshes leave the reset able to settle and apply ticket verdicts only to the inclusion they actually checked. Saved records and kept edits remain intact.
+
 ### Saved review destination (2026-10-01)
 
 - If a selected saved series review becomes unavailable during an Activity refresh, it shows unavailable review feedback and an Activity return action. The selected view stays in saved review, with current series work controls kept at their own destination.
