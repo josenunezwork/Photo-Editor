@@ -52,3 +52,16 @@ All tests/checks/scanners/type/lint/docs/build/browser/server/smoke/installs/gat
 remain unrun. No new cases, assertions or fixtures now. Record source outcomes,
 changed files, reader migrations, deviations and unrun witnesses honestly.
 Local/unqualified; keep main unchanged until the authorized shared gate passes.
+
+## Implementation outcome
+
+The sole isolated builder maps only retained-review failed plus actual
+permission-required failure to stale, preserving ready and other unavailable
+states. Existing stale copy gives the Cancel instruction. Adversarial and
+matching product actual-source reviews are CLEAR. Host approval gating, Send
+disablement, Cancel/Stop, original coverage/accounting and focus remain unchanged.
+Root migrates the existing manual quotation after writer return; adversarial
+review confirms that quotation. No other migration or design deviation.
+Root commits locally with hooks bypassed; serial integration pending.
+Real expiry/approval, native/typing/fit and all executable checks remain unrun.
+Primary main unchanged; no coverage renewal, new cases/assertions/fixtures.

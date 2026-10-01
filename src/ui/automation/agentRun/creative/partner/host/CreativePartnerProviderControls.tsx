@@ -111,7 +111,7 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
     if (view.review) return <CreativePartnerSharingReview review={{ ...view.review,
       sourceLabels: view.review.scope.sources.map(() => sourceLabel),
       images: view.review.images.map(image => ({ ...image, label: image.role === 'original' ? COPY.originalImage : image.role === 'reference' ? COPY.referenceImage : COPY.derivedImage })),
-    }} status={view.status === 'ready' ? 'ready' : 'unavailable'} onSendReviewedRequest={id => { controls.approve(id); }} onCancel={onCancel} />;
+    }} status={view.status === 'ready' ? 'ready' : view.status === 'failed' && view.failure === 'permission-required' ? 'stale' : 'unavailable'} onSendReviewedRequest={id => { controls.approve(id); }} onCancel={onCancel} />;
     return <p role="status" className="text-[12px] leading-5 text-secondary">{view.failure ? ASK_REFUSAL_COPY[view.failure] : COPY.sharingPreparing}</p>;
   }
   return <section aria-label={COPY.route} className="grid gap-2">

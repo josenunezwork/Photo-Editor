@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Sharing review refusal guidance (2026-10-01)
+
+- A sharing review whose approval is refused explains that it can no longer be approved and offers Cancel. Provider availability, retained allowance and explicit sharing decisions keep their existing behavior.
+
 ### Proposal preview approval guidance (2026-10-01)
 
 - Provider proposal previews name the Approve action in the proposal review. The preview remains uncommitted until that explicit decision; the caption keeps its image dimensions.

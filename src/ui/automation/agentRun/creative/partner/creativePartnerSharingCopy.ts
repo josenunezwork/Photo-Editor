@@ -11,7 +11,7 @@ export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   expiry: (expiresAt: number) => `Agreement expires ${new Date(expiresAt).toLocaleTimeString()}.`,
   accounting: 'Failed requests and model draft attempts count toward the allowance. Changing involvement or keeping a draft does not renew it.',
   cost: 'Request counts do not specify a price. Your provider may charge for these requests.',
-  stale: 'This review changed or expired. Prepare a fresh sharing review.', unavailable: 'This model route is unavailable. Your local draft remains available.',
+  stale: 'This sharing review can no longer be approved. Cancel to close it.', unavailable: 'This model route is unavailable. Your local draft remains available.',
   sources: (count: number) => `${count} selected ${count === 1 ? 'photo' : 'photos'}`,
   recipient: (provider: string, model: string) => `${provider === 'openai' ? 'OpenAI' : 'Gemini'} · ${model}`,
   imageLimits: (edge: number, bytes: number) => `Each shared image is at most ${edge} pixels per edge and ${bytes.toLocaleString()} bytes.`,

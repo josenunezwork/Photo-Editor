@@ -391,8 +391,8 @@ same agreement does not top it up — *The remaining allowance and original expi
 This review does not renew them.*
 
 **Send Reviewed Request** sends it; **Cancel** does not. If the agreement changes or lapses while
-you are reading it, the card refuses rather than sending something else: *This review changed or
-expired. Prepare a fresh sharing review.*
+you are reading it, the card refuses rather than sending something else: *This sharing review can
+no longer be approved. Cancel to close it.*
 
 This is provider sharing, not Cloud backup. The key stays in this browser's `gimpshop-library`
 storage and is not written into a project, recipe, receipt, export, or Cloud backup. Cloud backup,
