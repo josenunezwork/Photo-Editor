@@ -52,3 +52,15 @@ remain unrun. No new cases, assertions or fixtures now. Record source outcomes,
 changed files, reader migrations, deviations and unrun witnesses honestly.
 Local/unqualified; keep main unchanged until the authorized shared gate passes.
 
+## Implementation outcome
+
+The sole isolated builder adds the section-7 approval constant and replaces the
+caption's directional suffix with it; the mechanism comment becomes position
+independent. Dimension/nowrap, prefix/punctuation, image predicate, controls,
+focus and exact approval resolver remain unchanged. The one existing caption
+expectation imports the constant with all original assertions/case retained.
+Independent actual-source and matching product/reader reviews are CLEAR.
+Root restores the existing caption-line indentation after writer return.
+No design deviation beyond the predeclared CR1/CR3 caption correction.
+Root commits locally with hooks bypassed; serial integration pending.
+Every executable/native/typing/closure/fit criterion stays unrun; main unchanged.

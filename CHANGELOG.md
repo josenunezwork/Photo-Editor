@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Proposal preview approval guidance (2026-10-01)
+
+- Provider proposal previews name the Approve action in the proposal review. The preview remains uncommitted until that explicit decision; the caption keeps its image dimensions.
+
 ### Duplicate instruction guidance (2026-10-01)
 
 - Reopening a project instruction already in the selected brief list explains why Save is disabled. The existing explanation is also associated with Save; instruction storage and review controls keep their existing behavior.

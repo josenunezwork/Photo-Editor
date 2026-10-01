@@ -1405,6 +1405,8 @@ export const AGENT_OUTCOME_FAIL_LABEL_COPY =
   'Did not match expectation — undo recommended';
 export const AGENT_PROPOSAL_PREVIEW_ALT_COPY =
   'Uncommitted local preview of this proposal';
+export const AGENT_PROPOSAL_PREVIEW_APPROVAL_COPY =
+  'Choose Approve in the proposal review to apply this edit.';
 export const AGENT_REPAIR_TREND_COPY = Object.freeze({
   'first-attempt':
     'There is no earlier measurement to compare this attempt against.',

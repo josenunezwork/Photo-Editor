@@ -3,7 +3,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ProposalPreviewControls } from './ProposalPreviewControls';
-import { AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_PROPOSAL_PREVIEW_APPROVAL_COPY,
+  AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 afterEach(cleanup);
 
@@ -38,7 +41,7 @@ describe('ProposalPreviewControls preview dimensions', () => {
     expect((pair as HTMLSpanElement).className.split(' ')).toContain('whitespace-nowrap');
     // The sentence around it still reads as one line of prose.
     expect((caption.textContent ?? '').replace(/\s+/g, ' ')).toContain(
-      'Uncommitted preview: 476 × 152 px. Approving above is still the only way to apply this edit.',
+      `Uncommitted preview: 476 × 152 px. ${AGENT_PROPOSAL_PREVIEW_APPROVAL_COPY}`,
     );
   });
 

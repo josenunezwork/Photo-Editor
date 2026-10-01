@@ -5,6 +5,7 @@ import { AgentProposalVariantContactSheet } from '@/ui/automation/agentRun/Agent
 import type { ProposalPlanRelation } from '@/ui/automation/agentRun/workspace/types';
 import {
   AGENT_PROPOSAL_PREVIEW_ALT_COPY,
+  AGENT_PROPOSAL_PREVIEW_APPROVAL_COPY,
   AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY,
 } from '@/ui/automation/agentRun/workspace/copy';
 
@@ -22,8 +23,8 @@ export type ProposalPreviewImage = Readonly<{
  *
  * Presentation only: every render happens in a disposable branch the
  * coordinator restores, so nothing here applies an edit, consumes run budget,
- * or grants approval. Approving the proposal above remains the only path to a
- * committed change.
+ * or grants approval. The proposal review's Approve action remains the only
+ * path to a committed change.
  *
  * IMP30 lane D presentation. Nothing in this card can change the document, so
  * it deliberately stays the quietest block on the decision surface: plain
@@ -114,7 +115,7 @@ export function ProposalPreviewControls({
             <span className="whitespace-nowrap">
               {image.width} × {image.height} px
             </span>
-            . Approving above is still the only way to apply this edit.
+            . {AGENT_PROPOSAL_PREVIEW_APPROVAL_COPY}
           </p>
         </>
       ) : null}
