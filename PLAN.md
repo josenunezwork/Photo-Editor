@@ -2559,3 +2559,23 @@ local commits and serial import. Existing readers need no migration at design;
 all executable/native/typing/closure/fit acceptance remains deferred. Main stays
 b2ddd3c1. The instruction-save candidate UX154 remains in source design while
 its repeat-write and post-write refresh failure boundaries are investigated.
+
+## UX154 — Instruction Append and Acknowledgement (2026-10-01) 🔵
+
+Independent architecture/data discovery requires atomic append from the latest
+durable brief. The shortcut currently builds all fields from old inventory;
+post-write refresh delays, failed refresh retaining ready inventory, and a new
+controller reading before an older write commits can omit earlier saved lines.
+The Adapter also publishes late status/clear without exact form ownership.
+These are source-reachable sequences; no runtime reproduction or owner loss is
+claimed. A form-only owner or pending latch is insufficient for the data boundary.
+
+The separate indexed pre-edit spec assigns one future data writer exactly Store,
+Context controller and Adapter. Add a closed canonical append with duplicate
+before fixed capacity, preserved fields/clocks and completed-result authority;
+guard both form status and clear with an exact committed foreground owner.
+No schema/backfill/general authority, inclusion, Stop/provider/resource or limit
+change. UX157 neutral failure guidance is already source-reviewed. Architecture
+and data, matching UX and adversarial designs are GO. Root
+commits records before product work; every executable/native/typing/closure/fit
+acceptance stays deferred. Primary main remains b2ddd3c1 and publication local.
