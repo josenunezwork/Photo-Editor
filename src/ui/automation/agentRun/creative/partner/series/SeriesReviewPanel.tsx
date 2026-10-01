@@ -20,6 +20,7 @@ export interface SeriesReviewPanelProps {
   readonly canReviewRemaining: boolean;
   readonly publicationBusy: boolean;
   readonly publicationStopping?: boolean;
+  readonly targetControlsDisabled?: boolean;
   readonly partial: boolean;
   readonly blockedReason: string | null;
   readonly groupReview?: Omit<SeriesGroupReviewProps, 'targets'>;
@@ -60,7 +61,7 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
         {stopping ? COPY.stopping : props.publicationBusy ? COPY.stopRemaining : COPY.stopPreparing}</button>
     </div>
     {busy ? <p className="text-[12px] text-secondary">{COPY.stopConsequence}</p> : null}
-    <SeriesContactSheet targets={targets} filter={props.filter} onFilter={props.onFilter} onSelect={props.onSelect} onInspect={props.onInspect} />
+    <SeriesContactSheet targets={targets} filter={props.filter} targetControlsDisabled={props.targetControlsDisabled ?? false} onFilter={props.onFilter} onSelect={props.onSelect} onInspect={props.onInspect} />
     {props.comparison}
     {props.keepReview ? <SeriesKeepReview {...props.keepReview} canKeep={props.keepReview.canKeep && !busy} canReview={props.keepReview.canReview && !busy} targets={targets} selectedIds={props.selectedIds} /> : null}
     <SeriesResultReview targets={targets} partial={props.partial} putBackActions={props.putBackActions} />

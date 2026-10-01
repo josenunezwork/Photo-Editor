@@ -80,7 +80,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
     expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
     expect(screen.getByText(ACTIVITY_COPY.history)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${COPY.title}$`) }));
     expect(screen.getByRole('heading', { name: COPY.title, level: 2 })).toBeTruthy();
     expect(input.runtime.stop).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
   });
@@ -133,7 +133,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
     expect(await screen.findByText(ACTIVITY_COPY.unknown)).toBeTruthy();
     expect(screen.getByText(seriesUnknownRecordsCopy(2))).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${ACTIVITY_COPY.savedSeries(journal.manifest.scope.seriesId)}$`) }));
     expect(screen.getByText(COPY.recoveryScope)).toBeTruthy();
     expect(screen.getByRole('heading', { name: COPY.recovered })).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);

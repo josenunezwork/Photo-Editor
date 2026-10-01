@@ -68,7 +68,7 @@ fixtures. At the authorized end, witness:
   no journal/version/publication begins. Ordinary stale claim keeps its refusal.
 - Stop during an in-flight publication preserves any confirmed commit, records
   its actual outcome, prevents subsequent dispatch, and preserves unchanged
-resource accounting and durable results.
+  resource accounting and durable results.
 
 Stop during later journal verification or persistence retains its existing
 behavior; this correction does not promise that every cancellation timing
@@ -89,8 +89,11 @@ product/accessibility actual-source reviews are CLEAR, with no correction
 required. The separate busy target
 selection/inspection presentation, delayed Forget acknowledgement ownership,
 key-listing metadata and Activity action naming remain queued in UX103.
-No part of those follow-ups is included here. UX43–104 remain local/unqualified;
-qualified main remains unchanged and expanded parallel continuation is active.
+No part of those follow-ups is included here. UX105 implements busy target
+controls and Activity action context, with executable acceptance still deferred.
+Delayed Forget ownership and listing metadata remain queued. UX43–104 remain
+local/unqualified; qualified main remains unchanged and expanded parallel
+continuation is active.
 
 ## Local commit receipt
 

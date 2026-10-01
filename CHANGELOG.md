@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Review controls and Activity context (2026-10-01)
+
+- Series target selection and Inspect are disabled while live review is busy, matching the controller's existing refusal. Stop and review navigation keep their current availability. Activity's Open Review and Stop actions include the card's visible title in their accessible names.
+
 ### Series Stop availability (2026-10-01)
 
 - A fresh review and Keep of retained series drafts has a working Stop control after preparation was stopped. Stop during that new review or its publication setup remains effective, and saved results stay intact.

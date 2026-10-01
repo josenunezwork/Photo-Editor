@@ -280,7 +280,7 @@ describe('Ask series mount and saved Activity', () => {
     const heading = await screen.findByRole('heading', { name: /Saved Series/ });
     expect(savedRecords.list).toHaveBeenCalledWith('project-1');
     const card = heading.closest('article')!;
-    fireEvent.click(within(card).getByRole('button', { name: ACTIVITY_COPY.openReview }));
+    fireEvent.click(within(card).getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${heading.textContent}$`) }));
     expect(await screen.findByText(SERIES_COPY.recoveryScope)).toBeTruthy();
     expect(document.querySelector('[data-ask-saved-series-review="true"]')).not.toBeNull();
     // A saved record is metadata only: no runtime, no controller, no prepared work.

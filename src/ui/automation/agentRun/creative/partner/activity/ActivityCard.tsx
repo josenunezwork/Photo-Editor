@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { ACTIVITY_COPY as COPY } from './activityCopy';
 import type { ActivityCardView, ActivityReviewTarget } from './activityProjection';
 
@@ -6,8 +7,13 @@ export function ActivityCard({ card, onOpenReview, onStop }: {
   readonly onOpenReview: (target: ActivityReviewTarget) => void;
   readonly onStop?: (target: ActivityReviewTarget) => void;
 }) {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const reviewActionId = `${id}-review-action`;
+  const stopActionId = `${id}-stop-action`;
+  const stopLabel = card.review.kind === 'assignment' ? COPY.stopAssignment : COPY.stop;
   return <article className="min-w-0 rounded border border-border bg-panel p-3 text-[12px] text-primary">
-    <h4 className="break-words font-medium">{card.title}</h4>
+    <h4 id={titleId} className="break-words font-medium">{card.title}</h4>
     {card.project ? <p className="break-words text-secondary">{card.project}</p> : null}
     {card.direction ? <p className="break-words text-secondary">{card.direction}</p> : null}
     <p className="mt-2">{card.status}</p>
@@ -18,9 +24,11 @@ export function ActivityCard({ card, onOpenReview, onStop }: {
     {!card.snapshotsAvailable ? <p className="text-secondary">{COPY.snapshotsUnavailable}</p> : null}
     <div className="mt-3 flex flex-wrap gap-3">
       <button type="button" className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover"
-        onClick={() => onOpenReview(card.review)}>{COPY.openReview}</button>
+        aria-labelledby={`${reviewActionId} ${titleId}`}
+        onClick={() => onOpenReview(card.review)}><span id={reviewActionId}>{COPY.openReview}</span></button>
       {card.canStop && onStop ? <button type="button" className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover"
-        onClick={() => onStop(card.review)}>{card.review.kind === 'assignment' ? COPY.stopAssignment : COPY.stop}</button> : null}
+        aria-labelledby={`${stopActionId} ${titleId}`}
+        onClick={() => onStop(card.review)}><span id={stopActionId}>{stopLabel}</span></button> : null}
     </div>
   </article>;
 }

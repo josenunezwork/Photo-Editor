@@ -351,7 +351,8 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
     .filter({ hasText: ACTIVITY_COPY.savedSeries('') })
     .filter({ hasText: seeded.projectName });
   await expect(card.first()).toBeVisible({ timeout: 60_000 });
-  const openReview = card.first().getByRole('button', { name: ACTIVITY_COPY.openReview, exact: true });
+  const savedTitle = await card.first().getByRole('heading', { level: 4 }).innerText();
+  const openReview = card.first().getByRole('button', { name: `${ACTIVITY_COPY.openReview} ${savedTitle}`, exact: true });
   await expectCcHitTarget(openReview);
   await openReview.click();
   const recovery = reopened.locator('[data-ask-saved-series-review="true"]');

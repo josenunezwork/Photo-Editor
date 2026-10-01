@@ -87,7 +87,7 @@ test('CP19 public Ask: Review a Series opens an unprepared launcher that survive
     .filter({ hasText: ACTIVITY_COPY.savedSeries('cp19-series-1') })
     .filter({ hasText: project.name });
   await expect(card).toHaveCount(1);
-  const openReview = card.getByRole('button', { name: ACTIVITY_COPY.openReview, exact: true });
+  const openReview = card.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${ACTIVITY_COPY.savedSeries('cp19-series-1')}$`) });
   await expectCcHitTarget(openReview);
   await openReview.click();
   const recovery = reopened.locator('[data-ask-saved-series-review="true"]');

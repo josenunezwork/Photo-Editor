@@ -101,6 +101,7 @@ export function SeriesWorkspace({ controller, onReturn }: {
     <SeriesReviewPanel state={snapshot.preparation} projectName={view.projectName} exampleName={view.exampleName}
       targets={view.presentations} selectedIds={view.selectedIds} filter={view.filter} canPrepare={false}
       canStop={snapshot.busy && !snapshot.stopRequested} canReviewRemaining={snapshot.remainingRefIds.length > 0} publicationBusy={snapshot.busy && snapshot.journal !== null}
+      targetControlsDisabled={snapshot.busy}
       publicationStopping={snapshot.busy && snapshot.stopRequested} partial={view.targets.some(target => ['failed', 'unavailable', 'needs-decision', 'unknown', 'save-refused', 'put-back-refused'].includes(target.status))}
       publications={snapshot.journal ? { journal: snapshot.journal, live: true, putBackJournals: snapshot.putBackJournals } : undefined} blockedReason={view.message}
       keepReview={{ reviewedIds: snapshot.review?.selectedRefIds ?? [], canKeep: view.canKeep, blockedReason: view.message, canReview: view.canReviewSelection, onReview: () => { void controller.reviewSelection(); }, onKeep: () => { void controller.keep(); } }}

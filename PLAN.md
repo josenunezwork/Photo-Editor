@@ -1413,3 +1413,21 @@ Meaningful held-review/claim/subscriber Stop extensions remain unwritten/unrun.
 No tests/checks/builds/browser/installs/gates ran. Native/storage/GPU behavior,
 typing/source/docs and fixed combined fit remain unverified. UX43–104 remain
 local/unqualified; main stays unchanged. Other UX103 findings remain queued.
+
+## UX105 — Review Controls and Action Context (2026-10-01) 🔵
+
+[UX105](.codex/ux105-review-controls-and-action-context.md) disables the existing
+native series target checkbox and Inspect control from live snapshot.busy,
+matching their controller's refusal. Keep the narrower optional prop separate
+from preparation/publication busy so Stop, Return, filters and comparison
+closure retain their current availability; saved callers default false.
+Activity actions reference their visible action and card title with one
+unconditional useId, preserving assignment/job/series Stop wording and exact
+review identity. Sole builder owns five product files and five existing reader
+migrations, then returns ownership to root. Independent GPT-6.1 Sol actual-source
+architecture, combined adversarial and both product/accessibility reviews are
+CLEAR, with no correction required. No new case or fixture; meaningful held-review/native
+acceptance remains unwritten/unrun. All tests/checks/builds/browser/installs/gates
+remain deferred. Native/runtime/AT behavior, typing/source/docs and combined
+fixed-budget fit remain unverified. UX43–105 remain local/unqualified; main
+stays unchanged. Delayed Forget ownership and key-listing metadata remain queued.

@@ -2,8 +2,9 @@ import { useId } from 'react';
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
 import { seriesStatusCopy, type SeriesTargetView } from './seriesView';
 
-export function SeriesTargetCard({ target, onSelect, onInspect }: {
+export function SeriesTargetCard({ target, targetControlsDisabled = false, onSelect, onInspect }: {
   readonly target: SeriesTargetView;
+  readonly targetControlsDisabled?: boolean;
   readonly onSelect: (documentRefId: string, selected: boolean) => void;
   readonly onInspect: (documentRefId: string) => void;
 }) {
@@ -18,9 +19,9 @@ export function SeriesTargetCard({ target, onSelect, onInspect }: {
     {target.reason ? <p className="break-words text-secondary">{target.reason}</p> : null}
     {target.canSelect ? <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2">
       <input type="checkbox" className="focus-ring h-4 w-4" checked={target.selected}
-        aria-label={seriesTargetLabel(COPY.select, target.name)} onChange={event => onSelect(target.documentRefId, event.target.checked)} />{COPY.select}
+        disabled={targetControlsDisabled} aria-label={seriesTargetLabel(COPY.select, target.name)} onChange={event => onSelect(target.documentRefId, event.target.checked)} />{COPY.select}
     </label> : null}
     {target.canInspect ? <button type="button" className="focus-ring mt-2 min-h-11 w-full rounded border border-control px-2 hover:bg-hover"
-      aria-label={seriesTargetLabel(COPY.inspect, target.name)} onClick={() => onInspect(target.documentRefId)}>{COPY.inspect}</button> : null}
+      disabled={targetControlsDisabled} aria-label={seriesTargetLabel(COPY.inspect, target.name)} onClick={() => onInspect(target.documentRefId)}>{COPY.inspect}</button> : null}
   </article>;
 }
