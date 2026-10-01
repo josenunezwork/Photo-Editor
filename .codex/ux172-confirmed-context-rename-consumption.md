@@ -117,3 +117,33 @@ one shared frozen-tree gate and repository boot acceptance. Required witnesses:
 All new acceptance material stays unwritten and execution stays unrun. Report exact
 two-product delta, receipt/control/reducer guards, real callers/readers, independent
 source reviews/deviations and limits. Local source CLEAR does not qualify landing.
+
+## Implementation receipt — 2026-10-01
+
+Final indexed pre-edit 4f5378de receives architecture, adversarial/readers and
+matching UX GO before the sole GPT-6.1 Sol worker. Explicit writer return precedes
+root records/commit. Actual two-product delta is +148/−42: Adapter +100/−33 and
+controller +48/−9. Independent architecture, adversarial/readers and matching UX
+actual-source reviews are CLEAR; root reads both complete product diffs. No required
+correction, falsified premise or mandatory reader migration is found.
+
+Private renameRecord shares exact admission/dependency checks and one existing write
+with ordinary renameDirection and additive renameSubmittedDraft. The receipt type
+carries recordAssignmentId distinctly from current Ask scope and confirms canonical
+saved/unchanged before retirement/refresh; all unconfirmed paths and settled fallback
+resolve null. Parent-controlled renaming and direct gesture generation/request guards
+consume only the matching submission; passive mirror retains instruction/inspection.
+Standalone completion applies incoming scope, committed lifetime/latest request and
+separate RenameForeground/current inspected-record guards. Stable guarded orphan
+cleanup avoids repeated fresh-generation dispatch after clearing.
+
+Public draft/Adapter props, note/preference/instruction ownership, ordinary boolean
+rename, status/busy/selector, exact dependency refusal, preview/provenance, inclusion
+and fixed boundaries remain. The additive type uses the existing sibling import
+edge; no new module, loader, storage operation, schema, dependency, reader or test.
+CHANGELOG records confirmed rename recovery beside confirmed Context drafts.
+
+All held write/refresh/remount/ABA/independent B/record-versus-Ask/refusal/Strict/native/
+typing/closure/emitted-fit/end-gate evidence is unrun. No new material or executable
+checks; commit hooks bypassed. No automatic rebase or general focus guarantee. This
+is local source clearance, with main fixed and runtime/landing qualification deferred.

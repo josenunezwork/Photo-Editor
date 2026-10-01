@@ -3330,6 +3330,9 @@ The historic UX161 diff-check exception remains recorded; none runs this heartbe
 
 ### Next bounded discovery — canonical ordinary Resume capacity, no source edits
 
+**Status note (2026-10-01):** This is the earlier discovery snapshot. The later
+indexed UX170 entry records its completed local guard and deferred qualification.
+
 Independent architecture and data-boundary design are GO for a future database.ts-
 only slice. A real below-cap UI Resume can wait on the shared execution lock while
 a peer claims the final attempt, pauses after a confirmed target and settles safely.
@@ -3400,7 +3403,11 @@ No new material or executable acceptance; native held choice/proposal/end/return
 later fresh admission, old completion/refusal, typing/closure/fit stay deferred.
 Independent Context rename discovery continues without product edits. Main fixed.
 
-## UX172 — Confirmed Context Rename Consumption (2026-10-01) 🔵
+## UX172 — Confirmed Context Rename Consumption (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+adversarial/readers and UX actual-source review are complete. All owner-deferred
+acceptance remains unrun.
 
 Independent architecture, adversarial/readers and matching UX confirm the real
 A → pending Rename Save → selector B → return A stale-form route. Busy blocks
@@ -3419,3 +3426,19 @@ worker; separate isolated Host writer has distinct checkout ownership. Root reco
 commits/serial import after explicit return and actual-source review. All held storage/
 refresh/remount/ABA/record-owner/refusal/Strict/native/typing/closure/fit/end acceptance
 and new material stay deferred. Main remains fixed and this round remains local.
+
+Final indexed 4f5378de receives three role confirmations before the sole GPT-6.1 Sol
+worker, who explicitly returns two products +148/−42 (Adapter +100/−33, controller
++48/−9). Private renameRecord/renameSubmittedDraft preserve exact checks, one write,
+record provenance and ordinary boolean API; early confirmation and controlled exact
+parent/local rename consumption prevent stale retained submitted forms. Direct
+generations and standalone committed inspection/lifetime guards preserve newer
+owners; stable guarded orphan cleanup avoids repeated clearing. No new import edge,
+module/schema/storage/resource/authority, public draft/prop or reader/test change.
+
+Independent architecture/adversarial/readers/UX actual-source CLEAR and root's full
+two-product diff read find no correction or mandatory migration. CHANGELOG records
+the behavior. All held/native/Strict/typing/closure/fit/shared qualification is unrun;
+no new acceptance material or checks and commit hooks are bypassed. UX171 isolated
+source f1a941c6 has the same three source CLEAR receipts and awaits serial engine
+integration now that both writers have returned. Main stays fixed.

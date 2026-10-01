@@ -21,6 +21,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Confirmed Context drafts (2026-10-01)
 
 - A confirmed note or project preference save clears its submitted form across project switching, while newer text, scope choices and submissions remain available.
+- A confirmed saved-direction rename clears its matching form across project switching, preserving newer rename edits and the direction's saved provenance.
 
 ### Jobs row focus choices (2026-10-01)
 

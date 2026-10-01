@@ -92,6 +92,14 @@ export interface ProjectContextSubmittedDraftReceiptV1 {
   readonly recordRevision: number;
 }
 
+export interface ProjectContextSubmittedRenameReceiptV1 {
+  readonly recordAssignmentId: string | null;
+  readonly id: string;
+  readonly projectId: string;
+  readonly projectRevision: number;
+  readonly recordRevision: number;
+}
+
 /** One mounted project owner. Persistence and private admission use the real Library APIs. */
 export function createProjectContextController(options: ProjectContextControllerOptions) {
   const projectId = options.projectId;
@@ -335,6 +343,24 @@ export function createProjectContextController(options: ProjectContextController
       expectedProjectRevision: inventory.projectRevision, expectedRevision: old?.revision ?? null, payload }), acknowledge);
   }
 
+  async function renameRecord(
+    dependency: ContextDependencyV1,
+    name: string,
+    acknowledge?: (outcome: ProjectContextWriteResultV1 | null, record: ProjectContextRecordV1 | null) => void,
+  ): Promise<boolean> {
+    const inventory = snapshot.inventory, current = snapshot.dependencies[dependency.id];
+    if (inventory?.code !== 'ready' || !current || current.digest !== dependency.digest || current.revision !== dependency.revision) {
+      acknowledge?.(null, null);
+      update({ failure: 'stale' }); return false;
+    }
+    const record = inventory.records.find(item => item.id === dependency.id);
+    if (record?.payload.kind !== 'direction') { acknowledge?.(null, null); return false; }
+    const payload = { ...record.payload, name };
+    return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: record.assignmentId, id: record.id,
+      expectedProjectRevision: inventory.projectRevision, expectedRevision: record.revision, payload }),
+    acknowledge ? outcome => acknowledge(outcome, record) : undefined);
+  }
+
   return Object.freeze({
     getSnapshot: () => snapshot,
     getProjectId: () => projectId,
@@ -424,15 +450,28 @@ export function createProjectContextController(options: ProjectContextController
       return Object.freeze({ acknowledgement, settled });
     },
     async renameDirection(dependency: ContextDependencyV1, name: string) {
-      const inventory = snapshot.inventory, current = snapshot.dependencies[dependency.id];
-      if (inventory?.code !== 'ready' || !current || current.digest !== dependency.digest || current.revision !== dependency.revision) {
-        update({ failure: 'stale' }); return false;
-      }
-      const record = inventory.records.find(item => item.id === dependency.id);
-      if (record?.payload.kind !== 'direction') return false;
-      const payload = { ...record.payload, name };
-      return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: record.assignmentId, id: record.id,
-        expectedProjectRevision: inventory.projectRevision, expectedRevision: record.revision, payload }));
+      return renameRecord(dependency, name);
+    },
+    renameSubmittedDraft(dependency: ContextDependencyV1, name: string) {
+      let resolveAcknowledgement!: (receipt: ProjectContextSubmittedRenameReceiptV1 | null) => void;
+      const acknowledgement = new Promise<ProjectContextSubmittedRenameReceiptV1 | null>(resolve => { resolveAcknowledgement = resolve; });
+      let acknowledged = false;
+      const confirm = (outcome: ProjectContextWriteResultV1 | null, record: ProjectContextRecordV1 | null) => {
+        if (acknowledged) return;
+        acknowledged = true;
+        resolveAcknowledgement(
+          (outcome?.code === 'saved' || outcome?.code === 'unchanged') && record !== null
+            ? { recordAssignmentId: record.assignmentId, id: record.id, projectId: record.projectId,
+                projectRevision: outcome.projectRevision, recordRevision: outcome.revision }
+            : null,
+        );
+      };
+      const settled = (async () => {
+        try { return await renameRecord(dependency, name, confirm); }
+        catch { confirm(null, null); return false; }
+      })();
+      void settled.then(() => confirm(null, null), () => confirm(null, null));
+      return Object.freeze({ acknowledgement, settled });
     },
     async delete(dependency: ContextDependencyV1) {
       if (snapshot.inventory?.code !== 'ready') return false;

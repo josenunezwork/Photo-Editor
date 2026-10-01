@@ -12,7 +12,7 @@ import { SavePreferencePanel } from './SavePreferencePanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import { ProjectInstructionDiffPanel, type ProjectInstructionListV1, type ProjectInstructionStatusV1 } from './ProjectInstructionDiffPanel';
 import type { ContextRecordPresentation } from './contextPresentationTypes';
-import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1 } from './projectContextController';
+import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 
@@ -47,9 +47,11 @@ export interface ProjectContextLocalDraft {
 
 type NoteDraft = NonNullable<ProjectContextLocalDraft['note']>;
 type ChoiceDraft = NonNullable<ProjectContextLocalDraft['choice']>;
+type RenameDraft = NonNullable<ProjectContextLocalDraft['renaming']>;
 type ChoiceScope = ProjectContextLocalDraft['choiceScope'];
 type DraftGeneration = Readonly<{ kind: 'context-draft-generation' }>;
 type DraftLifetime = Readonly<{ controller: ProjectContextController }>;
+type RenameForeground = Readonly<{ controller: ProjectContextController; inspectedRecordId: string }>;
 type DraftRequestOwner = Readonly<{
   projectId: string;
   assignmentId: string | null;
@@ -59,7 +61,17 @@ type DraftRequestOwner = Readonly<{
 }>;
 type NoteRequest = DraftRequestOwner & Readonly<{ field: 'note'; payload: NoteDraft; scope: 'project' }>;
 type ChoiceRequest = DraftRequestOwner & Readonly<{ field: 'choice'; payload: ChoiceDraft; scope: ChoiceScope }>;
-type DraftRequest = NoteRequest | ChoiceRequest;
+type SubmittedDraftRequest = NoteRequest | ChoiceRequest;
+type RenameRequest = DraftRequestOwner & Readonly<{
+  field: 'renaming';
+  payload: RenameDraft;
+  name: string;
+  dependency: ContextDependencyV1;
+  recordId: string;
+  recordAssignmentId: string | null;
+  foreground: RenameForeground | null;
+}>;
+type DraftRequest = SubmittedDraftRequest | RenameRequest;
 type FieldState<Payload, Request> = Readonly<{
   payload: Payload | null;
   generation: DraftGeneration;
@@ -68,14 +80,16 @@ type FieldState<Payload, Request> = Readonly<{
 type DraftFields = Readonly<{
   note: FieldState<NoteDraft, NoteRequest>;
   choice: FieldState<ChoiceDraft, ChoiceRequest> & Readonly<{ scope: ChoiceScope }>;
+  renaming: FieldState<RenameDraft, RenameRequest>;
 }>;
-type OtherDraftFields = Pick<ProjectContextLocalDraft, 'renaming' | 'instruction' | 'inspectedRecordId'>;
+type OtherDraftFields = Pick<ProjectContextLocalDraft, 'instruction' | 'inspectedRecordId'>;
 type RetainedProjectDraft = DraftFields & Readonly<{ other: OtherDraftFields }>;
 type DraftFieldAction =
   | Readonly<{ type: 'replace-field'; projectId: string; field: 'note'; payload: NoteDraft | null; generation: DraftGeneration }>
   | Readonly<{ type: 'replace-field'; projectId: string; field: 'choice'; payload: ChoiceDraft | null; scope: ChoiceScope; generation: DraftGeneration }>
+  | Readonly<{ type: 'replace-field'; projectId: string; field: 'renaming'; payload: RenameDraft | null; generation: DraftGeneration }>
   | Readonly<{ type: 'claim'; request: DraftRequest }>
-  | Readonly<{ type: 'complete'; request: DraftRequest; receipt: ProjectContextSubmittedDraftReceiptV1 | null }>;
+  | Readonly<{ type: 'complete'; request: DraftRequest; receipt: ProjectContextSubmittedDraftReceiptV1 | ProjectContextSubmittedRenameReceiptV1 | null }>;
 type RetainedDraftAction = DraftFieldAction | Readonly<{ type: 'mirror-other'; projectId: string; other: OtherDraftFields }>;
 type RetainedDraftMap = Readonly<Record<string, RetainedProjectDraft>>;
 type DraftConnection = Readonly<{
@@ -85,27 +99,40 @@ type DraftConnection = Readonly<{
 }>;
 
 const INITIAL_DRAFT_GENERATION: DraftGeneration = Object.freeze({ kind: 'context-draft-generation' });
-const EMPTY_OTHER_DRAFT: OtherDraftFields = Object.freeze({ renaming: null, instruction: null, inspectedRecordId: null });
+const EMPTY_OTHER_DRAFT: OtherDraftFields = Object.freeze({ instruction: null, inspectedRecordId: null });
 const EMPTY_RETAINED_DRAFT: RetainedProjectDraft = Object.freeze({
   note: Object.freeze({ payload: null, generation: INITIAL_DRAFT_GENERATION, request: null }),
   choice: Object.freeze({ payload: null, generation: INITIAL_DRAFT_GENERATION, request: null, scope: 'assignment' }),
+  renaming: Object.freeze({ payload: null, generation: INITIAL_DRAFT_GENERATION, request: null }),
   other: EMPTY_OTHER_DRAFT,
 });
 const freshDraftGeneration = (): DraftGeneration => Object.freeze({ kind: 'context-draft-generation' });
 const initialDraftFields = (draft: ProjectContextLocalDraft | undefined): DraftFields => ({
   note: { payload: draft?.note ?? null, generation: INITIAL_DRAFT_GENERATION, request: null },
   choice: { payload: draft?.choice ?? null, generation: INITIAL_DRAFT_GENERATION, request: null, scope: draft?.choiceScope ?? 'assignment' },
+  renaming: { payload: draft?.renaming ?? null, generation: INITIAL_DRAFT_GENERATION, request: null },
 });
 
 /** Exact completion data consumes only the latest field gesture; identity allocation stays in handlers. */
 function reduceDraftFields(current: DraftFields, action: DraftFieldAction): DraftFields {
   if (action.type === 'replace-field') {
     if (action.field === 'note') return { ...current, note: { payload: action.payload, generation: action.generation, request: null } };
-    return { ...current, choice: { payload: action.payload, scope: action.scope, generation: action.generation, request: null } };
+    if (action.field === 'choice') return { ...current, choice: { payload: action.payload, scope: action.scope, generation: action.generation, request: null } };
+    return { ...current, renaming: { payload: action.payload, generation: action.generation, request: null } };
   }
   const request = action.request;
+  if (request.field === 'renaming') {
+    const field = current.renaming;
+    if (field.generation !== request.generation || field.payload === null || field.payload !== request.payload || field.payload.name !== request.name
+      || field.payload.dependency !== request.dependency || request.dependency.id !== request.recordId
+      || (action.type === 'claim' ? field.request !== null : field.request !== request)) return current;
+    const confirmed = action.type === 'complete' && action.receipt !== null && 'recordAssignmentId' in action.receipt
+      && action.receipt.projectId === request.projectId && action.receipt.id === request.recordId
+      && action.receipt.recordAssignmentId === request.recordAssignmentId;
+    return { ...current, renaming: { ...field, payload: confirmed ? null : field.payload, request: action.type === 'claim' ? request : null } };
+  }
   const confirmed = action.type === 'complete' && action.receipt !== null
-    && action.receipt.projectId === request.projectId && action.receipt.assignmentId === request.assignmentId;
+    && 'assignmentId' in action.receipt && action.receipt.projectId === request.projectId && action.receipt.assignmentId === request.assignmentId;
   if (request.field === 'note') {
     const field = current.note;
     if (field.generation !== request.generation || field.payload !== request.payload || request.scope !== request.payload.scope
@@ -122,7 +149,7 @@ function retainedDraftReducer(current: RetainedDraftMap, action: RetainedDraftAc
   const projectId = action.type === 'claim' || action.type === 'complete' ? action.request.projectId : action.projectId;
   const draft = current[projectId] ?? EMPTY_RETAINED_DRAFT;
   if (action.type === 'mirror-other') {
-    if (draft.other.renaming === action.other.renaming && draft.other.instruction === action.other.instruction
+    if (draft.other.instruction === action.other.instruction
       && draft.other.inspectedRecordId === action.other.inspectedRecordId) return current;
     return { ...current, [projectId]: { ...draft, other: action.other } };
   }
@@ -131,7 +158,7 @@ function retainedDraftReducer(current: RetainedDraftMap, action: RetainedDraftAc
 }
 
 function localDraftFromRetained(draft: RetainedProjectDraft): ProjectContextLocalDraft {
-  return { note: draft.note.payload, choice: draft.choice.payload, choiceScope: draft.choice.scope, ...draft.other };
+  return { note: draft.note.payload, choice: draft.choice.payload, choiceScope: draft.choice.scope, renaming: draft.renaming.payload, ...draft.other };
 }
 
 type InstructionForeground = Readonly<{
@@ -230,20 +257,34 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     void controller.refresh();
   }, [controller]);
   const [temperatureSelected, setTemperatureSelected] = useState(true);
+  const [dismissedInspectionId, setDismissedInspectionId] = useState<string | null>(null);
+  const restoredInspectionId = localDraft?.inspectedRecordId ?? null;
+  const inspectedRecordId = state.inspectedRecordId ?? (restoredInspectionId === dismissedInspectionId ? null : restoredInspectionId);
+  const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
+  const presentInspectionId = inspected?.id ?? null;
+  const inspectedResolvedChoice = inspected?.payload.kind === 'unresolved-choice'
+    && inspected.payload.status === 'resolved'
+    && inspected.disposition === 'unresolved';
+  const retainedProjectId = draftConnection?.projectId, retainedDispatch = draftConnection?.dispatch;
   const draftLifetimeRef = useRef<DraftLifetime | null>(null);
-  const draftRequestsRef = useRef<{ note: NoteRequest | null; choice: ChoiceRequest | null }>({ note: null, choice: null });
-  const retireDraftRequests = useCallback(() => { draftRequestsRef.current.note = null; draftRequestsRef.current.choice = null; }, []);
+  const renameForegroundRef = useRef<RenameForeground | null>(null);
+  const draftRequestsRef = useRef<{ note: NoteRequest | null; choice: ChoiceRequest | null; renaming: RenameRequest | null }>({ note: null, choice: null, renaming: null });
+  const retireDraftRequests = useCallback(() => {
+    draftRequestsRef.current.note = null; draftRequestsRef.current.choice = null; draftRequestsRef.current.renaming = null;
+  }, []);
   // Reducer dispatch rechecks the incoming controller when React replays completion data.
   const [standaloneFields, dispatchStandaloneDraft] = useReducer((current: DraftFields, action: DraftFieldAction): DraftFields => {
     if (action.type !== 'replace-field') {
       const request = action.request;
       if (request.controller !== controller || request.projectId !== controller.getProjectId() || request.assignmentId !== controller.getAssignmentId()
         || request.lifetime === null || draftLifetimeRef.current !== request.lifetime || draftRequestsRef.current[request.field] !== request) return current;
+      if (request.field === 'renaming' && (request.foreground === null || renameForegroundRef.current !== request.foreground
+        || request.foreground.inspectedRecordId !== inspectedRecordId || request.recordId !== presentInspectionId)) return current;
     }
     return reduceDraftFields(current, action);
   }, localDraft, initialDraftFields);
   const draftFields = draftConnection?.fields ?? standaloneFields;
-  const note = draftFields.note.payload, choice = draftFields.choice.payload, choiceScope = draftFields.choice.scope;
+  const note = draftFields.note.payload, choice = draftFields.choice.payload, choiceScope = draftFields.choice.scope, renaming = draftFields.renaming.payload;
   const dispatchDraftField = (action: DraftFieldAction) => {
     if (draftConnection) draftConnection.dispatch(action);
     else dispatchStandaloneDraft(action);
@@ -258,7 +299,14 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     dispatchDraftField({ type: 'replace-field', projectId: draftConnection?.projectId ?? controller.getProjectId(),
       field: 'choice', payload, scope, generation: freshDraftGeneration() });
   };
-  const beginSubmittedSave = (request: DraftRequest) => {
+  const replaceRenaming = useCallback((payload: RenameDraft | null) => {
+    draftRequestsRef.current.renaming = null;
+    const action: DraftFieldAction = { type: 'replace-field', projectId: retainedProjectId ?? controller.getProjectId(),
+      field: 'renaming', payload, generation: freshDraftGeneration() };
+    if (retainedDispatch) retainedDispatch(action);
+    else dispatchStandaloneDraft(action);
+  }, [controller, dispatchStandaloneDraft, retainedDispatch, retainedProjectId]);
+  const beginSubmittedSave = (request: SubmittedDraftRequest) => {
     if (request.field === 'note') {
       if (!draftConnection) draftRequestsRef.current.note = request;
       dispatchDraftField({ type: 'replace-field', projectId: request.projectId, field: 'note', payload: request.payload, generation: request.generation });
@@ -286,17 +334,26 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     beginSubmittedSave({ field: 'choice', payload, scope: choiceScope, generation: freshDraftGeneration(), lifetime,
       controller, assignmentId: controller.getAssignmentId(), projectId: draftConnection?.projectId ?? controller.getProjectId() });
   };
-  const [renaming, setRenaming] = useState<Readonly<{ dependency: ContextDependencyV1; name: string }> | null>(localDraft?.renaming ?? null);
+  const submitRenaming = (payload: RenameDraft) => {
+    const lifetime = draftConnection ? null : draftLifetimeRef.current;
+    const foreground = draftConnection ? null : renameForegroundRef.current;
+    if (draftFields.renaming.payload !== payload || inspected?.id !== payload.dependency.id || inspected.payload.kind !== 'direction'
+      || (!draftConnection && (lifetime?.controller !== controller || foreground?.controller !== controller
+        || foreground.inspectedRecordId !== inspectedRecordId))) return;
+    const request: RenameRequest = { field: 'renaming', payload, name: payload.name, dependency: payload.dependency,
+      recordId: inspected.id, recordAssignmentId: inspected.assignmentId, generation: freshDraftGeneration(), lifetime, foreground,
+      controller, assignmentId: controller.getAssignmentId(), projectId: retainedProjectId ?? controller.getProjectId() };
+    if (!draftConnection) draftRequestsRef.current.renaming = request;
+    dispatchDraftField({ type: 'replace-field', projectId: request.projectId, field: 'renaming', payload, generation: request.generation });
+    dispatchDraftField({ type: 'claim', request });
+    const complete = (receipt: ProjectContextSubmittedRenameReceiptV1 | null) => dispatchDraftField({ type: 'complete', request, receipt });
+    try {
+      const submitted = request.controller.renameSubmittedDraft(request.dependency, request.name);
+      void submitted.acknowledgement.then(complete, () => complete(null));
+    } catch { complete(null); }
+  };
   const [choiceFailure, setChoiceFailure] = useState(false);
   const [confirmingForget, setConfirmingForget] = useState(false);
-  const [dismissedInspectionId, setDismissedInspectionId] = useState<string | null>(null);
-  const restoredInspectionId = localDraft?.inspectedRecordId ?? null;
-  const inspectedRecordId = state.inspectedRecordId ?? (restoredInspectionId === dismissedInspectionId ? null : restoredInspectionId);
-  const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
-  const presentInspectionId = inspected?.id ?? null;
-  const inspectedResolvedChoice = inspected?.payload.kind === 'unresolved-choice'
-    && inspected.payload.status === 'resolved'
-    && inspected.disposition === 'unresolved';
   const instructionForegroundRef = useRef<InstructionForeground | null>(null);
   const instructionRequestRef = useRef<InstructionRequest | null>(null);
   const retireInstructionRequest = useCallback(() => { instructionRequestRef.current = null; }, []);
@@ -355,6 +412,16 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       retireDraftRequests();
     };
   }, [controller, retireDraftRequests]);
+  useLayoutEffect(() => {
+    const foreground: RenameForeground | null = inspectedRecordId !== null && presentInspectionId === inspectedRecordId
+      ? { controller, inspectedRecordId } : null;
+    renameForegroundRef.current = foreground;
+    draftRequestsRef.current.renaming = null;
+    return () => {
+      if (renameForegroundRef.current === foreground) renameForegroundRef.current = null;
+      draftRequestsRef.current.renaming = null;
+    };
+  }, [controller, inspectedRecordId, presentInspectionId]);
   // Cleanup retires queued replies before passive missing-record cleanup. IDs
   // keep healthy inventory refreshes from replacing this form's owner.
   useLayoutEffect(() => {
@@ -370,7 +437,6 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
   const localDraftChangeRef = useRef(onLocalDraftChange);
   localDraftChangeRef.current = onLocalDraftChange;
-  const retainedProjectId = draftConnection?.projectId, retainedDispatch = draftConnection?.dispatch;
   const parentOwnsDraft = draftConnection !== undefined;
   useEffect(() => {
     if (inspected && state.inspectedRecordId !== inspectedRecordId) controller.inspect(inspectedRecordId);
@@ -382,14 +448,15 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     if (state.inventory?.code !== 'ready' || inspectedRecordId === null || inspected) return;
     retireInstructionRequest();
     setDismissedInspectionId(inspectedRecordId);
-    setRenaming(null); dispatchInstruction({ type: 'reset', draft: null }); setSavedIntentionFailure(false);
+    if (renaming !== null) replaceRenaming(null);
+    dispatchInstruction({ type: 'reset', draft: null }); setSavedIntentionFailure(false);
     if (state.inspectedRecordId === inspectedRecordId) controller.inspect(null);
-  }, [controller, inspected, inspectedRecordId, state.inspectedRecordId, state.inventory, retireInstructionRequest]);
+  }, [controller, inspected, inspectedRecordId, renaming, replaceRenaming, state.inspectedRecordId, state.inventory, retireInstructionRequest]);
   useEffect(() => {
     if (retainedDispatch && retainedProjectId !== undefined) {
-      retainedDispatch({ type: 'mirror-other', projectId: retainedProjectId, other: { renaming, instruction, inspectedRecordId } });
+      retainedDispatch({ type: 'mirror-other', projectId: retainedProjectId, other: { instruction, inspectedRecordId } });
     }
-  }, [instruction, inspectedRecordId, renaming, retainedDispatch, retainedProjectId]);
+  }, [instruction, inspectedRecordId, retainedDispatch, retainedProjectId]);
   useEffect(() => {
     if (!parentOwnsDraft) localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId });
   }, [choice, choiceScope, instruction, inspectedRecordId, note, parentOwnsDraft, renaming]);
@@ -424,7 +491,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       needsContextReset={state.needsContextReset}
       startFreshProjectId={state.needsContextReset ? controller.getProjectId() : null}
       operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
-      onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
+      onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); replaceRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}
       onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
@@ -446,13 +513,13 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
           : COPY.independentReference}
       </p>}
       {inspected.payload.kind === 'direction' && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || formOpen}
-        onClick={() => { const dependency = state.dependencies[inspected.id]; if (dependency && inspected.payload.kind === 'direction') setRenaming({ dependency, name: inspected.payload.name }); }}>{COPY.renameDirection}</button>}
+        onClick={() => { const dependency = state.dependencies[inspected.id]; if (dependency && inspected.payload.kind === 'direction') replaceRenaming({ dependency, name: inspected.payload.name }); }}>{COPY.renameDirection}</button>}
       {renaming && <form className="space-y-2" aria-label={COPY.renameDirection} onSubmit={event => { event.preventDefault();
-        if (!state.busy && renaming.name.trim().length > 0 && renaming.name.length <= 80) void controller.renameDirection(renaming.dependency, renaming.name).then(saved => { if (saved) setRenaming(null); }); }}>
+        if (!state.busy && renaming.name.trim().length > 0 && renaming.name.length <= 80) submitRenaming(renaming); }}>
         <label className="block text-[12px] text-primary">{COPY.directionName}<input className={CONTEXT_FIELD_CLASS} value={renaming.name} readOnly={state.busy}
-          onChange={event => { if (!state.busy) setRenaming({ ...renaming, name: event.target.value }); }} /></label>
+          onChange={event => { if (!state.busy) replaceRenaming({ ...renaming, name: event.target.value }); }} /></label>
         <button type="submit" className={ASK_CONTROL_CLASS} disabled={state.busy || !renaming.name.trim() || renaming.name.length > 80}>{COPY.save}</button>
-        <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => setRenaming(null)}>{COPY.cancel}</button>
+        <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => replaceRenaming(null)}>{COPY.cancel}</button>
       </form>}
       {'text' in inspected.payload && onUseWrittenIntentionForEdit && <button type="button" className={ASK_CONTROL_CLASS}
         disabled={state.busy || formOpen}
@@ -484,7 +551,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       {inspected.payload.reference && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
         onClick={() => { if (inspected.payload.reference) void controller.deleteReference(inspected.payload.reference.exampleId); }}>{COPY.deleteReference}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
-        onClick={() => { retireInstructionRequest(); setDismissedInspectionId(inspectedRecordId); setRenaming(null);
+        onClick={() => { retireInstructionRequest(); setDismissedInspectionId(inspectedRecordId); replaceRenaming(null);
           dispatchInstruction({ type: 'reset', draft: null, preserveStatus: true }); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
     </section>}
     <ReferenceTray reference={state.localReference} provenance={state.localReference ? { kind: 'local-image', referenceId: state.localReference.id, digest: state.localReference.sha256 } : null}
