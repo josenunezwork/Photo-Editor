@@ -38,7 +38,7 @@ export const CONTEXT_COPY = Object.freeze({
   /** Read by the saved-record card: stored compared records outlive the surface that once composed them. */
   comparedMeaning: 'This choice comes from the inspected comparison. Undo can withdraw its supporting evidence.',
   supportedMeaning: 'Only the saved temperature is available to propose. Other qualities require a new judgment.',
-  pending: 'Saving…', deleting: 'Deleting…', erased: 'Saved companion context was erased. The project brief and kept edits remain.',
+  pending: 'Working…', deleting: 'Deleting…', erased: 'Saved companion context was erased. The project brief and kept edits remain.',
   savedResult: 'Saved in this project.', deletedResult: 'Deleted from this project.', unchanged: 'The saved record is unchanged.',
   writeFailed: 'The change could not be saved. Your input is retained.',
   quota: 'There is not enough room to save this context. Delete a saved item or keep this choice in this edit.',
