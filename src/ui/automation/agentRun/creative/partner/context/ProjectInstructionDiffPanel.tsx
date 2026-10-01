@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { LibraryProjectBriefV1 } from '@/lib/library/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CONTEXT_COPY as COPY } from './contextCopy';
@@ -34,6 +34,8 @@ export function ProjectInstructionDiffPanel({ text, list, brief, pending, status
   const before = (list === 'keep' ? brief?.keep : brief?.avoid) ?? [];
   const duplicate = before.includes(line);
   const after = duplicate ? before : [...before, line];
+  const effectiveStatus = status ?? (!pending && duplicate ? 'unchanged' : null);
+  const statusId = useId();
   return <section aria-label={COPY.instructionTitle} className="space-y-2 rounded border border-border p-3" data-testid="project-instruction-diff">
     <p className="text-[13px] font-medium text-primary">{COPY.instructionTitle}</p>
     <p className="text-[12px] text-secondary">{COPY.instructionMeaning}</p>
@@ -58,10 +60,10 @@ export function ProjectInstructionDiffPanel({ text, list, brief, pending, status
           {item}{!duplicate && index === after.length - 1 ? ` · ${COPY.instructionAdded}` : ''}</li>)}
       </ul>
     </div>
-    {status && <p role="status" className="text-[12px] text-secondary">{STATUS_COPY[status]}</p>}
+    {effectiveStatus && <p id={statusId} role="status" className="text-[12px] text-secondary">{STATUS_COPY[effectiveStatus]}</p>}
     {feedback}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={ASK_PRIMARY_CLASS} disabled={pending || duplicate || line.length === 0}
+      <button type="button" aria-describedby={effectiveStatus ? statusId : undefined} className={ASK_PRIMARY_CLASS} disabled={pending || duplicate || line.length === 0}
         onClick={onSave}>{COPY.instructionSave}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={pending} onClick={onCancel}>{COPY.cancel}</button>
     </div>

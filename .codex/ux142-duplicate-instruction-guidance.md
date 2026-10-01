@@ -50,3 +50,14 @@ All tests/checks/scanners/type/lint/docs/build/browser/server/smoke/installs/gat
 remain unrun. No new cases, assertions or fixtures now. Record source outcomes,
 changed files, reader migrations, deviations and unrun witnesses honestly.
 Local/unqualified; keep main unchanged until the authorized shared gate passes.
+
+## Implementation outcome
+
+The sole isolated builder derives effectiveStatus exactly as specified, adds
+unconditional useId and connects Save only to its mounted status paragraph.
+Selected-list duplicate detection, explicit-status precedence, pending action
+guards, callbacks and focus remain unchanged. Adversarial and matching product
+actual-source reviews are CLEAR, including current-reader compatibility.
+No mandatory migration or design deviation. Writer ownership returned; root
+commits locally with hooks bypassed. Runtime/native/typing/fit criteria and all
+executable checks remain unrun. Serial integration is pending; main unchanged.

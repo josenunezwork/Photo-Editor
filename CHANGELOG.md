@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Duplicate instruction guidance (2026-10-01)
+
+- Reopening a project instruction already in the selected brief list explains why Save is disabled. The existing explanation is also associated with Save; instruction storage and review controls keep their existing behavior.
+
 ### Checkpointed target progress (2026-10-01)
 
 - Jobs and Current Run show confirmed target progress for creative series and project look rollouts. Existing processed/skipped counts and running target feedback use the durable summary; records without one retain step progress.
