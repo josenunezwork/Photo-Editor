@@ -1514,3 +1514,23 @@ fit remain unverified. UX43–109 remain local/unqualified; main stays unchanged
 Expanded source designs for captured-direction currentness, Jobs cancellation
 notice/recovery ownership and retained busy-series reviews are recorded in
 UX109, with distinct ownership and end-only witnesses for continuation.
+
+## UX110 — Saved Direction Currentness (2026-10-01) 🔵
+
+[UX110](.codex/ux110-saved-direction-currentness.md) queries the exact retained
+capture at render and supplies direction-only stale-attempt availability when
+otherwise enabled. Preserve busy/storage precedence, name/preview/temperature/
+Cancel, explicit new capture, checked Save, and all other context actions. Use
+existing parent/native/controller notifications; no polling, cache, subscription,
+import, copy, resource or authority change. Preserve UX109, data/Undo, consent/
+Stop/provider boundaries, accounting and fixed limits. One builder owns two
+product files, then returns ownership to root; final independent GPT-6.1 Sol
+architecture, product/accessibility, adversarial and reader actual-source reviews
+are CLEAR. No reader migration/new cases/fixtures or required correction.
+Held A → Undo/B/Fresh, refusal/current capture, positive save and native
+acceptance remain unwritten/unrun. All checks/tests/builds/browser/installs/gates
+remain deferred; unannounced native transitions may await another render while
+the checked handler still refuses. Typing/source/docs and fixed combined fit
+remain unverified. UX43–110 remain local/unqualified; main stays unchanged.
+Jobs cancellation ownership proceeds with independent architecture design;
+Jobs recovery gets further adversarial review before implementation.

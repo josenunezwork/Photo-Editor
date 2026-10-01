@@ -109,6 +109,10 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const [savedIntentionFailure, setSavedIntentionFailure] = useState(false);
   const available: CreativeAssignmentActionAvailabilityV1 = state.busy ? { enabled: false, reason: 'busy' }
     : state.inventory?.code === 'ready' ? { enabled: true } : { enabled: false, reason: 'stale-context' };
+  const directionAvailability: CreativeAssignmentActionAvailabilityV1 =
+    available.enabled && !controller.isDirectionCaptureCurrent()
+      ? { enabled: false, reason: 'stale-attempt' }
+      : available;
   const feedback = <div role="status" className="text-[12px] text-secondary">{state.failure ? COPY.storageFailure[state.failure]
     : state.notice === 'erased' ? COPY.erased : state.notice === 'reference-deleted' ? COPY.referenceDeleted
       : state.notice === 'forgotten' && state.forgotten ? COPY.forgotten(state.forgotten.records, state.forgotten.previews)
@@ -160,7 +164,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     </div>
     {!canCaptureDirection && captureUnavailableReason && <p className="text-[12px] text-secondary">{captureUnavailableReason}</p>}
     {state.direction && <SaveDirectionPanel payload={state.direction} previewUrl={state.directionPreviewUrl} temperatureSelected={temperatureSelected}
-      availability={available} pending={state.busy} feedback={feedback} onNameChange={controller.setDirectionName} onTemperatureSelected={setTemperatureSelected}
+      availability={directionAvailability} pending={state.busy} feedback={feedback} onNameChange={controller.setDirectionName} onTemperatureSelected={setTemperatureSelected}
       onSave={payload => { void controller.saveDirection(payload); }} onCancel={controller.cancelDirection} />}
     {note && <SaveUnresolvedChoicePanel payload={note} availability={available} pending={state.busy} feedback={feedback}
       onTextChange={text => setNote({ ...note, text })} onSave={payload => { void controller.save(payload).then(saved => { if (saved) setNote(null); }); }} onCancel={() => setNote(null)} />}

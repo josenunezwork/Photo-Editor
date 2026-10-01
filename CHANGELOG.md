@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved direction currentness (2026-10-01)
+
+- A retained Save Direction form disables Save when its captured work is no longer current, with the existing changed-work explanation. Its name, preview, temperature choice, and Cancel remain available; busy and storage failures keep their existing feedback.
+
 ### Acknowledged Start Fresh (2026-10-01)
 
 - Start Fresh asks Ask to acknowledge clearing included saved context, so a later request can continue without it. Refused clearing retains the inclusion; superseded completions cannot replace a newer state. Context refreshes leave the reset able to settle and apply ticket verdicts only to the inclusion they actually checked. Saved records and kept edits remain intact.

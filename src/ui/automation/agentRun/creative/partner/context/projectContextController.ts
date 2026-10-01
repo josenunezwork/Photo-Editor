@@ -289,6 +289,7 @@ export function createProjectContextController(options: ProjectContextController
       } catch { update({ failure: 'reference-unavailable' }); return false; }
       finally { update({ busy: false }); }
     },
+    isDirectionCaptureCurrent: () => !disposed && snapshot.direction !== null && directionCapture?.isCurrent() === true,
     setDirectionName(name: string) { if (snapshot.direction && !snapshot.busy) update({ direction: { ...snapshot.direction, name } }); },
     cancelDirection() { if (snapshot.busy) return; directionCapture = null; revokeUrl(snapshot.directionPreviewUrl); update({ direction: null, directionPreviewUrl: null }); },
     async saveDirection(payload: Extract<ProjectContextPayloadV1, { kind: 'direction' }>) {

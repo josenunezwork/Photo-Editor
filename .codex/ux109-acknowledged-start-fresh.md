@@ -190,3 +190,10 @@ a89e43828883922736e20042c3b86b2d065a861d713010a293dd1ddbb67543c4
 (the four source/reader files and CHANGELOG only). This is bookkeeping, not
 qualification. Commit hooks are bypassed under the owner's testing deferral;
 no main integration, publication or acceptance is implied.
+
+## Continuation note (2026-10-01)
+
+UX110 implements the retained captured-direction currentness query and
+direction-only Save availability. Final architecture, product/accessibility,
+adversarial and reader actual-source reviews are CLEAR. Executable acceptance
+remains deferred, with Jobs notice and recovery design proceeding separately.
