@@ -2238,3 +2238,24 @@ remains deferred under “also dont test until end”. Held timing, native focus
 speech/descriptions, typing/closure and emitted fit are unwritten/unrun. This is
 local/unqualified, with no landing or publication. Qualified primary main remains
 b2ddd3c1. The improvement heartbeat remains active.
+
+## UX140–UX144 — Recovery and Review Guidance (2026-10-01) 🔵
+
+Source baseline is clean 4c4b664c. Five independent discoveries have bounded
+source designs: current exact Park save receipt, confirmed series/look target
+progress, duplicate-instruction explanation, named preview approval and truthful
+refused-sharing feedback. UX140's adversarial design requires matching the
+requested checkpoint digest because deduplication can return a later checkpoint.
+The new contract strengthens historical AX9; UX143 changes only historical
+CR1/CR3's directional caption. Specs UX140–UX144 are indexed before implementation.
+
+One GPT-6.1 Sol worker owns Workspace then JobsViewModel in agent-engine-ux.
+One isolated builder owns instruction Panel, preview/copy and provider/sharing
+copy serially. Root alone owns records and serial imports; previous isolated
+branch remains retained. One existing caption expectation, two existing Park
+success mocks and one manual quote need migration; no new cases/assertions/fixtures.
+Product/reader/adversarial design review is complete, including incremental UX140
+digest-refinement GO.
+Actual-source review and implementation are pending. All executable/native/
+typing/closure/fit acceptance remains deferred under “also dont test until end”.
+Qualified primary main stays b2ddd3c1; this round is local/unqualified.

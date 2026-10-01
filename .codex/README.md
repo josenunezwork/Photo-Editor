@@ -542,6 +542,11 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux137-pause-during-explicit-review.md`](ux137-pause-during-explicit-review.md) | UX137 — Keep Pause from replacing feedback while an exact review awaits a decision (2026-10-01) |
 | [`ux138-context-consumption-during-inspection.md`](ux138-context-consumption-during-inspection.md) | UX138 — Preserve exact consumed-context feedback during local reference inspection (2026-10-01) |
 | [`ux139-first-sharing-limits.md`](ux139-first-sharing-limits.md) | UX139 — Disclose initial Ask sharing limits before an agreement exists (2026-10-01) |
+| [`ux140-current-park-save.md`](ux140-current-park-save.md) | UX140 — Current Park Save (2026-10-01) |
+| [`ux141-checkpointed-target-progress.md`](ux141-checkpointed-target-progress.md) | UX141 — Checkpointed Target Progress (2026-10-01) |
+| [`ux142-duplicate-instruction-guidance.md`](ux142-duplicate-instruction-guidance.md) | UX142 — Duplicate Instruction Guidance (2026-10-01) |
+| [`ux143-proposal-preview-approval-guidance.md`](ux143-proposal-preview-approval-guidance.md) | UX143 — Proposal Preview Approval Guidance (2026-10-01) |
+| [`ux144-sharing-review-refusal-guidance.md`](ux144-sharing-review-refusal-guidance.md) | UX144 — Sharing Review Refusal Guidance (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
