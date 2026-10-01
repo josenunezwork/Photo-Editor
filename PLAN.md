@@ -3399,3 +3399,23 @@ isolated builder. Root imports only after explicit return/source review, seriall
 No new material or executable acceptance; native held choice/proposal/end/return,
 later fresh admission, old completion/refusal, typing/closure/fit stay deferred.
 Independent Context rename discovery continues without product edits. Main fixed.
+
+## UX172 — Confirmed Context Rename Consumption (2026-10-01) 🔵
+
+Independent architecture, adversarial/readers and matching UX confirm the real
+A → pending Rename Save → selector B → return A stale-form route. Busy blocks
+ordinary same-controller newer rename, so no lost-new-draft or test-only replacement
+premise. Successful canonical rename must consume the surviving exact submitted
+form, including remounted A before acknowledgement, while newer gestures survive.
+
+Own indexed two-product spec extends UX168 private controlled fields only for rename:
+shared existing rename helper/one canonical write/early receipt; parent and standalone
+pure completion-data guards; direct gesture generations; no rename passive mirror.
+Saved record assignment/provenance is distinct from current Ask request scope and
+must remain intact. Ordinary boolean rename/public draft/Adapter contracts remain.
+No automatic rebase, new inclusion/status/focus authority, storage/schema/import/
+module/resource/budget change. Final indexed confirmations precede sole engine
+worker; separate isolated Host writer has distinct checkout ownership. Root records/
+commits/serial import after explicit return and actual-source review. All held storage/
+refresh/remount/ABA/record-owner/refusal/Strict/native/typing/closure/fit/end acceptance
+and new material stay deferred. Main remains fixed and this round remains local.
