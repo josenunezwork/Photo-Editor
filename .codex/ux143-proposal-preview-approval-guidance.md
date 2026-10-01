@@ -62,5 +62,7 @@ expectation imports the constant with all original assertions/case retained.
 Independent actual-source and matching product/reader reviews are CLEAR.
 Root restores the existing caption-line indentation after writer return.
 No design deviation beyond the predeclared CR1/CR3 caption correction.
-Root commits locally with hooks bypassed; serial integration pending.
+Root commits locally with hooks bypassed and imports isolated 78624150 as
+695b0f191 after UX142's 61ac1c6c, without further conflict. Original isolated
+commits remain retained.
 Every executable/native/typing/closure/fit criterion stays unrun; main unchanged.

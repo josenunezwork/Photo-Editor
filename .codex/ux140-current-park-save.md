@@ -83,3 +83,10 @@ and matching product/accessibility actual-source reviews are CLEAR; baseline
 reader mapping finds no additional migration. No design deviation beyond the
 predeclared AX9 strengthening/digest refinement. Root commits locally with hooks
 bypassed. Runtime/native/typing/closure/fit and every executable check remain unrun.
+
+Combined architecture source review is CLEAR at 2041c7a37. It separately records
+an unchanged persistence boundary: journal projection/checkpoint construction
+awaits precede selecting the prior link and invoking the database, with owner
+adoption checked afterward. This slice confirms exact local adoption and Park
+completion, not prevention of a retired durable invocation. Investigate existing
+pre-write admission next; no runtime cancellation proof is claimed here.

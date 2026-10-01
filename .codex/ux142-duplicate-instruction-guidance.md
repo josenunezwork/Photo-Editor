@@ -60,4 +60,6 @@ guards, callbacks and focus remain unchanged. Adversarial and matching product
 actual-source reviews are CLEAR, including current-reader compatibility.
 No mandatory migration or design deviation. Writer ownership returned; root
 commits locally with hooks bypassed. Runtime/native/typing/fit criteria and all
-executable checks remain unrun. Serial integration is pending; main unchanged.
+executable checks remain unrun. Root imports isolated 88820d7d as 61ac1c6c
+after UX140/UX141; the sole CHANGELOG conflict retains all current/prior entries.
+Original isolated commits remain retained. Primary main unchanged.

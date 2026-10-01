@@ -62,6 +62,8 @@ matching product actual-source reviews are CLEAR. Host approval gating, Send
 disablement, Cancel/Stop, original coverage/accounting and focus remain unchanged.
 Root migrates the existing manual quotation after writer return; adversarial
 review confirms that quotation. No other migration or design deviation.
-Root commits locally with hooks bypassed; serial integration pending.
+Root commits locally with hooks bypassed and imports isolated 33e53f24 as
+2041c7a37 after UX143's 695b0f191, without further conflict. Original isolated
+commits remain retained.
 Real expiry/approval, native/typing/fit and all executable checks remain unrun.
 Primary main unchanged; no coverage renewal, new cases/assertions/fixtures.

@@ -2256,6 +2256,48 @@ branch remains retained. One existing caption expectation, two existing Park
 success mocks and one manual quote need migration; no new cases/assertions/fixtures.
 Product/reader/adversarial design review is complete, including incremental UX140
 digest-refinement GO.
-Actual-source review and implementation are pending. All executable/native/
-typing/closure/fit acceptance remains deferred under “also dont test until end”.
-Qualified primary main stays b2ddd3c1; this round is local/unqualified.
+All five implementations and independent adversarial/product actual-source
+reviews are complete and CLEAR. Baseline/current reader mapping finds only the
+specified migrations. Engine and isolated writers returned ownership; root alone
+commits/integrates. All executable/native/typing/closure/fit acceptance remains
+deferred under “also dont test until end”. Qualified primary main stays b2ddd3c1;
+this round is local/unqualified.
+
+### Combined recovery and review checkpoint (2026-10-01)
+
+Product baseline is 4c4b664c; pre-edit specs/index/ownership were committed as
+a164d9d3. Local engine order: UX140 6e3f3f25, UX141 63d443a0, then isolated
+UX142 88820d7d imported as 61ac1c6c, UX143 78624150 as 695b0f191 and UX144
+33e53f24 as 2041c7a37. The first import's sole CHANGELOG conflict retains all
+five entries and prior history; later imports have no conflict. Isolated branch
+and original commits remain retained.
+
+Seven product files change by 54 insertions/22 deletions. Two existing reader
+files and the manual quotation change by 13 insertions/10 deletions: Park's two
+success mocks return submitted checkpoints, the existing caption assertion
+imports copy, and the manual quotes the new Cancel instruction. No new cases,
+assertions or fixtures. No schema/backfill, database rewrite, provider transport,
+API, dependency or fixed-budget change.
+
+Every slice's adversarial and matching product/accessibility actual-source review
+is CLEAR. Preliminary assignment/documentation review is CLEAR. Product source
+is frozen at 2041c7a37; final combined architecture source and completed-record
+reviews are CLEAR. Scoped original/imported product diffs are empty.
+Park requires exact current save/digest and owner fences; Jobs
+projects existing confirmed summaries; instruction/preview/sharing corrections
+remain presentation. Data/Undo, consent/Stop and provider/resource boundaries
+remain recorded requirements.
+
+Next bounded source discovery: checkpoint persistence admission before the
+durable call. Baseline/final writer await projections/build before selecting a
+prior link and invoking the database; the owner fence follows that call.
+This predates UX140 and is unchanged. Current source clearance confirms local
+adoption/Park completion, not cancellation of a retired durable invocation.
+Investigate pre-write ownership without claiming runtime proof or widening scope.
+
+No test/check/scanner/type/lint/docs/build/browser/server/smoke/install/gate ran.
+Held save/list/create retirement, mismatch/failure and best-effort goal retention,
+mounted target counters/narration, native focus/descriptions/speech/layout,
+typing/closure and emitted fit remain unrun. There is no landing/publication.
+Fresh primary main is clean b2ddd3c1; isolated branch is clean 33e53f24.
+The improvement heartbeat remains active.
