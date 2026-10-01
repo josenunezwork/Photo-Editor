@@ -51,3 +51,11 @@ and Stop remain unchanged. Adversarial and matching UX actual-source reviews
 are CLEAR. No mandatory reader migration, design deviation or new test material.
 Writer returned; root commits locally with hooks bypassed. Native comparison/
 Guide review, resolution, speech/focus/layout, typing/closure and fit remain unrun.
+
+## Local integration receipt
+
+Isolated source commit f5ebafff imports serially as 771b6e50. The owned Activity
+product diff between original and import is empty; only CHANGELOG insertion
+overlap is resolved, retaining all entries. The original isolated branch remains.
+Combined product tree 04446fe52865d93bf9a16bb44f75acef8b8ceb80 stays local and
+unqualified. Qualified main remains b2ddd3c1; acceptance and publication defer.

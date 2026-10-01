@@ -2391,7 +2391,7 @@ landing or publication qualification. Primary main is clean b2ddd3c1 and the
 retained isolated branch is clean a95f7b8b. The
 improvement heartbeat remains active.
 
-## UX149 — Provider Final-Review Scope Follow-up (2026-10-01) ⬜
+## UX149 — Provider Final-Review Scope Follow-up (2026-10-01) ⚪
 
 Source confirms a separate retained-mutation failure path: provider failure
 awaits exact local final-review capture; document replacement advances checkpoint
@@ -2431,7 +2431,7 @@ Ask Activity, Context controls and durable jobs with distinct ownership. The old
 legacy Resume mismatch is already corrected by the current source; no duplicate
 implementation is scheduled. Testing and all landing/publication remain deferred.
 
-## UX150–UX152 — Cancellation and Waiting Feedback (2026-10-01) 🔵
+## UX150–UX152 — Cancellation and Waiting Feedback (2026-10-01) ⚪
 
 Read-only discovery from clean a4a8db70 found three independent source gaps.
 UX150 aligns cancellation report builders with the existing exact batch/series/
@@ -2447,3 +2447,44 @@ owns the cancellation report module. Root alone owns records/local commits and
 serial integration. No new cases/assertions/fixtures or mandatory reader migration
 identified. All executable/native/typing/closure/fit acceptance remains deferred;
 qualified main stays b2ddd3c1 and this round remains local/unqualified.
+
+**Source checkpoint (2026-10-01):** The 17:59 heartbeat resumes clean a4a8db70
+and records UX149–UX152 before their product edits. UX149 engine worker returns
+Workspace (+73/−10): exact helper/catch/finally scope, preserved stop/finish
+fallback, and original admitted epoch after a held baseline. Architecture,
+adversarial and matching UX final source reviews are CLEAR after correcting
+the sampled-epoch adoption gap. Dated spec deviations preserve the falsified
+assumptions and required correction; local source commit b774c263.
+
+UX152 Context pending copy (+1/−1), isolated bf301915 → engine 487e18b8, clears
+architecture/copy and matching UX review. UX151 Activity pending decisions (+2),
+isolated f5ebafff → engine 771b6e50, clears adversarial and matching UX after
+restoring its original no-draft fallback. UX150 cancellation report (+38/−11),
+isolated 2157149b → engine 04446fe5, clears data/architecture/adversarial/UX
+source review; both builders admit only the existing checkpointed kinds, with
+neutral series/look output copy and unchanged ledger/accounting/800 limit.
+Pre-edit isolated records fb0e2640 import as 6860c45b2. One writer per checkout,
+writer return before root records, hooks bypassed, and serial imports preserved
+old branches. Product original/import comparisons are empty. Three CHANGELOG
+insertion conflicts retain all entries; no product conflict or reader migration.
+
+Combined product source is frozen at 04446fe52865d93bf9a16bb44f75acef8b8ceb80:
+four product modules, +114/−22. Root records are the only subsequent edits.
+The legacy Resume discovery is NO-GO for duplicate work because UX129 already
+aligns missing-summary presentation and durable refusal. All tests, quick checks,
+scanners, type/lint/docs checks, builds, browser/server/smoke, installs and landing
+gates remain unrun. Native timing/focus/speech, cancellation/recovery/atomic
+failure, typing, closure and emitted fit remain unqualified. No new cases,
+assertions or fixtures; qualified primary main remains clean b2ddd3c1. This
+checkpoint is local, with no gate, push or deployment; the loop stays active.
+
+**Combined review receipt (2026-10-01):** Independent architecture review is
+CLEAR on frozen product 04446fe5 against a4a8db70. Provider settlement remains
+private to Workspace; report transactions retain their exact ledger/write
+boundaries; Activity labels do not consume report prose; Context changes only
+shared waiting text. No composition reader migration. Completed-record review
+is CLEAR for all specs, indexed/deferred paths, counts and serial commit mappings.
+These are source/record receipts only: the entire authorized-end acceptance above
+remains unrun. Fresh status reads retain clean primary/origin main b2ddd3c1,
+clean isolated 2157149b and no owned executable checks, browser or server process.
+The heartbeat remains ACTIVE; no automation update or publication is requested.

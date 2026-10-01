@@ -146,3 +146,10 @@ successors retain their reviewed source paths; no runtime success is claimed.
 Root owns local commit and serial integration. Only source/spec and ordinary Git
 reads ran. All held async, native focus/speech, Stop/finish/refusal, typing,
 closure/emitted fit and combined acceptance remain deferred and unqualified.
+
+## Local integration receipt
+
+Engine source commit b774c263 is retained in the combined product tree
+04446fe52865d93bf9a16bb44f75acef8b8ceb80. No Workspace change occurs in the serial
+UX150–UX152 imports. Root combines only local reviewed slices; the qualified
+primary main remains b2ddd3c1. No executable gate or publication is implied.

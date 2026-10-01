@@ -50,3 +50,11 @@ Architecture/copy and matching UX actual-source reviews are CLEAR. No required
 reader migration, design deviation or new test material. Writer returned
 ownership; root commits locally with hooks bypassed. Held operations, native
 speech/layout, runtime timing, typing/closure and emitted fit remain unrun.
+
+## Local integration receipt
+
+Isolated source commit bf301915 imports serially as 487e18b8. The owned Context
+product diff between original and import is empty; only CHANGELOG insertion
+overlap is resolved, retaining all entries. The original isolated branch remains.
+Combined product tree 04446fe52865d93bf9a16bb44f75acef8b8ceb80 stays local and
+unqualified. Qualified main remains b2ddd3c1; acceptance and publication defer.

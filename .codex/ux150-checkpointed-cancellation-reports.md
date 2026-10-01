@@ -90,3 +90,12 @@ decoder-compatible shape. Root owns this local commit and serial engine import.
 Only source/spec and ordinary Git reads ran. Every acceptance command and native
 cancel/recovery/atomic failure witness above is unrun. This is a source-reviewed
 local implementation, with runtime, typing, closure and emitted fit unqualified.
+
+## Local integration receipt
+
+Isolated source commit 2157149b imports serially as 04446fe5 after the engine
+writer returns. The owned product diff between original and import is empty.
+The import resolves only CHANGELOG insertion overlap while retaining every entry.
+The original isolated branch and commit remain available. Combined product tree
+04446fe52865d93bf9a16bb44f75acef8b8ceb80 stays local/unqualified; primary main
+remains b2ddd3c1. No gate, push or stored-data rewrite occurs.
