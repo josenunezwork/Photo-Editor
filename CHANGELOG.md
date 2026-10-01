@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - A provider run's late recovery capture or failure feedback stays tied to its original document and draft. Clearing the run, changing documents or editing a stopped goal retires that feedback; current local final-review recovery remains available.
 
+### Activity pending decisions (2026-10-01)
+
+- Activity says Needs a decision when a retained Ask draft is waiting for a comparison or Guide revision choice. Open Review returns to the existing exact decision; partial Keep and stopped draft feedback retain their meaning.
+
 ### Context waiting feedback (2026-10-01)
 
 - Open Context forms show Working… during shared context activity, including Forget. Their captions no longer imply that unsaved form text is being saved by another action.

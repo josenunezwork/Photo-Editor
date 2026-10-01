@@ -40,3 +40,14 @@ Preserve partial/keep-review, busy, stopped retained decision, committed/uncerta
 ordinary draft and grouping/Stop/UX130 focus. All tests/checks/scanners/type/lint/
 docs/build/browser/server/smoke/installs/gates remain unrun; native/runtime/typing/
 closure/fit unqualified. Report source outcome/readers/deviations accurately.
+
+## Implementation outcome
+
+The sole isolated builder adds only the two-line exact pending-decision branch
+before currentDraft. Review required restoring the original no-draft fallback;
+the corrected diff preserves it and all earlier uncertain/busy/committed/stopped
+precedence. Grouping, partial warnings, review identity/navigation/focus/actions
+and Stop remain unchanged. Adversarial and matching UX actual-source reviews
+are CLEAR. No mandatory reader migration, design deviation or new test material.
+Writer returned; root commits locally with hooks bypassed. Native comparison/
+Guide review, resolution, speech/focus/layout, typing/closure and fit remain unrun.
