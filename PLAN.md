@@ -2050,3 +2050,49 @@ checks, builds, browser/server/smoke work, installs or landing gates ran during
 this heartbeat. All runtime acceptance and emitted fit stay pending until the
 owner authorizes the end-of-round shared gate. Qualified primary main remains
 b2ddd3c1; nothing is pushed. The improvement heartbeat remains active.
+
+## UX131 — Repair Settlement Ownership (2026-10-01) ⬜
+
+[UX131](.codex/ux131-repair-settlement-ownership.md) records a production
+Undo & Try Again caller waiting on the shared execution lock while Clear remains
+available. Its checked helper refuses a retired Undo, but the unfenced caller
+publishes stopped/refusal and can detach newer work afterward. Architecture
+discovery and independent adversarial/product source designs are GO for a
+mounted/exact-result-eligibility fence immediately after the await. Preserve
+predecessor adoption, current-owner repair/refund/cursor behavior and separate
+Keep Reviewing. One-file implementation/actual review remain pending.
+All acceptance is deferred; main unchanged.
+
+## UX132 — Stopped Draft Activity (2026-10-01) ⬜
+
+[UX132](.codex/ux132-stopped-draft-activity.md) records retained unkept Ask
+drafts after real Stop. Activity's currentDraft precedence claims work is still
+in progress. Product discovery and independent adversarial/product source designs
+are GO for an exact stopped branch after unknown/busy/committed precedence using
+existing copy. Preserve grouping, partials, drafts, review identity, explicit
+Continue and Stop. Isolated one-file implementation/actual review remain pending.
+No new cases/fixtures or
+executable checks; local/unqualified, main unchanged.
+
+## UX133 — Ask Refusal Events (2026-10-01) ⬜
+
+[UX133](.codex/ux133-ask-refusal-events.md) records repeated explicit local
+refusals at one unchanged viewRevision retaining identical inner status DOM.
+The production typed-during-render context survives checked settlement, then
+runtime rejects it without revision advancement. UX discovery is GO for private
+local event identity allocated outside updaters, preserving runtime-refusal
+priority, revision visibility and stable outer descriptions/announcements.
+Independent architecture/product source designs are GO; isolated implementation/
+actual review remain pending. Native
+speech may coalesce; all acceptance deferred, main unchanged.
+
+## UX134 — Jobs Active Target Status (2026-10-01) ⬜
+
+[UX134](.codex/ux134-jobs-active-target-status.md) records a failed uncertainty
+settlement followed by a successful job-only Failed transition retaining the
+active ordinal. The visible row claims current work; narration already gates
+on Running. Independent data discovery and adversarial design are GO for that
+same guard on visible feedback. Keep retained metadata/progress/artifacts and
+all existing controls. One-file implementation/actual review remain pending;
+no schema/backfill/data rollback. All checks/tests/build/browser/installs/gates
+stay deferred under owner direction; main and publication unchanged.

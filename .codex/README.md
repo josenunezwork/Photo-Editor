@@ -533,6 +533,10 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux128-session-context-recovery.md`](ux128-session-context-recovery.md) | UX128 — Keep Context recovery across project changes with exact shared admission and completion (2026-10-01) |
 | [`ux129-jobs-resume-evidence.md`](ux129-jobs-resume-evidence.md) | UX129 — Align retained Jobs Resume with confirmed durable resume evidence (2026-10-01) |
 | [`ux130-activity-review-focus.md`](ux130-activity-review-focus.md) | UX130 — Preserve exact Open Review focus across factual Activity regrouping (2026-10-01) |
+| [`ux131-repair-settlement-ownership.md`](ux131-repair-settlement-ownership.md) | UX131 — Retire an older repair settlement after Clear or newer preparation (2026-10-01) |
+| [`ux132-stopped-draft-activity.md`](ux132-stopped-draft-activity.md) | UX132 — Describe a retained stopped Ask draft as stopped in Activity (2026-10-01) |
+| [`ux133-ask-refusal-events.md`](ux133-ask-refusal-events.md) | UX133 — Give repeated explicit local Ask refusals distinct feedback events (2026-10-01) |
+| [`ux134-jobs-active-target-status.md`](ux134-jobs-active-target-status.md) | UX134 — Keep Jobs active-target feedback with Running status (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
