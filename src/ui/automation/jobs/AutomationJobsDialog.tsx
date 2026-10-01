@@ -1947,7 +1947,11 @@ export function AutomationJobsDialog({
     health.issues.length > 0,
   );
   const [healthRefreshPending, setHealthRefreshPending] = useState(false);
-  const [openingRefreshState, setOpeningRefreshState] = useState<'idle' | 'pending' | 'succeeded' | 'failed'>('idle');
+  const [openingRefreshRecord, setOpeningRefreshRecord] = useState<Readonly<{
+    requestToken: string;
+    generation: number;
+    status: 'pending' | 'succeeded' | 'failed';
+  }> | null>(null);
   const [focusAfterHealthRecovery, setFocusAfterHealthRecovery] =
     useState(false);
   const healthRefreshFeedbackId = useRef(0);
@@ -2139,23 +2143,26 @@ export function AutomationJobsDialog({
     let active = true;
     if (!open) {
       exactTargetVerificationGeneration.current += 1;
-      setOpeningRefreshState('idle');
+      setOpeningRefreshRecord(null);
       return () => { active = false; };
     }
+    const targetToken = exactTargetTokenRef.current;
+    if (targetToken === null) setOpeningRefreshRecord(null);
     if (hydrationState === 'idle') {
       void hydrate();
       return;
     }
     // The local database can be updated by another tab while this surface is closed.
     if (hydrationState === 'ready') {
-      const targetToken = exactTargetTokenRef.current;
       const generation = targetToken === null ? null : ++exactTargetVerificationGeneration.current;
-      if (generation !== null) setOpeningRefreshState('pending');
+      if (generation !== null && targetToken !== null) {
+        setOpeningRefreshRecord({ requestToken: targetToken, generation, status: 'pending' });
+      }
       void refreshAutomationJobsWithoutUnhandledRejection(refresh).then((succeeded) => {
         if (targetToken === null || generation === null || !automationJobsMaySetExactTargetVerification(
           exactTargetVerificationGeneration.current, generation, active, exactTargetTokenRef.current, targetToken,
         )) return;
-        setOpeningRefreshState(succeeded ? 'succeeded' : 'failed');
+        setOpeningRefreshRecord({ requestToken: targetToken, generation, status: succeeded ? 'succeeded' : 'failed' });
       });
     }
     return () => {
@@ -2221,6 +2228,11 @@ export function AutomationJobsDialog({
     if (!open || loading || !exactTarget) return;
     if (!automationJobsShouldResolveExactTarget(resolvedExactTargetToken.current, exactTarget)) return;
     const root = contentRef.current;
+    const openingRefreshState =
+      openingRefreshRecord?.requestToken === exactTarget.requestToken &&
+      openingRefreshRecord.generation === exactTargetVerificationGeneration.current
+        ? openingRefreshRecord.status
+        : 'pending';
     const resolution = automationJobsExactTargetResolution(root, exactTarget, hydrationState, openingRefreshState === 'succeeded');
     const mayTakeFocus = automationJobsMayTakeExactTargetFocus(root)
       || automationJobsMayUseRetryFocusAllowance(
@@ -2262,7 +2274,7 @@ export function AutomationJobsDialog({
       destination.focus({ preventScroll: true });
     }
     onExactTargetResolved?.(exactTarget);
-  }, [exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshState, sections]);
+  }, [exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshRecord, sections]);
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();
@@ -2412,14 +2424,14 @@ export function AutomationJobsDialog({
       retryExactTargetFocusAllowance.current = document.activeElement === trigger
         ? { element: trigger, generation: verificationGeneration, requestToken: targetToken }
         : null;
-      setOpeningRefreshState('pending');
+      setOpeningRefreshRecord({ requestToken: targetToken, generation: verificationGeneration, status: 'pending' });
     }
     const refreshResolved =
       await refreshAutomationJobsWithoutUnhandledRejection(refresh);
     if (targetToken !== null && verificationGeneration !== null && automationJobsMaySetExactTargetVerification(
       exactTargetVerificationGeneration.current, verificationGeneration, open, exactTargetTokenRef.current, targetToken,
     )) {
-      setOpeningRefreshState(refreshResolved ? 'succeeded' : 'failed');
+      setOpeningRefreshRecord({ requestToken: targetToken, generation: verificationGeneration, status: refreshResolved ? 'succeeded' : 'failed' });
     }
     setHealthRefreshPending(false);
     const feedback = automationJobsRefreshFeedback(

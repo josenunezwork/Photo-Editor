@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Exact job request verification (2026-10-01)
+
+- Jobs keeps opening and Retry verification with the exact request and refresh attempt that produced it. A new request cannot inherit an earlier request's missing or unverified outcome. Already-visible exact jobs and protected focus retain their existing navigation rules.
+
 ### Region preparation retirement (2026-10-01)
 
 - Clear, Stop, document replacement and closing Agent Run retire an older shared run's pending region-view handoff. Its late preparation no longer reopens the old review, adds stale opening or failure feedback, or restores paused state. Current reviews and already-issued Library saves keep their existing behavior.

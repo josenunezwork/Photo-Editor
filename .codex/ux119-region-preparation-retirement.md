@@ -101,11 +101,12 @@ Jobs exact-target discovery and independent architecture, adversarial and
 product design are GO for a JobsDialog-local token/generation/status record.
 Derive current-owned status inside its resolution effect after the preceding
 refresh effect can advance generation. Preserve visible exact rows, protected
-focus/Retry, shared hydration failures and one-use consumption. Implementation
-remains pending. Its refresh wrapper still reports promise settlement rather
+focus/Retry, shared hydration failures and one-use consumption. UX120 implements
+that record with final independent actual-source clearance. Its refresh wrapper
+still reports promise settlement rather
 than proving visible snapshot admission; a distinct data-boundary source lane
-examines that existing limit. Broader foreground and other region callers stay
-outside this correction.
+examines that existing limit and UX121 records its prepared API design. Broader
+foreground and other region callers stay outside this correction.
 
 ## Local commit receipt
 

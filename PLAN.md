@@ -1750,3 +1750,48 @@ local/unqualified; main stays unchanged. Other asynchronous region callers,
 already-open pause callbacks and broader foreground/effect ownership remain
 separate. Jobs current-owned verification is designed for the next serial
 slice; a separate data-boundary lane examines snapshot-admission semantics.
+
+## UX120 — Exact Job Verification Ownership (2026-10-01) 🔵
+
+[UX120](.codex/ux120-exact-job-verification-ownership.md) stores exact-request
+refresh evidence with its captured request token and verification generation.
+Opening and Retry retain existing guarded settlement; closed/no-target setup
+clears the private record. The resolution effect derives owned status inside
+the effect against the live generation, after the preceding opening effect can
+retire old evidence in that commit. Missing/unverified evidence from an older
+request cannot settle a newer one. Preserve visible exact-row positives,
+protected/nested focus, Retry allowance, shared hydration-error feedback,
+search/sections/announcements and one-use consumption. No Host/store/public API,
+durable jobs, data/Undo, consent/Stop/provider, resource accounting or fixed
+limit change. One builder owns one product and returns ownership to root.
+Final independent GPT-6.1 Sol architecture, adversarial, product/accessibility
+and reader actual-source reviews are CLEAR; no required correction, migration
+or new cases/fixtures. Meaningful mounted A→clear→held B, same-job/new-token,
+Retry supersession, old completions, Strict/close-reopen and native acceptance
+remain unwritten/unrun. All checks/tests/builds/browser/installs/gates remain
+deferred; typing/source/docs and combined fixed fit remain unverified.
+UX43–120 remain local/unqualified; main stays unchanged. Refresh evidence still
+uses the existing promise-settlement contract; UX121 prepares its separate
+admission-result correction without claiming continuing snapshot freshness.
+
+## UX121 — Jobs Refresh Admission (2026-10-01) 🔵
+
+[UX121](.codex/ux121-jobs-refresh-admission.md) is a prepared source design;
+implementation remains pending after UX120. Data-boundary discovery and
+independent architecture/adversarial designs corroborate a public refresh that
+discards its internal current-list admission boolean and a Dialog wrapper that
+maps every fulfillment to true. Coordinator or local mutation overlap can make
+an unadmitted list establish missing-target consumption. Proposed two-product
+correction returns/preserves the existing boolean, plus five necessary existing
+mock/fixture migrations; internal database/snapshot/fallback/health/rejection
+mechanics remain unchanged. False means no current-list admission, including
+degraded fallback, and retains unverified without inventing a store failure.
+Healthy false Health Retry stays quiet under existing feedback filtering; true
+is publication-time admission, not later atomic freshness. Exact visible rows,
+UX120 request ownership, focus/Retry and one-use rules remain. No schema,
+backfill or durable rollback. Source design is GO; no product implementation,
+new cases/fixtures or executable qualification. Held supersession/mutation/
+fallback, current empty list, exact-row positive and native recovery acceptance
+remain unwritten/unrun. All checks/tests/builds/browser/installs/gates stay
+deferred and main unchanged. Dedicated exact-request Retry and continuing
+snapshot currentness remain separate.
