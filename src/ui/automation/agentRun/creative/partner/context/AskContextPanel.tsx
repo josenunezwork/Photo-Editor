@@ -22,7 +22,7 @@ export function AskContextFreshAction({ enabled, guidance = false, status, onSta
 /** The host supplies current manifests; mounting never loads, saves or interprets context. */
 export function AskContextPanel({ projectId, records, includedManifest, consumedManifest, consumedDependencies = [], forgotten = false, currentness, startFreshAvailability = currentness, operationStatus, brief, sharing,
   needsContextReset = false, startFreshProjectId = null, showStartFresh = true, onInspect, onSetIncluded, onDelete, onStartFresh, onStartFreshWithoutContext, onEditProjectBrief, onReturnToConversation }: AskContextPanelProps) {
-  const current = currentness.enabled && includedManifest?.projectId === projectId;
+  const current = (currentness.enabled || currentness.reason === 'busy') && includedManifest?.projectId === projectId;
   const consumed = current && contextConsumptionIsCurrent(includedManifest, consumedManifest);
   const resetProjectId = startFreshProjectId?.trim() ?? '';
   const resetFresh = needsContextReset === true && includedManifest === null && resetProjectId.length > 0 && onStartFreshWithoutContext !== undefined;

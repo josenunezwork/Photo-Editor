@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Context consumption during inspection (2026-10-01)
+
+- Context keeps “Used for This Draft” on records with exact consumption evidence while a local reference image is being inspected. Context actions remain disabled until inspection settles; stale or mismatched evidence still withholds the label.
+
 ### Pending Instant auditions (2026-10-01)
 
 - Releasing an Instant comparison or choosing another view retires its pending History preview. A delayed preview cannot bring back the older image; already displayed History previews keep their existing behavior.
