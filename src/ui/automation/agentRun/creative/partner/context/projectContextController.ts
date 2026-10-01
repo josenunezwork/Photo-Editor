@@ -84,6 +84,14 @@ export interface ProjectContextControllerSnapshot {
   readonly localReferenceUrl: string | null;
 }
 
+export interface ProjectContextSubmittedDraftReceiptV1 {
+  readonly assignmentId: string | null;
+  readonly id: string;
+  readonly projectId: string;
+  readonly projectRevision: number;
+  readonly recordRevision: number;
+}
+
 /** One mounted project owner. Persistence and private admission use the real Library APIs. */
 export function createProjectContextController(options: ProjectContextControllerOptions) {
   const projectId = options.projectId;
@@ -291,23 +299,46 @@ export function createProjectContextController(options: ProjectContextController
     return accepted;
   }
 
-  async function write(action: () => Promise<ProjectContextWriteResultV1 | null>): Promise<boolean> {
-    if (disposed || snapshot.busy) return false;
+  async function write(
+    action: () => Promise<ProjectContextWriteResultV1 | null>,
+    acknowledge?: (outcome: ProjectContextWriteResultV1 | null) => void,
+  ): Promise<boolean> {
+    if (disposed || snapshot.busy) {
+      acknowledge?.(null);
+      return false;
+    }
     invalidate(); const currentEpoch = epoch;
     update({ busy: true, failure: null, outcome: null, notice: null, forgotten: null });
     try {
       const outcome = await action();
+      acknowledge?.(outcome);
       if (disposed || epoch !== currentEpoch) return false;
       update({ outcome, failure: outcome?.code === 'refused' ? outcome.reason : null });
       await refresh();
       return outcome?.code !== 'refused';
-    } catch { update({ failure: 'storage-unavailable' }); return false; }
+    } catch { acknowledge?.(null); update({ failure: 'storage-unavailable' }); return false; }
     finally { update({ busy: false }); }
+  }
+
+  async function saveRecord(
+    payload: ProjectContextPayloadV1,
+    id: string,
+    acknowledge?: (outcome: ProjectContextWriteResultV1 | null) => void,
+  ): Promise<boolean> {
+    if (snapshot.inventory?.code !== 'ready') {
+      acknowledge?.(null);
+      return false;
+    }
+    const inventory = snapshot.inventory;
+    const old = inventory.records.find(record => record.id === id);
+    return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: options.assignmentId, id,
+      expectedProjectRevision: inventory.projectRevision, expectedRevision: old?.revision ?? null, payload }), acknowledge);
   }
 
   return Object.freeze({
     getSnapshot: () => snapshot,
     getProjectId: () => projectId,
+    getAssignmentId: () => options.assignmentId,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
     /**
@@ -346,11 +377,51 @@ export function createProjectContextController(options: ProjectContextController
     startFresh,
     inspect(id: string | null) { update({ inspectedRecordId: id }); },
     async save(payload: ProjectContextPayloadV1, id = `context-${crypto.randomUUID()}`) {
-      if (snapshot.inventory?.code !== 'ready') return false;
-      const inventory = snapshot.inventory;
-      const old = inventory.records.find(record => record.id === id);
-      return write(() => saveProjectContextRecordV1({ projectId: options.projectId, assignmentId: options.assignmentId, id,
-        expectedProjectRevision: inventory.projectRevision, expectedRevision: old?.revision ?? null, payload }));
+      return saveRecord(payload, id);
+    },
+    saveSubmittedDraft(
+      payload: Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' } | { kind: 'veto'; origin: 'written' }>,
+      suppliedId?: string,
+    ) {
+      let resolveAcknowledgement!: (receipt: ProjectContextSubmittedDraftReceiptV1 | null) => void;
+      const acknowledgement = new Promise<ProjectContextSubmittedDraftReceiptV1 | null>((resolve) => {
+        resolveAcknowledgement = resolve;
+      });
+      let acknowledged = false;
+      let id: string | null = null;
+      const confirm = (outcome: ProjectContextWriteResultV1 | null) => {
+        if (acknowledged) return;
+        acknowledged = true;
+        resolveAcknowledgement(
+          (outcome?.code === 'saved' || outcome?.code === 'unchanged') && id !== null
+            ? {
+                assignmentId: options.assignmentId,
+                id,
+                projectId: options.projectId,
+                projectRevision: outcome.projectRevision,
+                recordRevision: outcome.revision,
+              }
+            : null,
+        );
+      };
+      const settled = (async () => {
+        let generatedId: string;
+        try {
+          generatedId = suppliedId ?? `context-${crypto.randomUUID()}`;
+          id = generatedId;
+        } catch {
+          confirm(null);
+          return false;
+        }
+        try {
+          return await saveRecord(payload, generatedId, confirm);
+        } catch {
+          confirm(null);
+          return false;
+        }
+      })();
+      void settled.then(() => confirm(null), () => confirm(null));
+      return Object.freeze({ acknowledgement, settled });
     },
     async renameDirection(dependency: ContextDependencyV1, name: string) {
       const inventory = snapshot.inventory, current = snapshot.dependencies[dependency.id];

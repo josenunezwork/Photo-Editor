@@ -12,7 +12,7 @@ import { SavePreferencePanel } from './SavePreferencePanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import { ProjectInstructionDiffPanel, type ProjectInstructionListV1, type ProjectInstructionStatusV1 } from './ProjectInstructionDiffPanel';
 import type { ContextRecordPresentation } from './contextPresentationTypes';
-import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions } from './projectContextController';
+import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 
@@ -43,6 +43,95 @@ export interface ProjectContextLocalDraft {
   readonly instruction: Readonly<{ text: string; list: ProjectInstructionListV1 }> | null;
   /** The record that owns a restored rename or instruction draft. */
   readonly inspectedRecordId: string | null;
+}
+
+type NoteDraft = NonNullable<ProjectContextLocalDraft['note']>;
+type ChoiceDraft = NonNullable<ProjectContextLocalDraft['choice']>;
+type ChoiceScope = ProjectContextLocalDraft['choiceScope'];
+type DraftGeneration = Readonly<{ kind: 'context-draft-generation' }>;
+type DraftLifetime = Readonly<{ controller: ProjectContextController }>;
+type DraftRequestOwner = Readonly<{
+  projectId: string;
+  assignmentId: string | null;
+  controller: ProjectContextController;
+  generation: DraftGeneration;
+  lifetime: DraftLifetime | null;
+}>;
+type NoteRequest = DraftRequestOwner & Readonly<{ field: 'note'; payload: NoteDraft; scope: 'project' }>;
+type ChoiceRequest = DraftRequestOwner & Readonly<{ field: 'choice'; payload: ChoiceDraft; scope: ChoiceScope }>;
+type DraftRequest = NoteRequest | ChoiceRequest;
+type FieldState<Payload, Request> = Readonly<{
+  payload: Payload | null;
+  generation: DraftGeneration;
+  request: Request | null;
+}>;
+type DraftFields = Readonly<{
+  note: FieldState<NoteDraft, NoteRequest>;
+  choice: FieldState<ChoiceDraft, ChoiceRequest> & Readonly<{ scope: ChoiceScope }>;
+}>;
+type OtherDraftFields = Pick<ProjectContextLocalDraft, 'renaming' | 'instruction' | 'inspectedRecordId'>;
+type RetainedProjectDraft = DraftFields & Readonly<{ other: OtherDraftFields }>;
+type DraftFieldAction =
+  | Readonly<{ type: 'replace-field'; projectId: string; field: 'note'; payload: NoteDraft | null; generation: DraftGeneration }>
+  | Readonly<{ type: 'replace-field'; projectId: string; field: 'choice'; payload: ChoiceDraft | null; scope: ChoiceScope; generation: DraftGeneration }>
+  | Readonly<{ type: 'claim'; request: DraftRequest }>
+  | Readonly<{ type: 'complete'; request: DraftRequest; receipt: ProjectContextSubmittedDraftReceiptV1 | null }>;
+type RetainedDraftAction = DraftFieldAction | Readonly<{ type: 'mirror-other'; projectId: string; other: OtherDraftFields }>;
+type RetainedDraftMap = Readonly<Record<string, RetainedProjectDraft>>;
+type DraftConnection = Readonly<{
+  projectId: string;
+  fields: DraftFields;
+  dispatch: (action: RetainedDraftAction) => void;
+}>;
+
+const INITIAL_DRAFT_GENERATION: DraftGeneration = Object.freeze({ kind: 'context-draft-generation' });
+const EMPTY_OTHER_DRAFT: OtherDraftFields = Object.freeze({ renaming: null, instruction: null, inspectedRecordId: null });
+const EMPTY_RETAINED_DRAFT: RetainedProjectDraft = Object.freeze({
+  note: Object.freeze({ payload: null, generation: INITIAL_DRAFT_GENERATION, request: null }),
+  choice: Object.freeze({ payload: null, generation: INITIAL_DRAFT_GENERATION, request: null, scope: 'assignment' }),
+  other: EMPTY_OTHER_DRAFT,
+});
+const freshDraftGeneration = (): DraftGeneration => Object.freeze({ kind: 'context-draft-generation' });
+const initialDraftFields = (draft: ProjectContextLocalDraft | undefined): DraftFields => ({
+  note: { payload: draft?.note ?? null, generation: INITIAL_DRAFT_GENERATION, request: null },
+  choice: { payload: draft?.choice ?? null, generation: INITIAL_DRAFT_GENERATION, request: null, scope: draft?.choiceScope ?? 'assignment' },
+});
+
+/** Exact completion data consumes only the latest field gesture; identity allocation stays in handlers. */
+function reduceDraftFields(current: DraftFields, action: DraftFieldAction): DraftFields {
+  if (action.type === 'replace-field') {
+    if (action.field === 'note') return { ...current, note: { payload: action.payload, generation: action.generation, request: null } };
+    return { ...current, choice: { payload: action.payload, scope: action.scope, generation: action.generation, request: null } };
+  }
+  const request = action.request;
+  const confirmed = action.type === 'complete' && action.receipt !== null
+    && action.receipt.projectId === request.projectId && action.receipt.assignmentId === request.assignmentId;
+  if (request.field === 'note') {
+    const field = current.note;
+    if (field.generation !== request.generation || field.payload !== request.payload || request.scope !== request.payload.scope
+      || (action.type === 'claim' ? field.request !== null : field.request !== request)) return current;
+    return { ...current, note: { ...field, payload: confirmed ? null : field.payload, request: action.type === 'claim' ? request : null } };
+  }
+  const field = current.choice;
+  if (field.generation !== request.generation || field.payload !== request.payload || field.scope !== request.scope
+    || (action.type === 'claim' ? field.request !== null : field.request !== request)) return current;
+  return { ...current, choice: { ...field, payload: confirmed ? null : field.payload, request: action.type === 'claim' ? request : null } };
+}
+
+function retainedDraftReducer(current: RetainedDraftMap, action: RetainedDraftAction): RetainedDraftMap {
+  const projectId = action.type === 'claim' || action.type === 'complete' ? action.request.projectId : action.projectId;
+  const draft = current[projectId] ?? EMPTY_RETAINED_DRAFT;
+  if (action.type === 'mirror-other') {
+    if (draft.other.renaming === action.other.renaming && draft.other.instruction === action.other.instruction
+      && draft.other.inspectedRecordId === action.other.inspectedRecordId) return current;
+    return { ...current, [projectId]: { ...draft, other: action.other } };
+  }
+  const fields = reduceDraftFields(draft, action);
+  return fields === draft ? current : { ...current, [projectId]: { ...draft, ...fields } };
+}
+
+function localDraftFromRetained(draft: RetainedProjectDraft): ProjectContextLocalDraft {
+  return { note: draft.note.payload, choice: draft.choice.payload, choiceScope: draft.choice.scope, ...draft.other };
 }
 
 type InstructionForeground = Readonly<{
@@ -86,13 +175,11 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
         : recoveryFailure.reason === 'stale-context' ? COPY.storageFailure['fresh-superseded'] : COPY.storageFailure['fresh-unconfirmed']
       : recovery.notice === 'fresh' ? COPY.freshConfirmed : null;
   const [projectId, setProjectId] = useState(props.handoff?.projectId ?? '');
-  const [localDrafts, setLocalDrafts] = useState<Readonly<Record<string, ProjectContextLocalDraft>>>({});
-  const retainLocalDraft = useCallback((selectedProjectId: string, draft: ProjectContextLocalDraft) => {
-    setLocalDrafts(current => current[selectedProjectId] === draft ? current : { ...current, [selectedProjectId]: draft });
-  }, []);
+  const [localDrafts, dispatchDrafts] = useReducer(retainedDraftReducer, {});
   const handoffProjectId = props.handoff?.projectId, handoffId = props.handoff?.id;
   useEffect(() => { if (handoffProjectId) setProjectId(handoffProjectId); }, [handoffProjectId, handoffId]);
   const selected = projects.find(project => project.id === projectId);
+  const retainedDraft = selected ? localDrafts[selected.id] ?? EMPTY_RETAINED_DRAFT : EMPTY_RETAINED_DRAFT;
   return <div className="space-y-3">
     {upperOwnsFresh && <section className="space-y-2 rounded border border-border p-3">
       {renderedRetirement && <p className="text-[12px] text-secondary">{COPY.contextRetired}</p>}
@@ -107,15 +194,15 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
       </select>
     </label>
     {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} showStartFresh={!upperOwnsFresh} projectId={selected.id}
-      localDraft={localDrafts[selected.id]}
-      onLocalDraftChange={draft => retainLocalDraft(selected.id, draft)} />
+      localDraft={localDraftFromRetained(retainedDraft)}
+      draftConnection={{ projectId: selected.id, fields: retainedDraft, dispatch: dispatchDrafts }} />
       : <><p className="text-[12px] text-secondary">{COPY.noProject}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onReturnToConversation}>{COPY.return}</button></>}
   </div>;
 }
 
-function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, admission, recovery: _recovery, captureDirection, handoff, localDraft, onLocalDraftChange, ...presentation }:
-  ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly localDraft?: ProjectContextLocalDraft; readonly onLocalDraftChange: (draft: ProjectContextLocalDraft) => void }) {
+function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, admission, recovery: _recovery, captureDirection, handoff, localDraft, draftConnection, ...presentation }:
+  ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly draftConnection: DraftConnection }) {
   const { controller, snapshot } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext, admission,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
   return <>
@@ -124,13 +211,18 @@ function SelectedProjectContextWorkspace({ projectId, assignmentId, installConte
       {handoff.mode === 'preview' && <button type="button" className={ASK_CONTROL_CLASS} disabled={snapshot.busy || snapshot.inventory?.code !== 'ready'}
         onClick={() => { void controller.includeReviewed(handoff); }}>{COPY.includeReviewed}</button>}
     </section>}
-    <ProjectContextWorkspaceAdapter {...presentation} controller={controller} localDraft={localDraft} onLocalDraftChange={onLocalDraftChange} />
+    <ProjectContextWorkspaceAdapterView {...presentation} controller={controller} localDraft={localDraft} draftConnection={draftConnection} />
   </>;
 }
 
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */
-export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
-  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange }: ProjectContextWorkspaceAdapterProps) {
+export function ProjectContextWorkspaceAdapter(props: ProjectContextWorkspaceAdapterProps) {
+  return <ProjectContextWorkspaceAdapterView {...props} />;
+}
+
+function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
+  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange, draftConnection }:
+  ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
   const closeBrief = useCallback(() => {
@@ -138,9 +230,62 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     void controller.refresh();
   }, [controller]);
   const [temperatureSelected, setTemperatureSelected] = useState(true);
-  const [note, setNote] = useState<Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }> | null>(localDraft?.note ?? null);
-  const [choice, setChoice] = useState<Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }> | null>(localDraft?.choice ?? null);
-  const [choiceScope, setChoiceScope] = useState<'assignment' | 'project'>(localDraft?.choiceScope ?? 'assignment');
+  const draftLifetimeRef = useRef<DraftLifetime | null>(null);
+  const draftRequestsRef = useRef<{ note: NoteRequest | null; choice: ChoiceRequest | null }>({ note: null, choice: null });
+  const retireDraftRequests = useCallback(() => { draftRequestsRef.current.note = null; draftRequestsRef.current.choice = null; }, []);
+  // Reducer dispatch rechecks the incoming controller when React replays completion data.
+  const [standaloneFields, dispatchStandaloneDraft] = useReducer((current: DraftFields, action: DraftFieldAction): DraftFields => {
+    if (action.type !== 'replace-field') {
+      const request = action.request;
+      if (request.controller !== controller || request.projectId !== controller.getProjectId() || request.assignmentId !== controller.getAssignmentId()
+        || request.lifetime === null || draftLifetimeRef.current !== request.lifetime || draftRequestsRef.current[request.field] !== request) return current;
+    }
+    return reduceDraftFields(current, action);
+  }, localDraft, initialDraftFields);
+  const draftFields = draftConnection?.fields ?? standaloneFields;
+  const note = draftFields.note.payload, choice = draftFields.choice.payload, choiceScope = draftFields.choice.scope;
+  const dispatchDraftField = (action: DraftFieldAction) => {
+    if (draftConnection) draftConnection.dispatch(action);
+    else dispatchStandaloneDraft(action);
+  };
+  const replaceNote = (payload: NoteDraft | null) => {
+    draftRequestsRef.current.note = null;
+    dispatchDraftField({ type: 'replace-field', projectId: draftConnection?.projectId ?? controller.getProjectId(),
+      field: 'note', payload, generation: freshDraftGeneration() });
+  };
+  const replaceChoice = (payload: ChoiceDraft | null, scope: ChoiceScope) => {
+    draftRequestsRef.current.choice = null;
+    dispatchDraftField({ type: 'replace-field', projectId: draftConnection?.projectId ?? controller.getProjectId(),
+      field: 'choice', payload, scope, generation: freshDraftGeneration() });
+  };
+  const beginSubmittedSave = (request: DraftRequest) => {
+    if (request.field === 'note') {
+      if (!draftConnection) draftRequestsRef.current.note = request;
+      dispatchDraftField({ type: 'replace-field', projectId: request.projectId, field: 'note', payload: request.payload, generation: request.generation });
+    } else {
+      if (!draftConnection) draftRequestsRef.current.choice = request;
+      dispatchDraftField({ type: 'replace-field', projectId: request.projectId, field: 'choice', payload: request.payload,
+        scope: request.scope, generation: request.generation });
+    }
+    dispatchDraftField({ type: 'claim', request });
+    const complete = (receipt: ProjectContextSubmittedDraftReceiptV1 | null) => dispatchDraftField({ type: 'complete', request, receipt });
+    try {
+      const submitted = request.controller.saveSubmittedDraft(request.payload);
+      void submitted.acknowledgement.then(complete, () => complete(null));
+    } catch { complete(null); }
+  };
+  const submitNote = (payload: NoteDraft) => {
+    const lifetime = draftConnection ? null : draftLifetimeRef.current;
+    if (draftFields.note.payload !== payload || (!draftConnection && lifetime?.controller !== controller)) return;
+    beginSubmittedSave({ field: 'note', payload, scope: payload.scope, generation: freshDraftGeneration(), lifetime,
+      controller, assignmentId: controller.getAssignmentId(), projectId: draftConnection?.projectId ?? controller.getProjectId() });
+  };
+  const submitChoice = (payload: ChoiceDraft) => {
+    const lifetime = draftConnection ? null : draftLifetimeRef.current;
+    if (draftFields.choice.payload !== payload || (!draftConnection && lifetime?.controller !== controller)) return;
+    beginSubmittedSave({ field: 'choice', payload, scope: choiceScope, generation: freshDraftGeneration(), lifetime,
+      controller, assignmentId: controller.getAssignmentId(), projectId: draftConnection?.projectId ?? controller.getProjectId() });
+  };
   const [renaming, setRenaming] = useState<Readonly<{ dependency: ContextDependencyV1; name: string }> | null>(localDraft?.renaming ?? null);
   const [choiceFailure, setChoiceFailure] = useState(false);
   const [confirmingForget, setConfirmingForget] = useState(false);
@@ -201,6 +346,15 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       include: record.disposition === 'usable' || record.disposition === 'unresolved' ? available : { enabled: false, reason: 'stale-context' },
       remove: available, delete: available }];
   }) : [];
+  useLayoutEffect(() => {
+    const lifetime: DraftLifetime = { controller };
+    draftLifetimeRef.current = lifetime;
+    retireDraftRequests();
+    return () => {
+      if (draftLifetimeRef.current === lifetime) draftLifetimeRef.current = null;
+      retireDraftRequests();
+    };
+  }, [controller, retireDraftRequests]);
   // Cleanup retires queued replies before passive missing-record cleanup. IDs
   // keep healthy inventory refreshes from replacing this form's owner.
   useLayoutEffect(() => {
@@ -216,6 +370,8 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
   const localDraftChangeRef = useRef(onLocalDraftChange);
   localDraftChangeRef.current = onLocalDraftChange;
+  const retainedProjectId = draftConnection?.projectId, retainedDispatch = draftConnection?.dispatch;
+  const parentOwnsDraft = draftConnection !== undefined;
   useEffect(() => {
     if (inspected && state.inspectedRecordId !== inspectedRecordId) controller.inspect(inspectedRecordId);
   }, [controller, inspected, inspectedRecordId, state.inspectedRecordId]);
@@ -229,15 +385,22 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     setRenaming(null); dispatchInstruction({ type: 'reset', draft: null }); setSavedIntentionFailure(false);
     if (state.inspectedRecordId === inspectedRecordId) controller.inspect(null);
   }, [controller, inspected, inspectedRecordId, state.inspectedRecordId, state.inventory, retireInstructionRequest]);
-  useEffect(() => { localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId }); }, [choice, choiceScope, instruction, inspectedRecordId, note, renaming]);
+  useEffect(() => {
+    if (retainedDispatch && retainedProjectId !== undefined) {
+      retainedDispatch({ type: 'mirror-other', projectId: retainedProjectId, other: { renaming, instruction, inspectedRecordId } });
+    }
+  }, [instruction, inspectedRecordId, renaming, retainedDispatch, retainedProjectId]);
+  useEffect(() => {
+    if (!parentOwnsDraft) localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId });
+  }, [choice, choiceScope, instruction, inspectedRecordId, note, parentOwnsDraft, renaming]);
   return <div className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!canCaptureDirection || state.busy || !available.enabled || formOpen}
         onClick={() => { if (canCaptureDirection && !state.busy) { setTemperatureSelected(true); void controller.prepareDirection(); } }}>{COPY.saveDirectionOpen}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!available.enabled || formOpen}
-        onClick={() => setNote({ version: 'project-context-payload-v1', scope: 'project', kind: 'unresolved-choice', text: '', reference: null, status: 'unresolved' })}>{COPY.saveNote}</button>
+        onClick={() => replaceNote({ version: 'project-context-payload-v1', scope: 'project', kind: 'unresolved-choice', text: '', reference: null, status: 'unresolved' })}>{COPY.saveNote}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!available.enabled || formOpen}
-        onClick={() => { setChoiceScope('assignment'); setChoiceFailure(false); setChoice({ version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: '', reference: null }); }}>{COPY.writeVeto}</button>
+        onClick={() => { setChoiceFailure(false); replaceChoice({ version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: '', reference: null }, 'assignment'); }}>{COPY.writeVeto}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => { void controller.refresh(); }}>{COPY.refresh}</button>
     </div>
     {!canCaptureDirection && captureUnavailableReason && <p className="text-[12px] text-secondary">{captureUnavailableReason}</p>}
@@ -245,14 +408,14 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       availability={directionAvailability} pending={state.busy} feedback={feedback} onNameChange={controller.setDirectionName} onTemperatureSelected={setTemperatureSelected}
       onSave={payload => { void controller.saveDirection(payload); }} onCancel={controller.cancelDirection} />}
     {note && <SaveUnresolvedChoicePanel payload={note} availability={available} pending={state.busy} feedback={feedback}
-      onTextChange={text => setNote({ ...note, text })} onSave={payload => { void controller.save(payload).then(saved => { if (saved) setNote(null); }); }} onCancel={() => setNote(null)} />}
-    {choice && <SavePreferencePanel payload={choice} scope={choiceScope} onScopeChange={scope => { setChoiceFailure(false); setChoiceScope(scope); }}
+      onTextChange={text => replaceNote({ ...note, text })} onSave={submitNote} onCancel={() => replaceNote(null)} />}
+    {choice && <SavePreferencePanel payload={choice} scope={choiceScope} onScopeChange={scope => { setChoiceFailure(false); replaceChoice(choice, scope); }}
       availability={canUseChoice ? available : { enabled: false, reason: 'unsupported' }} projectAvailability={available}
       pending={state.busy} feedback={<>{feedback}{!canUseChoice && <p className="text-[12px] text-secondary">{COPY.thisEditUnavailable}</p>}
         {choiceFailure && <p role="status" className="text-[12px] text-secondary">{COPY.stale}</p>}</>}
-      onWrittenTextChange={text => { setChoiceFailure(false); setChoice({ ...choice, text }); }}
-      onUseForEdit={() => { if (onUseWrittenIntentionForEdit?.(choice.text) === true) setChoice(null); else setChoiceFailure(true); }}
-      onSaveProject={payload => { void controller.save(payload).then(saved => { if (saved) setChoice(null); }); }} onCancel={() => setChoice(null)} />}
+      onWrittenTextChange={text => { setChoiceFailure(false); replaceChoice({ ...choice, text }, choiceScope); }}
+      onUseForEdit={() => { if (onUseWrittenIntentionForEdit?.(choice.text) === true) replaceChoice(null, choiceScope); else setChoiceFailure(true); }}
+      onSaveProject={submitChoice} onCancel={() => replaceChoice(null, choiceScope)} />}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
       consumedDependencies={consumedDependencies}
       forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}

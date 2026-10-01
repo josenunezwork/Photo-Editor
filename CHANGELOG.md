@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Confirmed Context drafts (2026-10-01)
+
+- A confirmed note or project preference save clears its submitted form across project switching, while newer text, scope choices and submissions remain available.
+
 ### Jobs row focus choices (2026-10-01)
 
 - Start Now and Pin or Unpin preserve the newer focus choice while earlier Review, Resume or Refresh work finishes. Current saved feedback remains available.

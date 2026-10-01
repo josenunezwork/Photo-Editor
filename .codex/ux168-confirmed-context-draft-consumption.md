@@ -165,3 +165,44 @@ ordinary save semantics. The private connection must not become a public consume
 callback. Reassign only after this correction record is committed, and review the
 whole corrected source independently after explicit writer return. No acceptance
 has run and no new reader/test material is authorized.
+
+## Corrected implementation receipt — 2026-10-01
+
+Indexed pre-edit 433570d7; first-pass correction record 115743c9. The first builder
+returned the incomplete source without claiming correction completion. A sole
+GPT-6.1 Sol implementation worker then completed the approved ownership rewrite
+and explicitly returned before root records or integration. Its whole product
+delta against pre-edit is +265/−31: Adapter +186/−23; controller +79/−8.
+
+saveRecord shares ordinary/submitted preparation and one canonical write. The
+receipt confirms saved/unchanged before epoch/disposal/refresh; UUID, admission,
+refusal and exception paths resolve null, with observed settlement fallback.
+An earlier confirmed receipt remains confirmed through a later refresh failure.
+Ordinary save keeps its foreground boolean contract. Root approved additive
+getAssignmentId beside getProjectId for pre-invocation assignment capture; actual
+factory/hook/Return Adapter callers need no mandatory structural migration found.
+This implements the existing captured-assignment requirement without authority.
+
+Private reducer/connection controls parent note/choice/scope across A→B→A, with
+independent per-project/field generations and latest requests. Handlers allocate
+identities before claims/storage; every specified gesture retires its field.
+Completion data matches exact payload, scope, generation, request and receipt
+project/assignment at application. Mounted mirroring carries only rename,
+instruction and inspection. The displayed remounted form reads parent fields.
+Standalone completion uses a pure reducer with incoming controller/project/
+assignment plus committed lifetime/current request; UX154 instruction stays separate.
+The incomplete public consumed callback was removed; public local draft/Adapter
+props stay intact. Include/Fresh/selector/feedback/consent/execution fences remain.
+
+Independent architecture, adversarial/readers and matching UX reviews all returned
+CLEAR on the complete corrected source. Root read the whole two-product diff.
+No additional source correction or mandatory reader migration identified. Receipt
+type import stays on the existing sibling edge; no new storage/schema/module/loader/
+retry/resource ledger, backfill or fixed-limit change. CHANGELOG records the visible
+confirmed-save correction. Only source/document and ordinary Git metadata reads ran.
+
+All named held storage/refresh/remount/ABA/independent-project/Strict/controller/
+quota/refusal/native/typing/closure/emitted-fit/end-gate acceptance remains unrun;
+no new reader/test material. This is source clearance, without qualification or
+intentional duplicate prevention. Root integrates the separate cleared Series and
+Jobs slices serially, then freezes their combined source for independent review.
