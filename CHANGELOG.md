@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Repair settlement ownership (2026-10-01)
+
+- Clear and newer preparation keep their feedback when an older Undo & Try Again request finishes waiting. Retired repair settlement leaves the current workspace intact; current repair outcomes and checked Undo retain their existing behavior.
+
 ### Activity review focus (2026-10-01)
 
 - Open Review can retain keyboard focus when its unchanged Activity card moves between sections. The handoff respects another focused control, hidden navigation, window focus and unavailable review actions. Existing sections, review targets and Stop controls remain.

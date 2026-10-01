@@ -10690,6 +10690,7 @@ export function AgentRunWorkspace({
         },
       },
     );
+    if (!mountedRef.current || resultEligibilityRef.current !== eligibility) return;
     const after = useEditorStore.getState();
     const predecessor = after.document;
     const proven =

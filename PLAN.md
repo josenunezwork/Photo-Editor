@@ -2051,7 +2051,7 @@ this heartbeat. All runtime acceptance and emitted fit stay pending until the
 owner authorizes the end-of-round shared gate. Qualified primary main remains
 b2ddd3c1; nothing is pushed. The improvement heartbeat remains active.
 
-## UX131 — Repair Settlement Ownership (2026-10-01) ⬜
+## UX131 — Repair Settlement Ownership (2026-10-01) 🔵
 
 [UX131](.codex/ux131-repair-settlement-ownership.md) records a production
 Undo & Try Again caller waiting on the shared execution lock while Clear remains
@@ -2060,8 +2060,14 @@ publishes stopped/refusal and can detach newer work afterward. Architecture
 discovery and independent adversarial/product source designs are GO for a
 mounted/exact-result-eligibility fence immediately after the await. Preserve
 predecessor adoption, current-owner repair/refund/cursor behavior and separate
-Keep Reviewing. One-file implementation/actual review remain pending.
-All acceptance is deferred; main unchanged.
+Keep Reviewing. The sole builder adds the exact one-line post-await fence and
+returns ownership to root. Final independent GPT-6.1 Sol adversarial, product/
+accessibility and reader actual-source reviews are CLEAR. No reader migration,
+new cases/fixtures/assertions or API/dependency changes. The guard follows
+recorded eligibility retirement and leaves native Undo admission unchanged.
+Held/native, typing/source/docs/closure and bundle-fit acceptance remains
+unwritten/unrun. All checks/tests/build/browser/installs/gates are deferred;
+local/unqualified, main unchanged.
 
 ## UX132 — Stopped Draft Activity (2026-10-01) ⬜
 

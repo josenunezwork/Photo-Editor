@@ -4,8 +4,10 @@ Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and
 ux44-result-saving.md / ux102-instant-admission-ownership.md.
 Date: 2026-10-01. Baseline: clean 062c046b in codex/agent-engine-ux.
 Qualified primary main remains b2ddd3c1. Owner says “also dont test until end”.
-This is a source-supported design; implementation and actual-source review
-are pending. Root owns records before yielding one writer per checkout.
+Implementation baseline: 0e409125 (records only after the source baseline).
+The caller fence is implemented locally; independent adversarial, product/
+accessibility and reader actual-source reviews are CLEAR. Root owns records
+after the sole builder returns checkout ownership. Runtime qualification is pending.
 
 ## Evidence and bounded goal
 
@@ -72,3 +74,25 @@ admission after unmount, or redesign synchronous store-callback reentry.
 All tests/checks/scanners/type/lint/docs/build/browser/server/smoke/installs/gates
 remain deferred. Keep this slice local/unqualified and main unchanged until an
 authorized shared gate passes on the combined frozen tree.
+
+## Implementation outcome
+
+The sole product delta adds one line immediately after the awaited revert,
+before getState or any trailing settlement work. It checks mounted state and
+the exact captured result eligibility. No design deviation, reader migration,
+test/fixture/assertion change, callback dependency or public API change.
+Independent GPT-6.1 Sol adversarial, product/accessibility and reader
+actual-source reviews are CLEAR. Current-owner success/refusal and checked
+predecessor adoption retain their existing path; retired callers return quietly.
+
+The recorded-retirement boundary and native admission limits above remain.
+Held/native retirement, typing, source/docs/closure checks and emitted fit remain
+unwritten/unrun. No executable acceptance ran. This is local/unqualified;
+qualified main stays unchanged and nothing is published.
+
+## Local commit receipt
+
+Staged product/changelog binary-diff SHA-256:
+1cb683b2eb7e75b4d82569f7e533956f1cb3cf04ceabfdcfad4ac3f6b7bb29c1
+(Workspace and CHANGELOG only). This is bookkeeping, not qualification.
+Commit hooks are bypassed under the owner's testing deferral.
