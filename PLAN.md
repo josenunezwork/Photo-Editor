@@ -2871,7 +2871,7 @@ edits are these three spec receipts and PLAN; isolated 1eb4986a is clean. Primar
 process and heartbeat facts are root's direct-read receipts. Root commits records
 only after all product writers return and the source/record reviews complete.
 
-## UX161–UX162 — Recovery Draft Ownership and Resolved Context (2026-10-01) 🔵
+## UX161–UX162 — Recovery Draft Ownership and Resolved Context (2026-10-01) ⚠️
 
 The 20:25 heartbeat recovers clean engine 231f526f, primary/local origin main
 b2ddd3c1 and isolated 1eb4986a. No owned checks/build/browser/server process is
@@ -2901,7 +2901,104 @@ Adapter +8/−2 and one required existing assertion scope +2/−2. Isolated sour
 is empty. No deviation, extra migration or action/storage/form/focus change.
 All acceptance remains unrun. Root owns the clean engine before UX161 assignment.
 
-The owner's testing deferral remains active: no tests/quick checks/scanners/type/
+The owner's testing deferral remains active for tests/quick checks/scanners/type/
 lint/docs/whitespace checks/build/browser/server/smoke/installs/landing gate.
 All runtime/native/typing/closure/emitted-fit acceptance remains unrun. Keep the
 qualified primary main unchanged and this resumed round local; no publication.
+
+### Status note (2026-10-01) — source complete; qualification deferred
+
+**UX161:** Indexed pre-edit e2f2e613 follows UX162 import. Architecture,
+adversarial and matching UX final spec and actual source reviews are CLEAR.
+Sole Workspace writer returns +106/−10. Accepted ordinary changed text replaces
+an eager generation and retires the recovery owner before teardown; manual
+checkpoint clearing preserves that generation/redacted hydration. Exact owned
+pending text uses the existing trim/cap, waits for active/editable/null-run
+delivery after the unchanged external consumer and invokes the committed
+ordinary writer. Status follows successful delivery; both async phases and
+deferred focus obey ownership, with latest committed gates for goal focus.
+The distinct recovery owner adds bounded per-invocation retirement. Stable
+subscription/cold queue, ordinary goalRef comparisons, consent/Stop/provider/
+resource fences and fixed limits remain intact.
+
+The local price is four refs, one state value, one layout effect, one passive
+effect and one private writer. No export, module, loader or dependency edge.
+No required reader migration or new test material. The root corrects one
+misleading dependency comment: pending identity consumption prevents replay;
+the comment now states actual drain triggers. Final correction review is CLEAR.
+Source commit 3b486472a8ea37e908325339cdea9613d44d7994 is the combined product
+freeze against heartbeat 231f526ffcf3414147efb58f6312912e6ba3ff9e. Later root
+changes are records only. Combined source review and completed-record receipt
+are recorded below when returned; no landing gate is authorized.
+
+**UX162:** Adapter +8/−2 and required existing reader scope +2/−2. Isolated
+302bdf11 imports as df7f75e7; original/import comparison is empty. Every exact
+status/disposition and missing-reference/revoked/action/form/focus boundary stays
+intact. Combined source is two products +114/−12 plus one reader +2/−2, total
+three source files +116/−14. Both CHANGELOG entries remain Unreleased/local.
+
+**Deferral exception:** One reader-inventory lane accidentally runs
+`git status --short --branch && git diff --check -- src/ui/automation/agentRun/AgentRunWorkspace.tsx`
+in engine while that sole file is dirty; the mechanical check emits no
+diagnostics. Root corrects the explicit source-only instruction, records the
+exception and performs no rerun. This command supplies no behavioral or landing
+qualification. All tests/quick checks/scanners/type/lint/docs/build/browser/
+server/smoke/installs/gates remain unrun. Native focus/IME/speech, held races,
+cold/Strict behavior, source closure/emitted fit and combined acceptance await
+the owner's end authority. Main/publication and automation settings stay fixed.
+
+**Combined source receipt (2026-10-01):** Architecture review is CLEAR at frozen
+3b486472 against 231f526f; no composition blocker, additional mandatory reader
+migration or source correction. Ordinary consumer/bridge, private owned delivery
+and manual hydration compose with exact Context presentation and article scope.
+Source review establishes no runtime/native/typing/closure/fit or landing result.
+
+Root's fresh direct reads show primary/local origin main clean at b2ddd3c1,
+isolated UX162 clean at 302bdf11 and engine product frozen at 3b486472 with only
+the two specs and PLAN dirty. No owned checks/build/browser/server process is
+present. Heartbeat remains ACTIVE at its saved interval; no settings mutation.
+No main integration, push or deployment. Root writes/commits final records after
+every writer return; completed-record review follows before the docs-only commit.
+
+**Completed-record receipt (2026-10-01):** Independent review is CLEAR after
+narrowing UX162's acceptance statement to its assigned lane and cross-referencing
+the Workspace mechanical-check exception. Exact commit/import mappings, source
+totals, local cost, reader paths/index and both CHANGELOG entries match metadata.
+Only these two specs and PLAN follow the product freeze; future candidates stay
+unimplemented. No additional source edit, qualification or publication is claimed.
+
+### Next independent discoveries — no product edits
+
+**Put Back activity time:** Saved Activity drops the restore record's outer
+updatedAt while using its payload to change target status and suppress the
+standalone card. A later exact restore can therefore display/sort at the earlier
+Keep time. UX discovery and adversarial source design are GO
+for retaining that outer timestamp and including only restores returned by the
+existing exact correlatedSeriesPutBack helper for displayed manifest targets.
+Preserve its array order/first match and every project/incarnation/head/version/
+revision/savedAt identity; use the same maximum time for display and card sort.
+Reuse/export the unchanged helper in seriesView with activityProjection as the
+future two-product ownership. The weaker standalone jobId+digest suppression
+does not prove timestamp correlation and remains outside the slice. No mandatory
+reader migration identified; distinct Keep/restore times, mismatch/refusal/
+uncertain outcomes, reopen/order/exact review and native reorder remain unrun.
+
+**Late ordinary Resume focus:** A Resume can await another run's actual lock
+while History Search remains editable, then clear newer History/health state
+and focus its returned row/heading. Independent discovery/architecture are GO
+for Jobs-dialog-only private request ownership born at the enabled click before
+await: exact trigger, connected root and committed visit, transported separately
+from the exported returned-status handoff. Keep the durable saved acknowledgment
+independent. Only the current eligible owner may reveal/clear/arm presentation;
+admitted competing handoffs and committed visit/target changes retire its claim.
+Schedule/every retry require fresh trigger/root/body focus and exact request/
+visit/root. Preserve row-unmount→body positives without requiring a connected
+origin, plus an independent queued/consumed owner so clearing one-shot handoff
+state or Strict replay cannot cancel or repeat its own positive. No public
+helper/coordinator/store/control/authority/accounting change. Named pure Resume
+and QR1 Refresh readers need no migration at design; held lock+Search, every
+retry, competing intents, close/reopen and Strict/native evidence remain unrun.
+
+Both candidates need their own indexed pre-edit spec and independent final
+design/actual-source reviews before a writer. This heartbeat changes neither
+Activity time nor Jobs Resume presentation and claims no owner-data reproduction.

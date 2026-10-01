@@ -67,8 +67,8 @@ boot acceptance. Witness normal resolution/reopen, refused resolution retaining
 unresolved guidance, missing-reference/withdrawn precedence, refresh failure,
 stable inclusion/consumed evidence and native speech/focus/wrapping.
 
-All tests/quick checks/scanners/type/lint/docs/whitespace checks/builds/browser/
-server/smoke/installs/gates remain unrun. The necessary existing query migration
+All assigned UX162 tests/quick checks/scanners/type/lint/docs/whitespace checks/
+builds/browser/server/smoke/installs/gates remain unrun. The necessary query migration
 adds no test material. Runtime/native/typing/closure/emitted fit stays unqualified.
 Report source/reader delta, deviations, independent reviews and remaining limits;
 local commits only, keep main fixed.
@@ -83,3 +83,18 @@ timing/durable facts. Architecture, adversarial/reader and matching UX actual
 source reviews are CLEAR. No deviation, extra migration, new test material or
 storage/action/form/focus change. All executable/native/typing/closure/fit and
 combined acceptance remain deferred; root commits before serial import.
+
+Isolated source 302bdf11dac07761b316c2e9b21eb6ec8cd0a539 imports as
+df7f75e7ab3d6abde1d9599629c783352eb6e599 without conflict. Original/import
+product and reader comparison is empty. UX161 follows in the engine only;
+combined product freezes at 3b486472 against heartbeat 231f526f. No additional
+Context edit, reader migration or qualification follows this import.
+
+Independent combined architecture review is CLEAR at that freeze. Exact
+resolution predicates and required existing article scope compose with UX161;
+form/actions/reference precedence remain intact. All runtime/native/typing/
+closure/emitted-fit and shared landing acceptance remains deferred.
+
+The combined round's accidental Workspace-only whitespace check is documented
+as a process exception in UX161 and PLAN. It changes no UX162 acceptance result
+and supplies no behavioral or landing qualification.

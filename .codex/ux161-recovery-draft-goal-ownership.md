@@ -170,11 +170,23 @@ ordinary teardown, external consumer order and stable subscription remain intact
 > the committed render's writer. Behavior and reader contracts do not change.
 
 **Process exception:** The independent reader-inventory lane reports accidentally
-running git diff --check despite the explicit prohibition. It reports no output;
-root corrects the lane instruction and records this exception. No runtime or
+running `git status --short --branch && git diff --check -- src/ui/automation/agentRun/AgentRunWorkspace.tsx`
+in the engine checkout despite the explicit prohibition. The check reports no
+diagnostics; no rerun follows. Root corrects the lane instruction and records
+this exception. No runtime or
 landing qualification follows from that mechanical command. All tests, quick
 checks, scanners, typing/lint/docs, builds, browser/server/smoke, installs and
 gates remain unrun; all behavioral/native/closure/emitted-fit acceptance remains
 deferred. No new test material or product reader edits. Final independent
 comment-correction confirmation is CLEAR with no behavior change or migration;
 root commits this local slice after the writer return and final receipt.
+
+Local source commit 3b486472a8ea37e908325339cdea9613d44d7994 follows the committed
+pre-edit spec e2f2e613. This is the combined product freeze for UX161–UX162
+against heartbeat 231f526f; later root edits are records only.
+
+Independent combined architecture review is CLEAR at that freeze: no composition
+blocker, additional migration or source correction. External consumer/bridge,
+manual hydration, accepted-edit retirement and exact pending delivery compose
+with UX162's presentation change. Source clearance qualifies none of the deferred
+runtime/native/typing/closure/fixed-fit or shared landing acceptance.
