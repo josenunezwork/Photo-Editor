@@ -3383,3 +3383,19 @@ refusal feedback and no saved handoff remain truthful; no storage/policy/account
 or authority change. CHANGELOG records the exhausted stale Resume refusal. Hooks
 are bypassed; no executable checks or new material. Held timing/full state/custom
 cap/native/typing/closure/fit and shared qualification remain deferred.
+
+## UX171 — Ended Ask Draft Binding (2026-10-01) 🔵
+
+Parallel architecture and adversarial source tracing confirm a stuck retained
+correction: explicit End Ask & Open Agent Run revokes session/view while the Shell
+keeps Host mounted; Try Ask starts source/context null but words retain their ended
+assignment context. UX148 exact mismatch blocks fresh admission, nonempty editing
+preserves that context and no current draft exists for rebind. No late publication
+or send claim. A Host-only functional update at successful End detaches context,
+preserves exact words and retains ordinary explicit fresh admission/refusal fences.
+
+Own indexed spec precedes final architecture/adversarial/UX confirmation and a sole
+isolated builder. Root imports only after explicit return/source review, serially.
+No new material or executable acceptance; native held choice/proposal/end/return,
+later fresh admission, old completion/refusal, typing/closure/fit stay deferred.
+Independent Context rename discovery continues without product edits. Main fixed.

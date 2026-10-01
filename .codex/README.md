@@ -573,6 +573,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux168-confirmed-context-draft-consumption.md`](ux168-confirmed-context-draft-consumption.md) | UX168 — Confirmed Context Draft Consumption (2026-10-01) |
 | [`ux169-jobs-row-gesture-retirement.md`](ux169-jobs-row-gesture-retirement.md) | UX169 — Jobs Row Gesture Retirement (2026-10-01) |
 | [`ux170-canonical-ordinary-resume-capacity.md`](ux170-canonical-ordinary-resume-capacity.md) | UX170 — Canonical Ordinary Resume Capacity (2026-10-01) |
+| [`ux171-ended-ask-draft-binding.md`](ux171-ended-ask-draft-binding.md) | UX171 — Ended Ask Draft Binding (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
