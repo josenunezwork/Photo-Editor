@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Opacity comparison recovery (2026-09-30)
+
+- Agent Run explains when the selected opacity already matches the layer or a comparison is no longer available. Recovery names the existing Discard Candidate Sheet and Generate Candidates actions. An unconfirmed result asks you to check the layer and History before trying again.
+
 ### Project handoff target clarity (2026-09-30)
 
 - The project picker stays on the chosen project while Agent Run saves a recipe and opens Automate Project. It unlocks after success or failure so a later choice starts a fresh handoff.

@@ -489,6 +489,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux84-continuation-remainder-wrapping.md`](ux84-continuation-remainder-wrapping.md) | UX84 — Wrap admitted remainder text and reasons in both continuation displays (2026-09-30) |
 | [`ux85-saved-selection-name-wrapping.md`](ux85-saved-selection-name-wrapping.md) | UX85 — Wrap complete current saved-selection names in the slot readout (2026-09-30) |
 | [`ux86-project-handoff-target-lock.md`](ux86-project-handoff-target-lock.md) | UX86 — Keep the native project picker on the admitted target while opening automation (2026-09-30) |
+| [`ux87-opacity-comparison-recovery.md`](ux87-opacity-comparison-recovery.md) | UX87 — Explain local opacity comparison outcomes and the explicit recovery path (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

@@ -91,6 +91,57 @@ describe('parameter candidate coordinator', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('consumes a current-value choice without changing the document or history', async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const history = useEditorStore.getState().history;
+    const subject = runtime();
+    const session = await createActiveLayerOpacityCandidateSession(subject, { values: [0.4, 1] });
+
+    expect(session.contactSheet.previews[1]?.value).toBe(1);
+    await expect(session.applySelected(1)).resolves.toEqual({ code: 'no-op' });
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().document?.layers[0]?.opacity).toBe(1);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(history.undoStack).toHaveLength(0);
+    await expect(session.applySelected(0)).resolves.toEqual({ code: 'selection-stale' });
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().history).toBe(history);
+    expect(subject.held()).toBe(0);
+  });
+
+  it('reports an uncertain publication as commit-failed while retaining the edit and Undo', async () => {
+    const source = documentFixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    const session = await createActiveLayerOpacityCandidateSession(subject, { values: [0.4, 1] });
+    const commit = useEditorStore.getState().commitDocumentChange;
+    let publicationCalls = 0;
+    useEditorStore.setState({
+      commitDocumentChange: (...args: Parameters<typeof commit>) => {
+        publicationCalls += 1;
+        commit(...args);
+        throw new Error('publication witness unavailable');
+      },
+    });
+    try {
+      await expect(session.applySelected(0)).resolves.toEqual({ code: 'commit-failed' });
+      expect(publicationCalls).toBe(1);
+      expect(useEditorStore.getState().document).not.toBe(source);
+      expect(useEditorStore.getState().document?.layers[0]?.opacity).toBe(0.4);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      await expect(session.applySelected(1)).resolves.toEqual({ code: 'selection-stale' });
+      expect(publicationCalls).toBe(1);
+      expect(useEditorStore.getState().document?.layers[0]?.opacity).toBe(0.4);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      expect(subject.held()).toBe(0);
+    } finally {
+      useEditorStore.setState({ commitDocumentChange: commit });
+    }
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
   it('restores every disposable branch when capture fails and never leaves a usable session', async () => {
     const source = documentFixture();
     useEditorStore.getState().setDocument(source);

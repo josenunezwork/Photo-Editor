@@ -1004,3 +1004,38 @@ continuity, unlock/fresh choice/empty-project behavior, narrow/zoom layout,
 typing/source/docs and fixed combined emitted fit remain unverified.
 Qualified main is unchanged; UX43–86 remain local/unqualified. No acceptance
 or gate ran.
+
+## UX87 — Opacity Comparison Recovery (2026-09-30) 🔵
+
+[UX87](.codex/ux87-opacity-comparison-recovery.md) selects UX86's retained
+comparison recovery finding. Current-value previews may return no-op after
+session consumption; the renderer reports generic failure and subsequent
+selection-stale wrongly implies a document change. Generate stays disabled
+until explicit Discard. Source review also finds commit-state-uncertain mapped
+to commit-failed, making its current no-edit assurance unsafe. Use a sibling
+closed result-copy helper for truthful no-op, neutral stale, document mismatch
+and uncertain-result feedback plus existing Discard then Generate recovery.
+Preserve execution/session/cleanup, controls/busy/radios, success/discard copy,
+data/Undo, consent/Stop, providers/resources and fixed limits. Root is the sole
+writer; independent GPT-6.1 Sol designs support the bounded repair. Prepare
+existing renderer outcomes, a stateful Panel/Sheet recovery witness and real
+coordinator no-op/uncertain-publication evidence; all remain unrun. No tests,
+checks, builds, native inspection or gates are authorized. Qualified main is
+unchanged; UX43–87 remain local/unqualified. Repair-action descriptions,
+rejected promises and lifetime fencing remain outside this slice.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. The typed six-code sibling helper now
+owns refusal feedback, and the renderer changes only its non-applied branch.
+Uncertain publication has no no-edit assurance; target-unavailable/cancelled
+retain theirs only on inspected refusals before publication. Success/discard
+copy, controls/radios/busy, callbacks, cleanup and execution stay intact. No
+design deviation or pin migration is needed; a routing record is clarified.
+The existing stale case becomes six result rows; a new stateful actual
+Panel/Sheet recovery case and two real-coordinator no-op/uncertain-publication
+cases prepare net eight additional cases in existing files, all unrun. The
+composition uses a mocked session and the coordinator uses its existing
+simulated canvas runtime; neither qualifies native recovery or resource release.
+Actual outcomes/Undo, keyboard/focus/speech/verbosity, narrow/zoom layout,
+typing/source/docs and fixed combined emitted fit remain unverified.
+Qualified main stays unchanged; UX43–87 remain local/unqualified. No acceptance
+or gate ran.

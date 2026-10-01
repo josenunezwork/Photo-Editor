@@ -82,6 +82,10 @@ locally with hooks bypassed under the owner's deferral; UX43–86 stay unqualifi
 
 Both findings are outside UX86 ownership and remain unchanged.
 
+Status note (2026-09-30): UX87 selects the opacity comparison finding for a
+separate local copy repair and prepared acceptance. UX86's project handoff
+product stays unchanged; repair-action descriptions remain for fresh review.
+
 ## Implemented outcome and source review
 
 The only product change is disabled={applying} on the existing bridge select.

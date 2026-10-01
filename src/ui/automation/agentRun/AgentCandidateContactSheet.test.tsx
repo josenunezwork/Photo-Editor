@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActiveLayerOpacityCandidateSession, ParameterCandidateApplyResult } from '@/automationRuntime/parameterCandidateCoordinator';
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
+import { AgentCandidateComparisonPanel } from '@/ui/automation/agentRun/workspace/AgentCandidateComparisonPanel';
 
 import { AgentCandidateContactSheet, AgentProposalVariantContactSheet } from './AgentCandidateContactSheet';
+import { candidateOpacityNotAppliedMessage } from './agentCandidateContactSheetCopy';
 
 function session(overrides: Partial<ActiveLayerOpacityCandidateSession> = {}): ActiveLayerOpacityCandidateSession {
   const applySelected = vi.fn(async (index: number) => index === 1
@@ -59,14 +62,111 @@ describe('AgentCandidateContactSheet', () => {
     expect(revokeObjectUrl).toHaveBeenCalledTimes(2);
   });
 
-  it('does not claim a mutation when applying a stale candidate fails', async () => {
-    Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined });
-    const candidateSession = session({ advisoryRanking: null, applySelected: async () => ({ code: 'selection-stale' }) });
+  it.each([
+    'no-op',
+    'document-changed',
+    'selection-stale',
+    'commit-failed',
+    'target-unavailable',
+    'cancelled',
+  ] as const)(
+    'explains %s with its explicit recovery and no applied callback',
+    async (code) => {
+      Object.assign(URL, {
+        createObjectURL: () => 'blob:preview',
+        revokeObjectURL: () => undefined,
+      });
+      const applySelected = vi.fn(
+        async (): Promise<ParameterCandidateApplyResult> => ({ code }),
+      );
+      const onApplied = vi.fn();
+      const onDiscard = vi.fn();
+      const candidateSession = session({ advisoryRanking: null, applySelected });
+      const user = userEvent.setup();
+      render(
+        <AgentCandidateContactSheet
+          onApplied={onApplied}
+          onDiscard={onDiscard}
+          session={candidateSession}
+        />,
+      );
+      expect(applySelected).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('radio', { name: /40% opacity/i }));
+      await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
+      expect(applySelected).toHaveBeenCalledOnce();
+      expect(applySelected).toHaveBeenCalledWith(0);
+      expect(screen.getByRole('status').textContent).toBe(
+        candidateOpacityNotAppliedMessage(code),
+      );
+      expect(onApplied).not.toHaveBeenCalled();
+      expect(onDiscard).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requires Discard before a fresh explicit generation after a no-op', async () => {
+    const revokeObjectUrl = vi.fn();
+    Object.assign(URL, {
+      createObjectURL: () => 'blob:preview',
+      revokeObjectURL: revokeObjectUrl,
+    });
+    const applySelected = vi.fn(
+      async (): Promise<ParameterCandidateApplyResult> => ({ code: 'no-op' }),
+    );
+    const candidateSession = session({ applySelected });
+    const onApplied = vi.fn();
+    const onDiscard = vi.fn();
+    const onGenerate = vi.fn();
+    function ComparisonHost() {
+      const [currentSession, setCurrentSession] = useState<
+        ActiveLayerOpacityCandidateSession | null
+      >(candidateSession);
+      return (
+        <AgentCandidateComparisonPanel
+          generating={false}
+          generateButtonRef={null}
+          onApplied={onApplied}
+          onDiscard={() => {
+            currentSession!.discard();
+            setCurrentSession(null);
+            onDiscard();
+          }}
+          onGenerate={onGenerate}
+          session={currentSession}
+        />
+      );
+    }
     const user = userEvent.setup();
-    render(<AgentCandidateContactSheet session={candidateSession} />);
+    render(<ComparisonHost />);
+    const generate = screen.getByRole('button', {
+      name: 'Generate Candidates',
+    }) as HTMLButtonElement;
+    expect(generate.disabled).toBe(true);
     await user.click(screen.getByRole('radio', { name: /40% opacity/i }));
     await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
-    expect(screen.getByRole('status').textContent).toMatch(/document changed/i);
+    expect(screen.getByRole('status').textContent).toBe(
+      candidateOpacityNotAppliedMessage('no-op'),
+    );
+    expect(generate.disabled).toBe(true);
+    expect(applySelected).toHaveBeenCalledOnce();
+    expect(applySelected).toHaveBeenCalledWith(0);
+    expect(onApplied).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onGenerate).not.toHaveBeenCalled();
+    await user.click(generate);
+    expect(onGenerate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard Candidate Sheet' }));
+    expect(onDiscard).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Opacity candidates' }),
+    ).toBeNull();
+    expect(candidateSession.discard).toHaveBeenCalledTimes(2);
+    expect(revokeObjectUrl).toHaveBeenCalledTimes(2);
+    expect(generate.disabled).toBe(false);
+    expect(onGenerate).not.toHaveBeenCalled();
+    await user.click(generate);
+    expect(onGenerate).toHaveBeenCalledOnce();
+    expect(applySelected).toHaveBeenCalledOnce();
+    expect(onApplied).not.toHaveBeenCalled();
   });
 
   it('offers an explicit discard path for a stale session', async () => {

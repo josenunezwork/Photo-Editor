@@ -11,6 +11,8 @@ import {
 import type { ProposalPlanRelation } from '@/ui/automation/agentRun/workspace/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import { candidateOpacityNotAppliedMessage } from './agentCandidateContactSheetCopy';
+
 export interface AgentCandidateContactSheetProps {
   readonly session: ActiveLayerOpacityCandidateSession;
   readonly onApplied?: (result: Extract<ParameterCandidateApplyResult, { readonly code: 'applied' }>) => void;
@@ -53,10 +55,8 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
       if (result.code === 'applied') {
         setStatus(`Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`);
         onApplied?.(result);
-      } else if (result.code === 'selection-stale' || result.code === 'document-changed') {
-        setStatus('The document changed while you reviewed these previews. Generate a new contact sheet.');
       } else {
-        setStatus('The selected preview could not be applied. No additional edit was made.');
+        setStatus(candidateOpacityNotAppliedMessage(result.code));
       }
     } finally {
       setBusy(false);
