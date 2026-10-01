@@ -3349,7 +3349,10 @@ and final independent confirmations precede a sole writer; held-lock/no-write/
 below-cap/custom-instance-policy/unsafe/other-kind/accounting and end-gate evidence
 stay unwritten/unrun. This candidate remains unimplemented.
 
-## UX170 — Canonical Ordinary Resume Capacity (2026-10-01) 🔵
+## UX170 — Canonical Ordinary Resume Capacity (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** The indexed slice is implemented locally and receives
+independent actual-source CLEAR. All owner-deferred acceptance remains unrun.
 
 The 23:04 heartbeat resumes clean engine 5f57813ab and attached isolated 3a5c9737;
 primary main/local origin reference remains clean b2ddd3c1. Fresh attachment/status/
@@ -3371,3 +3374,12 @@ read-only discovery. Refusal does not refresh the snapshot; older writers and al
 queued exhausted rows remain limitations. Held-lock/no-write/custom-policy/native/
 typing/closure/fit and the shared end gate stay unwritten/unrun. The prior UX167–169
 markers now accurately show completed local source with deferred qualification.
+
+Final indexed efc6f930 receives architecture/data/adversarial/UX GO before its sole
+writer. The writer returns database.ts +4/−0, with exact guard placement and no
+other product changes. Independent architecture/adversarial/readers/UX actual-source
+CLEAR and root's complete diff read find no correction or reader migration. Existing
+refusal feedback and no saved handoff remain truthful; no storage/policy/accounting
+or authority change. CHANGELOG records the exhausted stale Resume refusal. Hooks
+are bypassed; no executable checks or new material. Held timing/full state/custom
+cap/native/typing/closure/fit and shared qualification remain deferred.

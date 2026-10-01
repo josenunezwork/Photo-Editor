@@ -1855,6 +1855,10 @@ export class AutomationJobsDatabase {
           && (!record.batchSummary || record.batchSummary.resumeSafety !== 'safe')) {
           return { status: 'invalid-transition' };
         }
+        if (record.plan.kind === 'project-batch-v1'
+          && record.attempts.length >= this.policy.maxAttemptsPerJob) {
+          return { status: 'invalid-transition' };
+        }
         // For checkpointed batches the item ledger is the authority. A safe
         // summary proves no target is ambiguous, so coarse phase failures from
         // a stale lease may be reset without replaying completed items.

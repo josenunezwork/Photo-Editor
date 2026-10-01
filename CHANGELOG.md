@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved Resume capacity (2026-10-01)
+
+- A waiting ordinary Resume request is refused if the saved job has reached its attempt limit, preserving its paused state and saved progress.
+
 ### Confirmed Context drafts (2026-10-01)
 
 - A confirmed note or project preference save clears its submitted form across project switching, while newer text, scope choices and submissions remain available.

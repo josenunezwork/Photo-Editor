@@ -96,3 +96,22 @@ gate on the frozen combined tree and repository boot acceptance. Required witnes
 All acceptance stays unwritten/unrun until authorized. Report exact placement/delta,
 preserved state/readers, independent source reviews, deviations and deferred limits.
 Source clearance does not qualify runtime or landing; keep main fixed.
+
+## Implementation receipt — 2026-10-01
+
+Final indexed pre-edit efc6f930; architecture, data-boundary, adversarial/readers
+and matching UX confirmations are GO before the sole data-engineer writer. The
+writer explicitly returns before root records/commit. Actual database.ts delta
+is +4/−0: exact ordinary cap refusal after unsafe evidence and before attention
+destructuring. No other product, reader, dependency or storage operation changes.
+
+Independent architecture, adversarial/readers and matching UX actual-source
+reviews are CLEAR. Root reads the complete scoped diff. No required correction
+or mandatory existing reader migration. Refusal preserves complete job/item/event
+state and uses existing UI feedback without a saved handoff; snapshot/older-writer/
+already-queued limitations remain. Cost and rollback match the indexed contract.
+
+All held-lock/full persisted no-write/boundary/custom-policy/native/typing/closure/
+emitted-fit/end-gate evidence is unrun. No new acceptance material or executable
+check runs. Commit hooks are bypassed under the owner's deferral. Source clearance
+remains local; main is fixed and no landing or runtime qualification is claimed.
