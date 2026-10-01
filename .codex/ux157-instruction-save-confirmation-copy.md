@@ -42,3 +42,13 @@ refresh, current recovery controls, narrow/zoom layout and native announcements.
 No tests/quick checks/scanners/type/lint/docs checks/build/browser/server/smoke/
 installs/gates or new cases/assertions/fixtures. Report the exact value/file,
 independent source reviews/readers/deviations and unrun limits. Keep main fixed.
+
+## Source outcome (2026-10-01)
+
+Root changes only CONTEXT_COPY.instructionFailed to the approved sentence.
+Matching UX and adversarial actual-source reviews are CLEAR against 38cdb112.
+No reader migration, design deviation or new test material. The existing status
+paragraph/Save description, other outcomes and all handlers remain unchanged.
+No rollback claim is made. Only source/spec and ordinary Git reads ran; all
+failure/recovery, native speech/wrapping, typing/closure and fit acceptance remains
+deferred. This source-reviewed copy checkpoint stays local and unqualified.

@@ -93,7 +93,7 @@ export const CONTEXT_COPY = Object.freeze({
   instructionUnchanged: 'This line is already in the project brief.',
   instructionTooLong: 'This line is longer than a brief line allows. Shorten it or edit the brief directly.',
   instructionFull: 'This brief list is full. Remove a line in the brief editor first.',
-  instructionFailed: 'The project brief could not be saved. Nothing was changed.',
+  instructionFailed: 'The project brief save could not be confirmed. Refresh the context and review the brief before trying again.',
   disposition: { usable: 'Available to Propose', unresolved: 'Needs Interpretation', 'missing-reference': 'Reference Unavailable', revoked: 'Withdrawn' },
   storageFailure: {
     invalid: 'Review the context fields before saving.', 'project-missing': 'This project is no longer available.', stale: 'This context changed. Refresh and review it again.',
