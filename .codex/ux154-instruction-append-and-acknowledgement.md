@@ -84,6 +84,28 @@ repeat, revert or cancel it merely because its old form disappeared.
 
 ## Preservation, readers and rollback
 
+> **DEVIATION (implementation, 2026-10-01):** The first Adapter implementation
+> reads live refs inside a useState completion updater and retires only refs in
+> layout cleanup. Installed React 18 can eagerly compute/cache that updater, then
+> reuse eagerState during later rebasing without running the guard again. A
+> controller replacement on assignmentId keeps the same project-keyed Adapter,
+> making cached clear/status after retirement source-reachable. Actual clearance
+> is withheld. Use a private typed useReducer and dispatch completion as data.
+> Each current-render reducer checks incoming controller/effective inspection/
+> present-record IDs plus committed foreground/current request refs and exact
+> state draft/request. React 18 reducer dispatch has no eager-state path, so
+> rebased completion uses that latest render scope. Preserve synchronous layout/
+> handler retirement, with no reducer side effects or ownership allocation.
+> Architecture, adversarial and matching UX correction designs are GO before
+> another writer handoff. Store/controller append and
+> refresh semantics pass the current source review; no runtime witness ran.
+
+The Store's closed failed outcome deliberately includes cache-publication
+exception after a possible completed transaction. It claims no rollback or
+unchanged bytes, performs no compensation/retry, and uses UX157's unconfirmed
+guidance. A completed saved/unchanged result returned by the Store remains
+authoritative through the controller's later presentation refresh.
+
 No schema/backfill, new file/dependency, general editor/agent command, provider
 transport, consent/grant, inclusion, selected-project, Stop, pixel/Undo, resource
 or fixed-limit change. Generic note/choice/rename writes hold busy through refresh

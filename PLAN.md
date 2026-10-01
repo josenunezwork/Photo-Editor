@@ -2579,3 +2579,17 @@ change. UX157 neutral failure guidance is already source-reviewed. Architecture
 and data, matching UX and adversarial designs are GO. Root
 commits records before product work; every executable/native/typing/closure/fit
 acceptance stays deferred. Primary main remains b2ddd3c1 and publication local.
+
+**Implementation review note (2026-10-01):** The sole data writer returns the
+three assigned products at +104/−26 against pre-edit61fb701a. Store/controller
+append/result semantics pass current source review. Adversarial review finds
+that React 18 can cache the Adapter's completion updater before ref retirement,
+then reuse its clear/status after controller replacement. Matching UX withdraws
+actual clearance for that guarantee. The dated spec deviation records the
+source-supported route and withheld clearance. Architecture proposes a private
+typed reducer receiving completion as data, with latest incoming render scope
+and committed request/foreground guards. Architecture, adversarial and matching
+UX correction designs are GO before the next sole-writer handoff.
+No source commit or qualification is
+claimed. Cache-publication failure remains explicitly unconfirmed, without
+rollback/retry. All executable/native/typing/fit acceptance stays deferred.
