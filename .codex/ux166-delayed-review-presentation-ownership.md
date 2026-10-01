@@ -166,3 +166,30 @@ and producer guard expressions remain locally duplicated; that bounded choice
 needs no broader framework/refactor. Corrected-source review must precede commit.
 All tests/checks/runtime/native/typing/closure/emitted-fit/gate acceptance remains
 unrun, and there is no new reader material or authority change.
+
+## Corrected implementation receipt — 2026-10-01
+
+The same sole builder returned after exactly the two recorded corrections.
+JobRow binds onReviewSettled; the factual helper validates captured live visit,
+exact current root and connection before marking/publishing. Corrected product
+delta is +226/−81 against pre-edit 53a7573c. Root reads the corrections and
+metadata; independent architecture, adversarial/readers and matching UX corrected
+actual-source passes are CLEAR, with no remaining required correction or reader
+migration. No new cases/assertions/fixtures or executable acceptance.
+
+The private shared owner carries readonly producer/token/scope, with Review
+captured before durable await and exact pending-only finally. Review wrapper
+clear is identity-matching; ready→queued reserves one acknowledgment for its
+destination decision. Negative/exhausted frames retain factual once feedback
+only in the originating live scope. Every retry checks owner/phase/scope/token/
+focus. Current targeted Review positives and null-only Resume remain distinct;
+early exact recomputation retires Resume alone, admitted takeover retires either.
+Named newer gestures retire shared presentation; durable controls remain intact.
+
+Cost is the existing owner generalized, two captured fields, one private Review
+wrapper and request per existing Review invocation, with local producer callbacks
+and guards. No new module/edge/ledger/authority. Source rollback affects only
+presentation; stored acknowledgments remain canonical. All held timing, Strict,
+native focus/speech, typing, closure, emitted-fit and shared end gate witnesses
+stay unrun. Single-slot coalescing and historic Pin/Start Now gestures remain
+bounded limits. Root freezes combined source and keeps primary main fixed.

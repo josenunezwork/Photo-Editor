@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Delayed alert acknowledgments (2026-10-01)
+
+- Delayed Acknowledge Alert replies preserve newer Search and focus choices. Confirmation stays with the original open Jobs dialog, while a reopened dialog receives only its own feedback.
+
 ### Exhausted job guidance (2026-10-01)
 
 - Safe ordinary batches at the attempt limit explain why they cannot run again, and omit the unusable Resume offer.
