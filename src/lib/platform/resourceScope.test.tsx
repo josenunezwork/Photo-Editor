@@ -29,7 +29,7 @@ describe('process coordination resource scope', () => {
       postMessage() {}
     });
     vi.spyOn(useAutomationJobsStore.getState(), 'hydrate').mockResolvedValue();
-    vi.spyOn(useAutomationJobsStore.getState(), 'refresh').mockResolvedValue();
+    vi.spyOn(useAutomationJobsStore.getState(), 'refresh').mockResolvedValue(true);
   });
 
   afterEach(() => {

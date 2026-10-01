@@ -528,13 +528,13 @@ export function automationJobsHealthActionLabel(
  * The store records refresh failure in its health state before rejecting so
  * explicit callers can react. Dialog refreshes are observational: consume the
  * rejection here and let the already-published health projection render it.
- * The boolean reports only whether the refresh settled successfully.
+ * The fulfilled boolean reports whether the list was admitted as current.
  */
 export function refreshAutomationJobsWithoutUnhandledRejection(
-  refresh: () => Promise<void>,
+  refresh: () => Promise<boolean>,
 ): Promise<boolean> {
   return refresh().then(
-    () => true,
+    (admitted) => admitted,
     () => false,
   );
 }

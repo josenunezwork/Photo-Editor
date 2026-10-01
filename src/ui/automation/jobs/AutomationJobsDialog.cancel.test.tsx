@@ -106,7 +106,7 @@ beforeEach(() => {
     hydrationState: 'ready',
     jobs: [],
     hydrate: vi.fn(async () => undefined),
-    refresh: vi.fn(async () => undefined),
+    refresh: vi.fn(async () => true),
   });
   useLibraryStore.setState({ ...initialLibrary, hydrated: true, hydrationStatus: 'ready', projects: [] });
   vi.spyOn(library, 'loadProjectsStrict').mockResolvedValue([]);

@@ -1,14 +1,15 @@
 # UX121 — Jobs Refresh Admission
 
-Prepared source design only; implementation is pending after UX120.
+Implementation starts from locally committed UX120; acceptance remains deferred.
 Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and
-ux120-exact-job-verification-ownership.md. Design inspected against 2bc29c4d
-plus the frozen UX120 candidate in codex/agent-engine-ux. Qualified main stays
-b2ddd3c1. Date: 2026-10-01. One future builder owns two product files plus
+ux120-exact-job-verification-ownership.md. Baseline: clean ee78b29b in
+codex/agent-engine-ux. Qualified main stays b2ddd3c1. Date: 2026-10-01.
+One builder owns two product files plus
 necessary existing-reader migrations, then returns ownership to root.
 Independent GPT-6.1 Sol data-boundary, architecture and adversarial source
 designs are GO. All executable acceptance remains deferred under
-“also dont test until end”. No implementation is claimed here.
+“also dont test until end”. The written slice has independent source clearance
+recorded below; executable acceptance remains unqualified.
 
 ## Evidence and bounded goal
 
@@ -100,6 +101,38 @@ gate passes on the frozen combined tree.
 
 Data-boundary discovery, architecture and adversarial designs are GO for two
 products plus five mandatory mock/fixture migrations. Root reads corroborate
-the public discarded result and wrapper behavior. No product changes or
-executable qualification in this prepared slice. Actual-source review follows
-implementation; point-in-time freshness and exact-request Retry remain separate.
+the public discarded result and wrapper behavior. The seven-file implementation
+adds nineteen lines and removes twenty. Final independent data-boundary,
+architecture, adversarial, product/accessibility and reader actual-source reviews
+are CLEAR; no required correction or additional migration. The five existing
+fixtures retain their positive boolean and rejection scenarios without new
+cases/fixtures. No executable qualification; UX43–121 remain local/unqualified
+and main stays unchanged. Point-in-time freshness and exact-request Retry
+remain separate.
+
+## Continuation
+
+Independent engine discovery confirms the remaining executeProposal region
+opening can survive Stop. A Workspace-only region predicate and existing stop
+outcome are under architecture/adversarial design review; pre-run Mark remains
+separate. Product discovery also confirms the healthy-unverified exact-request
+recovery gap and proposes one persistent shared Refresh Jobs action, under
+independent lifecycle/focus design review.
+
+Context architecture confirms project-controller replacement inside a surviving
+Canvas session can retain stale runtime context while losing UX118's local reset
+flag. Full session replacement instead begins current. Complete A→B/no-selection
+recovery is DEFERRED for a separately owned session reset lifecycle; a B-only hint
+would leave removal/no-selection stranded. Do not silently reset in cleanup or
+copy acknowledgement logic into no-project JSX. Activity navigation discovery
+finds current synchronous selection and retired asynchronous metadata publishing
+already cover the examined held-read navigation question; no patch is justified.
+All these findings are source evidence, with native/runtime witnesses deferred.
+
+## Local commit receipt
+
+Staged product/readers/changelog binary-diff SHA-256:
+76b08ed1a255c0834b757bb53d2d2ff79060eaefe55c57e926e805a2fbe8b061
+(two products, five existing readers and CHANGELOG only). This is bookkeeping,
+not qualification. Hooks are bypassed under the owner's testing deferral; no
+main integration, publication or executable acceptance is implied.

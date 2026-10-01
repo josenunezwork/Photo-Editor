@@ -1776,22 +1776,25 @@ admission-result correction without claiming continuing snapshot freshness.
 
 ## UX121 — Jobs Refresh Admission (2026-10-01) 🔵
 
-[UX121](.codex/ux121-jobs-refresh-admission.md) is a prepared source design;
-implementation remains pending after UX120. Data-boundary discovery and
-independent architecture/adversarial designs corroborate a public refresh that
-discards its internal current-list admission boolean and a Dialog wrapper that
-maps every fulfillment to true. Coordinator or local mutation overlap can make
-an unadmitted list establish missing-target consumption. Proposed two-product
-correction returns/preserves the existing boolean, plus five necessary existing
-mock/fixture migrations; internal database/snapshot/fallback/health/rejection
-mechanics remain unchanged. False means no current-list admission, including
-degraded fallback, and retains unverified without inventing a store failure.
-Healthy false Health Retry stays quiet under existing feedback filtering; true
-is publication-time admission, not later atomic freshness. Exact visible rows,
-UX120 request ownership, focus/Retry and one-use rules remain. No schema,
-backfill or durable rollback. Source design is GO; no product implementation,
-new cases/fixtures or executable qualification. Held supersession/mutation/
-fallback, current empty list, exact-row positive and native recovery acceptance
-remain unwritten/unrun. All checks/tests/builds/browser/installs/gates stay
-deferred and main unchanged. Dedicated exact-request Retry and continuing
-snapshot currentness remain separate.
+[UX121](.codex/ux121-jobs-refresh-admission.md) returns the store's existing
+current-list admission boolean through public refresh and preserves it in the
+Dialog wrapper. A read superseded by coordinator refresh or local mutation
+cannot authorize missing-target consumption. Internal database/snapshot/
+fallback/health/rejection mechanics remain unchanged. False means no current-list
+admission, including degraded fallback, and retains unverified without inventing
+a store failure. Healthy false Health Retry stays quiet; true is publication-time
+admission, not later atomic freshness. Preserve exact visible rows, UX120 request
+ownership, focus/Retry/one-use, data/Undo, consent/Stop/provider boundaries,
+accounting and fixed limits. No schema/backfill/durable rollback. One builder owns
+two products and five necessary existing fixture migrations, then returns
+ownership to root. Final independent GPT-6.1 Sol data-boundary, architecture,
+adversarial, product/accessibility and reader actual-source reviews are CLEAR;
+no required correction, additional migration or new cases/fixtures. Held
+supersession/mutation/fallback, current empty list, exact-row positive and native
+recovery acceptance remain unwritten/unrun. All checks/tests/builds/browser/
+installs/gates stay deferred; typing/source/docs and combined fixed fit remain
+unverified. UX43–121 remain local/unqualified and main unchanged. Parallel source
+lanes prepare execution-stage region retirement and exact-request Refresh;
+cross-project Context recovery requires a separately reviewed surviving-session
+owner, and the examined Activity navigation paths need no patch. Continuing
+snapshot currentness remains separate.

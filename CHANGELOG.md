@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Jobs refresh admission (2026-10-01)
+
+- A Jobs read superseded by another refresh or a local job change cannot verify a requested job as missing. Refresh preserves the store's existing admission result; unverified requests remain available for recovery, while visible exact jobs retain their current focus rules.
+
 ### Exact job request verification (2026-10-01)
 
 - Jobs keeps opening and Retry verification with the exact request and refresh attempt that produced it. A new request cannot inherit an earlier request's missing or unverified outcome. Already-visible exact jobs and protected focus retain their existing navigation rules.

@@ -27,22 +27,22 @@ vi.mock('./AutomationJobCriticDisclosure', () => ({
 }));
 
 type Deferred = {
-  promise: Promise<void>;
+  promise: Promise<boolean>;
   reject: (reason?: unknown) => void;
-  resolve: () => void;
+  resolve: (value: boolean) => void;
 };
 
 function deferred(): Deferred {
-  let resolvePromise: (() => void) | undefined;
+  let resolvePromise: ((value: boolean) => void) | undefined;
   let rejectPromise: ((reason?: unknown) => void) | undefined;
-  const promise = new Promise<void>((resolve, reject) => {
+  const promise = new Promise<boolean>((resolve, reject) => {
     resolvePromise = resolve;
     rejectPromise = reject;
   });
   return {
     promise,
     reject: (reason) => rejectPromise?.(reason),
-    resolve: () => resolvePromise?.(),
+    resolve: (value) => resolvePromise?.(value),
   };
 }
 
@@ -143,7 +143,7 @@ async function mountFailedOpeningRefresh(extra: ReactNode = null) {
   const openingRefresh = deferred();
   const retryRefresh = deferred();
   const refresh = vi
-    .fn<() => Promise<void>>()
+    .fn<() => Promise<boolean>>()
     .mockReturnValueOnce(openingRefresh.promise)
     .mockReturnValueOnce(retryRefresh.promise);
   const onExactTargetResolved = vi.fn();
@@ -183,7 +183,7 @@ describe('mounted exact Jobs target recovery', () => {
         jobs: [recoveredJob()],
         refreshError: null,
       });
-      retryRefresh.resolve();
+      retryRefresh.resolve(true);
     });
 
     await waitFor(() => {
@@ -219,7 +219,7 @@ describe('mounted exact Jobs target recovery', () => {
         jobs: [recoveredJob()],
         refreshError: null,
       });
-      retryRefresh.resolve();
+      retryRefresh.resolve(true);
     });
 
     const row = await screen.findByText('Interactive Agent Run');
@@ -243,7 +243,7 @@ describe('mounted exact Jobs target recovery', () => {
         jobs: [recoveredJob()],
         refreshError: null,
       });
-      retryRefresh.resolve();
+      retryRefresh.resolve(true);
     });
 
     const row = await screen.findByText('Interactive Agent Run');

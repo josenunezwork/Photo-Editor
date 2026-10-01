@@ -118,3 +118,8 @@ a7428609dc1f6cf101f307e20063ad6d9d845ff3c1c8e4772495126f5f90232c
 The same commit records UX121's unimplemented next design. Hooks are bypassed
 under the owner's testing deferral; no main integration, publication or
 executable acceptance is implied.
+
+UX121 now implements the separate admission-result propagation with final
+independent data-boundary, architecture, adversarial, product/accessibility and
+reader source clearance. Existing point-in-time freshness limits remain;
+dedicated exact-request Retry is under separate design review.

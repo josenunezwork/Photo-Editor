@@ -24,7 +24,8 @@ export interface AutomationJobsState {
   /** A local control write failed; cached Jobs remain safe to operate on. */
   mutationError: string | null;
   hydrate: () => Promise<void>;
-  refresh: () => Promise<void>;
+  /** Resolves true only when this list became the current in-memory snapshot. */
+  refresh: () => Promise<boolean>;
   submit: (submission: AutomationJobSubmission) => Promise<AutomationJobSubmitResult>;
   requestControl: (jobId: string, action: AutomationJobControlAction, requestedBy: string) => Promise<AutomationJobMutationResult>;
   setPinned: (jobId: string, pinned: boolean) => Promise<AutomationJobMutationResult>;
@@ -199,9 +200,7 @@ export function createAutomationJobsStore(
         }
       },
 
-      refresh: async () => {
-        await refreshSnapshot();
-      },
+      refresh: () => refreshSnapshot(),
 
       submit: async (submission) => {
         try {

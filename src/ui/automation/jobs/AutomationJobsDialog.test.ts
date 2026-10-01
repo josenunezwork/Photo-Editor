@@ -592,7 +592,7 @@ describe('Jobs degraded-health presentation', () => {
     ).resolves.toBe(false);
     expect(healthPublished).toBe(true);
     await expect(
-      refreshAutomationJobsWithoutUnhandledRejection(async () => undefined),
+      refreshAutomationJobsWithoutUnhandledRejection(async () => true),
     ).resolves.toBe(true);
   });
 

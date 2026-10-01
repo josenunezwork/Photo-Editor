@@ -38,7 +38,7 @@ function job(status: 'queued' | 'succeeded' | 'interrupted' | 'paused'): Automat
   return status !== 'succeeded' ? { ...base, status, lease: null, outcome: null } : { ...base, status, lease: null, outcome: { kind: 'succeeded', completedAt: 2 } };
 }
 beforeEach(() => {
-  useAutomationJobsStore.setState({ ...initialJobs, hydrationState: 'ready', jobs: [], hydrate: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined) });
+  useAutomationJobsStore.setState({ ...initialJobs, hydrationState: 'ready', jobs: [], hydrate: vi.fn(async () => undefined), refresh: vi.fn(async () => true) });
   useLibraryStore.setState({ ...initialLibrary, hydrated: true, hydrationStatus: 'ready', projects: [] });
   vi.spyOn(library, 'loadProjectsStrict').mockResolvedValue([]);
   vi.spyOn(library, 'loadProjectStrict').mockResolvedValue(null);
