@@ -10,7 +10,10 @@ import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBat
 import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { automationJobsBatchOutcomeSummary } from './automationJobsCopy';
+import {
+  AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY,
+  automationJobsBatchOutcomeSummary,
+} from './automationJobsCopy';
 
 export interface AutomationJobProgress {
   completed: number;
@@ -661,13 +664,7 @@ export function canResumeAutomationJob(
   )
     return false;
   // V3 batches explicitly certify that no dispatched target is ambiguous.
-  if (job.batchSummary) return job.batchSummary.resumeSafety === 'safe';
-  // V1/V2 fallback: only an untouched job has a defensible resume path.
-  return (
-    job.status === 'paused' &&
-    job.attempts.length === 0 &&
-    job.steps.every((step) => step.status === 'pending')
-  );
+  return job.batchSummary?.resumeSafety === 'safe';
 }
 
 export function automationJobResumeMessage(
@@ -681,9 +678,9 @@ export function automationJobResumeMessage(
     return 'The runner stopped at a completed target boundary. Resume continues only the remaining targets.';
   }
   if (canResumeAutomationJob(job))
-    return job.batchSummary
-      ? 'Paused at a completed target boundary. Resume continues only the remaining targets.'
-      : 'Paused before work began. You can safely resume it.';
+    return 'Paused at a completed target boundary. Resume continues only the remaining targets.';
+  if (job.plan.kind === 'project-batch-v1' && !job.batchSummary)
+    return AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY;
   if (job.batchSummary?.resumeSafety === 'uncertain')
     return 'A target was interrupted after dispatch. Review the project before starting a new batch; this job cannot auto-resume.';
   return 'Work was attempted. Review the project before running again; this job cannot auto-resume.';

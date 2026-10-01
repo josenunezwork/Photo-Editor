@@ -365,7 +365,7 @@ describe('automation jobs view model', () => {
       ]),
     ).toEqual({ name: 'Archived Campaign', id: 'gone', available: false });
     expect(automationJobExportSource(source, artifact)).toBe('hero.png');
-    expect(canResumeAutomationJob(source)).toBe(true);
+    expect(canResumeAutomationJob(source)).toBe(false);
     source.attempts = [
       {
         status: 'cancelled',

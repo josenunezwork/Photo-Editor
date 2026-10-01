@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Jobs resume evidence (2026-10-01)
+
+- Saved project batches offer Resume only with confirmed safe checkpoint evidence. Retained legacy batches without that evidence stay readable and explain how to review the project for a new batch, without claiming work was attempted. Current batches with safe checkpoints retain Resume.
+
 ### Session context recovery (2026-10-01)
 
 - Context keeps one explicit Start Fresh choice across project changes, missing briefs and unavailable inventory. Include and Start Fresh share admission through confirmation, so a pending inclusion cannot be cleared midway. Refused clearing keeps its guidance; confirmed clearing leaves saved records and kept edits intact.

@@ -1991,3 +1991,22 @@ typing/source/docs and bundle fit remain unwritten/unrun. All executable
 acceptance stays deferred under “also dont test until end”. UX43–128 remain
 local/unqualified and main unchanged. No schema/backfill/data rollback or new
 execution/provider authority; accounting and fixed limits remain.
+
+## UX129 — Jobs Resume Evidence (2026-10-01) 🔵
+
+[UX129](.codex/ux129-jobs-resume-evidence.md) aligns the retained legacy batch
+Resume offer with the existing durable safe-summary guard. A readable untouched
+paused legacy row currently passes the UI fallback while the database refuses
+Resume. The predicate removes that mismatch; copy describes missing
+confirmed resume evidence without asserting absent ledger entries or attempted
+work. Independent engine/adversarial source designs are GO. One builder owns
+two products and one necessary existing expectation migration in the isolated
+attached agent-intake-clarity checkout at 91f053aa; UX128 has a separate writer.
+The builder returns ownership; final independent GPT-6.1 Sol adversarial,
+product/accessibility and reader actual-source reviews are CLEAR. No additional
+required migration or new cases/fixtures/assertions. Root serially integrates
+after UX128 returns the agent-engine-ux checkout. Storage/schema/coordinator,
+safe current Resume, uncertain refusal, records/history/consent/Stop/provider,
+accounting and limits stay unchanged. All held/native acceptance remains pending
+and no executable checks ran. The owner defers all testing until the end;
+this slice remains local/unqualified, integration pending and main unchanged.
