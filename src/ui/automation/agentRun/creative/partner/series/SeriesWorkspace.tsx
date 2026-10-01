@@ -7,6 +7,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { SeriesContactSheet } from './SeriesContactSheet';
 import { SeriesResultReview } from './SeriesResultReview';
 import { SeriesGroupReview } from './SeriesGroupReview';
@@ -39,11 +40,13 @@ export function SeriesWorkspace({ controller, onReturn }: {
     <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
     <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
   </section>;
-  if (view.phase === 'saved-review' && view.savedReview) return <section className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
+  if (view.phase === 'saved-review') return <section className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
     <h2 className="text-[13px] font-medium">{COPY.recovered}</h2><p>{COPY.recoveryScope}</p>
-    <p role="status">{view.savedReview.card.detail}</p>
-    <SeriesContactSheet targets={view.savedReview.targets} filter={view.filter} onFilter={controller.setFilter} onSelect={() => undefined} onInspect={() => undefined} />
-    <SeriesResultReview targets={view.savedReview.targets} partial={view.savedReview.card.partial} />
+    {view.savedReview ? <>
+      <p role="status">{view.savedReview.card.detail}</p>
+      <SeriesContactSheet targets={view.savedReview.targets} filter={view.filter} onFilter={controller.setFilter} onSelect={() => undefined} onInspect={() => undefined} />
+      <SeriesResultReview targets={view.savedReview.targets} partial={view.savedReview.card.partial} />
+    </> : <p role="status">{CREATIVE_PARTNER_HOST_COPY.savedSeriesMissing}</p>}
     <button type="button" className={CONTROL} onClick={controller.showActivity}>{COPY.openActivity}</button>
   </section>;
   const liveSnapshots = [snapshot, ...view.otherSeries];

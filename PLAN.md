@@ -1472,3 +1472,20 @@ lifecycle behavior, typing/source/docs and fixed combined fit remain unverified.
 UX43–107 remain local/unqualified; main stays unchanged. Expanded lanes retain
 separate Context Start Fresh/captured-direction, saved-series destination and
 busy-review, and Jobs recovery/notice ownership findings in UX107 for follow-up.
+
+## UX108 — Saved Review Destination (2026-10-01) 🔵
+
+[UX108](.codex/ux108-saved-review-destination.md) makes SeriesWorkspace's saved-review
+phase a total render branch. If its selected row disappears during an admitted
+refresh, retain unavailable saved-review feedback and explicit Activity navigation.
+Preserve the valid body, generic heading, controller selection/guards, data/Undo,
+consent/Stop/provider boundaries, resource accounting and limits. Reuse the
+import-free host copy; no controller/state/API/schema or mutation change.
+Root owns one product file; independent GPT-6.1 Sol architecture, adversarial and
+Activity product/accessibility actual-source reviews are CLEAR. No reader migration
+or new test/fixture. Meaningful held-refresh acceptance remains unwritten/unrun;
+all checks/tests/builds/browser/installs/gates remain deferred. Native/storage
+scheduling, typing/source/docs and fixed combined fit remain unverified.
+UX43–108 remain local/unqualified; main stays unchanged. Exact-title capture and
+missing-read detail stay separate; Context Start Fresh design proceeds next,
+with the other bounded UX107 findings retained.

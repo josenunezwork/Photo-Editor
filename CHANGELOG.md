@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved review destination (2026-10-01)
+
+- If a selected saved series review becomes unavailable during an Activity refresh, it shows unavailable review feedback and an Activity return action. The selected view stays in saved review, with current series work controls kept at their own destination.
+
 ### Provider key status (2026-10-01)
 
 - Provider keys shows checking and unavailable status instead of reporting an unresolved read as an empty store. It qualifies previously stored rows during refresh or read failure, while run eligibility keeps its existing key validation. Ask also shows checking after confirmed Save or Forget; a subsequent read failure no longer claims that nothing changed.

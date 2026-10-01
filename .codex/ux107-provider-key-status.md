@@ -148,6 +148,10 @@ These findings have no runtime acceptance yet. Keep one writer per checkout,
 serial integration and expanded independent review; do not turn discovery into
 a completion claim.
 
+UX108 implements the bounded saved-review destination branch. Its executable
+acceptance remains deferred; exact-title capture and missing-read detail stay
+separate. Context Start Fresh proceeds through independent design review next.
+
 ## Local commit receipt
 
 Staged product/reader/changelog binary-diff SHA-256:
