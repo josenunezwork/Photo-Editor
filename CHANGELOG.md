@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Provider acknowledgement ownership (2026-10-01)
+
+- A delayed successful Forget cannot clear a newer provider acknowledgement after changing the source or acknowledging it again. Deleting another provider's key keeps the current acknowledgement. Confirmed deletion still refreshes stored-key availability, and failed deletion keeps its existing failure feedback.
+
 ### Review controls and Activity context (2026-10-01)
 
 - Series target selection and Inspect are disabled while live review is busy, matching the controller's existing refusal. Stop and review navigation keep their current availability. Activity's Open Review and Stop actions include the card's visible title in their accessible names.

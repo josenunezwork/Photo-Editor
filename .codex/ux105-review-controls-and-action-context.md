@@ -90,6 +90,9 @@ local/unqualified and qualified main remains unchanged. Delayed Forget
 acknowledgement ownership and provider-listing metadata remain queued; expanded
 parallel discovery and review continue with one writer per checkout.
 
+UX106 implements delayed Forget ownership, with executable acceptance still
+deferred. Provider-listing metadata remains separately queued.
+
 ## Local commit receipt
 
 Staged product/reader/changelog binary-diff SHA-256:

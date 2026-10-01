@@ -1431,3 +1431,22 @@ acceptance remains unwritten/unrun. All tests/checks/builds/browser/installs/gat
 remain deferred. Native/runtime/AT behavior, typing/source/docs and combined
 fixed-budget fit remain unverified. UX43–105 remain local/unqualified; main
 stays unchanged. Delayed Forget ownership and key-listing metadata remain queued.
+
+## UX106 — Provider Forget Acknowledgement Ownership (2026-10-01) 🔵
+
+[UX106](.codex/ux106-provider-forget-acknowledgement-ownership.md) binds delayed
+Forget disarm to its exact selected-provider acknowledgement. One private
+generation/mount ref retires on source/arming gestures, committed changes and
+unmount, preserving Strict replay and current callbacks. Confirmed exact key
+deletion still refreshes inventory; local failure updates require a live mount,
+failed deletion never disarms/refreshes, and Save stays unchanged. Browser
+providers require explicit choice; actual availability refresh may independently
+withdraw a now-missing selected key. Sole builder owns one Intake file, then
+returns ownership to root. Independent GPT-6.1 Sol actual-source reviews and
+reader compatibility inspection are CLEAR across architecture, adversarial
+and product/accessibility, with no required correction. No new test/fixture or reader
+migration. Meaningful held-deletion/lifecycle acceptance remains unwritten/unrun;
+all tests/checks/builds/browser/installs/gates remain deferred. Native/storage/
+lifecycle behavior, typing/source/docs and fixed combined fit remain unverified.
+UX43–106 remain local/unqualified; main stays unchanged. Listing metadata is
+separately queued, with raw display IDs kept separate from validated eligibility.

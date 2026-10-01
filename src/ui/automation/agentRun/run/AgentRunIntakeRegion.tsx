@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState, type ComponentType } from 'react';
+import { lazy, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 
 import { Play, Sparkles } from 'lucide-react';
 
@@ -429,6 +429,38 @@ export function AgentRunIntakeRegion({
 }: AgentRunIntakeRegionProps) {
   const [providerKeyForgetFailedFor, setProviderKeyForgetFailedFor] =
     useState<AgentBrowserProviderSourceV1 | null>(null);
+  const providerOwnerRef = useRef({
+    generation: 0,
+    mounted: false,
+    runSourceChoice,
+    draftRunSource,
+    browserProviderArmed,
+    setBrowserProviderArmed,
+    refreshStoredBrowserProviders,
+  });
+  useLayoutEffect(() => {
+    const owner = providerOwnerRef.current;
+    owner.mounted = true;
+    return () => {
+      owner.mounted = false;
+      owner.generation += 1;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const owner = providerOwnerRef.current;
+    if (
+      owner.runSourceChoice !== runSourceChoice ||
+      owner.draftRunSource !== draftRunSource ||
+      owner.browserProviderArmed !== browserProviderArmed
+    ) {
+      owner.generation += 1;
+    }
+    owner.runSourceChoice = runSourceChoice;
+    owner.draftRunSource = draftRunSource;
+    owner.browserProviderArmed = browserProviderArmed;
+    owner.setBrowserProviderArmed = setBrowserProviderArmed;
+    owner.refreshStoredBrowserProviders = refreshStoredBrowserProviders;
+  });
   const {
     activeRunSource,
     controllerRef,
@@ -974,7 +1006,10 @@ export function AgentRunIntakeRegion({
             describedById={goalLocked ? AGENT_GOAL_LOCKED_REASON_ID : undefined}
             disabled={goalLocked || Boolean(controllerRef.current)}
             effective={draftRunSource}
-            onChoose={setRunSourceChoice}
+            onChoose={(choice) => {
+              providerOwnerRef.current.generation += 1;
+              setRunSourceChoice(choice);
+            }}
             providerVariant={
               providerTransportKind === 'hosted' ? 'hosted' : 'companion'
             }
@@ -992,21 +1027,37 @@ export function AgentRunIntakeRegion({
                     : null
                 }
                 maxTurns={activeRunBudget.maxTurns}
-                onArmedChange={setBrowserProviderArmed}
+                onArmedChange={(armed) => {
+                  providerOwnerRef.current.generation += 1;
+                  setBrowserProviderArmed(armed);
+                }}
                 onForgetKey={(source) => {
                   void (async () => {
+                    const owner = providerOwnerRef.current;
+                    const generation = owner.generation;
+                    const ownsSelectedSource = owner.runSourceChoice === source;
                     const forgotten = await forgetProviderKey(
                       AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
                     );
                     if (!forgotten) {
-                      setProviderKeyForgetFailedFor(source);
+                      if (owner.mounted) setProviderKeyForgetFailedFor(source);
                       return;
                     }
-                    setProviderKeyForgetFailedFor((failedSource) =>
-                      failedSource === source ? null : failedSource,
-                    );
-                    setBrowserProviderArmed(false);
-                    await refreshStoredBrowserProviders();
+                    if (owner.mounted) {
+                      setProviderKeyForgetFailedFor((failedSource) =>
+                        failedSource === source ? null : failedSource,
+                      );
+                    }
+                    if (
+                      owner.mounted &&
+                      ownsSelectedSource &&
+                      owner.runSourceChoice === source &&
+                      owner.generation === generation
+                    ) {
+                      owner.generation += 1;
+                      owner.setBrowserProviderArmed(false);
+                    }
+                    await owner.refreshStoredBrowserProviders();
                   })();
                 }}
                 onSaveKey={(source, value) => {
