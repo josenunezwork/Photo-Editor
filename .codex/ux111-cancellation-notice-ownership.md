@@ -121,3 +121,11 @@ Staged product/changelog binary-diff SHA-256:
 (JobsDialog and CHANGELOG only). This is bookkeeping, not qualification.
 Commit hooks are bypassed under the testing deferral; no main integration,
 publication or executable acceptance is implied.
+
+## Continuation note (2026-10-01)
+
+UX112 writes the retained busy-series review affordance. Further independent
+recovery design finds that bridge-unchanged ownership is insufficient for
+queued A superseded by failed B before lazy mount, and for delivered A with
+held hydration. The refined private bridge owner and product feedback/readiness
+requirements are recorded in UX112; recovery is not yet implemented or qualified.

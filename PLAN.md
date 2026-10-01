@@ -1555,3 +1555,26 @@ combined fit remain unverified. UX43–111 remain local/unqualified; main stays
 unchanged. Retained busy-series design proceeds; recovery design refinements
 around synchronous navigation, brief-pump mailbox identity and pre-controller
 admission are recorded in UX111 before any recovery implementation.
+
+## UX112 — Retained Series Review Availability (2026-10-01) 🔵
+
+[UX112](.codex/ux112-retained-series-review-availability.md) derives the existing
+busy explanation for an earlier live series' Open Review while selected work
+is busy, including child preparation before its own preparation ID exists.
+The optional keyed reason controls visible copy, native disabled state and
+aria-describedby together. Preserve card contents/order, action-first names,
+current/saved review, Stop/Return, controller refusal, data/Undo, consent,
+provider boundaries, accounting and fixed limits. One builder owns three
+product files, then returns ownership to root; final independent GPT-6.1 Sol
+architecture, adversarial, product/accessibility and reader actual-source reviews
+are CLEAR. No reader migration, new cases/fixtures or required correction.
+Meaningful held-child early/later preparation, exact retained choices,
+settlement and native acceptance remain unwritten/unrun. All checks/tests/
+builds/browser/installs/gates remain deferred; typing/source/docs and fixed
+combined fit remain unverified. This preserves existing Stop availability;
+it does not establish a new Stop entry before the child's preparation card.
+UX43–112 remain local/unqualified; main stays unchanged. Further recovery
+design requires private bridge ownership for queued or delivered A superseded
+by failed B, with truthful current failure/admission feedback and deliberate
+settled-preview recovery preserved. The bounded candidate is recorded in
+UX112 and remains unimplemented.

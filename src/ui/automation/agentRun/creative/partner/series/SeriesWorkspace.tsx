@@ -7,6 +7,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { SeriesContactSheet } from './SeriesContactSheet';
 import { SeriesResultReview } from './SeriesResultReview';
@@ -51,16 +52,29 @@ export function SeriesWorkspace({ controller, onReturn }: {
   </section>;
   const liveSnapshots = [snapshot, ...view.otherSeries];
   const liveIds = new Set(liveSnapshots.map(entry => entry.preparation?.scope.seriesId));
-  if (view.phase === 'activity') return <div className="grid min-w-0 gap-3">
-    <ActivityPanel savedReadState={view.savedStatus === 'ready' && view.unknownSavedRecords > 0 ? 'partial' : view.savedStatus} cards={[...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
+  if (view.phase === 'activity') {
+    const cards = [...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
       { title: COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: entry.journal?.updatedAt ?? 0 }, view.presentations,
       entry.journal ? { journal: entry.journal, live: true, putBackJournals: entry.putBackJournals } : undefined,
-      { live: true, busy: entry.busy, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)]}
+      { live: true, busy: entry.busy, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)];
+    const unavailableReasons: Record<string, string> = {};
+    for (const card of cards) {
+      if (snapshot.busy && card.origin === 'live' && card.review.kind === 'series'
+        && card.review.id !== snapshot.preparation?.scope.seriesId
+        && view.otherSeries.some(entry => entry.preparation?.scope.seriesId === card.review.id)) {
+        unavailableReasons[card.key] = ASK_REFUSAL_COPY.busy;
+      }
+    }
+    const reviewUnavailableReasonsByKey: Readonly<Record<string, string>> = unavailableReasons;
+    return <div className="grid min-w-0 gap-3">
+    <ActivityPanel savedReadState={view.savedStatus === 'ready' && view.unknownSavedRecords > 0 ? 'partial' : view.savedStatus} cards={cards}
+      reviewUnavailableReasonsByKey={reviewUnavailableReasonsByKey}
       onOpenReview={target => controller.showReview(target.id)} onStop={target => controller.stop(target.id)} />
     {view.savedStatus === 'loading' || view.savedStatus === 'unavailable' ? <p role="status" className="px-3 text-[12px] text-secondary">{view.savedStatus === 'loading' ? COPY.savedActivityLoading : COPY.savedActivityUnavailable}</p> : null}
     {view.unknownSavedRecords > 0 ? <p role="status" className="px-3 text-[12px] text-secondary">{seriesUnknownRecordsCopy(view.unknownSavedRecords)}</p> : null}
     <button type="button" className={`${CONTROL} mx-3`} onClick={() => controller.showReview()}>{COPY.returnReview}</button>
-  </div>;
+    </div>;
+  }
   if (view.phase === 'setup' || !snapshot.preparation) return <section aria-labelledby={id} className="grid min-w-0 gap-4 p-3 text-[12px] text-primary">
     <h2 id={id} className="text-[13px] font-medium">{COPY.scope}</h2>
     <p className="break-words text-secondary">{view.projectName} · {COPY.example}: {view.exampleName}</p>

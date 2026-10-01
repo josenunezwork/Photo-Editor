@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Retained series review availability (2026-10-01)
+
+- Activity disables an earlier live series' Open Review while the current series is busy and shows the existing current-step explanation. The action becomes available after settlement; current and saved reviews, Stop, and Return keep their existing rules.
+
 ### Cancellation notice ownership (2026-10-01)
 
 - Jobs keeps transient cancellation feedback tied to the latest confirmed request, including retries for the same job. Older results leave that notice alone while durable cancellation outcomes and health updates continue. Closing Jobs clears its transient confirmation and notice.

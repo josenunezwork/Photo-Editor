@@ -5,12 +5,13 @@ import { groupActivityCards, type ActivityCardView, type ActivityReviewTarget, t
 
 export interface ActivityPanelProps {
   readonly cards: readonly ActivityCardView[];
+  readonly reviewUnavailableReasonsByKey?: Readonly<Record<string, string>>;
   readonly savedReadState?: ActivitySavedReadState;
   readonly onOpenReview: (target: ActivityReviewTarget) => void;
   readonly onStop?: (target: ActivityReviewTarget) => void;
 }
 const ORDER: readonly ActivitySection[] = ['attention', 'current', 'parked', 'completed'];
-export function ActivityPanel({ cards, onOpenReview, onStop, savedReadState = 'ready' }: ActivityPanelProps) {
+export function ActivityPanel({ cards, onOpenReview, onStop, reviewUnavailableReasonsByKey, savedReadState = 'ready' }: ActivityPanelProps) {
   const id = useId();
   const groups = groupActivityCards(cards);
   return <section aria-labelledby={id} className="grid min-w-0 gap-4 p-3 text-primary">
@@ -19,7 +20,8 @@ export function ActivityPanel({ cards, onOpenReview, onStop, savedReadState = 'r
     {!cards.length ? <p className="text-[12px] text-secondary">{activityEmptyCopy(savedReadState)}</p> : null}
     {ORDER.map(section => groups[section].length ? <section key={section} aria-labelledby={`${id}-${section}`} className="grid min-w-0 gap-2">
       <h3 id={`${id}-${section}`} className="text-[12px] font-medium">{COPY[section]} ({groups[section].length})</h3>
-      {groups[section].map(card => <ActivityCard key={card.key} card={card} onOpenReview={onOpenReview} onStop={onStop} />)}
+      {groups[section].map(card => <ActivityCard key={card.key} card={card} onOpenReview={onOpenReview} onStop={onStop}
+        reviewUnavailableReason={reviewUnavailableReasonsByKey?.[card.key]} />)}
     </section> : null)}
   </section>;
 }
