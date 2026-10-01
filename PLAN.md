@@ -2168,8 +2168,12 @@ capture reinstalling a History overlay after an explicit comparison release or
 before-window choice. Display-only gestures preserve the native capture witness.
 Architecture discovery is GO for exact private request retirement with mounted/
 identity/abort completion, leaving installed History priority and nullable frames
-unchanged. Independent adversarial/product source designs are GO; no source
-implementation yet. One engine worker follows recorded scope. All executable/
+unchanged. Independent adversarial/product source designs are GO. One GPT-6.1 Sol
+worker implements the exact slot/helper, seven entry retirements and mounted/exact/
+non-aborted completion with exact finally cleanup, then disjoint UX138/UX137 and
+returns ownership. Final independent adversarial, product/accessibility and reader
+actual-source reviews are CLEAR. No required migration, new cases/fixtures/
+assertions or design deviation. Root commits locally with hooks bypassed. All executable/
 native/typing/fit acceptance remains deferred; local/unqualified, main unchanged.
 
 ## UX138 — Context Consumption During Inspection (2026-10-01) 🔵

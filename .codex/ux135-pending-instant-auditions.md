@@ -69,3 +69,20 @@ speech, encoding timing, typing/closure/source/docs and emitted fit remain
 unwritten/unrun. All tests/checks/scanners/type/lint/docs/build/browser/server/
 smoke/installs/gates stay deferred. Local/unqualified; main unchanged until an
 authorized shared gate passes on the combined frozen tree.
+
+## Implementation outcome
+
+One GPT-6.1 Sol worker implements UX135, UX138 and UX137 serially, then returns
+ownership. This slice adds the private controller slot and stable silent retirement
+helper before every dependent declaration. All seven entries retire first, before
+unavailable returns/callbacks. Capture claims before invocation; mounted/exact/
+non-aborted presence gates publication. An async try/finally clears only the exact
+owner, including synchronous invocation failure and rejected/empty capture.
+Affected callbacks and main cleanup include the stable helper dependency.
+
+Independent GPT-6.1 Sol adversarial, product/accessibility and reader actual-source
+reviews are CLEAR. No design deviation, required migration, new cases/fixtures/
+assertions, API/dependency or native display-call change. Nullable frames and
+installed History priority remain. Held encoding/retirement, native, Strict/reentry,
+typing/closure/source/docs and fit stay unwritten/unrun. Root commits locally with
+hooks bypassed; no executable acceptance or publication, primary main unchanged.

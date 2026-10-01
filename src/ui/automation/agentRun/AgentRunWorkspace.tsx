@@ -1457,6 +1457,12 @@ export function AgentRunWorkspace({
     readonly DeferredMilestoneResult[]
 >([]);
   const controllerRef = useRef<AbortController | null>(null);
+  const pendingInstantAuditionControllerRef = useRef<AbortController | null>(null);
+  const retirePendingInstantAudition = useCallback(() => {
+    const pending = pendingInstantAuditionControllerRef.current;
+    pendingInstantAuditionControllerRef.current = null;
+    pending?.abort();
+  }, []);
   const commonRunAdmissionRef = useRef<{ pending: boolean } | null>(null);
   /** Mirrors deferredResults for the serial async run loop. */
   const deferredResultsRef = useRef<readonly DeferredMilestoneResult[]>([]);
@@ -3338,6 +3344,7 @@ export function AgentRunWorkspace({
   }, [hotspotMarksOwnerToken]);
 
   const clearRunForDocumentChange = useCallback(() => {
+    retirePendingInstantAudition();
     const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
     if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
     if (autopilotTaskRef.current !== null)
@@ -3409,6 +3416,7 @@ export function AgentRunWorkspace({
     discardPlanStrengthRelease,
     invalidatePreviewAuthority,
     resetRepairState,
+    retirePendingInstantAudition,
     resolvePendingProposalReview,
     revokePreviewConsentGrants,
     settleAutopilot,
@@ -3528,6 +3536,7 @@ export function AgentRunWorkspace({
 
   useEffect(
     () => () => {
+      retirePendingInstantAudition();
       const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
       if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
       settleAutopilot('stopped');
@@ -3581,7 +3590,7 @@ export function AgentRunWorkspace({
       // tokens, so a stale one can never erase a newer presentation.
       clearHotspotMarks();
     },
-    [clearHotspotMarks, discardPlanStrengthRelease, settleAutopilot],
+    [clearHotspotMarks, discardPlanStrengthRelease, retirePendingInstantAudition, settleAutopilot],
   );
 
   // ── 4. Exact preview preparation ──
@@ -8472,6 +8481,7 @@ export function AgentRunWorkspace({
 
   /** Releases this window's GPU checkpoint and drops the grant. Idempotent. */
   const releaseInstantWindow = useCallback(() => {
+    retirePendingInstantAudition();
     const held = instantGrantRef.current;
     instantGrantRef.current = null;
     if (instantPreparationOwnerRef.current === held) {
@@ -8486,7 +8496,7 @@ export function AgentRunWorkspace({
     // dies with it rather than waiting for a `canRun` that arrives later.
     setInstantDispatchGeneration(null);
     if (held && actions) actions.releaseTransientComparisonCheckpoint(held.comparisonHandle);
-  }, [actions]);
+  }, [actions, retirePendingInstantAudition]);
 
   /**
    * CR4-restore § 11.25 — the restore point AX21's trigger may adopt for `runId`.
@@ -9132,10 +9142,11 @@ export function AgentRunWorkspace({
    * approves or undoes anything.
    */
   const auditionInstantCheckpoint = useCallback(() => {
+    retirePendingInstantAudition();
     const grant = instantGrantRef.current;
     if (!grant || !actions) return;
     actions.showTransientComparisonCheckpoint(grant.comparisonHandle);
-  }, [actions]);
+  }, [actions, retirePendingInstantAudition]);
 
   /**
    * Previews one marked History state through the EXISTING scrub path.
@@ -9147,20 +9158,34 @@ export function AgentRunWorkspace({
    */
   const auditionInstantEdit = useCallback(
     (checkpointIndex: number) => {
+      retirePendingInstantAudition();
       if (!actions) return;
       const live = useEditorStore.getState();
       const entryIndex = live.history.undoStack.length - instantEdits.length + checkpointIndex - 1;
       const label = instantEdits[checkpointIndex - 1]?.historyLabel ?? '';
       if (entryIndex < 0 || !label) return;
       const controller = new AbortController();
-      void actions
-        .captureHistoryThumbnail({ entryIndex, signal: controller.signal })
-        .then((captured) => {
-          if (!mountedRef.current || !captured) return;
+      pendingInstantAuditionControllerRef.current = controller;
+      void (async () => {
+        try {
+          const captured = await actions.captureHistoryThumbnail({
+            entryIndex,
+            signal: controller.signal,
+          });
+          if (
+            !mountedRef.current ||
+            pendingInstantAuditionControllerRef.current !== controller ||
+            controller.signal.aborted ||
+            !captured
+          ) return;
           actions.previewHistorySnapshot({ dataUrl: captured.dataUrl, label });
-        });
+        } finally {
+          if (pendingInstantAuditionControllerRef.current === controller)
+            pendingInstantAuditionControllerRef.current = null;
+        }
+      })();
     },
-    [actions, instantEdits],
+    [actions, instantEdits, retirePendingInstantAudition],
   );
 
   /**
@@ -9178,10 +9203,11 @@ export function AgentRunWorkspace({
 
   /** Stops showing whatever before-source the hold or the audition put up. */
   const releaseInstantComparison = useCallback(() => {
+    retirePendingInstantAudition();
     if (!actions) return;
     actions.showTransientComparisonCheckpoint(null);
     actions.previewHistorySnapshot(null);
-  }, [actions]);
+  }, [actions, retirePendingInstantAudition]);
 
   /**
    * The SECOND explicit press. Everything before this point previewed or
@@ -9476,6 +9502,7 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
+    retirePendingInstantAudition();
     const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
     if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
     revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);

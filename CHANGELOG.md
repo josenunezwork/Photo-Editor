@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Pending Instant auditions (2026-10-01)
+
+- Releasing an Instant comparison or choosing another view retires its pending History preview. A delayed preview cannot bring back the older image; already displayed History previews keep their existing behavior.
+
 ### Ask refusal events (2026-10-01)
 
 - Repeated explicit Ask actions that receive the same local refusal create a fresh status update. The existing message, runtime-refusal priority and prompt focus remain; the shared announcement area stays mounted.
