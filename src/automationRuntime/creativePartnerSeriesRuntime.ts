@@ -284,11 +284,13 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     },
     async prepareKeep(selectedRefIds) {
       if (disposed || state.busy || state.journal || !state.manifest) return refuse('busy');
-      reviewToken = null; emit({ review: null, busy: true, refusal: null });
+      stopped = false; reviewToken = null; emit({ review: null, busy: true, refusal: null, stopRequested: false });
       try {
         const selected = [...selectedRefIds]; const selectedHandles = selected.map(id => handles.get(id));
         if (selectedHandles.some(handle => !handle)) return refuse('invalid-input');
+        if (stopped || disposed) return false;
         const result = await reviewOwner.prepare(state.manifest, deps.id(), selected, selectedHandles as object[]);
+        if (stopped || disposed) return false;
         if (!result) return refuse('stale-source');
         reviewToken = result.token; emit({ review: result.review }); return true;
       } catch { return refuse('recovery-required'); }
@@ -296,10 +298,13 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     },
     async keep() {
       if (disposed || state.busy || state.journal || !reviewToken || !state.preparation || !config) return refuse('busy');
-      closeSourceInspection(); const token = reviewToken; reviewToken = null; emit({ busy: true, refusal: null, review: null }); stopped = false;
+      closeSourceInspection();
+      if (stopped || disposed || !reviewToken) return false;
+      const token = reviewToken; reviewToken = null; emit({ busy: true, refusal: null, review: null, stopRequested: false });
       try {
         const claimed = await reviewOwner.claim(token);
-        if (!claimed || disposed) return refuse('stale-source');
+        if (stopped || disposed) return false;
+        if (!claimed) return refuse('stale-source');
         const { manifest, review } = claimed; const now = deps.now();
         const journal = await verifySeriesPublicationJournalV1({ version: 'series-publication-journal-v1', jobId: deps.id(), manifest, review,
           createdAt: now, updatedAt: now, status: 'running', targets: review.selectedRefIds.map(documentRefId => ({ documentRefId,

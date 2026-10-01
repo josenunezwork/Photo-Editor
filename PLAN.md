@@ -1396,3 +1396,20 @@ findings retained in UX103 include stale series Stop state on fresh reviewed
 publication, enabled-but-refused busy series controls, delayed Forget arming
 ownership and unreadable key listings. Series Stop design review proceeds
 first; runtime acceptance remains deferred.
+
+## UX104 — Series Stop Request Ownership (2026-10-01) 🔵
+
+[UX104](.codex/ux104-series-stop-request-ownership.md) resets stale series
+Stop presentation at a fresh explicit selected-draft review, preserving Stop
+from notifications and awaited review/claim settlement. Fresh Keep consumes
+that review without resetting local cancellation; recheck after the source
+inspection close notification and before journal creation. The stopped
+preparation, exact subset, retained artifacts/versions, spent resources,
+capacity/provider fences and transaction outcomes remain factual. Sole builder
+owns one runtime file, then returns ownership to root. Independent GPT-6.1
+Sol architecture, adversarial and product/accessibility actual-source reviews
+are CLEAR.
+Meaningful held-review/claim/subscriber Stop extensions remain unwritten/unrun.
+No tests/checks/builds/browser/installs/gates ran. Native/storage/GPU behavior,
+typing/source/docs and fixed combined fit remain unverified. UX43–104 remain
+local/unqualified; main stays unchanged. Other UX103 findings remain queued.

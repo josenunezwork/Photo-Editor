@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Series Stop availability (2026-10-01)
+
+- A fresh review and Keep of retained series drafts has a working Stop control after preparation was stopped. Stop during that new review or its publication setup remains effective, and saved results stay intact.
+
 ### Ask decision and saved-direction clarity (2026-10-01)
 
 - Activity says Needs a decision when an initial Ask assignment is waiting for permission or a context decision. Saved-direction actions include the direction name for assistive technology, and Delete includes its existing explanation of what happens to the preview.
