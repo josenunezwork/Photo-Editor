@@ -3106,3 +3106,27 @@ No transactional refusal, refund, new batch or classification widening is built.
 No mandatory existing reader migration found; cap-minus-one/cap, queued/safe/
 uncertain, cross-tab/custom policy and native controls require later acceptance.
 Own indexed pre-edit spec/final design and actual reviews must precede a writer.
+
+## UX165 — Exhausted Ordinary Resume Guidance (2026-10-01) 🔵
+
+The 21:40 heartbeat resumes clean engine ba82a69e and isolated f8570946;
+primary remains clean on main. Fresh process/attachment reads show reusable
+checkouts and no owned executable-check/build/browser/server process. Root reads
+current AGENTS, PLAN and UX158/current contracts before editing; owner defers all
+tests/quick checks/type/lint/docs/scanners/whitespace/build/browser/installs/gates.
+
+The indexed UX165 spec develops the prior default-production discovery in two
+isolated products: shared policy cap narrows existing safe ordinary Resume
+eligibility, and the existing paragraph explains safe exhausted saved/Queued
+records. Missing/uncertain evidence, other kinds/states, requiresReview and
+classification stay intact. Actual policy injection and stale cross-tab control
+admission retain their explicit limits; no data/limit/authority change.
+Fresh architecture design is GO; final indexed spec confirmations precede the
+sole isolated writer and independent actual-source reviews. No new test material.
+
+Parallel read-only lanes inspect Review acknowledgment presentation ownership,
+creative Partner Stop/lifecycle outcomes and Context pending-action ownership.
+They must identify concrete remaining source issues and their own bounded specs
+before any product work. No overlapping writers or cosmetic sweep. Serial import,
+local coherent commits and one owner-authorized shared end gate remain binding;
+qualified main stays unchanged until that gate passes.
