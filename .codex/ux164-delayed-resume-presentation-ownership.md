@@ -205,3 +205,13 @@ Root commits only after explicit writer return. Runtime/native/held-lock/Strict/
 retry/speech and shared frozen-tree gate acceptance remain unrun. Single-slot
 coalescing, earlier Review's separate unowned presentation and historic Pin/
 Start Now gestures after returning to body remain the explicit bounded residuals.
+
+## Combined source receipt (2026-10-01)
+
+Pre-edit d4589a11 → Cancel-only spec amendment 23ef415a → source ee447cd4.
+Independent architecture review of ee447cd4 against heartbeat baseline 99509376
+is CLEAR: three products +214/−38 (UX163 +16/−5; UX164 +198/−33), no reader or
+new test material. No composition blocker, module/dependency edge, public API,
+authority, resource or fixed-limit change. Only closing records follow source
+freeze. This receipt adds no runtime/native/typing/closure/emitted-fit or shared
+landing-gate qualification. Local main stays b2ddd3c1; nothing is published.

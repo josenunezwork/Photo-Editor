@@ -3003,7 +3003,7 @@ Both candidates need their own indexed pre-edit spec and independent final
 design/actual-source reviews before a writer. This heartbeat changes neither
 Activity time nor Jobs Resume presentation and claims no owner-data reproduction.
 
-## UX163–UX164 — Activity Time and Delayed Resume Intent (2026-10-01) 🔵
+## UX163–UX164 — Activity Time and Delayed Resume Intent (2026-10-01) ⚠️
 
 The 21:01 heartbeat resumes clean engine 99509376 and isolated UX162 302bdf11;
 primary main/local origin main stays b2ddd3c1. Fresh attached-worktree inventory
@@ -3037,3 +3037,72 @@ One writer per checkout, explicit return and serial integration remain binding.
 All tests/quick checks/scanners/type/lint/docs/whitespace/build/browser/server/
 smoke/installs/gates are deferred until owner-authorized end. No new test material,
 main integration, push or deployment; native/runtime/typing/closure/fit unqualified.
+
+### Status note (2026-10-01) — both changes recorded; acceptance deferred
+
+UX163 source/import f8570946 retains outer time by exact recovered object and
+uses only the unchanged helper's selected restore for displayed targets. One
+projection-local map and additional exact correlation pass expire with projection.
+Architecture/adversarial/UX actual source reviews are CLEAR. Isolated remains
+clean on codex/ux163-saved-activity-time at the same SHA; no further source edits.
+
+UX164 pre-edit d4589a11 produces initial JobsDialog +191/−27. Independent design
+review identifies Cancel confirmation's explicit foreground focus as an omitted
+competing handoff. Root commits the dated spec correction at 23ef415a before
+the sole writer moves the stable requestCancel callback below initialized
+retirement, retires before opening and adds its correct dependency. Durable
+cancellation/dismissal/notices remain unchanged. Corrected single product is
++198/−33; architecture/adversarial/readers/UX actual source reviews are CLEAR.
+No mandatory reader migration or new cases/assertions/fixtures in either slice.
+
+UX164 source commit ee447cd4 freezes the combined three-product tree against
+99509376: +214/−38, no reader changes. Private Resume capture/phase/acknowledgment
+protects newer Search/health/focus intent and committed lifecycle/target scope;
+!loading timing, targeted receipt-only feedback and row-unmount→body positives
+remain preserved in source. One owner ref, existing state wrapped, one record
+per existing invocation and private callback transport; no new module/import/public
+API/persistence/resource/authority/fixed-limit changes. Every existing retry
+rechecks currentness and consumes before focus. No new concurrency/receipt ledger.
+
+Single-slot acknowledgment coalescing, earlier Review's separate unowned
+presentation and historical Pin/Start Now gestures after returning to body
+remain bounded residuals. All distinct-time/reopen/native Activity reorder,
+held-lock/Search ABA/Clear/competing gestures/every retry/Strict/close-reopen/
+speech/typing/closure/emitted-fit and shared end gate acceptance remains unrun.
+The earlier UX161 mechanical exception did not recur in this heartbeat.
+
+The combined architecture source review on ee447cd4 against 99509376 is CLEAR,
+with no further correction or reader migration. Root preserves source freeze
+while closing records; this is independent source review, not a landing gate.
+Primary main/local origin main is freshly b2ddd3c1 and clean;
+no owned executable-check/build/browser/server process; heartbeat remains ACTIVE
+at its existing cadence with owner deferral and local publication boundaries.
+No main integration, push or deployment occurred.
+
+### Next bounded discovery — exhausted ordinary Resume, no source edits
+
+Independent production discovery, adversarial and matching UX designs are GO
+for truthful ordinary project-batch attempt-limit presentation. At the shared
+default cap, safe paused/interrupted records still offer Resume, which can save
+Queued without refunding attempts; authoritative claim and UX158 candidate
+filter then refuse execution. This is source-reachable, without owner-record
+or runtime reproduction. Keep the existing cap/ledger/status and all authority.
+
+The smallest future default-production slice owns automationJobsViewModel.ts
+and automationJobsCopy.ts: derive from DEFAULT_AUTOMATION_JOBS_POLICY, require
+remaining capacity in ordinary eligibility, and use the existing resumeMessage
+paragraph for safe exhausted Paused/Interrupted and already-Queued records.
+Preserve unsafe/missing-evidence explanations, running/terminal/interactive/
+Look/Series, requiresReview, attention grouping and other controls. Suggested
+copy: “This batch has reached its attempt limit and cannot run again.” Safe
+ordinary rows have no Review Project and nonempty Jobs has no Open Projects
+control, so the copy must not promise that unavailable in-row navigation.
+
+This two-file proposal represents inspected production default policy; custom
+database-policy parity and stale cross-tab/control admission remain explicit
+limits. A separately scoped three-file alternative can pass actual database
+policy to pure helpers; do not import the database singleton into ViewModel.
+No transactional refusal, refund, new batch or classification widening is built.
+No mandatory existing reader migration found; cap-minus-one/cap, queued/safe/
+uncertain, cross-tab/custom policy and native controls require later acceptance.
+Own indexed pre-edit spec/final design and actual reviews must precede a writer.

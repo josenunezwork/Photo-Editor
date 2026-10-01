@@ -110,3 +110,14 @@ standalone handling remain intact. No deviation or mandatory reader migration,
 new test material or resource/authority/budget change. Distinct-time/first-match/
 reopen/native reorder/typing/emitted-fit and combined acceptance remain unrun.
 Root records/commits after explicit return, then serially imports locally.
+
+## Combined source receipt (2026-10-01)
+
+Pre-edit 2cda554c → source/import f8570946 (same SHA in both checkouts).
+UX164 ee447cd4 freezes the combined engine against heartbeat baseline 99509376:
+three products +214/−38, consisting of UX163 +16/−5 and UX164 +198/−33.
+Independent combined architecture review is CLEAR; both UX163 products remain
+identical to the isolated/import commit. No further reader migration or new
+test material. Only records follow this freeze. Source review provides no
+runtime/native/typing/closure/emitted-fit or landing-gate qualification; every
+listed acceptance remains unrun. Qualified primary main stays unchanged locally.
