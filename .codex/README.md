@@ -565,6 +565,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux160-context-inspection-preview-ownership.md`](ux160-context-inspection-preview-ownership.md) | UX160 — Context Inspection Preview Ownership (2026-10-01) |
 | [`ux161-recovery-draft-goal-ownership.md`](ux161-recovery-draft-goal-ownership.md) | UX161 — Recovery Draft Goal Ownership (2026-10-01) |
 | [`ux162-resolved-context-choice-status.md`](ux162-resolved-context-choice-status.md) | UX162 — Resolved Context Choice Status (2026-10-01) |
+| [`ux163-saved-activity-restore-time.md`](ux163-saved-activity-restore-time.md) | UX163 — Saved Activity Restore Time (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
