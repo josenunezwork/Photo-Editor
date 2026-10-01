@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Reviewed preparation retirement (2026-10-01)
+
+- Accepted Prepare and reviewed Make It retire the older Mark they supersede before its delayed Library work can reopen region review. Refused preparation preserves Mark. Delayed creative fallbacks retain their originating record, so they cannot cancel a later Mark; automatic captures keep their existing behavior.
+
 ### Jobs explicit acknowledgements (2026-10-01)
 
 - Resume confirms “Resume saved.” while current job status stays with the live row. Repeated explicit acknowledgements refresh the existing feedback slot and its display window; an earlier timeout cannot clear newer feedback. The same polite announcement area and existing focus destinations remain.

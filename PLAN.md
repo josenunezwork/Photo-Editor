@@ -1942,3 +1942,25 @@ origin across both delayed creative fallbacks. Full Context synthesis proposes
 completion-owned historical recovery provenance; that refinement needs renewed
 adversarial/product review before implementation. Narrow shared admission/reset
 contention preserves the other local saved-record write/capture exclusions.
+
+## UX127 — Reviewed Preparation Retirement (2026-10-01) 🔵
+
+[UX127](.codex/ux127-reviewed-preparation-retirement.md) carries an originating
+exact pending Mark record through a private Prepare helper and nullable preview
+option. Retirement follows every existing synchronous capture refusal and
+changes only the exact record's flag, retaining slot/busy until owning finally.
+Public Prepare stays zero-argument for native/keyboard/reviewed Make It wiring.
+Both delayed creative fallbacks carry their original record, including null;
+automatic captures omit the option. One builder owns Workspace only, then
+returns ownership to root. Final independent GPT-6.1 Sol architecture,
+adversarial, product/accessibility and reader actual-source reviews are CLEAR;
+no required correction or reader migration, no new cases/fixtures. Data/Undo,
+Library writes, consent/Stop/provider, grants/counters/accounting, dependencies,
+settled-region behavior and fixed limits remain. Held create/add, accepted/
+refused/failed captures, both origin sequences, automatic preservation, native
+wiring/focus and combined fit remain unwritten/unrun. All checks/tests/builds/
+browser/installs/gates stay deferred; UX43–127 remain local/unqualified and main
+unchanged. Task, Instant, ordinary Run, goal edits, successful creative admission
+and already-open pauses remain separate. Complete Context recovery has a
+consolidated ten-product source design; completion-owned historical provenance
+needs renewed product/adversarial contract review before implementation.

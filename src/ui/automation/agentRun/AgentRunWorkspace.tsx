@@ -3592,6 +3592,9 @@ export function AgentRunWorkspace({
         resetVisualBudget?: boolean;
         requestReviewFocus?: boolean;
         purpose?: 'provider-review' | 'post-commit-review' | 'local-recovery';
+        preRunRegionPauseOrigin?: NonNullable<
+          typeof pendingPreRunRegionPauseRef.current
+        > | null;
       } = {},
     ): Promise<PreparedPreview | null> => {
       if (previewPreparationRef.current) return null;
@@ -3653,6 +3656,13 @@ export function AgentRunWorkspace({
         return null;
       }
       const beforeDocument = before.document;
+      const preRunRegionPauseOrigin = options.preRunRegionPauseOrigin;
+      if (
+        preRunRegionPauseOrigin !== null &&
+        preRunRegionPauseOrigin !== undefined &&
+        pendingPreRunRegionPauseRef.current === preRunRegionPauseOrigin
+      )
+        preRunRegionPauseOrigin.retired = true;
       const recoveryWitness = localReviewRecoveryRef.current;
       if (
         purpose === 'post-commit-review' &&
@@ -9544,7 +9554,11 @@ export function AgentRunWorkspace({
     setTimeline([{ code: 'run-cleared', outcome: 'ok', turn: 0 }]);
     setStatusCode('run-cleared');
   };
-  const prepareFromButton = () => {
+  const prepareFromButtonForOrigin = (
+    preRunRegionPauseOrigin: NonNullable<
+      typeof pendingPreRunRegionPauseRef.current
+    > | null,
+  ) => {
     // IMP35 (ux lens #7): the first preparation of the session retires the
     // teaching line under the primary action.
     if (!agentRunFirstPreviewPreparedV1()) {
@@ -9604,6 +9618,7 @@ export function AgentRunWorkspace({
       return;
     // The requested review takes focus only after its exact preview mounts.
     void prepareExactPreview({
+      preRunRegionPauseOrigin,
       requestReviewFocus: true,
       resetVisualBudget: startNewRun,
       purpose: recoveryPreview
@@ -9671,6 +9686,9 @@ export function AgentRunWorkspace({
           }
         }
       });
+  };
+  const prepareFromButton = () => {
+    prepareFromButtonForOrigin(pendingPreRunRegionPauseRef.current);
   };
 
   /**
@@ -11079,16 +11097,17 @@ export function AgentRunWorkspace({
     if (creativeStartingRef.current || creativeSession) return true;
     if (draftRunSource !== 'local-planner' || !currentDocument || !actions?.createCreativeSession
       || compileCreativeInitialIntentV1(goal).code !== 'compiled') return false;
+    const preRunRegionPauseOrigin = pendingPreRunRegionPauseRef.current;
     creativeStartingRef.current = true;
     const initialText = goal;
     void actions.createCreativeSession({ expectedDocument: currentDocument, initialText }).then(async (session) => {
       if (!mountedRef.current) { session?.dispose(); return; }
-      if (!session) { prepareFromButton(); return; }
+      if (!session) { prepareFromButtonForOrigin(preRunRegionPauseOrigin); return; }
       setCreativeSession(session); setCreativeDraft(''); setCreativeDraftBinding(null);
       await session.dispatch({ type: 'submit-initial', text: initialText });
       refreshCreativeView(value => value + 1);
       creativeComposerRef.current?.focus({ preventScroll: true });
-    }).catch(() => { if (mountedRef.current) prepareFromButton(); }).finally(() => { creativeStartingRef.current = false; });
+    }).catch(() => { if (mountedRef.current) prepareFromButtonForOrigin(preRunRegionPauseOrigin); }).finally(() => { creativeStartingRef.current = false; });
     return true;
   };
   const dispatchCreativeIntent = (intent: Parameters<CreativeWorkspaceSessionControllerV1['dispatch']>[0]): Promise<void> | undefined => {

@@ -118,6 +118,8 @@ record, including explicit null, rather than reading a newer Mark at settlement.
 Automatic captures stay unset. Keep the slot/busy lifetime until Mark finally.
 Task, Instant, goal edits, ordinary Run, successful creative-session admission
 and already-open pauses remain separate; no Workspace change in UX126.
+UX127 implements the reviewed path with final independent actual-source
+clearance; held and native acceptance remain deferred.
 
 Full Context recovery needs a dedicated surviving-session projection and a
 shared narrow admission/reset lease. Source synthesis now proposes retaining
