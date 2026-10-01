@@ -3243,7 +3243,7 @@ ABA/quota/refusal/Strict/native/type/fit and shared end gate acceptance stays un
 
 ## UX167/168 — Comparison Feedback and Confirmed Context Drafts (2026-10-01) 🔵
 
-The22:17 heartbeat resumes clean engine c6e56e26 and isolated c4240b8f;
+The 22:17 heartbeat resumes clean engine c6e56e26 and isolated c4240b8f;
 primary main/local origin main remains clean b2ddd3c1. Fresh attachments/status/
 process reads confirm reusable checkouts and no owned check/build/browser/server.
 Root reads AGENTS, PLAN/current spec and bounded source before editing. Owner
@@ -3279,3 +3279,64 @@ factual current receipts/visible feedback. Final indexed confirmations precede
 the writer; root records/commits after return and integrates engine serially after
 the independent Context writer returns. No tests/new material or gate is authorized;
 main remains fixed. Native/typing/closure/fit and combined qualification stay unrun.
+
+### Local source checkpoint — UX167/168/169
+
+- UX167: isolated ea02fdb4 → engine 708aa3105, one runtime +4/−2. Closed inspection
+  feedback retires through the existing epoch; current Stop feedback, late successful
+  preview-token release and unconditional busy settlement remain intact.
+- UX168: indexed 433570d7 → correction record 115743c9 → corrected source 17605c4e,
+  two Context products +265/−31. The first pass missed controlled/reducer ownership
+  and was corrected before a product commit. Canonical receipt plus exact surviving
+  parent/local field ownership consumes only a confirmed submitted form, preserving
+  remounted A, independent B, newer text/scope/Save and standalone scope retirement.
+  The additive assignment getter supports pre-invocation capture; ordinary Save,
+  inclusion, instruction ownership and public Adapter/draft contracts stay intact.
+- UX169: corrected indexed fc1eaeee → engine 05e611742; source 3a5c9737 → engine
+  8ea78da95, one Jobs product +12/−0. Start Now and Pin/Unpin synchronously retire
+  earlier shared/ordinary Refresh focus claims, preserving current factual feedback,
+  History query, controls and durable writes. The deferred reader path was corrected
+  before assignment; no reader migration or execution.
+
+Each slice has independent architecture, adversarial/readers and matching UX
+actual-source CLEAR. Root reads complete diffs; separate checkout writers explicitly
+return before records/commits/serial imports. The Context correction uses an explicit
+GPT-6.1 Sol implementation worker; named Sol specialists use 6.1. No routing claim
+is made for fixed builder/verifier profiles. All commit hooks are bypassed under
+the owner's deferral; no new acceptance material or executable check runs.
+
+Frozen combined source 17605c4e2d08b2d6a34c996c8142326ce858b681 receives one
+independent combined architecture/source CLEAR: four products +281/−33 versus
+c6e56e26, and six record files. Scoped Series/Jobs import and indexed Jobs record
+comparisons are empty. No reader/test/script/config/package changes. This is source
+clearance; held storage/refresh/remount/ABA/independent saves/Strict/Close-versus-Stop/
+late-token release/competing Jobs gestures/native focus/speech/typing/closure/fit and
+the authorized-end shared gate remain unrun. The independent verification lane
+inventories current ordinary readers and explicitly identifies these timing gaps.
+
+Primary HEAD/main/local origin reference remains clean b2ddd3c1; no live remote
+verification, push, deployment or main integration. Engine and isolated source
+commits are clean at checkpoint; fresh process reads show no owned acceptance or
+preview process. Heartbeat remains ACTIVE at its existing 20-minute interval.
+The historic UX161 diff-check exception remains recorded; none runs this heartbeat.
+
+### Next bounded discovery — canonical ordinary Resume capacity, no source edits
+
+Independent architecture and data-boundary design are GO for a future database.ts-
+only slice. A real below-cap UI Resume can wait on the shared execution lock while
+a peer claims the final attempt, pauses after a confirmed target and settles safely.
+The waiting callback then reads the canonical capped paused/interrupted row, but
+requestControl currently queues it; UX158 filters it and claim refuses it. No window
+resumeJob API or production custom-policy override is assumed. Native held-lock
+chronology remains unrun; eligible other jobs continue.
+
+Smallest proposed guard: in existing paused/interrupted Resume, after unsafe-evidence
+refusal and before attention removal/step resets, exact project-batch-v1 with
+attempts.length >= this.policy.maxAttemptsPerJob returns existing invalid-transition
+without writes. Preserve queued idempotence, other kinds/control, full job/item/event
+ledger, timestamps, attempts, leases and fences. No schema/import/result-code/copy/
+authority/backfill/refund changes. Older tabs and already queued exhausted rows
+remain limitations. No mandatory reader migration identified. An own indexed spec
+and final independent confirmations precede a sole writer; held-lock/no-write/
+below-cap/custom-instance-policy/unsafe/other-kind/accounting and end-gate evidence
+stay unwritten/unrun. This candidate remains unimplemented.

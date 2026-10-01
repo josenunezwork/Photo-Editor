@@ -206,3 +206,14 @@ quota/refusal/native/typing/closure/emitted-fit/end-gate acceptance remains unru
 no new reader/test material. This is source clearance, without qualification or
 intentional duplicate prevention. Root integrates the separate cleared Series and
 Jobs slices serially, then freezes their combined source for independent review.
+
+## Combined source checkpoint — 2026-10-01
+
+Corrected Context source commit and combined freeze:
+17605c4e2d08b2d6a34c996c8142326ce858b681. Separate Series and Jobs source imports
+precede that commit, preserving this full reviewed +265/−31 Context delta. One
+independent combined architecture/source review returns CLEAR for four products,
++281/−33 against heartbeat c6e56e26, plus six record files only. Import comparisons
+are empty; no readers/scripts/config/packages changed. Root records the first-pass
+correction, additive getter and all deferred acceptance; no qualification or
+main/publication action occurs. The loop remains active under owner deferral.

@@ -108,3 +108,15 @@ All named held/native/typing/closure/emitted-fit/end-gate acceptance is unrun.
 Only source/document and ordinary Git metadata reads ran; commit hooks remain
 bypassed for the owner's deferral. This is source clearance, without runtime
 qualification. Serial integration awaits engine ownership and remains local.
+
+## Serial integration receipt — 2026-10-01
+
+Isolated pre-edit fc1eaeee27caed779898c6d3c513d17a97c10e21 imports to engine
+05e6117428db3e972d5c536f7306134fff25d69f; source
+3a5c973762b6fd5291e9b3b04f586fe20c7ce5d6 imports to
+8ea78da957819b7dd3635698a83c4f60d3301185 after explicit writer returns.
+No integration conflict or product correction. Scoped pre-edit-record and product
+comparisons are empty. Combined freeze 17605c4e2d08b2d6a34c996c8142326ce858b681
+receives independent architecture/source CLEAR: four products +281/−33 against
+c6e56e26, including this +12/−0. All executable/native/typing/closure/emitted-fit/
+end-gate acceptance remains unrun; main stays fixed and publication remains local.

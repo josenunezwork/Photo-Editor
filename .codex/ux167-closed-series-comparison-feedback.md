@@ -112,3 +112,14 @@ named behavioral/native/typing/closure/emitted-fit/end-gate acceptance remains
 unrun under the owner's deferral. This is source clearance, without qualification.
 Held metadata reads still settle; no native cancellation-latency claim is made.
 Integration awaits explicit engine writer return and remains local.
+
+## Serial integration receipt — 2026-10-01
+
+Isolated ea02fdb476522e2c9d755e207c258d503c80df74 imports to engine
+708aa310572c44ed363145730ddd6500cc32c396 after both writers explicitly return.
+No integration conflict or product correction. Frozen combined source
+17605c4e2d08b2d6a34c996c8142326ce858b681 receives independent architecture/source
+CLEAR: four products +281/−33 against heartbeat c6e56e26, including this +4/−2.
+Scoped isolated/import source comparison is empty. Records follow source freeze;
+all behavioral/native/typing/closure/emitted-fit/end-gate acceptance remains unrun.
+Primary main stays fixed; no push or main integration.
