@@ -301,7 +301,7 @@ export function AgentDiffViewer({
             </div>
             <div
               aria-label="Wipe divider position"
-              aria-orientation="vertical"
+              aria-orientation="horizontal"
               aria-valuemax={100}
               aria-valuemin={0}
               aria-valuenow={wipePercent}

@@ -153,6 +153,10 @@ detail and wipe orientation stay separate retained findings.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX93 selects the retained wipe orientation finding as
+a one-attribute accessibility correction. UX92 product and prepared fixture
+remain unchanged. OpenAI recipient feedback/consent detail stays retained.
+
 Staged product/changelog binary-diff SHA-256:
 6d05c11cd842b2fb94055a2f701797cbcc22d4a9967e39a2a37ad617fb1d4251
 (AgentRunWorkspace.tsx and CHANGELOG.md only; prepared fixture and planning

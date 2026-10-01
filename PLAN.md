@@ -1207,3 +1207,19 @@ correction is required; the broad predicate was rejected in design. Native
 timing/hosted-only builds/speech/controls/layout, local/BYO regressions, Stop,
 typing/source/docs and fixed emitted fit remain unverified. UX43–92 remain
 local/unqualified; main stays unchanged. No acceptance or gate ran.
+
+## UX93 — Wipe Slider Axis (2026-09-30) 🔵
+
+[UX93](.codex/ux93-wipe-slider-axis.md) corrects AgentDiffViewer's slider
+orientation to horizontal: pointer X, image boundary and handle position
+already move left/right. Preserve all gestures, arrow aliases, bounds,
+target width, focus, copy and review authority. Root is sole writer;
+independent GPT-6.1 Sol architecture and product designs are GO. No test
+or fixture addition is needed for this reversible attribute correction.
+Reuse existing unit, real-key and touch acceptance at the authorized end,
+alongside native accessibility inspection. Independent GPT-6.1 Sol
+adversarial and product/accessibility actual-diff source reviews are CLEAR.
+All tests/checks/builds/browser/installs/gates remain deferred;
+native speech/interaction, typing/source/docs and combined fixed-budget
+fit remain unverified. UX43–93 remain local/unqualified; qualified main
+stays unchanged. OpenAI recipient feedback/consent detail stays retained.

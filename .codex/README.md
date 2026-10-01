@@ -495,6 +495,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux90-unreadable-policy-name.md`](ux90-unreadable-policy-name.md) | UX90 — Include the existing unreadable-policy warning in the opener's accessible name (2026-09-30) |
 | [`ux91-automatic-source-clarity.md`](ux91-automatic-source-clarity.md) | UX91 — Keep the automatic-choice note aligned with the displayed run source (2026-09-30) |
 | [`ux92-retained-provider-source-label.md`](ux92-retained-provider-source-label.md) | UX92 — Retain the admitted provider label in the locked source chooser (2026-09-30) |
+| [`ux93-wipe-slider-axis.md`](ux93-wipe-slider-axis.md) | UX93 — Match the Wipe slider's accessible orientation to its horizontal movement (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

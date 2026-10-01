@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Wipe comparison accessibility (2026-09-30)
+
+- The Wipe comparison slider declares horizontal orientation, matching the direction in which the image boundary moves.
+
 ### Retained provider source label (2026-09-30)
 
 - The locked source chooser keeps the admitted hosted or companion label while Agent Run prepares a final review after provider failure. Once review settles, a fresh draft shows the currently available source.
