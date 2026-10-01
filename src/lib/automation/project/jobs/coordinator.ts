@@ -23,6 +23,7 @@ import {
 import { decodeProjectBatchPlan } from './projectBatchPlan';
 import type { ProjectLookRolloutTargetPortV1 } from './projectLookRolloutPlan';
 import {
+  checkpointedProjectReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
 } from './projectBatchReport';
@@ -604,23 +605,26 @@ export class AutomationJobCoordinator {
               kind: 'report',
               id: `report:${job.id}`,
               name: 'Project Batch Report',
-              summary: projectBatchReportSummary({
-                projectName:
-                  claimed.job.plan.target.projectName ?? 'Deleted Project',
-                projectId: claimed.job.plan.target.projectId,
-                recipeName: claimed.job.plan.recipeSnapshot.name,
-                processed: summary.processed,
-                skipped: summary.skipped,
-                exports: summary.exported,
-                skippedReasons,
-                completedAt: createdAt,
-                ...(claimed.job.plan.plannerProvenance
-                  ? { plannerProvenance: claimed.job.plan.plannerProvenance }
-                  : {}),
-                ...(claimed.job.plan.projectMissionScope !== undefined
-                  ? { omitPlannerFingerprint: true }
-                  : {}),
-              }),
+              summary: checkpointedProjectReportSummary(
+                {
+                  projectName:
+                    claimed.job.plan.target.projectName ?? 'Deleted Project',
+                  projectId: claimed.job.plan.target.projectId,
+                  recipeName: claimed.job.plan.recipeSnapshot.name,
+                  processed: summary.processed,
+                  skipped: summary.skipped,
+                  exports: summary.exported,
+                  skippedReasons,
+                  completedAt: createdAt,
+                  ...(claimed.job.plan.plannerProvenance
+                    ? { plannerProvenance: claimed.job.plan.plannerProvenance }
+                    : {}),
+                  ...(claimed.job.plan.projectMissionScope !== undefined
+                    ? { omitPlannerFingerprint: true }
+                    : {}),
+                },
+                claimed.job.plan.kind,
+              ),
               metrics: {
                 processed: summary.processed,
                 skipped: summary.skipped,
@@ -1165,22 +1169,25 @@ export class AutomationJobCoordinator {
             kind: 'report',
             id: `report:${job.id}`,
             name: 'Project Batch Report',
-            summary: projectBatchReportSummary({
-              projectName: cancellationReportInput.projectName,
-              projectId: cancellationReportInput.projectId,
-              recipeName: job.plan.recipeSnapshot.name,
-              processed: summary.processed,
-              skipped: summary.skipped,
-              exports: summary.exported,
-              skippedReasons,
-              completedAt: Date.now(),
-              ...(job.plan.plannerProvenance
-                ? { plannerProvenance: job.plan.plannerProvenance }
-                : {}),
-              ...(job.plan.projectMissionScope !== undefined
-                ? { omitPlannerFingerprint: true }
-                : {}),
-            }),
+            summary: checkpointedProjectReportSummary(
+              {
+                projectName: cancellationReportInput.projectName,
+                projectId: cancellationReportInput.projectId,
+                recipeName: job.plan.recipeSnapshot.name,
+                processed: summary.processed,
+                skipped: summary.skipped,
+                exports: summary.exported,
+                skippedReasons,
+                completedAt: Date.now(),
+                ...(job.plan.plannerProvenance
+                  ? { plannerProvenance: job.plan.plannerProvenance }
+                  : {}),
+                ...(job.plan.projectMissionScope !== undefined
+                  ? { omitPlannerFingerprint: true }
+                  : {}),
+              },
+              job.plan.kind,
+            ),
             metrics: {
               processed: summary.processed,
               skipped: summary.skipped,

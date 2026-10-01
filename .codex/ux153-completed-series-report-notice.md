@@ -89,3 +89,23 @@ All tests, quick checks, scanners, type/lint/docs checks, builds, browser/server
 smoke, installs and gates remain unrun. Report source deltas/exports/callers,
 reader needs/deviations, independent reviews, rollback and remaining boundaries.
 Native/runtime, typing, closure and emitted fit stay unqualified; keep main fixed.
+
+## Source outcome (2026-10-01)
+
+The sole data writer returns projectBatchReport.ts/coordinator.ts, +58/−37
+(call-input reindent contributes). A private completed renderer and general
+private notice preserve the original one-argument ordinary summary. The new
+checkpointedProjectReportSummary sibling export derives the original input and
+accepts the existing full plan-kind type. Only the two checkpointed completions
+use it with their captured claimed/job kind; no coordinator/barrel re-export.
+Legacy completion/partial, cancelled notices, ledger/receipt checks, report phases,
+metrics and stored-report reuse remain unchanged by source diff.
+
+Architecture, adversarial and matching UX actual-source reviews are CLEAR against
+c2cf791c. No implementation deviation or mandatory reader migration; no new
+test material. Ordinary assembly/bytes/sanitization/redaction/800 ceiling are
+preserved in source. Existing historical reports keep their prior text. Source
+rollback restores generation only; saved summaries keep their existing shape.
+Only source/spec and ordinary Git reads ran. All runtime/native receipt, reuse,
+display/copy/download, typing, closure, emitted fit and combined acceptance remain
+deferred. Root owns records/local commit; primary main remains b2ddd3c1.

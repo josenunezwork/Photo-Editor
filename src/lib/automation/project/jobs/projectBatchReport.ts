@@ -24,7 +24,7 @@ function isCheckpointedProjectJobKind(
   );
 }
 
-function cancellationOutputNotice(
+function projectReportOutputNotice(
   kind: AutomationJobRecord['plan']['kind'],
 ): string {
   return kind === CREATIVE_SERIES_JOB_KIND || kind === PROJECT_LOOK_ROLLOUT_JOB_KIND
@@ -114,12 +114,26 @@ export function projectBatchReportSummary(input: {
   plannerProvenance?: AutomationJobPlannerProvenance;
   omitPlannerFingerprint?: boolean;
 }): string {
+  return renderCompletedReportSummary(input, 'project-batch-v1');
+}
+
+export function checkpointedProjectReportSummary(
+  input: Parameters<typeof projectBatchReportSummary>[0],
+  kind: AutomationJobRecord['plan']['kind'],
+): string {
+  return renderCompletedReportSummary(input, kind);
+}
+
+function renderCompletedReportSummary(
+  input: Parameters<typeof projectBatchReportSummary>[0],
+  kind: AutomationJobRecord['plan']['kind'],
+): string {
   return assembleReport([
     ...reportIdentity(input),
     `Processed: ${input.processed}; skipped: ${input.skipped}; browser download requests initiated: ${input.exports}.`,
     `Completed: ${reportTimestamp(input.completedAt)}`,
     plannerReportLine(input.plannerProvenance, input.omitPlannerFingerprint),
-    'Outputs are not retained; this record cannot confirm local filesystem persistence.',
+    projectReportOutputNotice(kind),
     boundedReasons(
       'Skipped reasons',
       input.skippedReasons,
@@ -182,7 +196,7 @@ function renderCancellationReportSummary(
     `Cancelled outcome: ${input.processed} processed; ${input.skipped} skipped; ${input.remaining} remaining; ${input.uncertain} uncertain; browser download requests initiated: ${input.exports}.`,
     `Cancelled: ${reportTimestamp(input.cancelledAt)}`,
     plannerReportLine(input.plannerProvenance, input.omitPlannerFingerprint),
-    cancellationOutputNotice(kind),
+    projectReportOutputNotice(kind),
     boundedReasons('Skipped reasons', input.skippedReasons),
     boundedReasons('Uncertain reasons', input.uncertainReasons),
   ]);
@@ -220,7 +234,7 @@ export function buildProjectBatchUnavailableCancellationReport(
         record.plan.plannerProvenance,
         record.plan.projectMissionScope !== undefined,
       ),
-      cancellationOutputNotice(record.plan.kind),
+      projectReportOutputNotice(record.plan.kind),
       `Skipped and uncertain reasons are unavailable ${cause}.`,
     ]),
     createdAt: cancelledAt,
