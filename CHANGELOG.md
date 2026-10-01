@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Pre-run region retirement (2026-10-01)
+
+- Clear, a committed document switch and closing Agent Run retire delayed Mark preparation before it can reopen an obsolete region review. Repeated busy clicks retain the accepted preparation; its pending state ends when its own work settles. Current Mark and already-issued Library saves retain their existing behavior.
+
 ### Exact job refresh recovery (2026-10-01)
 
 - Jobs keeps one Refresh Jobs action and a persistent explanation when the requested saved job cannot be verified, including while Retry is pending. Recovery clears with the request's resolution or an actual dialog close. Exact-request Retry uses its existing guarded focus handoff, so its completion cannot also queue a generic heading focus update.

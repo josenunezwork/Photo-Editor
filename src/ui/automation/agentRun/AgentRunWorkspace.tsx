@@ -1413,6 +1413,10 @@ export function AgentRunWorkspace({
   const openRegionPauseRef = useRef<
     ((host: RegionPauseHostV1, isCurrent?: () => boolean) => Promise<boolean>) | null
   >(null);
+  const pendingPreRunRegionPauseRef = useRef<{
+    document: EditorDocument;
+    retired: boolean;
+  } | null>(null);
   /**
    * OAS M4c (ruling 5b) — who opened the pause. `'pre-run'` is M4's Mark with
    * no run live; `'run'` is a spatial goal met inside a live run, reviewed or
@@ -3334,6 +3338,8 @@ export function AgentRunWorkspace({
   }, [hotspotMarksOwnerToken]);
 
   const clearRunForDocumentChange = useCallback(() => {
+    const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
+    if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
     if (autopilotTaskRef.current !== null)
       settleAutopilot('uncertain');
     revokePreviewConsentGrants();
@@ -3422,6 +3428,12 @@ export function AgentRunWorkspace({
       || isCreativeSeriesOwnedTransientV1({ runId: runIdRef.current, sourceDocument: runDocumentRef.current, currentDocument })) return;
     const changed = documentIdentityRef.current !== currentDocument;
     if (!changed) return;
+    const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
+    if (
+      pendingPreRunRegionPause &&
+      pendingPreRunRegionPause.document !== currentDocument
+    )
+      pendingPreRunRegionPause.retired = true;
     if (
       runDocumentRef.current !== null &&
       runDocumentRef.current !== currentDocument
@@ -3516,6 +3528,8 @@ export function AgentRunWorkspace({
 
   useEffect(
     () => () => {
+      const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
+      if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
       settleAutopilot('stopped');
       mountedRef.current = false;
       instantAdmissionEpochRef.current += 1;
@@ -9452,6 +9466,8 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
+    const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
+    if (pendingPreRunRegionPause) pendingPreRunRegionPause.retired = true;
     revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
     // CR6b: Stop and Clear both retire the change marks. They describe a frame
     // the operator is no longer being told anything about.
@@ -9680,32 +9696,54 @@ export function AgentRunWorkspace({
     isCurrent: () => boolean = () => true,
   ): Promise<boolean> => {
     if (!isCurrent() || !currentDocument || !actions || handoffBusy) return false;
-    const reviewedGoal = goal.trim();
-    const advisory = resolveAgentSelectRectAdvisoryBindingV2(
-      selectRectReviewProposalRef.current,
-      {
-        document: currentDocument,
-        runId: runIdRef.current,
-        runGoal: runGoalRef.current,
-        visibleGoal: goal,
-        actionId: selectRectReviewLiveRef.current?.actionId ?? null,
-        actionDigest: selectRectReviewLiveRef.current?.actionDigest ?? null,
-        observationDigest:
-          selectRectReviewLiveRef.current?.observationDigest ?? null,
-        previewDigest: preview?.input.sha256 ?? null,
-        previewGeneration: preview?.generation ?? null,
-      },
-    );
-    selectRectReviewProposalRef.current = null;
-    selectRectReviewLiveRef.current = null;
-    const suggestedRegion = advisory
-      ? dispatchAgentSelectRectProposalV2(advisory.proposal, {
-          width: currentDocument.width,
-          height: currentDocument.height,
-        })
-      : null;
+    let pendingPreRunRegionPause: {
+      document: EditorDocument;
+      retired: boolean;
+    } | null = null;
+    if (host === 'pre-run') {
+      if (
+        pendingPreRunRegionPauseRef.current ||
+        !mountedRef.current ||
+        useEditorStore.getState().document !== currentDocument
+      )
+        return false;
+      pendingPreRunRegionPause = { document: currentDocument, retired: false };
+      pendingPreRunRegionPauseRef.current = pendingPreRunRegionPause;
+    }
+    const regionPauseCurrent = () =>
+      isCurrent() &&
+      (pendingPreRunRegionPause === null ||
+        (pendingPreRunRegionPauseRef.current === pendingPreRunRegionPause &&
+          !pendingPreRunRegionPause.retired &&
+          mountedRef.current &&
+          useEditorStore.getState().document === pendingPreRunRegionPause.document));
     setHandoffBusy(true);
     try {
+      if (!regionPauseCurrent()) return false;
+      const reviewedGoal = goal.trim();
+      const advisory = resolveAgentSelectRectAdvisoryBindingV2(
+        selectRectReviewProposalRef.current,
+        {
+          document: currentDocument,
+          runId: runIdRef.current,
+          runGoal: runGoalRef.current,
+          visibleGoal: goal,
+          actionId: selectRectReviewLiveRef.current?.actionId ?? null,
+          actionDigest: selectRectReviewLiveRef.current?.actionDigest ?? null,
+          observationDigest:
+            selectRectReviewLiveRef.current?.observationDigest ?? null,
+          previewDigest: preview?.input.sha256 ?? null,
+          previewGeneration: preview?.generation ?? null,
+        },
+      );
+      selectRectReviewProposalRef.current = null;
+      selectRectReviewLiveRef.current = null;
+      const suggestedRegion = advisory
+        ? dispatchAgentSelectRectProposalV2(advisory.proposal, {
+            width: currentDocument.width,
+            height: currentDocument.height,
+          })
+        : null;
       const target = await openRegionPauseTargetV1({
         addDocumentToProject: (projectId) =>
           addCurrentDocument({
@@ -9728,7 +9766,7 @@ export function AgentRunWorkspace({
               );
         },
       });
-      if (!isCurrent()) return false;
+      if (!regionPauseCurrent()) return false;
       if (target.code !== 'opened') {
         addTimeline('local-review-project-add-failed', 'failed');
         return false;
@@ -9751,6 +9789,11 @@ export function AgentRunWorkspace({
       return true;
     } finally {
       setHandoffBusy(false);
+      if (
+        pendingPreRunRegionPause !== null &&
+        pendingPreRunRegionPauseRef.current === pendingPreRunRegionPause
+      )
+        pendingPreRunRegionPauseRef.current = null;
     }
   };
   openRegionPauseRef.current = openRegionPauseForCurrentDocument;

@@ -1854,7 +1854,35 @@ remain unwritten/unrun. All checks/tests/builds/browser/installs/gates stay
 deferred; UX43–123 remain local/unqualified and main unchanged. Separate engine
 discovery and architecture/adversarial design are GO for a pending pre-run Mark
 record retained through its owning finally, retired on Clear/Stop, genuine
-document boundaries and teardown. Its own spec/implementation remains ahead;
+document boundaries and teardown. UX124 now implements it with source clearance;
 newer same-document Prepare/Run or goal changes and already-open pause behavior
 remain separate. Complete cross-project Ask Context recovery needs its own
 surviving-session lifecycle; examined Activity navigation needs no patch.
+
+## UX124 — Pre-run Region Retirement (2026-10-01) 🔵
+
+[UX124](.codex/ux124-pre-run-region-retirement.md) keeps an exact private
+pre-run Mark preparation record until its owning finally. Existing synchronous
+refusals precede admission; the pending slot also refuses same-render repeats.
+Composed currentness requires exact record, non-retirement, mount and live
+document in addition to supplied currentness. Advice and target preparation
+remain under the owning try/finally, with pre-advice and post-target fences.
+Clear/Stop, direct document clear, genuine identity changes after transient
+exemptions/before preview returns, and dedicated teardown retire only the flag.
+Slot and shared busy state remain until settlement; finally clears only its
+own record. Four guarded run calls, one-argument Mark, valid unlocked terminal/
+preview Mark, current unavailable feedback, settled callbacks, issued Library
+records, dependencies, data/Undo, consent/Stop/provider, counters/accounting and
+fixed limits remain. One builder owns Workspace only and returns ownership to
+root. Final independent GPT-6.1 Sol architecture, adversarial,
+product/accessibility and reader actual-source reviews are CLEAR; no required
+correction or migration, no new cases/fixtures. Held create/add, same-render
+repeat, committed A→B→A, unmount/Strict, positive/unavailable and native acceptance
+remain unwritten/unrun; all checks/tests/builds/browser/installs/gates stay
+deferred. UX43–124 remain local/unqualified and main unchanged. Same-document
+Prepare/Run/goal changes, already-open pauses and shared busy ownership across
+other lanes remain separate. Jobs discovery prepares presentation ownership
+for previously queued ordinary health focus; Resume acknowledgement has
+historical-copy design clearance with current row narration intact. Complete
+Context reset needs shared positive-admission/reset ownership before upper
+session reset can safely acknowledge canonical null.

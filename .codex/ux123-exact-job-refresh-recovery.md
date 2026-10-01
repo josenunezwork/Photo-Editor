@@ -142,9 +142,9 @@ returns, with direct clearRunForDocumentChange and dedicated teardown covered.
 Retirement keeps the slot and shared busy state until settlement; finally clears
 only its own record. One-argument Mark, four guarded run calls, valid opening,
 settlement callbacks and issued Library records stay unchanged. No existing
-reader migration is identified. This is design only; its own bounded spec and
-implementation remain ahead, with held-create/add, A→B→A, repeated Mark,
-fresh-after-settlement and native acceptance deferred.
+reader migration is identified. UX124 now implements this bounded correction
+with final independent source clearance. Held-create/add, A→B→A, repeated Mark,
+fresh-after-settlement and native acceptance remain deferred.
 
 That record does not cover newer same-document Prepare/Run or goal changes;
 canMakeIt currently ignores handoffBusy. Do not claim all foreground gesture
