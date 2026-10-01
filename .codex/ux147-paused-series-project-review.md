@@ -60,4 +60,6 @@ touch target, focus/navigation, warning and Resume/series-review/Cancel controls
 are unchanged. Adversarial and matching product actual-source reviews are CLEAR;
 no mandatory reader migration. Writer ownership returned; root commits locally
 with hooks bypassed. No new cases/assertions/fixtures. All executable/native/
-typing/closure/fit criteria remain unrun; serial integration pending.
+typing/closure/fit criteria remain unrun. Isolated commit b181dc12 was imported
+serially as dde73bba after UX145 13c122ab. The sole CHANGELOG conflict retains
+both entries and prior history; product source has no integration conflict.

@@ -2302,7 +2302,7 @@ typing/closure and emitted fit remain unrun. There is no landing/publication.
 Fresh primary main is clean b2ddd3c1; isolated branch is clean 33e53f24.
 The improvement heartbeat remains active.
 
-## UX145/UX147 — Persistence Admission and Project Recovery (2026-10-01) 🔵
+## UX145/UX147 — Persistence Admission and Project Recovery (2026-10-01) ⚪
 
 Baseline is clean 9a490651. UX145 follows the recorded persistence boundary:
 retired checkpoint construction can select a cleared link and create another
@@ -2320,6 +2320,15 @@ with hooks bypassed and serial integration. Brief-close and stale-correction
 design discovery remain separate; no new cases/assertions/fixtures or checks.
 All executable/native/typing/closure/fit qualification stays deferred. Primary
 main stays b2ddd3c1; this round is local/unqualified.
+
+**Status note (2026-10-01):** Both implementations and independent adversarial/
+matching UX actual-source reviews are CLEAR. UX145 is 13c122ab; isolated UX147
+b181dc12 is imported as dde73bba after it. Its sole CHANGELOG conflict retains
+both entries and prior history. UX147's dated deviation corrects the terminal-only
+review premise: interrupted creative-series remains admitted, Paused remains
+excluded. No mandatory reader migration or new cases/assertions/fixtures.
+Source complete locally; every executable/native/typing/closure/fit criterion
+remains deferred. Pre-edit specs/index/ownership were committed as 4bd30c5c.
 
 ## UX146/UX148 — Preserve Brief and Correction Words (2026-10-01) 🔵
 
