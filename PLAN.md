@@ -2544,3 +2544,18 @@ value, with this indexed spec committed before editing. No handler/data/authorit
 change or required reader migration; all native/typing/fit acceptance is deferred.
 The broader UX154 foreground and canonical append design remains separate and
 unimplemented. Main remains b2ddd3c1; no gate or publication is authorized now.
+
+## UX155 — Interrupted Look Project Review (2026-10-01) 🔵
+
+Independent UX, architecture and adversarial designs are GO for exact project
+navigation from safe Interrupted look rollouts. Lease recovery retains their
+safe summary and confirmed target receipts; current guidance directs project
+review while every corresponding control is hidden. The indexed pre-edit spec
+assigns one isolated builder only AutomationJobsDialog.tsx. Add a private exact
+Interrupted/look/safe/null-active/available-project/callable-callback alternative
+to existing Review Project, preserving Paused, uncertainty, Resume and series
+review/continuation. No new copy, data, authority or limits. Root owns records,
+local commits and serial import. Existing readers need no migration at design;
+all executable/native/typing/closure/fit acceptance remains deferred. Main stays
+b2ddd3c1. The instruction-save candidate UX154 remains in source design while
+its repeat-write and post-write refresh failure boundaries are investigated.
