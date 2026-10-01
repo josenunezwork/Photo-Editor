@@ -22,6 +22,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Saved Activity shows “Could not complete” for known failed preparation, saving or restoration. Unconfirmed completion and genuine pending decisions retain their distinct labels and exact review destinations.
 
+### Context preview ownership (2026-10-01)
+
+- Inspect explains when deleting a saved direction also deletes its owned preview. Records without an available reference omit preview-retention guidance.
+
 ### Project instruction saves (2026-10-01)
 
 - Keep and Avoid shortcuts append to the latest saved brief, preserving earlier instructions through retries and reopening. Late save replies stay with their submitted preview and preserve newer drafts and list choices.

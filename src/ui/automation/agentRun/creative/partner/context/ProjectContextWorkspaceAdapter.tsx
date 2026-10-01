@@ -271,7 +271,11 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded border border-border p-3">
       <p className="text-[12px] text-primary">{inspected.payload.kind === 'direction' ? inspected.payload.name : COPY.kind[inspected.payload.kind]}</p>
       <p className="text-[12px] text-secondary">{COPY.disposition[inspected.disposition]}</p>
-      <p className="text-[12px] text-secondary">{COPY.independentReference}</p>
+      {inspected.payload.reference && inspected.disposition !== 'missing-reference' && <p className="text-[12px] text-secondary">
+        {inspected.payload.kind === 'direction' && inspected.ownsPreview === true
+          ? COPY.deleteOwnedDirectionMeaning
+          : COPY.independentReference}
+      </p>}
       {inspected.payload.kind === 'direction' && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || formOpen}
         onClick={() => { const dependency = state.dependencies[inspected.id]; if (dependency && inspected.payload.kind === 'direction') setRenaming({ dependency, name: inspected.payload.name }); }}>{COPY.renameDirection}</button>}
       {renaming && <form className="space-y-2" aria-label={COPY.renameDirection} onSubmit={event => { event.preventDefault();

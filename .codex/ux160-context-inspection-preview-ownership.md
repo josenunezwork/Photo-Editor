@@ -76,3 +76,14 @@ No tests/checks/scanners/type/lint/docs/whitespace checks/build/browser/server/
 smoke/installs/gates now. Runtime/native/typing/closure/emitted fit remains
 unqualified. Report delta, readers/deviations, independent reviews and remaining
 boundaries; local commits only, keep main fixed.
+
+## Source outcome (2026-10-01)
+
+Sole builder returns Adapter.tsx, +5/−1 against pre-edit 8f64f75d. Only the
+Inspect paragraph gains the reviewed reference/missing-reference guard and exact
+owned-direction copy selection. Architecture, adversarial and matching UX actual
+source reviews are CLEAR. The recorded missing-reference deviation is retained;
+no further deviation or mandatory reader migration. Reference control admission,
+UX154 form lifecycle, storage/focus and all existing copy exports remain unchanged.
+No new test material. Snapshot freshness and all runtime/native/typing/closure/
+emitted-fit/combined acceptance remain deferred. Root commits before serial import.
