@@ -3512,3 +3512,19 @@ authority/budget or mandatory reader migration. Final indexed three-role GO prec
 sole engine builder; root records after return and actual-source reviews. All held
 conflict/mixed/unknown/native/typing/closure/fit/end acceptance and new material stay
 deferred. This round stays local with qualified main fixed.
+
+## UX174 — Current Region Mark Presentation (2026-10-01) 🔵
+
+Architecture, adversarial/readers and matching UX confirm Ask's mark A → Open Ask
+→ Mark Area B route on the same decision. B synchronously aborts A; A resolves
+false and its late Host requestReview clears B's newer canvas presentation. The
+catch-after-End premise is NO-GO because production pointer cancellation resolves.
+
+Own indexed Host-only spec gives each mark one private exact presentation owner,
+minted before peek/native entry and consumed before guarded current settlement.
+Both callbacks keep mounted/live/decision fences; current false cancellation and
+invalid geometry still return to review. No authority/native resource/data/Undo/
+copy/API/import/state/subscription/budget change or mandatory reader migration.
+Final indexed three-role GO precedes sole isolated worker; explicit return and
+actual-source reviews precede root serial integration. All held gestures/native/
+typing/closure/fit/end acceptance and new material stay deferred; main stays fixed.

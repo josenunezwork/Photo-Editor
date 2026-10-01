@@ -576,6 +576,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux171-ended-ask-draft-binding.md`](ux171-ended-ask-draft-binding.md) | UX171 — Ended Ask Draft Binding (2026-10-01) |
 | [`ux172-confirmed-context-rename-consumption.md`](ux172-confirmed-context-rename-consumption.md) | UX172 — Confirmed Context Rename Consumption (2026-10-01) |
 | [`ux173-live-series-put-back-refusal-status.md`](ux173-live-series-put-back-refusal-status.md) | UX173 — Live Series Put Back Refusal Status (2026-10-01) |
+| [`ux174-current-region-mark-presentation.md`](ux174-current-region-mark-presentation.md) | UX174 — Current Region Mark Presentation (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
