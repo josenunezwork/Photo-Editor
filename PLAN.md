@@ -1273,3 +1273,18 @@ Both actual-diff source reviews are CLEAR. All tests/checks/builds/browser/insta
 gates remain deferred; native naming/voice/keyboard, typing/source/docs and
 combined fixed-budget fit remain unverified. UX43–96 remain local/unqualified;
 main stays unchanged. Terminal provider-copy discovery stays separately bounded.
+
+## UX97 — Terminal Provider Clarity (2026-09-30) 🔵
+
+[UX97](.codex/ux97-terminal-provider-clarity.md) adds three existing BYO status
+table entries for completed, budget-exhausted and no-safe-action finishes.
+Ordinary reviewed settlement supplies the retained browser recipient to both
+banner and receipt tail. Preserve the completion evidence qualifier,
+companion/local fallback, source/outcome/state/authority, data/Undo, provider
+activity and fixed limits. Root is sole writer; independent GPT-6.1 Sol
+architecture, adversarial and product designs are GO. No reader migration or
+new mirror fixture is needed. All three actual-diff source reviews are CLEAR; all
+tests/checks/builds/browser/installs/gates remain deferred. Native prose,
+typing/source/docs and combined fixed-budget fit remain unverified. Source
+retirement and stored historical attribution remain outside this correction.
+UX43–97 remain local/unqualified; qualified main stays unchanged.

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Run ending provider clarity (2026-09-30)
+
+- Completed, budget and no-safe-action messages name the browser provider recorded for the reviewed run, including OpenAI. The completion message keeps its reference to the last verified view of the document.
+
 ### Onion-skin slider clarity (2026-09-30)
 
 - The Onion-skin slider's accessible name matches its visible After opacity label.

@@ -48,6 +48,10 @@ provider-copy finding awaits its own bounded source review and disposition.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX97 selects the independently discovered terminal
+provider-copy correction, bounded to retained-source reviewed finishes.
+UX96 is locally committed at ac1b5743; it remains unqualified. No acceptance ran.
+
 Staged product/reader/manual/changelog binary-diff SHA-256:
 288ed67ef7eb128581decd3fab3d4035182ebbf4fb9e8326264814ae385eca80
 (AgentDiffViewer, its existing test, agent-run manual and CHANGELOG only).

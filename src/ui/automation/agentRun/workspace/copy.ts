@@ -663,6 +663,12 @@ const BYO_KEY_STATUS_COPY: Readonly<
     `Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to ${recipient} cannot be taken back.`,
   'agent-needs-user-input': (recipient: string) =>
     `Nothing more was changed. ${recipient} needs a clearer outcome or limit — update the goal and prepare a new exact preview. Anything already sent to ${recipient} cannot be taken back.`,
+  'agent-completed': (recipient: string) =>
+    `${recipient} says it is done, judged against the last verified look at the document.`,
+  'agent-budget-exhausted': (recipient: string) =>
+    `${recipient} stopped because this run is out of budget.`,
+  'agent-no-safe-action': (recipient: string) =>
+    `${recipient} found no safe next action.`,
 });
 
 /**
