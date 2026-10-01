@@ -66,3 +66,20 @@ All tests/checks/scanners/type/lint/docs/build/browser/server/smoke/installs/gat
 remain unrun. No new cases, assertions or fixtures now. Record source outcomes,
 changed files, reader migrations, deviations and unrun witnesses honestly.
 Local/unqualified; keep main unchanged until the authorized shared gate passes.
+
+## Implementation outcome
+
+The sole engine worker gives the private save its explicit boolean result.
+Every unavailable/unmounted, retired, refused and caught path returns false.
+Positive status also requires exact submitted digest before all link/journal/
+captured-prefix adoption; true follows only that adoption. Failure feedback uses
+the same mounted/epoch/exact-bindings owner. Park captures non-null bindings and
+epoch, requires exact true/current after save, rechecks list/before create and
+fences its final return after best-effort goal retention. Existing writer-lock
+finally, journal-prefix accounting and public parked/unavailable remain intact.
+The two existing positive mocks return the submitted checkpoint; status/job IDs,
+cases and assertions remain. Writer ownership returned. Independent adversarial
+and matching product/accessibility actual-source reviews are CLEAR; baseline
+reader mapping finds no additional migration. No design deviation beyond the
+predeclared AX9 strengthening/digest refinement. Root commits locally with hooks
+bypassed. Runtime/native/typing/closure/fit and every executable check remain unrun.

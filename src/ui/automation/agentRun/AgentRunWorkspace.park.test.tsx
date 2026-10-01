@@ -341,20 +341,20 @@ describe('AX9 park and resume', () => {
     segmentBridge.record.mockReset();
     briefPump.arm.mockClear();
     companion.getStatus.mockResolvedValue({ ready: true });
-    jobsDatabase.createInteractiveRunJob.mockResolvedValue({
+    jobsDatabase.createInteractiveRunJob.mockImplementation(async (checkpoint) => ({
       status: 'created',
       run: {
         job: { id: 'job-parked' },
-        checkpoint: { checkpointDigest: 'd'.repeat(64), journal: [] },
+        checkpoint,
       },
-    });
-    jobsDatabase.updateInteractiveRunCheckpoint.mockResolvedValue({
+    }));
+    jobsDatabase.updateInteractiveRunCheckpoint.mockImplementation(async (_jobId, _digest, checkpoint) => ({
       status: 'updated',
       run: {
         job: { id: 'job-parked' },
-        checkpoint: { checkpointDigest: 'd'.repeat(64), journal: [] },
+        checkpoint,
       },
-    });
+    }));
     useEditorStore.getState().setDocument(null);
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
   });

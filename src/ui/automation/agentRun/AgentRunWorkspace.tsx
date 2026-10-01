@@ -12231,10 +12231,11 @@ export function AgentRunWorkspace({
     [preview, stage],
   );
 
-  const saveInteractiveCheckpoint = useCallback(async () => {
+  const saveInteractiveCheckpoint = useCallback(async (): Promise<boolean> => {
     const bindings = runBindingsRef.current;
     const checkpointEpoch = checkpointEpochRef.current;
-    if (interactiveCheckpointUnavailable() || !bindings) return;
+    if (!mountedRef.current || interactiveCheckpointUnavailable() || !bindings)
+      return false;
     checkpointWritingRef.current = true;
     setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saving']);
     try {
@@ -12337,12 +12338,13 @@ export function AgentRunWorkspace({
         runBindingsRef.current !== bindings ||
         !mountedRef.current
       )
-        return;
+        return false;
       if (
         (saved.status === 'created' ||
           saved.status === 'deduped' ||
           saved.status === 'updated') &&
-        'run' in saved
+        'run' in saved &&
+        saved.run.checkpoint.checkpointDigest === checkpoint.checkpointDigest
       ) {
         interactiveCheckpointRef.current = {
           jobId: saved.run.job.id,
@@ -12364,11 +12366,19 @@ export function AgentRunWorkspace({
           journalRef.current = journalRef.current.slice(capturedJournal.length);
         }
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saved']);
-      } else
+        return true;
+      } else {
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-refused']);
+        return false;
+      }
     } catch {
-      if (checkpointEpoch === checkpointEpochRef.current && mountedRef.current)
+      if (
+        checkpointEpoch === checkpointEpochRef.current &&
+        runBindingsRef.current === bindings &&
+        mountedRef.current
+      )
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-failed']);
+      return false;
     } finally {
       checkpointWritingRef.current = false;
     }
@@ -12403,7 +12413,7 @@ export function AgentRunWorkspace({
    * AX9. The deliberate Park door behind the shell's close confirm. A park is
    * a save, not a grant (ADR 0058): it writes the same safe-boundary
    * checkpoint the auto-save writes, through the same writer, and resolves
-   * 'parked' only once the checkpoint link provably exists. It also retains —
+   * 'parked' only after the current checkpoint save is confirmed. It also retains —
    * best-effort, in the local Assignment store — the operator's own goal
    * text, so an explicit resume can draft the same sentence back; that record
    * is structurally authority-free, never uploaded, and deletable. Nothing
@@ -12412,13 +12422,21 @@ export function AgentRunWorkspace({
   const parkInteractiveRunForClose = useCallback(async (): Promise<
     'parked' | 'unavailable'
   > => {
-    if (interactiveCheckpointUnavailable()) return 'unavailable';
-    await saveInteractiveCheckpoint();
-    if (!interactiveCheckpointRef.current) return 'unavailable';
+    const bindings = runBindingsRef.current;
+    const checkpointEpoch = checkpointEpochRef.current;
+    if (!bindings || !mountedRef.current || interactiveCheckpointUnavailable())
+      return 'unavailable';
+    const isCurrent = () =>
+      mountedRef.current &&
+      checkpointEpochRef.current === checkpointEpoch &&
+      runBindingsRef.current === bindings;
+    if ((await saveInteractiveCheckpoint()) !== true || !isCurrent())
+      return 'unavailable';
     const parkedGoal = runGoalRef.current;
     if (parkedGoal) {
       try {
         const listed = await listAgentAssignmentsV1();
+        if (!isCurrent()) return 'unavailable';
         if (
           listed.status === 'ready' &&
           !listed.assignments.some((record) => record.brief === parkedGoal)
@@ -12430,6 +12448,7 @@ export function AgentRunWorkspace({
             ? bounded.slice(0, -1)
             : bounded;
           if (title.length > 0) {
+            if (!isCurrent()) return 'unavailable';
             await createAgentAssignmentV1(
               {
                 title,
@@ -12447,7 +12466,7 @@ export function AgentRunWorkspace({
         // goal-text write only means the redacted resume stands.
       }
     }
-    return 'parked';
+    return isCurrent() ? 'parked' : 'unavailable';
   }, [interactiveCheckpointUnavailable, now, saveInteractiveCheckpoint]);
 
   // AX9. Publish Park's callback and availability for the shell's close
