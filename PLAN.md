@@ -3496,3 +3496,19 @@ process. The saved heartbeat remains ACTIVE at 20 minutes with the current local
 testing-deferred/multi-agent/Sol-6.1 prompt. The historic UX161 diff-check exception
 stays recorded; no executable check runs in this heartbeat. The next bounded loop
 continues from this source checkpoint; acceptance waits for the owner's end request.
+
+## UX173 — Live Series Put Back Refusal Status (2026-10-01) 🔵
+
+Independent architecture, adversarial/readers and matching UX confirm the mounted
+reviewed Put Back → held canonical restore → peer Library rename → exactly
+correlated put-back-refused route. Live Activity currently falls through to Saved
+version confirmed when another target remains saved, while counts already mark
+attention/partial. UX159's saved projection correctly uses the known failure label.
+
+Own indexed one-product spec adds that exact status to the existing live failure
+predicate. Unknown stays first; individual facts/counts, section, ordering, progress,
+exact review and all actions remain unchanged. No copy/runtime/storage/resource/
+authority/budget or mandatory reader migration. Final indexed three-role GO precedes
+sole engine builder; root records after return and actual-source reviews. All held
+conflict/mixed/unknown/native/typing/closure/fit/end acceptance and new material stay
+deferred. This round stays local with qualified main fixed.
