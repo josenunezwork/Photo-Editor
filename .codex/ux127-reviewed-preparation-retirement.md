@@ -118,8 +118,11 @@ other saved-record work retains local busy exclusions.
 The proposed completion-tag provenance boundary refines the earlier host-ack
 projection: a historical receipt stays while acknowledged installation awaits
 storage/local completion, then clears only for a matching successful outcome.
-It asserts historical recovery provenance, not runtime currentness. Renewed
-product/adversarial contract review remains required before implementation;
+It asserts historical recovery provenance, not runtime currentness.
+[UX128](ux128-session-context-recovery.md) records final architecture, product,
+adversarial and data-contract design GO, including matching acknowledgement
+kind, exact adoption for unchanged successors and checked success after idle
+callbacks. Context implementation and actual-source review remain planned;
 no Context products changed here. Task/Instant/goal/ordinary Run/successful
 creative and already-open region ordering remain separate from UX127.
 

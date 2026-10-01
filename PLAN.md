@@ -1962,5 +1962,28 @@ wiring/focus and combined fit remain unwritten/unrun. All checks/tests/builds/
 browser/installs/gates stay deferred; UX43–127 remain local/unqualified and main
 unchanged. Task, Instant, ordinary Run, goal edits, successful creative admission
 and already-open pauses remain separate. Complete Context recovery has a
-consolidated ten-product source design; completion-owned historical provenance
-needs renewed product/adversarial contract review before implementation.
+consolidated ten-product source design recorded in UX128; final architecture,
+product, adversarial and data-contract design reviews are GO. Implementation
+and actual-source review remain planned.
+
+## UX128 — Session Context Recovery (2026-10-01) ⬜
+
+[UX128](.codex/ux128-session-context-recovery.md) records the next planned
+ten-product seam and seven necessary existing fixture shapes; no Context code
+changed. A session-owned historical receipt and reused Fresh bundle survive
+selected-project replacement. Narrow shared admission covers Include/both Fresh
+through checked storage/local publication and exact finalization; other saved
+operations retain local busy exclusions. Captured ports, pre-callback ownership,
+exception-safe cleanup, disposal ordering and dedicated recovery subscribers
+preserve session/resource boundaries. Renewed product design is GO for stable
+historical guidance, one bundle and neutral busy copy. Adversarial refinement
+requires ack kind, exact adoption ownership even for unchanged tickets, retained
+teardown protecting same-host successors, and checked success after idle
+callbacks. The amended written contract receives adversarial GO; independent
+data-contract review returns GO after one capacity retry. Final architecture
+delta review is GO for the amended ownership/finalization contract. Actual-source
+and all held/native acceptance stay pending; no new cases/fixtures or executable
+checks. UX43–127 remain local/
+unqualified and main unchanged. One writer will own the whole overlapping seam
+serially; no schema/backfill/data rollback or new execution/provider authority
+is proposed.
