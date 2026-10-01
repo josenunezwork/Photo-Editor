@@ -547,6 +547,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux142-duplicate-instruction-guidance.md`](ux142-duplicate-instruction-guidance.md) | UX142 — Duplicate Instruction Guidance (2026-10-01) |
 | [`ux143-proposal-preview-approval-guidance.md`](ux143-proposal-preview-approval-guidance.md) | UX143 — Proposal Preview Approval Guidance (2026-10-01) |
 | [`ux144-sharing-review-refusal-guidance.md`](ux144-sharing-review-refusal-guidance.md) | UX144 — Sharing Review Refusal Guidance (2026-10-01) |
+| [`ux145-checkpoint-write-admission.md`](ux145-checkpoint-write-admission.md) | UX145 — Checkpoint Write Admission (2026-10-01) |
+| [`ux147-paused-series-project-review.md`](ux147-paused-series-project-review.md) | UX147 — Paused Series Project Review (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

@@ -2301,3 +2301,22 @@ mounted target counters/narration, native focus/descriptions/speech/layout,
 typing/closure and emitted fit remain unrun. There is no landing/publication.
 Fresh primary main is clean b2ddd3c1; isolated branch is clean 33e53f24.
 The improvement heartbeat remains active.
+
+## UX145/UX147 — Persistence Admission and Project Recovery (2026-10-01) 🔵
+
+Baseline is clean 9a490651. UX145 follows the recorded persistence boundary:
+retired checkpoint construction can select a cleared link and create another
+durable recovery row before the existing adoption fence. Architecture/adversarial
+design are GO for an existing mounted/epoch/bindings check before that invocation.
+Keep the writer lock until settling; no transaction-cancellation claim.
+
+UX147 records real safe Paused series/look rows with project-review guidance but
+no Review Project route. Data discovery is GO for the existing exact-project
+navigation with separate presentation admission; Resume, warnings and series
+terminal-review authority remain unchanged. Independent product/adversarial
+design reviews are GO for both slices before implementation. One engine writer owns
+Workspace; one isolated writer owns JobsDialog. Root owns records, local commits
+with hooks bypassed and serial integration. Brief-close and stale-correction
+design discovery remain separate; no new cases/assertions/fixtures or checks.
+All executable/native/typing/closure/fit qualification stays deferred. Primary
+main stays b2ddd3c1; this round is local/unqualified.
