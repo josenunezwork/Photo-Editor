@@ -9,6 +9,7 @@ import {
   automationJobBatchProgress,
   automationJobBatchProgressLabel,
   automationJobDisplayName,
+  automationJobLateCancelNotice,
   automationJobLiveStatus,
   automationJobSelectedTargetCount,
   automationJobStatusLabel,
@@ -35,6 +36,7 @@ export type AutomationCurrentRunPresentation =
       /** Whose run this is; the narration channel says so before it reports. */
       jobName: string;
       journeyComplete: boolean;
+      lateCancelNotice: string | null;
       liveStatus: string;
       selected: number | null;
       skipped: number | null;
@@ -79,6 +81,7 @@ export function automationCurrentRunPresentation(
     processed: progress?.processed ?? null,
     jobName: automationJobDisplayName(job),
     journeyComplete: job.status === 'succeeded',
+    lateCancelNotice: automationJobLateCancelNotice(job),
     liveStatus: automationJobLiveStatus(job),
     selected: automationJobSelectedTargetCount(job),
     skipped: progress?.skipped ?? null,
@@ -234,6 +237,11 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
             <p className="mt-1 text-[12px] leading-5">
               {presentation.liveStatus}
             </p>
+            {presentation.lateCancelNotice ? (
+              <p className="mt-2 text-[12px] leading-5 text-secondary">
+                {presentation.lateCancelNotice}
+              </p>
+            ) : null}
             <AutomationJobLiveRegion
               completed={presentation.completed ?? 0}
               jobName={presentation.jobName}

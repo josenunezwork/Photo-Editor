@@ -18,24 +18,29 @@ import type {
   AgentRunTelemetryLiveViewV1,
   AgentRunTelemetryRecorder,
 } from '@/lib/automation/agent/run/agentRunTelemetry';
-import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
+import {
+  GEMINI_AGENT_RUN_MODEL,
+  OPENAI_AUTOMATION_DEFAULT_MODEL,
+} from '@/lib/automation/provider/providerDefaults';
 
 import { combinedRawJournal } from '@/ui/automation/agentRun/run/runJournal';
 import type { AgentRunStage } from '@/ui/automation/agentRun/workspace/types';
 
 /**
- * The model id a receipt names, per run source. A provider run — dev companion
- * OR the ADR 0029 hosted transport — always stamps the fixed provider model,
- * because both transports refuse any envelope naming another model; a keyless
- * run names the stable local planner id. Before the hosted wiring this could
- * fold on the compile-time flag alone (a production build had no provider
- * path); a hosted production run made that fold dishonest.
+ * Receipts name the admitted source's fixed model: OpenAI browser runs use
+ * the OpenAI default, Gemini routes use the Gemini model, and keyless runs
+ * name the local planner. Provider values come from providerDefaults so this
+ * projection does not import a transport merely to identify its model.
  *
  * Exported for the workspace's history-persist path, which builds the same
  * receipt shape for the durable stored record.
  */
 export const agentRunReceiptModelFor = (source: AgentRunSourceV1): string =>
-  source === 'local-planner' ? AGENT_LOCAL_PLANNER_VERSION : GEMINI_AGENT_RUN_MODEL;
+  source === 'local-planner'
+    ? AGENT_LOCAL_PLANNER_VERSION
+    : source === 'openai-browser'
+      ? OPENAI_AUTOMATION_DEFAULT_MODEL
+      : GEMINI_AGENT_RUN_MODEL;
 
 /** The workspace refs and live state the receipt view derives from. */
 export interface AgentRunReceiptInputsV1 {

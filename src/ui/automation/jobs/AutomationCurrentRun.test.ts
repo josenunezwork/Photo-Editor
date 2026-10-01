@@ -141,6 +141,7 @@ describe('automationCurrentRunPresentation', () => {
       exported: 1,
       processed: 1,
       journeyComplete: false,
+      lateCancelNotice: null,
     });
   });
 

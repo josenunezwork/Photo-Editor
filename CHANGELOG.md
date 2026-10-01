@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Run tracking and cancellation (2026-09-30)
+
+- OpenAI reviewed runs name the dispatched OpenAI model in new live and saved receipts. Cancel stays available while Jobs reads target results for CSV download. Current Batch Treatment retains the existing explanation when cancellation arrives after the batch has settled.
+
 ### Provider keys and preview accessibility (2026-09-30)
 
 - The Provider keys disclosure includes its visible storage status in its accessible name. Preview and Compare Options include their existing disposable-preview explanation as an accessible description where that explanation applies.

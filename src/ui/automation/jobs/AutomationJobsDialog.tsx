@@ -1456,7 +1456,10 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong"
-            disabled={pending !== null || job.control.kind === 'cancel'}
+            disabled={
+              (pending !== null && pending !== 'target-results') ||
+              job.control.kind === 'cancel'
+            }
             onClick={() => onRequestCancel(job.id, cancelCopy)}
             type="button"
           >

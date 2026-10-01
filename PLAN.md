@@ -1337,3 +1337,21 @@ deviation required. All tests/checks/builds/browser/installs/gates remain
 deferred; native naming/description/speech/focus, typing/source/
 docs and combined emitted fit remain unverified. UX43–100 remain local/
 unqualified; qualified main stays unchanged.
+
+## UX101 — Run Tracking and Cancellation (2026-09-30) 🔵
+
+[UX101](.codex/ux101-run-tracking-and-cancellation.md) maps admitted OpenAI
+reviewed receipts to the existing dispatched model constant, keeps Cancel
+available during the independent target-results CSV ledger read, and forwards
+Jobs' existing durable late-cancel explanation to Current Batch Treatment.
+Use the existing data-only defaults, exact source/ID and late-notice helper.
+Preserve other pending fences, confirmation ownership, narration, receipt
+schema/history, data/Undo, consent/Stop/provider boundaries, accounting and
+fixed limits. Root is sole writer; expanded independent GPT-6.1 Sol lanes
+supply architecture/adversarial designs. Migrate one existing exact-object
+reader; add no mirror fixture. Architecture, product/accessibility and both
+focused adversarial actual-diff source reviews are CLEAR.
+All tests/checks/builds/browser/installs/gates remain deferred; native and
+concurrent storage behavior, exports/persistence, typing/source/docs and
+combined emitted fit remain unverified. UX43–101 remain local/unqualified;
+qualified main stays unchanged.

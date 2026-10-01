@@ -72,6 +72,10 @@ qualified main is unchanged.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: expanded parallel lanes select UX101 receipt provenance
+and Jobs cancellation findings. UX100 is locally committed at b864681a;
+its behavior remains unchanged and unqualified. No acceptance ran.
+
 Staged product/reader/changelog binary-diff SHA-256:
 5ac8b350a525aeb7b28f509667effb3d2eb1be3bd331a5f07bcc20c4ecf78f57
 (AgentBrowserProviderControl, ProposalPreviewControls, both migrated browser
