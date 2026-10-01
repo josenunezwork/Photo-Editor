@@ -1303,3 +1303,19 @@ No reader migration or new mirror fixture is needed. All three actual-diff
 source reviews are CLEAR; all tests/checks/builds/browser/installs/gates remain
 deferred. Native wording/fit, typing/source/docs and combined emitted fit
 remain unverified. UX43–98 remain local/unqualified; main stays unchanged.
+
+## UX99 — Approval and Catch-up Context (2026-09-30) 🔵
+
+[UX99](.codex/ux99-approval-and-catch-up-context.md) associates Approve Plan
+with its current authority paragraph using one unconditional useId, and
+describes every successful journal mutation as a completed document change,
+including proven repair Undo. Keep action names/copy/focus/handlers, counts,
+watermark/truncation, journal, refund/resource accounting and authority intact.
+Root is sole writer; independent GPT-6.1 Sol architecture/product/adversarial
+designs support both corrections. Migrate four existing sentence assertions;
+add no mirror fixture. All three actual-diff source reviews are CLEAR. All tests/checks/
+builds/browser/installs/gates remain deferred; native description/speech/layout,
+typing/source/docs and combined emitted fit remain unverified. The bounded
+refund-cap trace establishes no additional correction; missing refund data
+in the marker remains separate compatibility debt. UX43–99 remain
+local/unqualified; main unchanged.

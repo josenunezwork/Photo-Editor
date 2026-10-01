@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useId, type RefObject } from 'react';
 
 import { ListChecks } from 'lucide-react';
 
@@ -110,6 +110,7 @@ export function PlanReviewCard({
   readonly unservedClauses?: readonly { text: string; reason: string }[];
   readonly view: AgentRunPlanViewV1;
 }) {
+  const approvalDescriptionId = useId();
   // Identity when `edit` is omitted: every figure below reduces to the
   // unedited `view` numbers, so an unedited card is byte-identical to before
   // this lane existed.
@@ -144,7 +145,10 @@ export function PlanReviewCard({
           >
             Review This Plan
           </h3>
-          <p className="mt-1 text-[12px] leading-4 text-secondary">
+          <p
+            className="mt-1 text-[12px] leading-4 text-secondary"
+            id={approvalDescriptionId}
+          >
             {agentPlanApprovalAuthoritySentenceV1(view.stepCount)}
           </p>
         </div>
@@ -362,6 +366,7 @@ export function PlanReviewCard({
       </label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
+          aria-describedby={approvalDescriptionId}
           className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover motion-reduce:transition-none"
           onClick={onApprove}
           type="button"

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
+import {
+  agentRunCompletedDocumentChangesSentenceV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 import { agentRunAwayDigestV1 } from './runAwayDigest';
 
@@ -81,7 +84,9 @@ describe('agentRunAwayDigestV1 — the counts and their sentences', () => {
     expect(caught?.rejectedSteps).toBe(1);
     expect(caught?.observations).toBe(1);
     expect(caught?.reverted).toBe(1);
-    expect(caught?.lines).toContain('2 edits applied to the document.');
+    expect(caught?.lines).toContain(
+      agentRunCompletedDocumentChangesSentenceV1(2),
+    );
     expect(caught?.lines).toContain('1 step failed.');
     expect(caught?.lines).toContain('1 step stopped safely.');
     expect(caught?.lines).toContain('1 visual check of the document.');
@@ -92,7 +97,9 @@ describe('agentRunAwayDigestV1 — the counts and their sentences', () => {
 
   it('renders no sentence for a zero count', () => {
     const caught = digest([entry(1)]);
-    expect(caught?.lines).toEqual(['1 edit applied to the document.']);
+    expect(caught?.lines).toEqual([
+      agentRunCompletedDocumentChangesSentenceV1(1),
+    ]);
   });
 
   it('never renders an unknown summary or error code into a sentence', () => {
@@ -132,4 +139,3 @@ describe('agentRunAwayDigestV1 — the truncation claim', () => {
     ).toBe(true);
   });
 });
-

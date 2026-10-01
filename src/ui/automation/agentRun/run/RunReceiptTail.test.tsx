@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
+import {
+  agentRunCompletedDocumentChangesSentenceV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 import { RunReceiptTail } from './RunReceiptTail';
 import { repairAccountingPresentationV1 } from '@/ui/automation/agentRun/repair/repairLedgerCopy';
 
@@ -269,7 +272,9 @@ describe('RunReceiptTail evidence disclosures', () => {
     const user = userEvent.setup();
     await user.click(screen.getByText('While you were away'));
     expect(digest.open).toBe(true);
-    expect(digest.textContent).toContain('2 edits applied to the document.');
+    expect(digest.textContent).toContain(
+      agentRunCompletedDocumentChangesSentenceV1(2),
+    );
     expect(digest.textContent).toContain('since you last read this catch-up');
     // The digest renders above the step journal it summarises.
     const stepJournal = screen.getByTestId('agent-run-journal-disclosure');
@@ -337,7 +342,9 @@ describe('RunReceiptTail evidence disclosures', () => {
     );
     const digest = screen.getByTestId('agent-run-away-digest');
     expect(digest.textContent).toContain('Turn 2');
-    expect(digest.textContent).toContain('1 edit applied to the document.');
+    expect(digest.textContent).toContain(
+      agentRunCompletedDocumentChangesSentenceV1(1),
+    );
   });
 
   it('keeps local-run timeline receipts free of provider-transfer claims', () => {

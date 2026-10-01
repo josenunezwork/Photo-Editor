@@ -63,6 +63,10 @@ main is unchanged.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX99 selects approval-description and catch-up wording
+findings. UX98 is locally committed at 508c97d0; its instructions remain
+unchanged and unqualified. No acceptance ran.
+
 Staged product/changelog binary-diff SHA-256:
 813586038b7d2db987a33bc9c7a81deb83b98a47c53025262b5666ed3b8f62fb
 (AgentDiffViewer, StrengthRail, workspace/copy.ts and CHANGELOG only).

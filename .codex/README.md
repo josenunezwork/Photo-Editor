@@ -501,6 +501,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux96-onion-skin-slider-name.md`](ux96-onion-skin-slider-name.md) | UX96 — Match the Onion-skin slider's accessible name to its visible label (2026-09-30) |
 | [`ux97-terminal-provider-clarity.md`](ux97-terminal-provider-clarity.md) | UX97 — Name the retained browser provider in three reviewed finish messages (2026-09-30) |
 | [`ux98-review-instructions.md`](ux98-review-instructions.md) | UX98 — Scope comparison explanations to each edit and distinguish pending-plan strength releases (2026-09-30) |
+| [`ux99-approval-and-catch-up-context.md`](ux99-approval-and-catch-up-context.md) | UX99 — Describe plan approval with its existing authority and name successful document changes accurately (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

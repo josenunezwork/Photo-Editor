@@ -1,5 +1,8 @@
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { countNoun } from '@/lib/shell/copyFormat';
+import {
+  agentRunCompletedDocumentChangesSentenceV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 /**
  * AX12 — the away digest: a catch-up over the run's own bounded journal.
@@ -89,11 +92,7 @@ export function agentRunAwayDigestV1(
   const truncated = input.journal.length >= input.journalCapacity;
   const lines: string[] = [];
   if (appliedMutations > 0)
-    lines.push(
-      `${appliedMutations} ${
-        appliedMutations === 1 ? 'edit' : 'edits'
-      } applied to the document.`,
-    );
+    lines.push(agentRunCompletedDocumentChangesSentenceV1(appliedMutations));
   if (reverted > 0)
     lines.push(
       `${reverted} ${

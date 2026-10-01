@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Plan approval and catch-up context (2026-09-30)
+
+- Approve Plan includes its existing permission explanation as an accessible description. Catch-up totals describe completed document changes, including proven repair Undo.
+
 ### Review instruction clarity (2026-09-30)
 
 - Each before/after comparison describes its own edit, including older milestone cards. The strength control explains that releasing updates the pending plan and that Approve Plan is still required.

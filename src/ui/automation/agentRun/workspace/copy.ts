@@ -797,6 +797,12 @@ export function localMutationDetail(
     : 'Applied one reversible change. Undo is available.';
 }
 
+export function agentRunCompletedDocumentChangesSentenceV1(
+  count: number,
+): string {
+  return `${countNoun(count, 'document change')} completed.`;
+}
+
 export function receiptHeading(entry: TimelineEntry): string {
   if (entry.outcome === 'failed') return 'Needs Attention';
   if (entry.outcome === 'rejected') return 'Stopped Safely';
