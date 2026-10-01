@@ -13610,8 +13610,14 @@ export function AgentRunWorkspace({
               prepareFromButton={prepareFromButton}
               prepareReason={prepareReason}
               prepareTeachingVisible={prepareTeachingVisible}
-              providerSourceOffered={providerSourceOffered}
-              providerTransportKind={providerTransportKind}
+              providerSourceOffered={
+                providerSourceOffered || (goalLocked && draftRunSource === 'gemini')
+              }
+              providerTransportKind={
+                goalLocked && draftRunSource === 'gemini'
+                  ? activeProviderVariant
+                  : providerTransportKind
+              }
               refreshStoredBrowserProviders={refreshStoredBrowserProviders}
               renderedPreview={renderedPreview}
               revokePlanPreviewConsent={revokePreviewConsentGrants}

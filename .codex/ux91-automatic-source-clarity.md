@@ -149,3 +149,11 @@ Staged product/changelog binary-diff SHA-256:
 prepared fixtures and planning records excluded). This is bookkeeping, not
 qualification. Commit with hooks bypassed for this invocation under the
 owner's testing deferral.
+
+> **Follow-up disposition (2026-09-30):** UX92 selects the transport-binding
+> limitation retained here. Fresh caller review finds that current offered
+> route facts can remove or relabel a hosted source while its admitted run
+> remains locked during final review. UX92 conditions only the two intake
+> presentation props on a locked Gemini source, preserving current availability
+> elsewhere and fresh drafting after terminal settlement. UX91's product is
+> unchanged. Both slices remain local/unqualified with acceptance deferred.

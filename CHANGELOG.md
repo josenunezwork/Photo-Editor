@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Retained provider source label (2026-09-30)
+
+- The locked source chooser keeps the admitted hosted or companion label while Agent Run prepares a final review after provider failure. Once review settles, a fresh draft shows the currently available source.
+
 ### Automatic source clarity (2026-09-30)
 
 - Agent Run's automatic-choice note names the source shown in its summary, keeping the explanation aligned with the retained source as availability changes.

@@ -7,7 +7,7 @@
  * downstream pipeline, and an absent or failed transport degrades to the
  * keyless local planner under the existing status codes.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
@@ -71,6 +71,7 @@ import { AgentRunWorkspace } from './AgentRunWorkspace';
 import {
   AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
   AGENT_RUN_HOSTED_ROUTE_COPY,
+  agentRunAutomaticSourceSentence,
 } from '@/ui/automation/agentRun/workspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
@@ -138,11 +139,11 @@ function installDocument(): Document {
   return document;
 }
 
-function renderWorkspace() {
+function renderWorkspace(actions: CanvasActions = canvasActions()) {
   return renderWithReviewedIntakePace(
     <TooltipProvider>
       <CanvasActionsProvider>
-        <CanvasHarness actions={canvasActions()}>
+        <CanvasHarness actions={actions}>
           <AgentRunWorkspace executionAvailable />
         </CanvasHarness>
       </CanvasActionsProvider>
@@ -424,6 +425,18 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     expect(
       within(settings).queryByText('Google Gemini Transfer Details'),
     ).toBeNull();
+
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
+    await user.click(screen.getByRole('button', { name: /Ask Local Planner For A Proposal/i }));
+    await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' }).readOnly)
+      .toBe(true);
+    const selector = screen.getByTestId<HTMLFieldSetElement>('agent-run-source-selector');
+    expect(selector.disabled).toBe(true);
+    expect(screen.getByTestId('agent-run-source-summary').textContent).toBe('Local planner');
+    expect(within(selector).getByText('Gemini (hosted service)')).toBeTruthy();
+    expect(within(selector).queryByText('Gemini (companion)')).toBeNull();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
   it('does not let a different ready transport revive a stopped hosted run', async () => {
@@ -468,6 +481,125 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(requestTurn).toHaveBeenCalledOnce();
   });
+
+  it('retains the hosted source while final review captures after a confirmed mutation', async () => {
+    const original = installDocument();
+    const historyBefore = useEditorStore.getState().history.undoStack.length;
+    const snapshot = {
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    };
+    let releaseCapture: ((value: typeof snapshot) => void) | undefined;
+    const heldCapture = new Promise<typeof snapshot>((resolve) => {
+      releaseCapture = resolve;
+    });
+    let captureFinalReview = false;
+    let finalCaptureEntries = 0;
+    const actions: CanvasActions = {
+      ...canvasActions(),
+      snapshotComposite: vi.fn(async () => {
+        if (!captureFinalReview) return snapshot;
+        finalCaptureEntries += 1;
+        return heldCapture;
+      }),
+    };
+    let turns = 0;
+    const requestTurn = vi.fn(async (request: unknown, _options: unknown) => {
+      turns += 1;
+      if (turns === 1) {
+        return responseFor(request as Parameters<typeof responseFor>[0], {
+          args: { layer: 'layer-1', opacityBps: 5000 },
+          kind: 'tool-call',
+          tool: 'gimpshop.set_layer_properties',
+        });
+      }
+      captureFinalReview = true;
+      throw new AgentCompanionFailureError('companion-unavailable');
+    });
+    hostedSeam.resolve.mockResolvedValue(hostedBinding(requestTurn));
+    renderWorkspace(actions);
+    const user = userEvent.setup();
+
+    try {
+      await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent)
+        .toBe('Gemini (hosted service)'));
+      await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
+      await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+      await user.click(await screen.findByRole('button', { name: 'Approve' }));
+      await screen.findByRole('heading', { name: 'Applied — Review Result' });
+      const committed = useEditorStore.getState().document;
+      expect(committed?.revision).toBe(original.revision + 1);
+      expect(committed).not.toBe(original);
+      expect(committed?.layers.find((layer) => layer.id === original.activeLayerId)?.opacity)
+        .toBe(0.5);
+      const committedHistory = useEditorStore.getState().history.undoStack;
+      expect(committedHistory).toHaveLength(historyBefore + 1);
+      expect(requestTurn).toHaveBeenCalledOnce();
+
+      if (!screen.queryByTestId('agent-run-interactive-s-consent')) {
+        const prepare = screen.getByRole<HTMLButtonElement>('button', {
+          name: /^(?:Prepare|Refresh) Exact Preview$/,
+        });
+        await waitFor(() => expect(prepare.disabled).toBe(false));
+        await user.click(prepare);
+      }
+      const consent = await screen.findByTestId<HTMLInputElement>('agent-run-interactive-s-consent');
+      if (!consent.checked) await user.click(consent);
+      const continueRun = screen.getByRole<HTMLButtonElement>('button', { name: /Review & Continue/ });
+      await waitFor(() => expect(continueRun.disabled).toBe(false));
+      await user.click(continueRun);
+      await waitFor(() => expect(finalCaptureEntries).toBe(1));
+
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' }).readOnly)
+        .toBe(true);
+      const selector = screen.getByTestId<HTMLFieldSetElement>('agent-run-source-selector');
+      expect(selector.disabled).toBe(true);
+      expect(screen.getByTestId('agent-run-source-summary').textContent).toBe('Gemini (hosted service)');
+      const disclosure = screen.getByTestId('agent-run-source-disclosure');
+      expect(disclosure.querySelector('summary')?.getAttribute('aria-label'))
+        .toBe('Run source — Gemini (hosted service)');
+      expect(within(selector).getByText(agentRunAutomaticSourceSentence('Gemini (hosted service)')))
+        .toBeTruthy();
+      expect(within(selector).getByText('Gemini (hosted service)')).toBeTruthy();
+      expect(within(selector).getByText(/hosted Agent Run service.*not available/)).toBeTruthy();
+      expect(within(selector).queryByText('Gemini (companion)')).toBeNull();
+      await user.click(screen.getByTestId('agent-run-source-local-planner'));
+      expect(screen.getByTestId<HTMLInputElement>('agent-run-source-local-planner').checked).toBe(false);
+      expect(screen.getByTestId<HTMLInputElement>('agent-run-source-gemini').checked).toBe(false);
+      expect(useEditorStore.getState().document).toBe(committed);
+      expect(useEditorStore.getState().history.undoStack).toBe(committedHistory);
+      expect(companion.requestTurn).not.toHaveBeenCalled();
+      expect(requestTurn).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        captureFinalReview = false;
+        releaseCapture?.(snapshot);
+        await heldCapture;
+      });
+      await waitFor(() => expect(screen.getByTestId('agent-run-source-summary').textContent)
+        .toBe('Local planner'));
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agent Run goal' }).readOnly)
+        .toBe(false);
+      const settings = screen.getByTestId('agent-run-settings');
+      await user.click(within(settings).getByText('Run Settings & Privacy'));
+      expect(settings.textContent).toContain('Interactive S · Hosted Gemini');
+      expect(within(settings).getByText(AGENT_HOSTED_GEMINI_DISCONNECTED_COPY)).toBeTruthy();
+      expect(useEditorStore.getState().document).toBe(committed);
+      expect(useEditorStore.getState().history.undoStack).toBe(committedHistory);
+      act(() => useEditorStore.getState().undo());
+      expect(useEditorStore.getState().document).toBe(original);
+      expect(companion.requestTurn).not.toHaveBeenCalled();
+      expect(requestTurn).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => {
+        captureFinalReview = false;
+        releaseCapture?.(snapshot);
+        await heldCapture;
+      });
+    }
+  }, 20000);
 
   it('failure degrades to the keyless planner under the existing companion-unavailable code', async () => {
     installDocument();

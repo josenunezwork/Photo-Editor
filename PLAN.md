@@ -1169,3 +1169,41 @@ No product correction or design deviation is needed. Native speech/keyboard/
 locking/form behavior, wrapping, typing/source/docs and fixed emitted fit stay
 unverified. Qualified main is unchanged; UX43–91 remain local/unqualified.
 No acceptance or gate ran.
+
+## UX92 — Retained Provider Source Label (2026-09-30) 🔵
+
+[UX92](.codex/ux92-retained-provider-source-label.md) selects the chooser's
+retained provider label. While final review captures after a confirmed
+mutation, provider failure clears the current route while the admitted source
+remains locked. Intake's current route/offer props can hide hosted Gemini or
+label it as companion. Condition only the existing intake props on goalLocked
+and draftRunSource being Gemini, preserving its admitted variant and disabled
+display. Local/BYO runs must keep the currently offered route's label; the
+broader goalLocked-only override is rejected before implementation. Preserve
+current readiness/fresh eligibility, every other consumer, exact admission/
+continuation, consent/Stop, data/Undo, resources and fixed limits. Root is sole
+writer; independent GPT-6.1 Sol architecture, adversarial and product designs
+are GO for the narrowed predicate. Prepare mounted post-mutation held hosted
+failure and locked local/hosted-option witnesses in the existing fixture;
+ports/limits remain explicit. All testing/checks/builds/native inspection and
+gates stay deferred. Qualified main remains unchanged; UX43–92 remain local/
+unqualified. Retain wrong Gemini recipient feedback/consent detail on OpenAI
+and wipe slider orientation for separate fresh bounded review.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. Only the two intake presentation props
+change, using the exact locked-Gemini predicate; local/BYO and unlocked drafts
+retain current offered-route facts. Readiness, disabled controls, consent/
+Stop, exact admission/continuation and other consumers stay intact. No state,
+API, dependency, authority or reader/pin migration is added. One new mounted
+Workspace fixture requires actual checked opacity/revision/history, explicit
+continuation, hosted turn failure and positive held capture entry before
+retained hosted names/note/unavailable detail/locks, inert source gesture and
+retained publication/Undo. Release prepares fresh Local plus historical Hosted
+Settings. The existing local case reaches a pending proposal and preserves
+the separately offered Hosted label. Net one case in an existing file stays
+unrun; transport/status/capture/digest/reverted-preview ports are simulated,
+while mutation/store/history and Undo use real code. No product/fixture
+correction is required; the broad predicate was rejected in design. Native
+timing/hosted-only builds/speech/controls/layout, local/BYO regressions, Stop,
+typing/source/docs and fixed emitted fit remain unverified. UX43–92 remain
+local/unqualified; main stays unchanged. No acceptance or gate ran.
