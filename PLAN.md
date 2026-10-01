@@ -2320,3 +2320,20 @@ with hooks bypassed and serial integration. Brief-close and stale-correction
 design discovery remain separate; no new cases/assertions/fixtures or checks.
 All executable/native/typing/closure/fit qualification stays deferred. Primary
 main stays b2ddd3c1; this round is local/unqualified.
+
+## UX146/UX148 — Preserve Brief and Correction Words (2026-10-01) 🔵
+
+Architecture/adversarial/product source designs are GO at clean dde73bba for
+acknowledged Context Close and explicit local Ask correction rebinding.
+UX146 keeps edited text mounted through validation/save failure and revision
+supersession, preserving unchanged-invalid/empty exceptions and existing ACK
+limits. One engine writer owns canonical Editor plus Context Adapter.
+UX148 applies exact context eligibility while preserving words and initial host
+admission; explicit reuse appears only for a proven displayed current draft.
+One isolated writer owns AskExperience/copy and the mandatory existing stale-send
+expectation migration. Other review contexts remain excluded; no auto work.
+No new cases/assertions/fixtures or runtime/DB/provider authority.
+Root owns records/commits/serial integration; all tests/checks/build/browser/
+installs/gates and native/typing/closure/fit remain deferred. Primary main stays
+b2ddd3c1. UX149 provider-final-review discovery requires its separate Autopilot
+revocation/terminal-presentation contract resolved before any implementation.
