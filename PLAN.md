@@ -3262,3 +3262,20 @@ Two distinct checkout writers may implement concurrently; root integrates only
 after explicit return, serially, then freezes combined source for independent
 review. No main integration or gate until owner authorization. Provider/resource/
 consent/Stop/Undo/data/authority and fixed limits stay binding; no cosmetic sweep.
+
+## UX169 — Jobs Row Gesture Retirement (2026-10-01) 🔵
+
+Parallel architecture, adversarial discovery and matching UX identify a concrete
+source path: held Resume plus another queued Start Now can remove the newer button
+without retiring old presentation; body/root remains an admitted fallback. Pin is
+also a newer explicit gesture, without the button-removal premise. Native timing
+remains unrun. Row-local cross-visit feedback is excluded by production unmount.
+
+Indexed pre-edit spec assigns only AutomationJobsDialog.tsx to a sole isolated
+writer on codex/ux169-jobs-row-gesture-retirement, after UX167 ea02fdb4. A stable
+private callback retires existing shared Review/Resume and ordinary Refresh focus
+ownership before Start Now or Pin/Unpin work, preserving durable writes and
+factual current receipts/visible feedback. Final indexed confirmations precede
+the writer; root records/commits after return and integrates engine serially after
+the independent Context writer returns. No tests/new material or gate is authorized;
+main remains fixed. Native/typing/closure/fit and combined qualification stay unrun.
