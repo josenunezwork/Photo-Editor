@@ -367,6 +367,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setSession(null);
     setView(null);
     setPeekRequested(false);
+    setDraft(current => current.context === null ? current : { text: current.text, context: null });
     onLegacy();
     return true;
   }, [onLegacy]);

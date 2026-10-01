@@ -85,3 +85,23 @@ Source clearance is local and does not qualify runtime or landing; keep main fix
 > clarifies that the visible initial action is Show Me; submit names the action.
 > Existing exit and retained-words readers are separate, without a combined return
 > witness. Corrected these records before writer assignment; product scope is unchanged.
+
+## Implementation receipt — 2026-10-01
+
+Corrected indexed pre-edit 57ab001a; architecture, adversarial/readers and matching
+UX GO precede the sole isolated builder. The writer explicitly returns before root
+records/commit. Actual Host delta is +1/−0: functional retirement after session/view/
+peek clearing and before onLegacy, preserving current words and the null-object
+no-op. AskDraft has exactly text/context; publication refusal remains first.
+
+Independent architecture, adversarial/readers and matching UX actual-source reviews
+are CLEAR. Root reads the complete scoped diff. No correction or mandatory reader
+migration. Existing factory and admission identity fences, UX148 exact same-session
+matcher and later explicit source admission stay intact. No new provider dispatch,
+copy/control/import/ref/state/module/resource or durable write. CHANGELOG records
+the retained correction's usable return route. Cost/rollback match the contract.
+
+All held End/return/admission/completion/native focus/speech/Strict/typing/closure/
+emitted-fit/end-gate evidence stays unrun; no new material or executable checks.
+Commit hooks remain bypassed. Serial engine integration waits for explicit engine
+writer return; no main integration, runtime or landing qualification is claimed.
