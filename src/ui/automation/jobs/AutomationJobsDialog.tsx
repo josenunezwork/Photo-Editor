@@ -61,6 +61,7 @@ import {
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
+  AUTOMATION_JOBS_RESUME_SAVED_COPY,
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
@@ -413,7 +414,7 @@ export function automationJobResumeHandoff(
           ? 'saved'
           : 'history';
   return {
-    announcement: `Resume saved. Job is ${automationJobStatusLabel(job.status)}.`,
+    announcement: AUTOMATION_JOBS_RESUME_SAVED_COPY,
     destination,
     jobId: job.id,
   };
@@ -1946,9 +1947,18 @@ export function AutomationJobsDialog({
   const [resumeHandoff, setResumeHandoff] =
     useState<AutomationJobResumeHandoff | null>(null);
   const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null);
-  const [dialogAnnouncement, setDialogAnnouncement] = useState<string | null>(
-    null,
-  );
+  const dialogAnnouncementSequence = useRef(0);
+  const [dialogAnnouncement, setDialogAnnouncement] = useState<Readonly<{
+    id: number;
+    text: string;
+  }> | null>(null);
+  const announceDialog = useCallback((text: string) => {
+    const announcement: Readonly<{ id: number; text: string }> = {
+      id: ++dialogAnnouncementSequence.current,
+      text,
+    };
+    setDialogAnnouncement(announcement);
+  }, []);
   const [healthRefreshFeedback, setHealthRefreshFeedback] =
     useState<AutomationJobsRefreshFeedback | null>(null);
   latestHealthRefreshFeedbackRef.current = healthRefreshFeedback;
@@ -2084,9 +2094,10 @@ export function AutomationJobsDialog({
       return;
     }
     if (dialogAnnouncement === null) return;
+    const announcement = dialogAnnouncement;
     const timer = window.setTimeout(() => {
       setDialogAnnouncement((current) =>
-        current === dialogAnnouncement ? null : current,
+        current === announcement ? null : current,
       );
     }, AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS);
     return () => window.clearTimeout(timer);
@@ -2282,7 +2293,7 @@ export function AutomationJobsDialog({
       );
       if (unverifiedExactTargetToken.current !== exactTarget.requestToken) {
         unverifiedExactTargetToken.current = exactTarget.requestToken;
-        setDialogAnnouncement(AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY);
+        announceDialog(AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY);
         const fallback = automationJobsFocusDestination(root, automationJobsFocusCandidates(focusAttention, true));
         if (fallback && automationJobsMayTakeExactTargetFocus(root)) {
           fallback.scrollIntoView({ block: 'nearest' });
@@ -2303,14 +2314,14 @@ export function AutomationJobsDialog({
       : null;
     const destination = exactRow ?? fallback;
     if (handoff === 'missing') {
-      setDialogAnnouncement('The requested job is not in this local Jobs snapshot. Showing the current Jobs status.');
+      announceDialog('The requested job is not in this local Jobs snapshot. Showing the current Jobs status.');
     }
     if (destination && automationJobsMayFocusExactTargetDestination(handoff, mayTakeFocus, root)) {
       destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     }
     onExactTargetResolved?.(exactTarget);
-  }, [exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshRecord, sections]);
+  }, [announceDialog, exactTarget, focusAttention, hydrationState, loading, onExactTargetResolved, open, openingRefreshRecord, sections]);
 
   useEffect(() => {
     const currentStore = useAutomationJobsStore.getState();
@@ -2454,7 +2465,7 @@ export function AutomationJobsDialog({
         return;
       }
       if (!destination) return;
-      setDialogAnnouncement(
+      announceDialog(
         nextAttention
           ? 'Alert acknowledged. The next job needing attention is focused.'
           : acknowledgement.announcement,
@@ -2463,13 +2474,13 @@ export function AutomationJobsDialog({
       destination.focus({ preventScroll: true });
     };
     window.requestAnimationFrame(focusFreshDestination);
-  }, [loading, reviewAcknowledgement, sections]);
+  }, [announceDialog, loading, reviewAcknowledgement, sections]);
 
   useEffect(() => {
     if (!resumeHandoff || loading) return;
     const handoff = resumeHandoff;
     setResumeHandoff(null);
-    setDialogAnnouncement(handoff.announcement);
+    announceDialog(handoff.announcement);
     let frames = 2;
     const focusResumedJob = () => {
       const root = contentRef.current;
@@ -2491,7 +2502,7 @@ export function AutomationJobsDialog({
       destination.focus({ preventScroll: true });
     };
     window.requestAnimationFrame(focusResumedJob);
-  }, [loading, resumeHandoff, sections]);
+  }, [announceDialog, loading, resumeHandoff, sections]);
 
   useEffect(() => {
     const focus = artifactPagerFocus.current;
@@ -2666,12 +2677,13 @@ export function AutomationJobsDialog({
 
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
             <div aria-live="polite" className="sr-only">
-              {dialogAnnouncement ??
-                (loading
-                  ? 'Loading automation jobs.'
-                  : error
-                    ? 'Automation jobs need attention.'
-                    : `${activeCount} running, ${queuedCount} queued, and ${attentionCount} needing attention.`)}
+              {dialogAnnouncement ? (
+                <span key={dialogAnnouncement.id}>{dialogAnnouncement.text}</span>
+              ) : loading
+                ? 'Loading automation jobs.'
+                : error
+                  ? 'Automation jobs need attention.'
+                  : `${activeCount} running, ${queuedCount} queued, and ${attentionCount} needing attention.`}
             </div>
             {healthPresentation ? (
               <section

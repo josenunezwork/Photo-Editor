@@ -1913,3 +1913,32 @@ installs/gates stay deferred; UX43–125 remain local/unqualified and main uncha
 Historical Resume copy and private event identity have separate design clearance;
 complete Context recovery requires surviving-session admission and lifecycle
 ordering before its shared reset can safely acknowledge canonical null.
+
+## UX126 — Jobs Explicit Acknowledgements (2026-10-01) 🔵
+
+[UX126](.codex/ux126-jobs-explicit-acknowledgements.md) changes private dialog
+announcement state to readonly identity events, allocating monotonic IDs in a
+stable explicit helper outside state updaters. Four existing producers retain
+their guards and focus paths; three effects include the stable helper. The
+unchanged two-second timer clears only its captured event. The stable unkeyed
+polite region keys only its explicit event child and retains its fallback.
+Copy-owned “Resume saved.” confirms the control request while returned status
+still routes the exact row and current row narration stays live. One builder
+owns two products and one necessary existing copy-reader migration, then returns
+ownership to root. Both helper expectations import copy and preserve destination/
+jobId assertions; no new cases/fixtures/assertions. Final independent GPT-6.1 Sol
+architecture, adversarial, product/accessibility and reader actual-source reviews
+are CLEAR; no required correction or additional migration. IDs do not establish
+producer currentness or a speech queue;
+batched events and native polite speech may coalesce. Repeated DOM events,
+old-timeout succession, close/Strict, exact guards/routing/focus and native
+acceptance remain unwritten/unrun. All checks/tests/builds/browser/installs/gates
+stay deferred; UX43–126 remain local/unqualified and main unchanged. Full Context
+session recovery and accepted same-document preparation retirement remain
+separate source-designed work. Reviewed Prepare has engine/architecture/
+adversarial design clearance for an origin-captured record retired after
+synchronous capture refusals, with zero-argument public callback and exact
+origin across both delayed creative fallbacks. Full Context synthesis proposes
+completion-owned historical recovery provenance; that refinement needs renewed
+adversarial/product review before implementation. Narrow shared admission/reset
+contention preserves the other local saved-record write/capture exclusions.

@@ -113,7 +113,8 @@ is deferred. UX43–125 remain local/unqualified and main unchanged.
 
 Historical Resume feedback and private explicit announcement events have
 independent durable-state, architecture, product/accessibility and adversarial
-design clearance; UX126 owns their bounded implementation. Event identity is
+design clearance; UX126 implements them with final independent actual-source
+clearance. Event identity is
 not request ownership or a speech queue, and native repetition is unqualified.
 
 Full Context recovery has source design clearance for a surviving Canvas-session

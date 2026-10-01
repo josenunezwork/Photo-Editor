@@ -5,6 +5,8 @@ export const AUTOMATION_JOBS_EMPTY_COPY =
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Jobs';
 
+export const AUTOMATION_JOBS_RESUME_SAVED_COPY = 'Resume saved.';
+
 export const AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY =
   'The requested job could not be verified. The current Jobs status is shown.';
 

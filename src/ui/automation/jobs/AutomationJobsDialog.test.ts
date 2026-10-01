@@ -41,7 +41,10 @@ import {
   refreshAutomationJobsWithoutUnhandledRejection,
 } from './AutomationJobsDialog';
 import { automationJobsHealth } from './automationJobsHealth';
-import { AUTOMATION_JOBS_REFRESH_LABEL } from './automationJobsCopy';
+import {
+  AUTOMATION_JOBS_REFRESH_LABEL,
+  AUTOMATION_JOBS_RESUME_SAVED_COPY,
+} from './automationJobsCopy';
 
 describe('Automation Jobs dialog contracts', () => {
   it('uses the bounded announcement duration', () => {
@@ -443,7 +446,7 @@ describe('automationJobResumeAvailability', () => {
 });
 
 describe('automationJobResumeHandoff', () => {
-  it('uses the returned durable status for dialog feedback and the reclassified row destination', () => {
+  it('uses the returned durable status for routing the reclassified row', () => {
     // The stale rendered row was Saved before Resume. The mutation result is
     // authoritative and moves it into Queued before row-local feedback paints.
     const staleRenderedStatus: AutomationJobRecord['status'] = 'paused';
@@ -456,7 +459,7 @@ describe('automationJobResumeHandoff', () => {
         status: authoritativeReturnedStatus,
       }),
     ).toEqual({
-      announcement: 'Resume saved. Job is Queued.',
+      announcement: AUTOMATION_JOBS_RESUME_SAVED_COPY,
       destination: 'queued',
       jobId: 'resume-job',
     });
@@ -466,7 +469,7 @@ describe('automationJobResumeHandoff', () => {
     expect(
       automationJobResumeHandoff({ id: 'claimed-job', status: 'running' }),
     ).toEqual({
-      announcement: 'Resume saved. Job is Running.',
+      announcement: AUTOMATION_JOBS_RESUME_SAVED_COPY,
       destination: 'running',
       jobId: 'claimed-job',
     });

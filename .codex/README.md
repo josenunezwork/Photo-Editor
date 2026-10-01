@@ -528,6 +528,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux123-exact-job-refresh-recovery.md`](ux123-exact-job-refresh-recovery.md) | UX123 — Keep one explicit Refresh control for an unverified exact job request (2026-10-01) |
 | [`ux124-pre-run-region-retirement.md`](ux124-pre-run-region-retirement.md) | UX124 — Retire delayed pre-run Mark presentation at Clear, document and workspace boundaries (2026-10-01) |
 | [`ux125-jobs-recovery-focus-ownership.md`](ux125-jobs-recovery-focus-ownership.md) | UX125 — Keep ordinary Jobs recovery focus with its exact attempt and visit (2026-10-01) |
+| [`ux126-jobs-explicit-acknowledgements.md`](ux126-jobs-explicit-acknowledgements.md) | UX126 — Keep explicit Jobs acknowledgement events distinct and Resume copy historical (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

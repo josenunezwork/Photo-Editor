@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Jobs explicit acknowledgements (2026-10-01)
+
+- Resume confirms “Resume saved.” while current job status stays with the live row. Repeated explicit acknowledgements refresh the existing feedback slot and its display window; an earlier timeout cannot clear newer feedback. The same polite announcement area and existing focus destinations remain.
+
 ### Jobs recovery focus ownership (2026-10-01)
 
 - An older Refresh Jobs completion cannot override a newer exact review or Resume/Review handoff. Its queued focus update checks the current visit, feedback and focus before proceeding, preserving typing, another control and nested dialog focus. Current ordinary recovery keeps its existing destination.
