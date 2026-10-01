@@ -133,3 +133,29 @@ fixed emitted fit. Source review cannot establish those executable outcomes.
 No tests/quick checks/scanners/type/lint/docs/whitespace checks/build/browser/
 server/smoke/installs/gates. Report actual delta, exact source evidence, deviations,
 reader necessities, independent reviews and all unrun acceptance. Keep main fixed.
+
+## Corrected source outcome (2026-10-01)
+
+The sole writer returns exactly the three assigned products at +118/−29 against
+61fb701a: Store +38/−0, controller +7/−12 and Adapter +73/−17. The append derives
+from the latest durable preimage with duplicate-before-capacity and unchanged
+full setter/metadata/clocks. Returned saved/unchanged survives later refresh;
+separate failure remains visible and the documented cache exception stays
+unconfirmed without compensation or automatic retry.
+
+The corrected private typed reducer receives reset/claim/complete data. Its
+current-render incoming controller/effective/present inspection checks, committed
+foreground/latest-request refs and exact state draft/request guards supersede
+the initial eager useState implementation. Identities and persistence stay in
+handlers; reducer evaluation has no side effects. Explicit/layout retirement
+preserves healthy same-ID refresh and rejects replaced, absent or reconnected
+owners. Owned saved alone closes its submitted preview; refusals retain it.
+
+Architecture, adversarial and matching UX corrected actual-source reviews are
+CLEAR. The dated deviations preserve the initial design and implementation
+failures; that historical withheld clearance is superseded by this correction.
+No mandatory reader migration, new test material, public shape, pending/control,
+copy, authority or limit change. Source rollback leaves appended canonical data.
+Only source/spec and ordinary Git reads ran. Every listed persistence, scheduling,
+Strict/native/speech, typing/closure and emitted-fit acceptance remains unrun.
+This checkpoint stays local and unqualified; primary main remains b2ddd3c1.

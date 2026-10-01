@@ -31,6 +31,8 @@ import {
   loadRecentAssetsStrict,
   MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
+  MAX_PROJECT_BRIEF_LINE_CHARS,
+  MAX_PROJECT_BRIEF_LINES,
   MAX_PROJECT_DECISION_NOTE_CHARS,
   materializeRemotePendingProjectDocument,
   mutateProject,
@@ -430,6 +432,12 @@ interface LibraryState {
     projectId: string,
     brief: Omit<LibraryProjectBriefV1, 'updatedAt'>,
   ) => Promise<void>;
+  /** Appends an exact local-only instruction from the latest durable brief. */
+  appendProjectBriefInstruction: (
+    projectId: string,
+    list: 'keep' | 'avoid',
+    text: string,
+  ) => Promise<'saved' | 'unchanged' | 'too-long' | 'full' | 'failed'>;
   /** Removes the local-only brief without advancing the Cloud-content clock. */
   clearProjectBrief: (projectId: string) => Promise<void>;
   /** Appends one local-only decision without advancing the Cloud-content clock. */
@@ -882,6 +890,36 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
+  },
+
+  appendProjectBriefInstruction: async (projectId, list, text) => {
+    const line = text.trim();
+    if (!line || line.length > MAX_PROJECT_BRIEF_LINE_CHARS) return 'too-long';
+    const now = Date.now();
+    try {
+      const result = await mutateProject(projectId, (project) => {
+        const brief = project.brief ?? {
+          objective: '', keep: [], avoid: [], successChecks: [], updatedAt: 0,
+        };
+        const lines = brief[list];
+        if (lines.includes(line)) return null;
+        if (lines.length >= MAX_PROJECT_BRIEF_LINES) return null;
+        return {
+          ...project,
+          brief: {
+            ...brief,
+            [list]: [...lines, line],
+            updatedAt: Math.max(now, brief.updatedAt + 1),
+          },
+        };
+      });
+      set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
+      if (result.status === 'missing') return 'failed';
+      if (result.status === 'changed') return 'saved';
+      return result.project.brief?.[list].includes(line) ? 'unchanged' : 'full';
+    } catch {
+      return 'failed';
+    }
   },
 
   clearProjectBrief: async (projectId) => {

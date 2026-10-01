@@ -2560,7 +2560,7 @@ all executable/native/typing/closure/fit acceptance remains deferred. Main stays
 b2ddd3c1. The instruction-save candidate UX154 remains in source design while
 its repeat-write and post-write refresh failure boundaries are investigated.
 
-## UX154 — Instruction Append and Acknowledgement (2026-10-01) 🔵
+## UX154 — Instruction Append and Acknowledgement (2026-10-01) ⚠️
 
 Independent architecture/data discovery requires atomic append from the latest
 durable brief. The shortcut currently builds all fields from old inventory;
@@ -2593,3 +2593,12 @@ UX correction designs are GO before the next sole-writer handoff.
 No source commit or qualification is
 claimed. Cache-publication failure remains explicitly unconfirmed, without
 rollback/retry. All executable/native/typing/fit acceptance stays deferred.
+
+**Corrected source status (2026-10-01):** The sole writer returns +118/−29 across
+exactly Store, controller and Adapter against61fb701a. Current-render typed
+reducer actions replace the cached useState completion and retain both incoming
+scope and committed request guards. Architecture, adversarial and matching UX
+corrected actual-source reviews are CLEAR; this supersedes the withheld initial
+clearance. No reader migration/new test material or further scope change. Root
+records the local source checkpoint with all persistence/scheduling/Strict/native,
+typing/closure and emitted-fit acceptance still deferred. Main remains b2ddd3c1.

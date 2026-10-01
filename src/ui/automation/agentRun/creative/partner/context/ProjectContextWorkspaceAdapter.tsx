@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
@@ -44,6 +44,24 @@ export interface ProjectContextLocalDraft {
   /** The record that owns a restored rename or instruction draft. */
   readonly inspectedRecordId: string | null;
 }
+
+type InstructionForeground = Readonly<{
+  controller: ProjectContextController;
+  inspectedRecordId: string | null;
+}>;
+type InstructionRequest = Readonly<{
+  draft: NonNullable<ProjectContextLocalDraft['instruction']>;
+  foreground: InstructionForeground;
+}>;
+type InstructionForm = Readonly<{
+  draft: ProjectContextLocalDraft['instruction'];
+  status: ProjectInstructionStatusV1 | null;
+  request: InstructionRequest | null;
+}>;
+type InstructionAction =
+  | Readonly<{ type: 'reset'; draft: ProjectContextLocalDraft['instruction']; preserveStatus?: true }>
+  | Readonly<{ type: 'claim'; request: InstructionRequest }>
+  | Readonly<{ type: 'complete'; request: InstructionRequest; status: ProjectInstructionStatusV1 }>;
 
 export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
   & Omit<ProjectContextControllerOptions, 'projectId' | 'captureDirection'> & {
@@ -126,9 +144,28 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   const [renaming, setRenaming] = useState<Readonly<{ dependency: ContextDependencyV1; name: string }> | null>(localDraft?.renaming ?? null);
   const [choiceFailure, setChoiceFailure] = useState(false);
   const [confirmingForget, setConfirmingForget] = useState(false);
-  const [instruction, setInstruction] = useState<Readonly<{ text: string; list: ProjectInstructionListV1 }> | null>(localDraft?.instruction ?? null);
   const [dismissedInspectionId, setDismissedInspectionId] = useState<string | null>(null);
-  const [instructionStatus, setInstructionStatus] = useState<ProjectInstructionStatusV1 | null>(null);
+  const restoredInspectionId = localDraft?.inspectedRecordId ?? null;
+  const inspectedRecordId = state.inspectedRecordId ?? (restoredInspectionId === dismissedInspectionId ? null : restoredInspectionId);
+  const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
+  const presentInspectionId = inspected?.id ?? null;
+  const instructionForegroundRef = useRef<InstructionForeground | null>(null);
+  const instructionRequestRef = useRef<InstructionRequest | null>(null);
+  const retireInstructionRequest = useCallback(() => { instructionRequestRef.current = null; }, []);
+  const instructionRequestIsCurrent = (request: InstructionRequest) => instructionRequestRef.current === request
+    && instructionForegroundRef.current === request.foreground;
+  // Replayed completion data is checked against this render's scope and the committed owner.
+  const [instructionForm, dispatchInstruction] = useReducer((current: InstructionForm, action: InstructionAction): InstructionForm => {
+    if (action.type === 'reset') return { draft: action.draft, status: action.preserveStatus ? current.status : null, request: null };
+    const request = action.request;
+    if (request.foreground.controller !== controller || request.foreground.inspectedRecordId !== inspectedRecordId
+      || request.foreground.inspectedRecordId !== presentInspectionId || !instructionRequestIsCurrent(request)
+      || current.draft !== request.draft) return current;
+    if (action.type === 'claim') return { ...current, request };
+    if (current.request !== request) return current;
+    return { draft: action.status === 'saved' ? null : current.draft, status: action.status, request: null };
+  }, { draft: localDraft?.instruction ?? null, status: null, request: null });
+  const { draft: instruction, status: instructionStatus } = instructionForm;
   const [savedIntentionFailure, setSavedIntentionFailure] = useState(false);
   const available: CreativeAssignmentActionAvailabilityV1 = state.busy ? { enabled: false, reason: 'busy' }
     : state.inventory?.code === 'ready' ? { enabled: true } : { enabled: false, reason: 'stale-context' };
@@ -158,9 +195,17 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       include: record.disposition === 'usable' || record.disposition === 'unresolved' ? available : { enabled: false, reason: 'stale-context' },
       remove: available, delete: available }];
   }) : [];
-  const restoredInspectionId = localDraft?.inspectedRecordId ?? null;
-  const inspectedRecordId = state.inspectedRecordId ?? (restoredInspectionId === dismissedInspectionId ? null : restoredInspectionId);
-  const inspected = state.inventory?.code === 'ready' ? state.inventory.records.find(record => record.id === inspectedRecordId) : null;
+  // Cleanup retires queued replies before passive missing-record cleanup. IDs
+  // keep healthy inventory refreshes from replacing this form's owner.
+  useLayoutEffect(() => {
+    const foreground: InstructionForeground = { controller, inspectedRecordId };
+    instructionForegroundRef.current = presentInspectionId === inspectedRecordId ? foreground : null;
+    retireInstructionRequest();
+    return () => {
+      if (instructionForegroundRef.current === foreground) instructionForegroundRef.current = null;
+      retireInstructionRequest();
+    };
+  }, [controller, inspectedRecordId, presentInspectionId, retireInstructionRequest]);
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
   const localDraftChangeRef = useRef(onLocalDraftChange);
@@ -173,10 +218,11 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     // longer contains that record, retaining either draft hides the form while continuing to block
     // new actions. Independent note and preference drafts are deliberately outside this cleanup.
     if (state.inventory?.code !== 'ready' || inspectedRecordId === null || inspected) return;
+    retireInstructionRequest();
     setDismissedInspectionId(inspectedRecordId);
-    setRenaming(null); setInstruction(null); setInstructionStatus(null); setSavedIntentionFailure(false);
+    setRenaming(null); dispatchInstruction({ type: 'reset', draft: null }); setSavedIntentionFailure(false);
     if (state.inspectedRecordId === inspectedRecordId) controller.inspect(null);
-  }, [controller, inspected, inspectedRecordId, state.inspectedRecordId, state.inventory]);
+  }, [controller, inspected, inspectedRecordId, state.inspectedRecordId, state.inventory, retireInstructionRequest]);
   useEffect(() => { localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId }); }, [choice, choiceScope, instruction, inspectedRecordId, note, renaming]);
   return <div className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">
@@ -209,7 +255,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       needsContextReset={state.needsContextReset}
       startFreshProjectId={state.needsContextReset ? controller.getProjectId() : null}
       operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
-      onInspect={dependency => { setDismissedInspectionId(null); setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
+      onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); setRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}
       onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
@@ -243,20 +289,30 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
         disabled={state.busy || formOpen} onClick={() => { const dependency = state.dependencies[inspected.id];
           if (dependency) void controller.resolveUnresolvedChoice(dependency); }}>{COPY.markResolved}</button>}
       {'text' in inspected.payload && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || formOpen}
-        onClick={() => { setInstructionStatus(null);
-          setInstruction({ text: 'text' in inspected.payload ? inspected.payload.text : '',
-            list: inspected.payload.kind === 'veto' ? 'avoid' : 'keep' }); }}>{COPY.useAsInstruction}</button>}
+        onClick={() => { retireInstructionRequest();
+          dispatchInstruction({ type: 'reset', draft: { text: 'text' in inspected.payload ? inspected.payload.text : '',
+            list: inspected.payload.kind === 'veto' ? 'avoid' : 'keep' } }); }}>{COPY.useAsInstruction}</button>}
       {savedIntentionFailure && <p role="status" className="text-[12px] text-secondary">{COPY.thisEditUnavailable}</p>}
       {instruction && <ProjectInstructionDiffPanel text={instruction.text} list={instruction.list}
         brief={state.inventory?.code === 'ready' ? state.inventory.brief : null} pending={state.busy} status={instructionStatus}
-        onListChange={list => { setInstructionStatus(null); setInstruction({ ...instruction, list }); }}
-        onSave={() => { void controller.saveProjectInstruction(instruction.list, instruction.text).then(result => {
-          setInstructionStatus(result); if (result === 'saved') setInstruction(null); }); }}
-        onCancel={() => { setInstruction(null); setInstructionStatus(null); }} />}
+        onListChange={list => { retireInstructionRequest(); dispatchInstruction({ type: 'reset', draft: { ...instruction, list } }); }}
+        onSave={() => {
+          const foreground = instructionForegroundRef.current;
+          if (!foreground || foreground.controller !== controller || foreground.inspectedRecordId !== inspectedRecordId) return;
+          const request: InstructionRequest = { draft: instruction, foreground };
+          instructionRequestRef.current = request;
+          dispatchInstruction({ type: 'claim', request });
+          void foreground.controller.saveProjectInstruction(request.draft.list, request.draft.text).then(result => {
+            if (!instructionRequestIsCurrent(request)) return;
+            dispatchInstruction({ type: 'complete', request, status: result });
+          });
+        }}
+        onCancel={() => { retireInstructionRequest(); dispatchInstruction({ type: 'reset', draft: null }); }} />}
       {inspected.payload.reference && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
         onClick={() => { if (inspected.payload.reference) void controller.deleteReference(inspected.payload.reference.exampleId); }}>{COPY.deleteReference}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
-        onClick={() => { setDismissedInspectionId(inspectedRecordId); setRenaming(null); setInstruction(null); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
+        onClick={() => { retireInstructionRequest(); setDismissedInspectionId(inspectedRecordId); setRenaming(null);
+          dispatchInstruction({ type: 'reset', draft: null, preserveStatus: true }); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
     </section>}
     <ReferenceTray reference={state.localReference} provenance={state.localReference ? { kind: 'local-image', referenceId: state.localReference.id, digest: state.localReference.sha256 } : null}
       previewUrl={state.localReferenceUrl} busy={state.busy} onSelect={file => { void controller.selectLocalReference(file); }} onRemove={controller.removeLocalReference} />

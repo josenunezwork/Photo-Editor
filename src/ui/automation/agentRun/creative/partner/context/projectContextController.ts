@@ -9,7 +9,7 @@ import { forgetProjectContextV1, loadProjectContextV1, readProjectContextV1, res
   saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextForgetCountsV1, type ProjectContextSnapshotV1,
   type ProjectContextTicketV1, type ProjectContextRecordV1, type ProjectContextWriteResultV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { readCreativeExamplePreviewV1, deleteCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
-import { clearCreativeExampleDataV1, loadProjectStrict, MAX_PROJECT_BRIEF_LINE_CHARS, MAX_PROJECT_BRIEF_LINES } from '@/lib/library/libraryDb';
+import { clearCreativeExampleDataV1, loadProjectStrict, MAX_PROJECT_BRIEF_LINE_CHARS } from '@/lib/library/libraryDb';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject, LibraryProjectBriefV1 } from '@/lib/library/types';
 import type { ProjectContextSelectionV1 } from '@/lib/shell/projectContextHandoff';
@@ -449,22 +449,17 @@ export function createProjectContextController(options: ProjectContextController
       if (disposed || snapshot.busy || inventory?.code !== 'ready') return 'failed';
       const line = text.trim();
       if (!line || line.length > MAX_PROJECT_BRIEF_LINE_CHARS) return 'too-long';
-      const brief = inventory.brief;
-      const fields = { objective: brief?.objective ?? '', keep: [...(brief?.keep ?? [])],
-        avoid: [...(brief?.avoid ?? [])], successChecks: [...(brief?.successChecks ?? [])] };
-      if (fields[list].includes(line)) return 'unchanged';
-      if (fields[list].length >= MAX_PROJECT_BRIEF_LINES) return 'full';
-      fields[list] = [...fields[list], line];
       update({ busy: true, failure: null, outcome: null, notice: null, forgotten: null });
+      let result: 'saved' | 'unchanged' | 'too-long' | 'full' | 'failed';
       try {
-        await useLibraryStore.getState().setProjectBrief(options.projectId, fields);
+        result = await useLibraryStore.getState().appendProjectBriefInstruction(options.projectId, list, line);
       } catch { update({ busy: false, failure: 'storage-unavailable' }); return 'failed'; }
       update({ busy: false });
+      if (result === 'failed') { update({ failure: 'storage-unavailable' }); return result; }
+      if (result !== 'saved' && result !== 'unchanged') return result;
       await refresh();
-      const after = snapshot.inventory;
-      if (after?.code !== 'ready' || !after.brief?.[list].includes(line)) { update({ failure: 'storage-unavailable' }); return 'failed'; }
-      update({ notice: 'instruction-saved' });
-      return 'saved';
+      if (result === 'saved') update({ notice: 'instruction-saved' });
+      return result;
     },
     async eraseAllCompanionContext() {
       return write(async () => {
