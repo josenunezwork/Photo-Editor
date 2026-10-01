@@ -95,6 +95,10 @@ unused table entry separate from the live feedback interaction correction.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX95 links the existing feedback disclosure to its
+textarea with an instance-local description ID. UX94's copy and provider
+wiring remain unchanged; its prepared acceptance remains unrun.
+
 Staged product/manual/changelog binary-diff SHA-256:
 9e781af6ff87af46e5cd0369bce58a01779eedcf33e750d79e997d8ea26a8840
 (Thread, DecisionRegion, StreamRegion, copy.ts, manual and CHANGELOG only;

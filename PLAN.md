@@ -1245,3 +1245,19 @@ All tests/checks/builds/browser/installs/gates stay
 deferred; native/provider timing, typing/source/docs and combined fit remain
 unverified. UX43–94 remain local/unqualified; main stays unchanged. The
 unused allowed_operator_feedback copy remains separate retained debt.
+
+## UX95 — Feedback Field Description (2026-09-30) 🔵
+
+[UX95](.codex/ux95-feedback-field-description.md) associates Thread's existing
+sharing/recipient/turn/authority paragraph with its feedback textarea using
+an ID derived from the current field ID. Root is sole writer; independent
+GPT-6.1 Sol architecture and adversarial designs are GO. Preserve name,
+focus, hooks, copy, layout, refusal status, provider/consent/Stop fences,
+data/Undo and fixed limits. No fixture or reader migration is needed for
+this reversible association. Independent GPT-6.1 Sol architecture,
+adversarial and product/accessibility actual-diff source reviews are CLEAR,
+with no correction or design deviation required. All
+tests/checks/builds/browser/installs/gates remain deferred; native description/
+speech/focus, typing/source/docs and emitted fit remain unverified. UX43–95
+remain local/unqualified; main stays unchanged. Unused allowed-feedback copy
+remains separately retained debt.

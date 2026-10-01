@@ -497,6 +497,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux92-retained-provider-source-label.md`](ux92-retained-provider-source-label.md) | UX92 — Retain the admitted provider label in the locked source chooser (2026-09-30) |
 | [`ux93-wipe-slider-axis.md`](ux93-wipe-slider-axis.md) | UX93 — Match the Wipe slider's accessible orientation to its horizontal movement (2026-09-30) |
 | [`ux94-feedback-recipient-clarity.md`](ux94-feedback-recipient-clarity.md) | UX94 — Name the admitted feedback recipient and describe preparation truthfully (2026-09-30) |
+| [`ux95-feedback-field-description.md`](ux95-feedback-field-description.md) | UX95 — Associate the existing sharing explanation with the feedback field (2026-09-30) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

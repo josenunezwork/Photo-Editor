@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Feedback field accessibility (2026-09-30)
+
+- The feedback field includes its existing recipient, sharing, turn cost and approval explanation as an accessible description.
+
 ### Feedback recipient clarity (2026-09-30)
 
 - Agent Run's feedback and consent explanations name the run's actual recipient, including OpenAI. The feedback status says it is ready to continue, keeping delivery and turn spending distinct from preparation.
