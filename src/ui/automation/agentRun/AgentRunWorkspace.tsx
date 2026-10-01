@@ -605,6 +605,7 @@ import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   digestAgentBrowserProviderGrantDescriptorV1,
+  agentBrowserProviderGrantIsCurrentV1,
   mintAgentBrowserProviderGrantV1,
   mintAgentBrowserProviderReviewTokenV1,
   revokeAgentBrowserProviderGrantV1,
@@ -4897,6 +4898,9 @@ export function AgentRunWorkspace({
     if (!runGoal) return;
     const commonRunAdmission = { pending: true };
     commonRunAdmissionRef.current = commonRunAdmission;
+    let locallyMintedBrowserGrant: object | null = null;
+    let locallyResolvedBrowserTransport: AgentBrowserProviderTransportV1 | null = null;
+    let browserGrantTransferred = false;
     let continuationContext: ReturnType<typeof agentRunContinuationContextFromSeedV1> | null = null;
     let resumingHydrated = false;
     try {
@@ -5112,6 +5116,7 @@ export function AgentRunWorkspace({
                   trustedHumanReviewToken: reviewToken,
                   descriptor,
                 });
+          locallyMintedBrowserGrant = grant;
           const transport =
             grant === null || descriptor === null
               ? null
@@ -5121,6 +5126,7 @@ export function AgentRunWorkspace({
                   provider: browserProviderForRun,
                   runId: descriptor.runId,
                 });
+          locallyResolvedBrowserTransport = transport;
           if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) {
             revokeAgentBrowserProviderGrantV1(grant);
             return;
@@ -5175,6 +5181,7 @@ export function AgentRunWorkspace({
             settleThisAutopilot('unsupported');
             return;
           }
+          browserGrantTransferred = true;
           previewPendingRef.current = false;
           setPreviewTransferState('local-only');
           setConsented(false);
@@ -5189,10 +5196,40 @@ export function AgentRunWorkspace({
         setConsented(false);
         addTimeline('local-region-review-required', 'ok');
         await openRegionPauseRef.current?.('run');
+        browserGrantTransferred = true;
         setStage('paused');
         return;
       }
+      browserGrantTransferred = true;
     } finally {
+      const localGrant = locallyMintedBrowserGrant;
+      const localTransport = locallyResolvedBrowserTransport;
+      if (localGrant !== null) {
+        const liveRunId = runIdRef.current;
+        const retained =
+          browserGrantTransferred &&
+          runBrowserGrantRef.current === localGrant &&
+          runBrowserTransportRef.current === localTransport &&
+          commonRunAdmissionRef.current === commonRunAdmission &&
+          runDocumentRef.current === reviewedPreview.document &&
+          liveRunId !== null &&
+          browserProviderForRun !== null &&
+          agentBrowserProviderGrantIsCurrentV1(localGrant, {
+            documentId: reviewedPreview.document.id,
+            provider: browserProviderForRun,
+            runId: liveRunId,
+          });
+        if (!retained) {
+          const ownsLocalPair =
+            runBrowserGrantRef.current === localGrant &&
+            runBrowserTransportRef.current === localTransport;
+          revokeAgentBrowserProviderGrantV1(localGrant);
+          if (ownsLocalPair) {
+            runBrowserGrantRef.current = null;
+            runBrowserTransportRef.current = null;
+          }
+        }
+      }
       if (commonRunAdmissionRef.current === commonRunAdmission) {
         commonRunAdmission.pending = false;
       }

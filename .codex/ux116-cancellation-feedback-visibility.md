@@ -145,3 +145,11 @@ Staged product/changelog binary-diff SHA-256:
 (one product file and CHANGELOG only). This is bookkeeping, not qualification.
 Hooks are bypassed under the owner's testing deferral; no main integration,
 publication or executable acceptance is implied.
+
+## Continuation
+
+UX117 implements the exact local browser-grant admission cleanup. UX118 refines
+the queued Context reset into a construction-captured controller accessor and
+an optional reset-specific panel identity; ordinary loaded-project presentation
+stays intact. Context invalidation reentry order is being source-reviewed before
+implementation. All existing acceptance remains deferred.

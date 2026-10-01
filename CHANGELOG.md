@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Browser grant admission cleanup (2026-10-01)
+
+- Failed or interrupted browser-provider setup releases the permission it just created, including setup that settles after Clear. Valid execution and paused continuation retain their current binding; cleanup preserves unrelated provider bindings.
+
 ### Cancellation feedback visibility (2026-10-01)
 
 - Jobs shows the current cancellation acknowledgement alongside pin, control or download feedback. Earlier row feedback and later CSV preparation results can no longer hide that acknowledgement or its settled outcome.

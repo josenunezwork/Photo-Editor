@@ -1678,3 +1678,25 @@ but selected mount identity needs an explicit Adapter seam and may require its
 caller/existing-reader migrations. Implementation remains pending. Broader
 foreground/early admission/effect and late browser-grant
 retention remain separate.
+
+## UX117 — Browser Grant Admission Cleanup (2026-10-01) 🔵
+
+[UX117](.codex/ux117-browser-grant-admission-cleanup.md) tracks only the browser
+grant minted by this shared admission, capturing it before transport await.
+Exact cleanup revokes on refusal/throw or invalid transfer and clears only its
+exact shared pair. Normal execution and both existing region pauses retain the
+grant only with positive transfer, exact pair/admission/document/run and the
+read-only current grant binding. Continuing grants stay outside local cleanup;
+descriptor/token construction, provider/model, spending/accounting, Stop/consent,
+data/Undo and limits remain intact. Cleanup precedes exact pending release and
+the synchronous live-owner handoff. One builder owns one product, then returns
+ownership to root. Final independent GPT-6.1 Sol architecture, adversarial,
+product/accessibility and reader actual-source reviews are CLEAR; no correction,
+migration or new cases/fixtures. Meaningful held mint/transport plus Clear,
+throw/null/final-refusal, valid pauses/continuation, foreign-pair and native
+acceptance remain unwritten/unrun. All checks/tests/builds/browser/installs/gates
+remain deferred; typing/source/docs and combined fixed fit remain unverified.
+UX43–117 remain local/unqualified; main stays unchanged. Late region UI/status,
+broader foreground/early admission/effect and terminal grant lifecycle remain
+separate. Context reset design is refined in UX118; invalidation reentry order
+requires source resolution before implementation.
