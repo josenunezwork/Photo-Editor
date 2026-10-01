@@ -569,6 +569,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux164-delayed-resume-presentation-ownership.md`](ux164-delayed-resume-presentation-ownership.md) | UX164 — Delayed Resume Presentation Ownership (2026-10-01) |
 | [`ux165-exhausted-ordinary-resume-guidance.md`](ux165-exhausted-ordinary-resume-guidance.md) | UX165 — Exhausted Ordinary Resume Guidance (2026-10-01) |
 | [`ux166-delayed-review-presentation-ownership.md`](ux166-delayed-review-presentation-ownership.md) | UX166 — Delayed Review Presentation Ownership (2026-10-01) |
+| [`ux167-closed-series-comparison-feedback.md`](ux167-closed-series-comparison-feedback.md) | UX167 — Closed Series Comparison Feedback (2026-10-01) |
+| [`ux168-confirmed-context-draft-consumption.md`](ux168-confirmed-context-draft-consumption.md) | UX168 — Confirmed Context Draft Consumption (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

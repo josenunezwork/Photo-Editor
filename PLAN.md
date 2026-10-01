@@ -3240,3 +3240,25 @@ continuous cross-tab promise. Existing real-controller/persistence readers need
 no mandatory migration identified; final spec must confirm inferred-shape callers.
 Own indexed final spec precedes any writer; held canonical/refresh/project-switch/
 ABA/quota/refusal/Strict/native/type/fit and shared end gate acceptance stays unrun.
+
+## UX167/168 — Comparison Feedback and Confirmed Context Drafts (2026-10-01) 🔵
+
+The22:17 heartbeat resumes clean engine c6e56e26 and isolated c4240b8f;
+primary main/local origin main remains clean b2ddd3c1. Fresh attachments/status/
+process reads confirm reusable checkouts and no owned check/build/browser/server.
+Root reads AGENTS, PLAN/current spec and bounded source before editing. Owner
+defers every executable acceptance/new test material; all work remains local.
+
+Indexed pre-edit UX167 develops the prior one-file Series design in the isolated
+checkout: existing epoch guards obsolete inspection feedback while preserving
+current Stop, late-token release and unconditional busy settlement. UX168 develops
+the prior two-file Context design in engine: early canonical receipt and surviving
+exact controlled draft ownership preserve project-switch completion and newer
+input. Each has architecture/adversarial/UX design GO; final indexed confirmation
+precedes its sole writer. Parent/local application guards, passive mirroring and
+unconfirmed receipt resolution remain explicit Context acceptance boundaries.
+
+Two distinct checkout writers may implement concurrently; root integrates only
+after explicit return, serially, then freezes combined source for independent
+review. No main integration or gate until owner authorization. Provider/resource/
+consent/Stop/Undo/data/authority and fixed limits stay binding; no cosmetic sweep.
