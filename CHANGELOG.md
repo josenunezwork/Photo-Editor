@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Feedback recipient clarity (2026-09-30)
+
+- Agent Run's feedback and consent explanations name the run's actual recipient, including OpenAI. The feedback status says it is ready to continue, keeping delivery and turn spending distinct from preparation.
+
 ### Wipe comparison accessibility (2026-09-30)
 
 - The Wipe comparison slider declares horizontal orientation, matching the direction in which the image boundary moves.

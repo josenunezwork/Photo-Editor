@@ -8,9 +8,10 @@ import {
 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
-  AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY,
   agentRunDirectProviderConsentSentenceV1,
   agentRunDirectProviderTransferSentenceV1,
+  agentRunProposalFeedbackDetailSentenceV1,
+  agentRunProviderConsentDetailSentenceV1,
   agentRunProviderRecipientLabelV1,
   agentRunProviderSegmentConsentSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
@@ -100,20 +101,31 @@ describe('the workspace consent copy derives its recipient', () => {
         );
   });
 
-  it('quarantines the byte-identical legacy Gemini feedback disclosure', () => {
-    // QR1b must preserve rendered bytes, so the pre-existing direct-OpenAI
-    // mismatch cannot be repaired in this relocation. Keep the exact debt in
-    // one copy-table value and prove presentation references that value rather
-    // than letting a second recipient-specific copy grow unnoticed.
+  it('binds both typed-feedback disclosures to the active recipient', () => {
+    // Templates own the sentences; their render sites supply the recipient
+    // from the retained run rather than current source availability.
     const owners = normalizedProductionSources.filter(({ source }) =>
-      source.includes(AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY),
+      source.includes('export function agentRunProviderConsentDetailSentenceV1('),
     );
     expect(owners).toHaveLength(1);
     expect(
       owners[0]?.path.endsWith(join('agentRun', 'workspace', 'copy.ts')),
     ).toBe(true);
-    expect(AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY).toContain('to Gemini');
-    expect(streamRegionSource).toContain('AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY');
+    expect(streamRegionSource).toMatch(
+      /agentRunProviderConsentDetailSentenceV1\( providerRecipientLabel,? \)/u,
+    );
+    const decisionSource = normalizedProductionSources.find(({ path }) =>
+      path.endsWith(join('agentRun', 'run', 'AgentRunDecisionRegion.tsx')),
+    )?.source;
+    expect(decisionSource).toMatch(
+      /feedbackRecipientLabel=\{agentRunProviderRecipientLabelV1\( activeRunSource,? \)\}/u,
+    );
+    const conversationSource = normalizedProductionSources.find(({ path }) =>
+      path.endsWith(join('agentRun', 'AgentConversationThread.tsx')),
+    )?.source;
+    expect(conversationSource).toContain(
+      'agentRunProposalFeedbackDetailSentenceV1(feedbackRecipientLabel)',
+    );
   });
 
   it('derives the active recipient at the run-state boundary', () => {
@@ -153,6 +165,8 @@ describe('recipient-bound consent copy', () => {
         AGENT_RUN_DEFAULT_BUDGET_V1,
       ),
       agentRunProviderSegmentConsentSentenceV1('OpenAI', 2),
+      agentRunProviderConsentDetailSentenceV1('OpenAI'),
+      agentRunProposalFeedbackDetailSentenceV1('OpenAI'),
     ];
     for (const sentence of openai) {
       expect(sentence).toMatch(/OpenAI/);

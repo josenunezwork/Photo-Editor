@@ -1185,9 +1185,10 @@ The **Agent Run Conversation** card carries the decision buttons:
 - **Stop** — end the run.
 - **Reject with feedback** — a text field (1–500 characters) that steers the *next* turn instead of
   starting over, sent with **Send Feedback & Continue**. Under a provider run this is the one thing
-  that sends your own typed words: "Your typed feedback text leaves the device to Gemini within this
-  consented segment. It consumes one turn and grants no edit authority." If you have not given the
-  consent that names typed feedback, it is refused and nothing is sent.
+  that sends your own typed words. The explanation names the run’s recipient, Google Gemini or
+  OpenAI. Feedback stays within the consented segment, uses one turn and grants no edit authority.
+  If you have not given the consent that names typed feedback, it is refused and nothing is sent.
+  The ready status marks feedback prepared for continuation; it does not confirm delivery.
 
 ### After an edit is applied
 

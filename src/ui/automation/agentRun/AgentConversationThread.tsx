@@ -5,7 +5,10 @@ import { MAX_AGENT_OPERATOR_FEEDBACK_CHARS } from '@/lib/automation/agent/agentR
 
 import { AgentDiffViewer, type AgentDiffViewerParameterDelta } from './AgentDiffViewer';
 import { AgentSaysBlock } from '@/ui/automation/agentRun/workspace/AgentSaysBlock';
-import { AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY,
+  agentRunProposalFeedbackDetailSentenceV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 /**
  * Optional local evidence for a before/after milestone: the revision-fenced
@@ -47,6 +50,8 @@ export interface AgentConversationThreadProps extends AgentConversationThreadAct
   readonly focusInitialAction?: boolean;
   /** Enum-driven local rejection copy from the host's feedback policy check. */
   readonly feedbackNotice?: string | null;
+  /** Recipient label from the host's retained run source; presentation only. */
+  readonly feedbackRecipientLabel?: string;
   /**
    * Optional heatmap/caption evidence for a before-and-after milestone. Used
    * only when the milestone carries both images (the result-review two-up,
@@ -56,7 +61,7 @@ export interface AgentConversationThreadProps extends AgentConversationThreadAct
 }
 
 /** A responsive transcript of local, reviewable facts; no provider transcript enters this component. */
-export function AgentConversationThread({ conversation, resultSettlementBusy = false, feedbackFieldRef, focusInitialAction = false, onApprove, onRevise, onStop, onKeepResult, onRevert, onUndo, onContinueFreshSegment, onSendFeedback, feedbackNotice = null, milestoneDiff = null, proposalActionId }: AgentConversationThreadProps) {
+export function AgentConversationThread({ conversation, resultSettlementBusy = false, feedbackFieldRef, focusInitialAction = false, onApprove, onRevise, onStop, onKeepResult, onRevert, onUndo, onContinueFreshSegment, onSendFeedback, feedbackNotice = null, feedbackRecipientLabel, milestoneDiff = null, proposalActionId }: AgentConversationThreadProps) {
   const titleId = useId();
   const feedbackId = useId();
   const approveRef = useRef<HTMLButtonElement | null>(null);
@@ -81,7 +86,7 @@ export function AgentConversationThread({ conversation, resultSettlementBusy = f
     <div className="mt-3 flex flex-wrap gap-2">{view.actions.approve && onApprove ? <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover" data-agent-proposal-action-id={proposalActionId} onClick={onApprove} ref={approveRef} type="button">Approve</button> : null}{view.actions.revise && onRevise ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover" onClick={onRevise} type="button">Start Over</button> : null}{view.actions.stop && onStop ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover" onClick={onStop} type="button">Stop</button> : null}{view.actions.keepResult && onKeepResult ? <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover" aria-busy={resultSettlementBusy} aria-disabled={resultSettlementBusy} onClick={resultSettlementBusy ? undefined : onKeepResult} type="button">{resultSettlementBusy ? AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY : 'Keep Result'}</button> : null}{view.actions.revert && onRevert ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover" onClick={onRevert} type="button">Revert</button> : null}{view.actions.undo && view.receipt?.undoAvailable && onUndo ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover" aria-disabled={resultSettlementBusy} onClick={resultSettlementBusy ? undefined : onUndo} type="button">Undo</button> : null}{view.actions.continueFreshSegment && onContinueFreshSegment ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover" onClick={onContinueFreshSegment} type="button">Continue Fresh Segment</button> : null}</div>
     {view.actions.approve && onSendFeedback ? <div className="mt-3 rounded border border-border bg-input p-2">
       <label className="block text-[11px] font-medium text-primary" htmlFor={feedbackId}>Reject with feedback</label>
-      <p className="mt-0.5 text-[10px] leading-4 text-muted">Steers the next Gemini turn instead of starting over. Your typed feedback text leaves the device to Gemini within this consented segment. It consumes one turn and grants no edit authority.</p>
+      <p className="mt-0.5 text-[10px] leading-4 text-muted">{agentRunProposalFeedbackDetailSentenceV1(feedbackRecipientLabel)}</p>
       <textarea className="focus-ring mt-1 h-16 w-full resize-none rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary outline-none placeholder:text-muted" id={feedbackId} maxLength={MAX_AGENT_OPERATOR_FEEDBACK_CHARS} onChange={(event) => setFeedbackText(event.currentTarget.value)} placeholder="Describe what to change about this proposal" ref={feedbackFieldRef} value={feedbackText} />
       <button className="focus-ring mt-1 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45" disabled={!feedbackText.trim()} onClick={() => onSendFeedback(feedbackText)} type="button">Send Feedback &amp; Continue</button>
       {feedbackNotice ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{feedbackNotice}</p> : null}

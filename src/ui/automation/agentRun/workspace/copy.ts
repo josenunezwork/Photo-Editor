@@ -301,7 +301,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   'result-undone':
     'The change was undone. That run is closed; prepare a fresh exact preview to start another.',
   'operator-feedback-turn':
-    'Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.',
+    'Your feedback is ready to continue this run. Continuing uses one turn and gives no permission to change anything.',
   'trust-policy-changed-recapture-required':
     'You changed the review policy, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue.',
   'milestone-review-deferred':
@@ -882,8 +882,18 @@ export function agentRunDirectProviderConsentSentenceV1(
 
 export const AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY =
   'This run makes no network request: the goal, preview, observations, and progress stay on this device. A fresh visual preview always requires fresh review. This does not grant edit, region, treatment, or UI authority.';
-export const AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY =
-  'Until a new exact preview is prepared, the goal is edited, you Stop, or this run ends, later turns may send the displayed goal, provider-safe observations, and sanitized progress receipts. If you type mid-run feedback on a proposal, your typed feedback text leaves the device to Gemini within this consented segment and consumes one turn. A fresh visual preview always requires fresh consent. This does not grant edit, region, treatment, or UI authority.';
+export function agentRunProviderConsentDetailSentenceV1(
+  recipientLabel: string,
+): string {
+  return `Until a new exact preview is prepared, the goal is edited, you Stop, or this run ends, later turns may send the displayed goal, provider-safe observations, and sanitized progress receipts. If you type mid-run feedback on a proposal, your typed feedback text leaves the device to ${recipientLabel} within this consented segment and consumes one turn. A fresh visual preview always requires fresh consent. This does not grant edit, region, treatment, or UI authority.`;
+}
+
+export function agentRunProposalFeedbackDetailSentenceV1(
+  recipientLabel = '',
+): string {
+  const recipient = recipientLabel.trim() || 'this run’s provider';
+  return `Steers the next turn instead of starting over. Your typed feedback text leaves the device to ${recipient} within this consented segment. It consumes one turn and grants no edit authority.`;
+}
 
 export function agentRunLocalSegmentConsentSentenceV1(
   editAllowance: number,

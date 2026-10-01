@@ -72,6 +72,10 @@ feedback/consent detail remains a separate retained finding.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX94 selects the retained OpenAI recipient disclosure
+finding and the related pre-dispatch feedback status. UX93 product remains
+unchanged and unqualified; no acceptance ran.
+
 Staged product/changelog binary-diff SHA-256:
 d53c5560df5530503dac190fa0d8a157141e6201f3e587919fc0788e92848253
 (AgentDiffViewer.tsx and CHANGELOG.md only). Bookkeeping supplies no

@@ -63,6 +63,7 @@ import {
   AGENT_INSTANT_EXIT_ACTION_COPY,
   agentCanvasReplyAccessibleNameV1,
   agentInstantCanvasReplyAccessibleNameV1,
+  agentRunProviderRecipientLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { AgentRunRegion } from './AgentRunRegion';
 import { useAgentRunDecisionDepartureFocus } from './useAgentRunDecisionDepartureFocus';
@@ -832,6 +833,9 @@ export function AgentRunDecisionRegion({
                     conversation={pendingProposalReview.conversation}
                     feedbackFieldRef={focus.bind('feedbackField')}
                     feedbackNotice={feedbackNotice}
+                    feedbackRecipientLabel={agentRunProviderRecipientLabelV1(
+                      activeRunSource,
+                    )}
                     proposalActionId={pendingProposalReview.actionId}
                     onApprove={() =>
                       resolvePendingProposalReview('approve')

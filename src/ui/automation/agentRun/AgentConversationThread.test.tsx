@@ -4,7 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENT_CONVERSATION_VERSION, type AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
-import { AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_RESULT_EXAMPLE_SAVING_LABEL_COPY,
+  agentRunProposalFeedbackDetailSentenceV1,
+} from '@/ui/automation/agentRun/workspace/copy';
 
 import { AgentConversationThread } from './AgentConversationThread';
 
@@ -100,7 +103,7 @@ describe('AgentConversationThread', () => {
       ...conversation,
       state: { phase: 'proposal-review', hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
     };
-    const { unmount } = render(<AgentConversationThread conversation={proposalReview} feedbackNotice={null} onApprove={vi.fn()} onRevise={vi.fn()} onSendFeedback={sendFeedback} onStop={vi.fn()} />);
+    const { unmount } = render(<AgentConversationThread conversation={proposalReview} feedbackNotice={null} feedbackRecipientLabel="OpenAI" onApprove={vi.fn()} onRevise={vi.fn()} onSendFeedback={sendFeedback} onStop={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Start Over' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Revise' })).toBeNull();
     const input = screen.getByRole('textbox', { name: 'Reject with feedback' }) as HTMLTextAreaElement;
@@ -114,7 +117,9 @@ describe('AgentConversationThread', () => {
     expect(submit.disabled).toBe(false);
     await user.click(submit);
     expect(sendFeedback).toHaveBeenCalledExactlyOnceWith('Prefer a subtler change.');
-    expect(screen.getByText(/Your typed feedback text leaves the device to Gemini within this consented segment/)).toBeTruthy();
+    const disclosure = screen.getByText(agentRunProposalFeedbackDetailSentenceV1('OpenAI'));
+    expect(disclosure.textContent).toContain('OpenAI');
+    expect(disclosure.textContent).not.toMatch(/Gemini|Google/u);
     unmount();
     // The result card never offers the feedback channel even when the callback is passed.
     render(<AgentConversationThread conversation={conversation} onKeepResult={vi.fn()} onSendFeedback={sendFeedback} />);

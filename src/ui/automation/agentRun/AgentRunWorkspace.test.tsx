@@ -64,6 +64,8 @@ import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   STATUS_COPY,
+  agentRunProposalFeedbackDetailSentenceV1,
+  agentRunProviderConsentDetailSentenceV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 
@@ -2047,7 +2049,7 @@ describe('Agent Run operational authority', () => {
     // The segment consent disclosure names typed feedback before anything is sent.
     expect(
       screen.getByText(
-        /your typed feedback text leaves the device to Gemini within this consented segment/i,
+        agentRunProviderConsentDetailSentenceV1('Google Gemini'),
       ),
     ).toBeTruthy();
     await user.click(
@@ -2086,6 +2088,96 @@ describe('Agent Run operational authority', () => {
       ),
     ).toBeTruthy();
     expect(localExecution.execute).not.toHaveBeenCalled();
+  }, 15000);
+
+  it('keeps OpenAI feedback disclosure and turn two on the admitted recipient without editing', async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    const initialUndoCount = useEditorStore.getState().history.undoStack.length;
+    let binding: AgentBrowserProviderBindingInputV1 | null = null;
+    let releaseFeedbackTurn: (() => void) | undefined;
+    const feedbackTurnHeld = new Promise<void>((resolve) => {
+      releaseFeedbackTurn = resolve;
+    });
+    const requestTurn = vi.fn(
+      async (request: Parameters<typeof responseFor>[0]) => {
+        if (!binding || !agentBrowserProviderGrantIsCurrentV1(binding.grant, binding))
+          throw new companion.Failure('companion-unavailable');
+        if (request.turn === 2) await feedbackTurnHeld;
+        return responseFor(request, LAYER_OPACITY_PROPOSAL, {
+          model: 'browser-test-model',
+        });
+      },
+    );
+    browserProvider.available.mockReturnValue(true);
+    browserProvider.keyStored.mockImplementation((provider) =>
+      Promise.resolve(provider === 'openai'),
+    );
+    browserProvider.resolve.mockImplementation(async (input) => {
+      binding = input;
+      return {
+        model: 'browser-test-model',
+        provider: 'openai' as const,
+        remainingTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+        requestTurn,
+      };
+    });
+    renderWorkspace();
+
+    try {
+      await user.click(await screen.findByTestId('agent-run-source-openai-browser'));
+      await user.click(await screen.findByTestId('agent-browser-provider-arm-input'));
+      await prepareAndApprove(user);
+      const consentDetail = screen.getByText(
+        agentRunProviderConsentDetailSentenceV1('OpenAI'),
+      );
+      expect(consentDetail.textContent).toContain('OpenAI');
+      expect(consentDetail.textContent).not.toMatch(/Gemini|Google/u);
+      expect(requestTurn).not.toHaveBeenCalled();
+      expect(companion.requestTurn).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: /Ask OpenAI For A Proposal/i }));
+      const feedbackInput = await screen.findByRole('textbox', { name: 'Reject with feedback' });
+      const disclosure = screen.getByText(
+        agentRunProposalFeedbackDetailSentenceV1('OpenAI'),
+      );
+      expect(disclosure.textContent).toContain('OpenAI');
+      expect(disclosure.textContent).not.toMatch(/Gemini|Google/u);
+      expect(requestTurn).toHaveBeenCalledOnce();
+      const firstRequest = requestTurn.mock.calls[0]?.[0];
+      expect(firstRequest?.turn).toBe(1);
+      expect(firstRequest?.runId).toBeTruthy();
+      expect(binding).toMatchObject({ provider: 'openai' });
+
+      const feedback = 'Prefer a subtler opacity change.';
+      await user.type(feedbackInput, feedback);
+      await user.click(screen.getByRole('button', { name: 'Send Feedback & Continue' }));
+      await waitFor(() => expect(requestTurn).toHaveBeenCalledTimes(2), { timeout: 6000 });
+      expect(requestTurn.mock.calls[1]?.[0]).toMatchObject({
+        operatorFeedback: { consentAcknowledged: true, text: feedback },
+        runId: firstRequest?.runId,
+        turn: 2,
+      });
+      expect(browserProvider.resolve).toHaveBeenCalledOnce();
+      expect(screen.getByText(STATUS_COPY['operator-feedback-turn'])).toBeTruthy();
+      expect(screen.getByTestId('agent-run-settings').textContent).toContain('2/20 turns');
+      expect(companion.requestTurn).not.toHaveBeenCalled();
+      expect(localExecution.execute).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(original);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(initialUndoCount);
+
+      releaseFeedbackTurn?.();
+      await screen.findByRole('textbox', { name: 'Reject with feedback' });
+      expect(requestTurn).toHaveBeenCalledTimes(2);
+      expect(localExecution.execute).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(original);
+      await user.click(
+        within(screen.getByRole('region', { name: 'Agent Run Conversation' }))
+          .getByRole('button', { name: 'Stop' }),
+      );
+    } finally {
+      releaseFeedbackTurn?.();
+    }
   }, 15000);
 
   it('rejects malformed typed feedback locally with enum copy and keeps the proposal review pending', async () => {

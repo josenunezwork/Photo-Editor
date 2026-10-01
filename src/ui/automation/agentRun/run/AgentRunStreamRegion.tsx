@@ -35,13 +35,13 @@ import {
   AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY,
   AGENT_RUN_LOCAL_PLANNER_TRANSFER_COPY,
   AGENT_RUN_LOCAL_PREVIEW_USE_COPY,
-  AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY,
   AGENT_RUN_SEGMENT_CONSENT_DETAIL_COPY,
   agentRunDirectProviderConsentSentenceV1,
   agentRunDirectProviderTransferSentenceV1,
   agentRunHostedConsentSentenceV1,
   agentRunLocalPlannerConsentSentenceV1,
   agentRunLocalSegmentConsentSentenceV1,
+  agentRunProviderConsentDetailSentenceV1,
   agentRunProviderDispatchSentenceV1,
   agentRunProviderSegmentConsentSentenceV1,
   statusMessage,
@@ -396,7 +396,9 @@ export function AgentRunStreamRegion({
                   >
                     {activeRunSource === 'local-planner'
                       ? AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY
-                      : AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY}
+                      : agentRunProviderConsentDetailSentenceV1(
+                          providerRecipientLabel,
+                        )}
                   </p>
                   )}
                   {/*

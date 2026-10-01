@@ -1223,3 +1223,25 @@ All tests/checks/builds/browser/installs/gates remain deferred;
 native speech/interaction, typing/source/docs and combined fixed-budget
 fit remain unverified. UX43–93 remain local/unqualified; qualified main
 stays unchanged. OpenAI recipient feedback/consent detail stays retained.
+
+## UX94 — Feedback Recipient Clarity (2026-09-30) 🔵
+
+[UX94](.codex/ux94-feedback-recipient-clarity.md) binds proposal feedback and
+provider consent detail to the admitted recipient through existing active
+source/label seams. OpenAI no longer receives Gemini-only wording. The live
+feedback status says ready to continue because it is recorded before the
+next request; code, timing and counters remain unchanged. Root is sole
+writer; independent GPT-6.1 Sol architecture, adversarial and product designs
+are GO. Preserve sharing/turn/consent/authority disclosures, actions/focus,
+provider/Stop fences, data/Undo, resources and fixed budgets. Migrate the
+explicit recipient-copy debt pin and existing quoted readers/manual. Prepare
+one actual mounted OpenAI feedback case requiring exact second bound turn,
+same run ID and text, consent, two turns, no other-provider call/edit and
+unchanged document/history, with held port released in finally. Acceptance
+ports/limits are recorded; all fixtures remain unrun. Independent GPT-6.1
+Sol architecture, adversarial and product/accessibility actual-diff source
+reviews are CLEAR, with no design deviation or reviewer correction required.
+All tests/checks/builds/browser/installs/gates stay
+deferred; native/provider timing, typing/source/docs and combined fit remain
+unverified. UX43–94 remain local/unqualified; main stays unchanged. The
+unused allowed_operator_feedback copy remains separate retained debt.
