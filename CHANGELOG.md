@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Provider key status (2026-10-01)
+
+- Provider keys shows checking and unavailable status instead of reporting an unresolved read as an empty store. It qualifies previously stored rows during refresh or read failure, while run eligibility keeps its existing key validation. Ask also shows checking after confirmed Save or Forget; a subsequent read failure no longer claims that nothing changed.
+
 ### Provider acknowledgement ownership (2026-10-01)
 
 - A delayed successful Forget cannot clear a newer provider acknowledgement after changing the source or acknowledging it again. Deleting another provider's key keeps the current acknowledgement. Confirmed deletion still refreshes stored-key availability, and failed deletion keeps its existing failure feedback.

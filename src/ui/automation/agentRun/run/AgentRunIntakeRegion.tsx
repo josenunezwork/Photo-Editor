@@ -24,6 +24,7 @@ import type { AgentRunWorkspaceHistoryStore } from '@/ui/automation/agentRun/Age
 import { AgentBriefAttachmentStrip } from '@/ui/automation/agentBrief/AgentBriefAttachmentStrip';
 import { AgentBriefScopePill } from '@/ui/automation/agentRun/workspace/AgentBriefScopePill';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
+import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { useAgentRunCore } from './agentRunCoreContext';
 import { agentRunFailureStoryV1 } from './runFailureStory';
 import { AgentCandidateComparisonPanel } from '@/ui/automation/agentRun/workspace/AgentCandidateComparisonPanel';
@@ -167,6 +168,10 @@ export interface AgentRunIntakeRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
   readonly agentExportRequest: AgentExportRequestV1 | null;
   readonly browserProviderArmed: boolean;
+  readonly browserProviderKeyListing: Readonly<{
+    listingStatus: ProviderKeyListingStatus;
+    storedSources: readonly AgentBrowserProviderSourceV1[];
+  }>;
   readonly canPrepare: boolean;
   readonly canRun: boolean;
   readonly candidateGenerating: boolean;
@@ -376,6 +381,7 @@ export function AgentRunIntakeRegion({
   activeRunBudget,
   agentExportRequest,
   browserProviderArmed,
+  browserProviderKeyListing,
   canPrepare,
   canRun,
   candidateGenerating,
@@ -1077,7 +1083,8 @@ export function AgentRunIntakeRegion({
                     await refreshStoredBrowserProviders();
                   })();
                 }}
-                storedSources={storedBrowserProviders}
+                listingStatus={browserProviderKeyListing.listingStatus}
+                storedSources={browserProviderKeyListing.storedSources}
               />
               {providerKeyForgetFailedFor ? (
                 <p

@@ -118,7 +118,9 @@ or admission, or force validated eligibility empty merely because the separate
 metadata read failed. Preserve confirmed display metadata during unreadable
 refresh, existing validated eligibility policy and refresh lifetime ownership.
 Old Planner keeps its current raw-ID eligibility policy. No listing correction
-is implemented in UX106; expanded independent review continues.
+is implemented in UX106. UX107 implements separate provider listing status,
+preserving this acknowledgement owner and validated eligibility policy; its
+executable acceptance remains deferred. Expanded independent review continues.
 
 ## Local commit receipt
 

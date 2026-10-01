@@ -3,9 +3,10 @@ import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/c
 import type { CreativeCandidateProposalV1, CreativePlanningRequestV1, CreativeCandidateTemplateIdV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_BROWSER_PROVIDER_GRANT_V1, digestAgentBrowserProviderGrantDescriptorV1, mintAgentBrowserProviderGrantV1, mintAgentBrowserProviderReviewTokenV1, revokeAgentBrowserProviderGrantV1 } from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
-import { forgetProviderKey, listStoredProviders, setProviderKey } from '@/lib/library/providerKeyStore';
+import { forgetProviderKey, readStoredProviderListing, setProviderKey } from '@/lib/library/providerKeyStore';
 import { createId } from '@/model/Layer';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
+import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { AgentRunSourceSelector } from '@/ui/automation/agentRun/run/AgentRunSourceSelector';
 import { CreativePlannerPanel } from './CreativePlannerPanel';
 import { createCreativePlannerHostV1 } from './creativePlannerHost';
@@ -27,6 +28,10 @@ const sourceKey = (controller: CreativeWorkspaceSessionControllerV1): string => 
 export function CreativePlannerWorkspacePanel({ controller, goal }: CreativePlannerWorkspacePanelProps) {
   const [source, setSource] = useState<AgentBrowserProviderSourceV1 | 'local-planner'>('local-planner');
   const [storedSources, setStoredSources] = useState<readonly AgentBrowserProviderSourceV1[]>([]);
+  const [providerKeyListing, setProviderKeyListing] = useState<Readonly<{
+    listingStatus: ProviderKeyListingStatus;
+    storedSources: readonly AgentBrowserProviderSourceV1[];
+  }>>(() => ({ listingStatus: 'checking', storedSources: [] }));
   const [armed, setArmed] = useState(false), [arming, setArming] = useState(false);
   const [keyRevision, setKeyRevision] = useState(0), [status, setStatus] = useState<string | null>(null);
   const [, updateView] = useState(0);
@@ -41,7 +46,29 @@ export function CreativePlannerWorkspacePanel({ controller, goal }: CreativePlan
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; revokeAgentBrowserProviderGrantV1(grant.current?.token); }; }, []);
   useEffect(() => {
     let current = true;
-    void listStoredProviders().then(providers => { if (current) setStoredSources(providers.map(id => id === 'openai' ? 'openai-browser' : 'gemini-browser')); });
+    setProviderKeyListing((previous) => ({
+      listingStatus: 'checking',
+      storedSources: previous.storedSources,
+    }));
+    void readStoredProviderListing().then((listing) => {
+      if (!current) return;
+      if (listing.status === 'unreadable') {
+        setStoredSources([]);
+        setProviderKeyListing((previous) => ({
+          listingStatus: 'unreadable',
+          storedSources: previous.storedSources,
+        }));
+        return;
+      }
+      const listedSources: readonly AgentBrowserProviderSourceV1[] = listing.providers.map(
+        (provider) => provider === 'openai' ? 'openai-browser' : 'gemini-browser',
+      );
+      setStoredSources(listedSources);
+      setProviderKeyListing({
+        listingStatus: 'listed',
+        storedSources: listedSources,
+      });
+    });
     return () => { current = false; };
   }, [keyRevision]);
 
@@ -133,7 +160,7 @@ export function CreativePlannerWorkspacePanel({ controller, goal }: CreativePlan
     <AgentRunSourceSelector browserProviderSources={storedSources} choice={source} companionReady={false} disabled={arming} effective={source}
       onChoose={next => { if (next === 'openai-browser' || next === 'gemini-browser' || next === 'local-planner') { armEpoch.current++; host.cancel(); setSource(next); } }} showCompanion={false} />
     <AgentBrowserProviderControl armed={armed} disabled={arming} effectiveSource={source === 'local-planner' ? null : source} maxTurns={1}
-      onArmedChange={next => void arm(next)} onForgetKey={provider => void keyChange(provider)} onSaveKey={(provider, value) => void keyChange(provider, value)} storedSources={storedSources} />
+      listingStatus={providerKeyListing.listingStatus} onArmedChange={next => void arm(next)} onForgetKey={provider => void keyChange(provider)} onSaveKey={(provider, value) => void keyChange(provider, value)} storedSources={providerKeyListing.storedSources} />
     </form>
     {source === 'local-planner' ? <p className="text-[12px] text-secondary">{COPY.local}</p> : null}
     {status ? <p role="status" className="text-[12px] text-secondary">{status}</p> : null}

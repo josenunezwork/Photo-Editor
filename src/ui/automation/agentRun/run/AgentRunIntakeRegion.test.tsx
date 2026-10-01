@@ -105,6 +105,10 @@ function intakeProps(
     },
     agentExportRequest: null,
     browserProviderArmed: true,
+    browserProviderKeyListing: {
+      listingStatus: 'listed',
+      storedSources: ['openai-browser'],
+    },
     canPrepare: false,
     canRun: false,
     candidateGenerating: false,

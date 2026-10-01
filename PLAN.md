@@ -1450,3 +1450,25 @@ all tests/checks/builds/browser/installs/gates remain deferred. Native/storage/
 lifecycle behavior, typing/source/docs and fixed combined fit remain unverified.
 UX43–106 remain local/unqualified; main stays unchanged. Listing metadata is
 separately queued, with raw display IDs kept separate from validated eligibility.
+
+## UX107 — Provider Key Status (2026-10-01) 🔵
+
+[UX107](.codex/ux107-provider-key-status.md) separates provider listing metadata
+from validated Workspace eligibility and supplies required checking/listed/
+unreadable presentation to Intake. Retain confirmed rows and eligibility while
+checking, publish only the current mounted refresh, and retire old generations
+at cleanup. Old Planner keeps its raw-ID policy and per-effect guard. Ask marks
+confirmed-write refresh checking and reports an unreadable listing without
+denying the completed write. Preserve source/ref/admission/consent, UX106's
+acknowledgement owner, exact key outcomes, data/Undo/Stop, accounting and limits.
+Sole builder owns three product files and four reader migrations, then root
+serially adds two Ask product changes, four omitted positive fixture metadata
+results and the browser helper comment. Independent GPT-6.1 Sol architecture,
+adversarial, product/accessibility and reader compatibility actual-source reviews
+are CLEAR, including final deltas. No new tests/cases/fixtures; meaningful held
+listing/validation/mutation/lifecycle acceptance remains unwritten/unrun.
+All checks/tests/builds/browser/installs/gates remain deferred. Native/storage/
+lifecycle behavior, typing/source/docs and fixed combined fit remain unverified.
+UX43–107 remain local/unqualified; main stays unchanged. Expanded lanes retain
+separate Context Start Fresh/captured-direction, saved-series destination and
+busy-review, and Jobs recovery/notice ownership findings in UX107 for follow-up.

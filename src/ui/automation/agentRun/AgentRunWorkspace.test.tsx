@@ -92,6 +92,9 @@ const browserProvider = vi.hoisted(() => ({
   keyStored: vi.fn((_provider: 'gemini' | 'openai') => Promise.resolve(false)),
   resolve: vi.fn(),
 }));
+const providerKeyListing = vi.hoisted(() => ({
+  read: vi.fn(),
+}));
 
 vi.mock('@/lib/automation/agent/agentProviderDeclarationBudget', async (importOriginal) => ({
   ...(await importOriginal<
@@ -107,6 +110,18 @@ vi.mock('./provider/browserProviderTransport', async (importOriginal) => ({
   agentBrowserProviderTurnAvailable: browserProvider.available,
   browserProviderKeyStoredV1: browserProvider.keyStored,
   resolveAgentBrowserProviderTransportV1: browserProvider.resolve,
+}));
+
+vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/automation/provider/agentBrowserProviderTurn')
+  >()),
+  agentBrowserProviderTurnAvailable: browserProvider.available,
+}));
+
+vi.mock('@/lib/library/providerKeyStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/library/providerKeyStore')>()),
+  readStoredProviderListing: providerKeyListing.read,
 }));
 
 vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
@@ -582,6 +597,10 @@ async function runBrowserProviderToTerminal(
   browserProvider.keyStored.mockImplementation((provider) =>
     Promise.resolve(provider === 'openai'),
   );
+  providerKeyListing.read.mockResolvedValue({
+    status: 'listed',
+    providers: ['openai'],
+  });
   const requestTurn =
     terminal === 'finished'
       ? vi.fn((request: Parameters<typeof responseFor>[0]) =>
@@ -660,6 +679,8 @@ describe('Agent Run operational authority', () => {
     browserProvider.available.mockReturnValue(false);
     browserProvider.keyStored.mockReset();
     browserProvider.keyStored.mockResolvedValue(false);
+    providerKeyListing.read.mockReset();
+    providerKeyListing.read.mockResolvedValue({ status: 'listed', providers: [] });
     browserProvider.resolve.mockReset();
     companion.getStatus.mockResolvedValue({ ready: true });
     useEditorStore.getState().setDocument(null);
@@ -935,6 +956,7 @@ describe('Agent Run operational authority', () => {
     });
     browserProvider.available.mockReturnValue(true);
     browserProvider.keyStored.mockResolvedValue(true);
+    providerKeyListing.read.mockResolvedValue({ status: 'listed', providers: ['openai', 'gemini'] });
     browserProvider.resolve.mockImplementation(async (input) => {
       binding = input;
       return {
@@ -989,6 +1011,7 @@ describe('Agent Run operational authority', () => {
     });
     browserProvider.available.mockReturnValue(true);
     browserProvider.keyStored.mockResolvedValue(true);
+    providerKeyListing.read.mockResolvedValue({ status: 'listed', providers: ['openai', 'gemini'] });
     browserProvider.resolve.mockImplementation(async (input) => {
       binding = input;
       return {
@@ -2113,6 +2136,7 @@ describe('Agent Run operational authority', () => {
     browserProvider.keyStored.mockImplementation((provider) =>
       Promise.resolve(provider === 'openai'),
     );
+    providerKeyListing.read.mockResolvedValue({ status: 'listed', providers: ['openai'] });
     browserProvider.resolve.mockImplementation(async (input) => {
       binding = input;
       return {
@@ -2407,6 +2431,7 @@ describe('Agent Run operational authority', () => {
     });
     browserProvider.available.mockReturnValue(true);
     browserProvider.keyStored.mockResolvedValue(true);
+    providerKeyListing.read.mockResolvedValue({ status: 'listed', providers: ['openai', 'gemini'] });
     browserProvider.resolve.mockImplementation(async (input) => {
       binding = input;
       return {
@@ -4983,6 +5008,8 @@ describe('the CR8 editor-coach keyless-session publication', () => {
     browserProvider.available.mockReturnValue(false);
     browserProvider.keyStored.mockReset();
     browserProvider.keyStored.mockResolvedValue(false);
+    providerKeyListing.read.mockReset();
+    providerKeyListing.read.mockResolvedValue({ status: 'listed', providers: [] });
     useEditorStore.getState().setDocument(null);
     publishEditorCoachKeylessSessionV1(false);
   });

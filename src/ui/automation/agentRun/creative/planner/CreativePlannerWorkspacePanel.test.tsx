@@ -12,8 +12,8 @@ import { CreativePlannerWorkspacePanel } from './CreativePlannerWorkspacePanel';
 import { CREATIVE_PLANNER_UI_COPY as COPY, creativePlannerPreviewLabel } from './creativePlannerUiCopy';
 import { CREATIVE_PLANNER_WORKSPACE_COPY as WORKSPACE } from './creativePlannerWorkspaceCopy';
 
-const keys = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), save: vi.fn(), forget: vi.fn() }));
-vi.mock('@/lib/library/providerKeyStore', () => ({ MIN_PROVIDER_KEY_CHARS: 20, MAX_PROVIDER_KEY_CHARS: 512, listStoredProviders: keys.list, getProviderKey: keys.read, setProviderKey: keys.save, forgetProviderKey: keys.forget }));
+const keys = vi.hoisted(() => ({ listing: vi.fn(), read: vi.fn(), save: vi.fn(), forget: vi.fn() }));
+vi.mock('@/lib/library/providerKeyStore', () => ({ MIN_PROVIDER_KEY_CHARS: 20, MAX_PROVIDER_KEY_CHARS: 512, readStoredProviderListing: keys.listing, getProviderKey: keys.read, setProviderKey: keys.save, forgetProviderKey: keys.forget }));
 vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async original => ({ ...await original<typeof import('@/lib/automation/provider/agentBrowserProviderTurn')>(), agentBrowserProviderTurnAvailable: () => true }));
 const candidates = [{ templateId: 'temperature-v1' as const, temperaturePermille: 180 }, { templateId: 'exposure-v1' as const, exposureMilliEv: 300 }];
 async function fixture() {
@@ -46,7 +46,7 @@ async function chooseAndArm() {
 }
 beforeEach(() => {
   vi.stubGlobal('Blob', NodeBlob); vi.stubGlobal('crypto', webcrypto);
-  keys.list.mockResolvedValue(['openai']); keys.read.mockResolvedValue('fixture-only-test-key-12345'); keys.save.mockResolvedValue(undefined); keys.forget.mockResolvedValue(true);
+  keys.listing.mockResolvedValue({ status: 'listed', providers: ['openai'] }); keys.read.mockResolvedValue('fixture-only-test-key-12345'); keys.save.mockResolvedValue(undefined); keys.forget.mockResolvedValue(true);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
@@ -58,7 +58,7 @@ describe('creative workspace provider controls and actual admitted request path'
       return new Response(JSON.stringify({ output: [{ type: 'function_call', call_id: 'call-1', name: 'creative_candidate_reply', arguments: JSON.stringify({ version: 'creative-candidates-v1', requestId, candidates }) }] }), { headers: { 'Content-Type': 'application/json' } });
     }); vi.stubGlobal('fetch', fetcher);
     const controller = await fixture(); render(<CreativePlannerWorkspacePanel controller={controller} goal="An intimate evening" />);
-    await waitFor(() => expect(keys.list).toHaveBeenCalled());
+    await waitFor(() => expect(keys.listing).toHaveBeenCalled());
     expect(fetcher).not.toHaveBeenCalled(); expect(keys.read).not.toHaveBeenCalled();
     await chooseAndArm(); expect(fetcher).not.toHaveBeenCalled(); expect(keys.read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: COPY.prepareDirections }));
@@ -80,7 +80,7 @@ describe('creative workspace provider controls and actual admitted request path'
     const controller = await fixture(); let finish!: (shown: boolean) => void;
     vi.mocked(controller.previewTreatment).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     render(<CreativePlannerWorkspacePanel controller={controller} goal="Warm" />);
-    await waitFor(() => expect(keys.list).toHaveBeenCalled()); await chooseAndArm();
+    await waitFor(() => expect(keys.listing).toHaveBeenCalled()); await chooseAndArm();
     fireEvent.click(screen.getByRole('button', { name: COPY.prepareDirections }));
     const send = await screen.findByRole('button', { name: COPY.requestDirections }); presentImages(); fireEvent.click(send);
     fireEvent.click(await screen.findByRole('button', { name: creativePlannerPreviewLabel(candidates[0]!, 0) }));
@@ -93,12 +93,12 @@ describe('creative workspace provider controls and actual admitted request path'
   it('keeps its provider radios separate from the surrounding Agent Run source', async () => {
     const controller = await fixture();
     render(<><input aria-label="surrounding source" type="radio" name="agent-run-source" defaultChecked /><CreativePlannerWorkspacePanel controller={controller} goal="Warm" /></>);
-    await waitFor(() => expect(keys.list).toHaveBeenCalled()); await chooseAndArm();
+    await waitFor(() => expect(keys.listing).toHaveBeenCalled()); await chooseAndArm();
     expect((screen.getByLabelText('surrounding source') as HTMLInputElement).checked).toBe(true);
   });
   it('withdraws an armed request when the goal changes without reading the key', async () => {
     const controller = await fixture(); const view = render(<CreativePlannerWorkspacePanel controller={controller} goal="Warm" />);
-    await waitFor(() => expect(keys.list).toHaveBeenCalled()); await chooseAndArm();
+    await waitFor(() => expect(keys.listing).toHaveBeenCalled()); await chooseAndArm();
     view.rerender(<CreativePlannerWorkspacePanel controller={controller} goal="Cool" />);
     expect((screen.getByTestId('agent-browser-provider-arm-input') as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole('button', { name: COPY.prepareDirections }) as HTMLButtonElement).disabled).toBe(true);

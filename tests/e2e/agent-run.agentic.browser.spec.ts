@@ -249,10 +249,9 @@ async function openRunSources(workspace: Locator): Promise<Locator> {
 }
 
 /**
- * Pastes and saves a key. The state cell is the real signal: it is rendered
- * from `storedBrowserProviders`, which the workspace re-reads from IndexedDB
- * after the write resolves, so "Key stored" means the durable store answered —
- * not merely that the click landed.
+ * Saves a key and waits for the row's confirmed listing state. The workspace
+ * reads provider listing metadata after the durable write; selectable sources
+ * separately validate stored keys.
  */
 async function storeProviderKey(
   workspace: Locator,

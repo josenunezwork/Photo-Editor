@@ -119,6 +119,10 @@ function intakeProps(stage: Stage, pace: Pace): AgentRunIntakeRegionProps {
     activeRunBudget: budget,
     agentExportRequest: null,
     browserProviderArmed: true,
+    browserProviderKeyListing: {
+      listingStatus: 'listed',
+      storedSources: ['openai-browser'],
+    },
     canPrepare: stage === 'idle',
     canRun: false,
     candidateGenerating: false,

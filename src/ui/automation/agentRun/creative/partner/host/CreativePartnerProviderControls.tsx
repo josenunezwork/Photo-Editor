@@ -30,7 +30,7 @@ type ProviderKeyFailureV1 = 'forget' | 'unreadable' | 'update';
 
 const PROVIDER_KEY_FAILURE_COPY: Readonly<Record<ProviderKeyFailureV1, string>> = Object.freeze({
   forget: 'This provider key was not forgotten. The local key store could not complete that request, so the key may still be stored on this device. Try Forget again. If it keeps failing, revoke the key with your provider before using or sharing this browser.',
-  unreadable: 'Your stored provider keys could not be read on this device, so what is shown here may be incomplete. Nothing was changed.',
+  unreadable: COPY.keyUnreadable,
   update: COPY.keyFailed,
 });
 
@@ -74,6 +74,7 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
   const disabled = assignment.publication === 'committing' || !['idle', 'paused', 'stopped'].includes(assignment.execution);
   const refreshStored = async () => {
     const revision = ++listingRevision.current;
+    setListingStatus('checking');
     const listing = await readStoredProviderListing();
     if (revision !== listingRevision.current) return;
     if (listing.status !== 'listed') {

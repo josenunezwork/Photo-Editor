@@ -44,7 +44,10 @@ import {
   AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1,
 } from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
 import { classifyAgentAutopilotCallDomainV1 } from '@/lib/automation/agent/trust/agentAutopilotCallDomain';
-import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agentBrowserProviderTurn';
+import {
+  AGENT_BROWSER_PROVIDER_MODELS_V1,
+  agentBrowserProviderTurnAvailable,
+} from '@/lib/automation/provider/agentBrowserProviderTurn';
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1, projectAgentAutopilotSettlementV1 } from '@/lib/automation/agent/run/agentAutopilotSettlement';
 import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/run/agentAutopilotSettlementPublication';
@@ -595,6 +598,8 @@ import {
   resolveAgentBrowserProviderTransportV1,
   type AgentBrowserProviderTransportV1,
 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
+import { readStoredProviderListing } from '@/lib/library/providerKeyStore';
+import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   digestAgentBrowserProviderGrantDescriptorV1,
@@ -899,6 +904,13 @@ export function AgentRunWorkspace({
   const [storedBrowserProviders, setStoredBrowserProviders] = useState<
     readonly AgentBrowserProviderSourceV1[]
   >([]);
+  const [browserProviderKeyListing, setBrowserProviderKeyListing] = useState<
+    Readonly<{
+      listingStatus: ProviderKeyListingStatus;
+      storedSources: readonly AgentBrowserProviderSourceV1[];
+    }>
+  >(() => ({ listingStatus: 'checking', storedSources: [] }));
+  const browserProviderKeyListingGenerationRef = useRef(0);
   const [browserProviderArmed, setBrowserProviderArmed] = useState(false);
   // Mirrored into refs for the same reason `effectiveRunSourceRef` is: `run` is
   // a long-lived callback, and a stale capture here would decide whether the
@@ -2777,25 +2789,58 @@ export function AgentRunWorkspace({
     setStage,
   ]);
 
-  /**
-   * ADR 0046 — which BYO-key sources are selectable at all. This asks the store
-   * only which providers have a key, never what the key is, and it resolves to
-   * an empty list in every non-agentic artifact, so the picker below shows
-   * nothing new there. Re-read when the workspace opens rather than watched:
-   * the key changes by an explicit operator gesture, which re-runs this itself.
-   */
   const refreshStoredBrowserProviders = useCallback(async () => {
+    const generation = ++browserProviderKeyListingGenerationRef.current;
+    setBrowserProviderKeyListing((previous) => ({
+      listingStatus: 'checking',
+      storedSources: previous.storedSources,
+    }));
+    if (!agentBrowserProviderTurnAvailable()) {
+      if (
+        mountedRef.current &&
+        generation === browserProviderKeyListingGenerationRef.current
+      ) {
+        setBrowserProviderKeyListing({
+          listingStatus: 'listed',
+          storedSources: [],
+        });
+        setStoredBrowserProviders([]);
+      }
+      return;
+    }
+    const listing = await readStoredProviderListing();
     const offered: AgentBrowserProviderSourceV1[] = [];
     for (const source of AGENT_BROWSER_PROVIDER_SOURCES_V1) {
       if (await browserProviderKeyStoredV1(AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source])) {
         offered.push(source);
       }
     }
-    if (mountedRef.current) setStoredBrowserProviders(Object.freeze(offered));
+    if (
+      !mountedRef.current ||
+      generation !== browserProviderKeyListingGenerationRef.current
+    ) {
+      return;
+    }
+    const listedSources: readonly AgentBrowserProviderSourceV1[] | null =
+      listing.status === 'listed'
+        ? Object.freeze(
+            listing.providers.map((provider) =>
+              provider === 'openai' ? 'openai-browser' : 'gemini-browser',
+            ),
+          )
+        : null;
+    setBrowserProviderKeyListing((previous) => ({
+      listingStatus: listing.status,
+      storedSources: listedSources ?? previous.storedSources,
+    }));
+    setStoredBrowserProviders(Object.freeze(offered));
   }, []);
 
   useEffect(() => {
     void refreshStoredBrowserProviders();
+    return () => {
+      browserProviderKeyListingGenerationRef.current += 1;
+    };
   }, [refreshStoredBrowserProviders]);
 
   /**
@@ -13643,6 +13688,7 @@ export function AgentRunWorkspace({
               admittedInstantChild={instantChildRelieving}
               agentExportRequest={agentExportRequest}
               browserProviderArmed={browserProviderArmed}
+              browserProviderKeyListing={browserProviderKeyListing}
               canPrepare={canPrepare}
               canRun={canRun}
               candidateGenerating={candidateGenerating}
