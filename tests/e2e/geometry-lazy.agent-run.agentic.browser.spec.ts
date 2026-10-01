@@ -283,7 +283,7 @@ async function openDisclosure(details: Locator, summaryLabel: string | Locator):
 
 async function prepareGeometryProposal(workspace: Locator): Promise<Locator> {
   const keyDisclosure = workspace.getByTestId('agent-browser-provider-disclosure');
-  await openDisclosure(keyDisclosure, 'Provider keys');
+  await openDisclosure(keyDisclosure, keyDisclosure.locator("summary[aria-label^='Provider keys — ']"));
   const key = keyDisclosure.getByTestId('agent-browser-provider-key-openai-browser');
   await key.fill(SYNTHETIC_PROVIDER_KEY);
   await keyDisclosure.getByTestId('agent-browser-provider-save-openai-browser').click();

@@ -1319,3 +1319,21 @@ typing/source/docs and combined emitted fit remain unverified. The bounded
 refund-cap trace establishes no additional correction; missing refund data
 in the marker remains separate compatibility debt. UX43–99 remain
 local/unqualified; main unchanged.
+
+## UX100 — Disclosure and Preview Context (2026-09-30) 🔵
+
+[UX100](.codex/ux100-disclosure-and-preview-context.md) includes the existing
+visible key presence/status in Provider keys' summary name and associates
+disposable Preview/Compare Options with their existing explanation. Keep one
+unconditional useId before the null return and omit descriptions on the local
+canvas route, which omits the paragraph. Preserve names/copy/native behavior,
+storage/arming callbacks, focus/busy state, staging/approval, data/Undo,
+consent/Stop/provider boundaries, resource accounting and fixed limits.
+Root is sole writer; independent GPT-6.1 Sol product/adversarial designs
+are GO for both corrections, with architecture supporting preview semantics.
+Migrate two existing disclosure openers; add no helper API or mirror fixture.
+All three actual-diff source reviews are CLEAR, with no correction or design
+deviation required. All tests/checks/builds/browser/installs/gates remain
+deferred; native naming/description/speech/focus, typing/source/
+docs and combined emitted fit remain unverified. UX43–100 remain local/
+unqualified; qualified main stays unchanged.

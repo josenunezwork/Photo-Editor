@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import { AgentProposalVariantContactSheet } from '@/ui/automation/agentRun/AgentCandidateContactSheet';
 import type { ProposalPlanRelation } from '@/ui/automation/agentRun/workspace/types';
@@ -51,6 +53,7 @@ export function ProposalPreviewControls({
   readonly onCompareOptions: () => unknown;
   readonly onPreview: () => unknown;
 }) {
+  const descriptionId = useId();
   if (localCanvasRoute && !comparisonAvailable && !busy && !notice) return null;
   return (
     <section
@@ -60,6 +63,7 @@ export function ProposalPreviewControls({
       <div className="flex flex-wrap gap-2">
         {localCanvasRoute ? null : (
           <button
+            aria-describedby={localCanvasRoute ? undefined : descriptionId}
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
             disabled={busy}
             onClick={() => void onPreview()}
@@ -70,6 +74,7 @@ export function ProposalPreviewControls({
         )}
         {comparisonAvailable ? (
           <button
+            aria-describedby={localCanvasRoute ? undefined : descriptionId}
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
             disabled={busy}
             onClick={() => void onCompareOptions()}
@@ -81,7 +86,7 @@ export function ProposalPreviewControls({
         ) : null}
       </div>
       {localCanvasRoute ? null : (
-        <p className="mt-2 text-[12px] leading-5 text-muted">
+        <p className="mt-2 text-[12px] leading-5 text-muted" id={descriptionId}>
           {AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY}
         </p>
       )}

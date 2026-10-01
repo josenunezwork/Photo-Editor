@@ -79,13 +79,14 @@ export function AgentBrowserProviderControl({
     Partial<Record<AgentBrowserProviderSourceV1, string>>
   >({});
   const sources = Object.keys(PROVIDER_LABELS) as AgentBrowserProviderSourceV1[];
+  const summary = providerKeySummaryCopy(storedSources.length, listingStatus);
   return (
     <IntakeDisclosure
       className="mt-2"
-      summaryLabel={PROVIDER_KEY_CONTROL_COPY.title}
+      summaryLabel={`${PROVIDER_KEY_CONTROL_COPY.title} — ${summary}`}
       supporting={
         <span data-testid="agent-browser-provider-summary">
-          {providerKeySummaryCopy(storedSources.length, listingStatus)}
+          {summary}
         </span>
       }
       testId="agent-browser-provider-disclosure"

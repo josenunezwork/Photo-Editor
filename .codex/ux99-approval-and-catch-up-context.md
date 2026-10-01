@@ -67,6 +67,10 @@ UX43–99 remain local/unqualified; main is unchanged.
 
 ## Local commit receipt
 
+2026-09-30 follow-up: UX100 selects provider-key disclosure and disposable
+preview description findings. UX99 is locally committed at 2bafe077;
+its behavior remains unchanged and unqualified. No acceptance ran.
+
 Staged product/reader/changelog binary-diff SHA-256:
 df461e734cecc502aaf1dd3693a9c605bff2976db26c23fb03aba5c4cf731556
 (PlanReviewCard, runAwayDigest, workspace/copy.ts, both migrated reader files

@@ -234,7 +234,7 @@ function providerKeys(workspace: Locator): Locator {
 async function openProviderKeys(workspace: Locator): Promise<Locator> {
   const disclosure = providerKeys(workspace);
   await expect(disclosure).toHaveCount(1);
-  await openDisclosure(disclosure, 'Provider keys');
+  await openDisclosure(disclosure, disclosure.locator("summary[aria-label^='Provider keys — ']"));
   return disclosure;
 }
 

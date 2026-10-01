@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Provider keys and preview accessibility (2026-09-30)
+
+- The Provider keys disclosure includes its visible storage status in its accessible name. Preview and Compare Options include their existing disposable-preview explanation as an accessible description where that explanation applies.
+
 ### Plan approval and catch-up context (2026-09-30)
 
 - Approve Plan includes its existing permission explanation as an accessible description. Catch-up totals describe completed document changes, including proven repair Undo.
