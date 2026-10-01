@@ -3130,3 +3130,28 @@ They must identify concrete remaining source issues and their own bounded specs
 before any product work. No overlapping writers or cosmetic sweep. Serial import,
 local coherent commits and one owner-authorized shared end gate remain binding;
 qualified main stays unchanged until that gate passes.
+
+### UX165 source checkpoint — 2026-10-01
+
+Pre-edit a1e62b29; isolated source c4240b8f imports serially as b2fff470f.
+Two products +18/−1: existing policy edge supplies default cap, safe ordinary
+Resume requires remaining attempts, and exact exhausted queued/saved guidance
+uses the approved copy before the saved-only return. Independent architecture,
+adversarial/readers and matching UX actual reviews are CLEAR. No reader migration,
+new test material or executable acceptance. Custom policy and stale/direct
+transactional admission remain limits; all native/runtime/typing/fit/gate unrun.
+
+## UX166 — Delayed Review Presentation Ownership (2026-10-01) 🔵
+
+Indexed one-file engine spec follows UX165 import. Real IndexedDB acknowledgment
+can settle after newer Search/health/focus choices; shared private Review/Resume
+ownership preserves those choices and the durable result's factual receipt.
+Architecture/adversarial/UX designs are GO with captured-token Review positives,
+Resume null-only focus, exact admitted-target takeover and once-only destination
+feedback. Final indexed confirmation precedes the sole writer. All tests/checks/
+build/browser/installs/gates and new test material remain deferred; primary fixed.
+
+Parallel engine Stop discovery is NO-GO for a new product slice: inspected current
+leases, cancellation and production callers reveal no remaining reachable defect.
+Context pending-save discovery is source-backed and still read-only design work;
+its own reviewed indexed spec must precede any implementation.
