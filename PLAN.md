@@ -2149,8 +2149,9 @@ guidance, preserving all evidence-specific branches. Root records scope before
 one isolated writer; the copy constant and final fallback are implemented.
 Independent GPT-6.1 Sol adversarial and product actual-source reviews are CLEAR,
 including reader compatibility. No mandatory migration or new cases/fixtures/
-assertions. Writer ownership is returned; root commits locally, with serial
-engine integration pending. All executable/native/typing/fit acceptance stays
+assertions. Writer ownership is returned; root commits locally and imports
+d9924e40 as b186cde4 after UX135/UX138/UX137, retaining all CHANGELOG entries
+through the sole record conflict. All executable/native/typing/fit acceptance stays
 unwritten/unrun. Tests/
 checks/build/browser/installs/gates remain deferred; local/unqualified, main
 unchanged. Data/Undo/consent/Stop/provider, accounting and limits remain.
@@ -2166,7 +2167,8 @@ no authority or consent change. The sole builder implements that paragraph after
 UX136 and returns ownership. Independent GPT-6.1 Sol adversarial and product
 actual-source reviews are CLEAR, including reader compatibility; no required
 migration, new cases/fixtures/assertions or copy/API/dependency change. Root commits
-locally after UX136; serial engine integration remains pending.
+locally after UX136 and imports 2638b6b5 as ed2820d89 after b186cde4, without
+further conflict. Original isolated commits remain retained.
 All runtime/native/typing/fit acceptance remains deferred; no checks
 run, local/unqualified and primary main unchanged.
 
@@ -2215,3 +2217,24 @@ accessibility and reader actual-source reviews are CLEAR. No required migration,
 new cases/fixtures/assertions, design deviation or API/copy/dependency change.
 Root commits locally with hooks bypassed. All executable/native/typing/fit
 acceptance remains deferred; local/unqualified and primary main unchanged.
+
+### Combined comparison and review checkpoint (2026-10-01)
+
+Five independent source discoveries become local slices: UX135 e00f43b8,
+UX138 d1488333, UX137 1c5930c9, then isolated UX136/UX139 imported as
+b186cde4/ed2820d89. Engine and isolated writers returned ownership; root alone
+integrates and owns records. Six product files change by 55 insertions and 14
+deletions. No tests/fixtures/assertions, schema, provider transports, limits or dependencies
+change. All independent slice actual-source, product/accessibility and reader
+compatibility reviews are CLEAR. Final combined architecture source review is
+CLEAR on the frozen product tree at ed2820d89: Instant request cleanup and exact
+review Pause keep separate owners, Context and sharing retain their separate
+presentation/admission slots, and Jobs uses its existing copy boundary. Imported
+product patches match their isolated originals. Independent documentation source
+review is CLEAR on the five specs, index, changelog and checkpoint records.
+
+Every test/check/scanner/type/lint/docs/build/browser/server/smoke/install/gate
+remains deferred under “also dont test until end”. Held timing, native focus/
+speech/descriptions, typing/closure and emitted fit are unwritten/unrun. This is
+local/unqualified, with no landing or publication. Qualified primary main remains
+b2ddd3c1. The improvement heartbeat remains active.

@@ -67,5 +67,6 @@ compatibility. No required migration, new cases/fixtures/assertions, copy/API/
 dependency change or design deviation. Writer ownership is returned to root.
 Initial Host/cancel/reopen and retained agreement behavior, longer layout/native,
 typing/source/docs and emitted fit remain unwritten/unrun. Root commits locally
-after UX136, with hooks bypassed; serial engine integration remains pending.
+after UX136, with hooks bypassed, then imports 2638b6b5 as ed2820d89 after UX136's
+b186cde4 without further conflict. Original isolated commits remain retained.
 No executable checks or publication; primary main is unchanged.

@@ -66,6 +66,7 @@ returns ownership. No design deviation, required reader migration, new cases,
 fixtures/assertions, public API or dependency change. Independent GPT-6.1 Sol
 adversarial and product actual-source reviews are CLEAR, including current-reader
 compatibility. Held interruption/rendering, native, typing/source/docs and fit
-remain unwritten/unrun. Root commits this slice locally with hooks bypassed;
-serial engine integration remains pending. No executable checks or publication;
+remain unwritten/unrun. Root commits this slice locally with hooks bypassed,
+then imports d9924e40 as b186cde4 after engine UX135/UX138/UX137. Only CHANGELOG
+requires reconciliation; all entries remain. No executable checks or publication;
 qualified main is unchanged.
