@@ -71,3 +71,12 @@ Only source/spec and ordinary Git reads ran. All recovery, exact navigation/focu
 missing project/callback, speech, typing, closure and emitted-fit acceptance is
 deferred and unqualified. Root owns local commit/serial import after writer return;
 source rollback changes navigation only. Primary main remains b2ddd3c1.
+
+## Serial integration receipt (2026-10-01)
+
+Isolated pre-edit 44ad1483 imports as 19a514bd; source 34a31974 imports as
+47a1d79d. The original/import product comparison is empty. Pre-edit PLAN/index
+and source CHANGELOG insertion conflicts retain the complete UX153/UX155/UX157
+records; no product conflict. Combined product freeze is 26e3a18c against
+575cfa15. All source reviews remain CLEAR; all recovery/navigation/native/typing/
+fit acceptance is unrun. Primary main stays b2ddd3c1; no gate or publication.

@@ -159,3 +159,11 @@ copy, authority or limit change. Source rollback leaves appended canonical data.
 Only source/spec and ordinary Git reads ran. Every listed persistence, scheduling,
 Strict/native/speech, typing/closure and emitted-fit acceptance remains unrun.
 This checkpoint stays local and unqualified; primary main remains b2ddd3c1.
+
+## Local checkpoint receipt (2026-10-01)
+
+Pre-edit 61fb701a and correction record ed5edda7 precede source 9d9468b0.
+Combined product freeze is 26e3a18c against 575cfa15. This three-product slice
+remains +118/−29 with corrected architecture/adversarial/UX source CLEAR.
+No import, reader migration, schema/backfill or executable qualification;
+all listed acceptance stays unrun and primary main b2ddd3c1 unchanged.

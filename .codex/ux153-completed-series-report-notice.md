@@ -109,3 +109,11 @@ rollback restores generation only; saved summaries keep their existing shape.
 Only source/spec and ordinary Git reads ran. All runtime/native receipt, reuse,
 display/copy/download, typing, closure, emitted fit and combined acceptance remain
 deferred. Root owns records/local commit; primary main remains b2ddd3c1.
+
+## Local checkpoint receipt (2026-10-01)
+
+Pre-edit records 8dfd2110/c2cf791c precede local source 41a3606f. The combined
+product freeze is 26e3a18c against 575cfa15; this two-product slice remains +58/−37
+with all recorded source reviews CLEAR. PLAN's local checkpoint supersedes the
+initial no-source assignment. No executable gate, main landing or publication;
+all listed acceptance remains unrun and stored summaries remain unchanged.

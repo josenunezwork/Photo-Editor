@@ -52,3 +52,12 @@ paragraph/Save description, other outcomes and all handlers remain unchanged.
 No rollback claim is made. Only source/spec and ordinary Git reads ran; all
 failure/recovery, native speech/wrapping, typing/closure and fit acceptance remains
 deferred. This source-reviewed copy checkpoint stays local and unqualified.
+
+## Local checkpoint receipt (2026-10-01)
+
+Pre-edit 38cdb112 precedes local source 0cba18bd. Combined product freeze is
+26e3a18c against 575cfa15. UX154 now preserves returned durable saved/unchanged
+through later refresh failure; this neutral copy continues to cover pre-write
+refusals and Store cache-publication failure after a possible commit. Existing
+separate refresh feedback remains. Source reviews stay CLEAR, with no reader
+migration; native/typing/fit acceptance remains unrun and main b2ddd3c1 unchanged.

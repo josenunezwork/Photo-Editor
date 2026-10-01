@@ -2489,7 +2489,7 @@ remains unrun. Fresh status reads retain clean primary/origin main b2ddd3c1,
 clean isolated 2157149b and no owned executable checks, browser or server process.
 The heartbeat remains ACTIVE; no automation update or publication is requested.
 
-## UX153 — Completed Series and Look Report Notice (2026-10-01) 🔵
+## UX153 — Completed Series and Look Report Notice (2026-10-01) ⚠️
 
 Next bounded read-only discovery is GO against frozen product 04446fe5. Normal
 checkpointed series/look targets commit an editable Library head through the
@@ -2533,7 +2533,7 @@ only for look rollout, and the series report-only user entry remains unproven.
 No required reader migration or authority/transaction/limit change. Root commits
 these records before the sole data writer begins; acceptance remains deferred.
 
-## UX157 — Instruction Save Confirmation Copy (2026-10-01) 🔵
+## UX157 — Instruction Save Confirmation Copy (2026-10-01) ⚠️
 
 UX, architecture discovery and adversarial source review confirm that an
 instruction failure can follow a committed canonical brief write and an
@@ -2545,7 +2545,7 @@ change or required reader migration; all native/typing/fit acceptance is deferre
 The broader UX154 foreground and canonical append design remains separate and
 unimplemented. Main remains b2ddd3c1; no gate or publication is authorized now.
 
-## UX155 — Interrupted Look Project Review (2026-10-01) 🔵
+## UX155 — Interrupted Look Project Review (2026-10-01) ⚠️
 
 Independent UX, architecture and adversarial designs are GO for exact project
 navigation from safe Interrupted look rollouts. Lease recovery retains their
@@ -2632,3 +2632,107 @@ the corrected committed-ref/ticket/frame and default-compatible autofocus path.
 No reader migration/new test material or further scope change. Root owns local
 commit and serial import; native/lazy/Strict/speech/scroll, typing/closure and
 emitted-fit acceptance stays deferred. Primary main remains unchanged b2ddd3c1.
+
+## UX153–UX157 — Local Source Checkpoint (2026-10-01) ⚠️
+
+The 18:39 heartbeat recovers engine 575cfa15, primary/origin main b2ddd3c1 and
+isolated 2157149b clean, with no owned executable checks/server. Root preserves
+old isolated branches, reuses both attached checkouts and commits every separate
+indexed specification before its product writer. One writer per checkout and
+explicit return before root records/commits/serial imports remain in force.
+
+UX153 completed-report notice returns +58/−37 across the helper/coordinator.
+Architecture, adversarial transaction and matching UX actual-source reviews are
+CLEAR; local source 41a3606f follows pre-edit 8dfd2110/c2cf791c. Ordinary helper
+signature/bytes, exact receipt/ledger checks, metrics/redaction and 800 ceiling
+remain. Series skip paths interrupt; normal all-skipped completion is supported
+only for Look. Series report-only user requeue entry remains unproven.
+
+UX157 confirmation guidance returns +1/−1 with matching UX/adversarial actual
+source CLEAR, pre-edit 38cdb112 → source 0cba18bd. Its no-rollback wording also
+covers UX154's explicitly unconfirmed Store cache-publication exception. UX154
+now preserves proven returned saved/unchanged through later refresh failure.
+
+UX155 safe Interrupted Look navigation returns +9/−1 with architecture,
+adversarial and matching UX actual-source CLEAR. Isolated pre-edit 44ad1483 imports
+as 19a514bd; source 34a31974 imports as 47a1d79d. Exact Interrupted/look/safe/null-
+active/project/callback gates preserve Resume, series review, warnings and Cancel.
+No processed-count requirement, ledger load or new execution authority.
+
+UX154 latest-brief append and foreground acknowledgement returns +118/−29 across
+Store/controller/Adapter. Pre-edit 61fb701a and correction record ed5edda7 precede
+source 9d9468b0. Architecture, adversarial and matching UX corrected actual source
+are CLEAR after the eager/rebase gap is fixed with typed current-render reducer
+actions. The dated spec retains both falsified owner-only data design and initial
+useState mechanism. Canonical setter/metadata/Cloud clock and public shapes stay.
+
+UX156 comparison focus returns +185/−14 across four presentation modules. Isolated
+pre-edit a45e2735 imports as 166d81f7; corrected source 1bd689b0 imports as 26e3a18c.
+Architecture, adversarial and matching UX actual-source reviews are CLEAR after
+committed-ref readiness replaces the missing-target frame assumption, and root
+requires autofocus forwarding/full binder-owner dependencies. Tickets, exact
+review/target and fresh focus guard preserve newer choices and retire refusals.
+Direct callers retain native autofocus; preview selection still needs approval.
+
+Original/import product comparisons are empty for both isolated slices. The
+UX156 pre-edit PLAN conflict and source PLAN/CHANGELOG conflicts retain all
+instructions, outcomes and entries. No product conflict, mandatory existing reader
+migration, new case/assertion/fixture, authority, schema, resource or limit change.
+
+Combined product source is frozen at 26e3a18cb4fda7cd350d31295e7274d6c7557b01
+against 575cfa155381b1c373a5529b39e022f3844e6c86: eleven modules, +371/−82.
+Root records are the only subsequent edits. Independent combined architecture
+source review is CLEAR. All tests, quick checks, scanners, type/lint/docs/
+whitespace checks, builds, browser/server/smoke, installs and shared landing gate
+remain unrun. All listed data/recovery/scheduling/Strict/native/speech, typing/
+closure and emitted-fit acceptance stays unqualified. Qualified published main
+remains b2ddd3c1; this checkpoint is local, with no gate/main landing/push/deployment.
+The heartbeat loop remains active, and testing waits for explicit end authority.
+
+### Next bounded discoveries — no product edits
+
+**UX158 candidate: exhausted-job queue admission.** Source discovery is GO for
+runNext selecting the oldest queued job after its fixed attempt budget is used.
+claim refuses it without mutation; the provider stops pumping on ineligible,
+blocking a later eligible job. One future writer would own only coordinator.ts,
+exclude candidates at database.policy.maxAttemptsPerJob before oldest-first
+selection, and retain the authoritative transactional guard and every existing
+kind/schedule/adaptive/grant/lock fence. No limit increase or record rewrite.
+The exhausted row's own Resume offer is a separate limitation. Normal production
+cap requires 100 claims; no affected owner row or runtime reproduction is claimed.
+Before edits, author/index a spec and obtain independent architecture/adversarial/
+UX design. Deferred witnesses include exhausted A + eligible B, below-cap order,
+all-exhausted/custom policy, grants, schedules and genuine contention boundaries.
+
+**UX159 candidate: saved Activity failure status.** Source discovery is GO for
+a checked refused series publication persisting terminal not-committed facts,
+which projectSavedSeriesManifestTargets retains as save-refused. Saved Activity
+maps that known failure through counts.attention to Needs a decision, although
+its exact saved review is inert. A future activityProjection.ts-only change can
+use existing failed copy for known failed/save-refused/put-back-refused targets
+after unknown precedence, before genuine decision attention. Preserve grouping,
+counts/partial warnings, keys/IDs, exact inert navigation, UX130 focus and all
+authority/resources. No copy/runtime/storage change or current reader migration
+is identified. Before edits, author/index and independently review a spec.
+Deferred witnesses cover definite refusal/reopen/exact review, mixed outcomes,
+genuine decisions, successful Put Back and unknown precedence. No native proof.
+
+**Combined source receipt (2026-10-01):** Independent architecture review is
+CLEAR on frozen 26e3a18c against 575cfa15. Atomic brief append composes with the
+existing Context subscription/refresh and separate Brief Close/Fresh paths.
+Current-render form ownership and committed-ref focus keep their own lifecycle;
+Stop, review and document retirement preserve UX149's admitted provider epoch and
+recovery/release fences. Jobs navigation does not consume report prose or widen
+run/review admission. Ordinary report bytes, exact ledger/receipt checks and the
+800 ceiling remain. No composition reader migration or new module/loader,
+dependency, schema, provider authority, resource policy or limit change.
+Source clearance establishes none of the deferred executable/native/fit results.
+
+Fresh status reads retain clean primary and origin/main refs at b2ddd3c1 and
+clean isolated 1bd689b0. Engine has only root record edits after the product
+freeze. No owned tests/checks/build/browser/server process is present. The saved
+heartbeat is ACTIVE; no automation update or publication occurs. Completed-record
+review is CLEAR for all five specs, indexed/deferred paths, exact commit mappings,
+counts and retained entries. Its metadata reads also confirm clean primary/origin
+and isolated status; process/heartbeat facts remain root's direct-read receipts.
+Root commits only these records after the frozen product and completed reviews.

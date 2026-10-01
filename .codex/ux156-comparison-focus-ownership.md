@@ -134,3 +134,12 @@ No mandatory reader migration, new cases/assertions/fixtures, copy/control, load
 authority/provider/Undo/resource or fixed-limit change. Root owns local commit and
 serial import after writer return. All native/lazy/Strict/speech/scroll, typing/
 closure and emitted-fit acceptance remains deferred; this checkpoint is unqualified.
+
+## Serial integration receipt (2026-10-01)
+
+Isolated pre-edit a45e2735 imports as 166d81f7; corrected source 1bd689b0 imports
+as 26e3a18c. Original/import comparison across the four product paths is empty.
+Pre-edit PLAN and source PLAN/CHANGELOG conflicts retain all instructions,
+deviations, outcomes and both changes' entries; no product conflict. Combined
+product freeze is 26e3a18c against 575cfa15. Source reviews remain CLEAR and all
+listed acceptance stays unrun. Main b2ddd3c1 stays fixed; no gate or publication.
