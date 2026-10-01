@@ -1,0 +1,44 @@
+# UX157 — Instruction Save Confirmation Copy
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md,
+ux142-duplicate-instruction-guidance.md and ux152-context-pending-feedback.md.
+Date: 2026-10-01. Engine baseline 41a3606f; primary main b2ddd3c1.
+Owner says “also dont test until end”; keep this round local.
+
+## Evidence and goal
+
+saveProjectInstruction returns failed for busy/disposed/unready state, storage
+exception, or inability to verify a line after the canonical write and refresh.
+The last path can follow a committed brief change; none proves rollback.
+CONTEXT_COPY.instructionFailed currently claims nothing changed. Replace that
+unsupported claim with confirmation-based guidance using existing controls.
+This corrects feedback only; UX154 ownership/data admission is separate design.
+
+## Ownership and suggested design
+
+Root owns only contextCopy.ts for this one-value product edit, plus records and
+local commits. Other product writers have returned; one writer per checkout.
+Matching UX and adversarial source designs are GO for the exact sentence:
+“The project brief save could not be confirmed. Refresh the context and review
+the brief before trying again.” Use the existing CONTEXT_COPY.instructionFailed
+property. No other copy, prop, handler, pending/consent, field, controller, store,
+focus or status semantics change. Falsify assumptions and record deviations.
+
+Existing Refresh Context and Edit Project Brief provide the named recovery
+steps when available. The wording promises neither successful recovery nor
+unchanged data. ProjectInstructionDiffPanel keeps its status paragraph and Save
+description association. No mandatory reader migration identified; readers use
+copy constants and do not pin the old sentence. No new test material now.
+No authority, transport, schema, data rewrite, Undo/resource or limit change.
+Rollback changes guidance alone. Existing wrapping is retained; native layout/
+speech and emitted fit are not established by source review.
+
+## Deferred acceptance and report
+
+`npm test -- src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.test.tsx src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx`
+and one frozen combined `npm run gate` remain deferred until owner authorization.
+Witness pre-write refusal, storage exception, committed write with unconfirmed
+refresh, current recovery controls, narrow/zoom layout and native announcements.
+No tests/quick checks/scanners/type/lint/docs checks/build/browser/server/smoke/
+installs/gates or new cases/assertions/fixtures. Report the exact value/file,
+independent source reviews/readers/deviations and unrun limits. Keep main fixed.

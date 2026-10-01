@@ -2532,3 +2532,15 @@ records that series skip paths interrupt: normal all-skipped completion is prove
 only for look rollout, and the series report-only user entry remains unproven.
 No required reader migration or authority/transaction/limit change. Root commits
 these records before the sole data writer begins; acceptance remains deferred.
+
+## UX157 — Instruction Save Confirmation Copy (2026-10-01) 🔵
+
+UX, architecture discovery and adversarial source review confirm that an
+instruction failure can follow a committed canonical brief write and an
+unconfirmed refresh. The old failure copy's no-change claim is unsupported.
+Matching UX and adversarial designs are GO for confirmation-based guidance using
+existing Refresh Context and Edit Project Brief. Root owns the one contextCopy
+value, with this indexed spec committed before editing. No handler/data/authority
+change or required reader migration; all native/typing/fit acceptance is deferred.
+The broader UX154 foreground and canonical append design remains separate and
+unimplemented. Main remains b2ddd3c1; no gate or publication is authorized now.
