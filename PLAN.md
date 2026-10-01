@@ -1820,6 +1820,41 @@ required correction or additional migration. Held completion, Stop/document/
 unmount, helper-return timing, current reviewed/task paths and native behavior
 remain unwritten/unrun. All checks/tests/builds/browser/installs/gates stay
 deferred; typing/source/docs and combined fixed fit remain unverified.
-UX43–122 remain local/unqualified and main unchanged. UX123's exact-request
-Refresh recovery has source design clearance and follows as a serial slice;
-pre-run Mark gesture ownership is under separate source discovery.
+UX43–122 remain local/unqualified and main unchanged. UX123 implements the
+following exact-request Refresh recovery with final source clearance;
+pre-run Mark gesture ownership has separate bounded source design clearance.
+
+## UX123 — Exact Job Refresh Recovery (2026-10-01) 🔵
+
+[UX123](.codex/ux123-exact-job-refresh-recovery.md) keeps one explicit Refresh
+control when an exact job request remains unverified despite healthy shared
+status. A private reactive token latch arms before fallback focus, remains
+through pending Retry, clears only the matching resolved request and clears
+in committed closed setup. The single existing button occupies a stable sibling
+slot outside conditional health presentation; health label precedence and
+pending/disabled/44px/theme remain. A plain persistent existing sentence names
+current unverified row absence and supplies the button's conditional description
+through useId, without adding a live role. Exact rows retain positive evidence.
+One builder owns two products and one copy-reader migration, then returns
+ownership to root. Root replaces the builder's close-intent cleanup with the
+existing committed-close reset, restoring original callbacks/dependencies.
+Product review also finds newly reachable generic focus theft after exact Retry.
+Root limits generic recovery-focus queuing to attempts that captured no exact
+token and migrates the existing dependency-reader string; exact Retry keeps its
+guarded handoff as sole focus owner. The three existing Refresh label assertions
+import extracted copy. Final independent GPT-6.1 Sol architecture, adversarial,
+product/accessibility and reader actual-source reviews of the revised frozen
+tree are CLEAR; no remaining required correction or migration, no new cases or
+fixtures. No verification authority, Host/store/public API, durable state,
+data/Undo, consent/Stop/provider, resource accounting or fixed-limit change.
+Dialog-wide pending lifetime, previously queued ordinary health focus and
+publication-time freshness remain separate. Native button continuity, speech,
+focus, false/true/rejection, replacement/close/Strict and combined fixed fit
+remain unwritten/unrun. All checks/tests/builds/browser/installs/gates stay
+deferred; UX43–123 remain local/unqualified and main unchanged. Separate engine
+discovery and architecture/adversarial design are GO for a pending pre-run Mark
+record retained through its owning finally, retired on Clear/Stop, genuine
+document boundaries and teardown. Its own spec/implementation remains ahead;
+newer same-document Prepare/Run or goal changes and already-open pause behavior
+remain separate. Complete cross-project Ask Context recovery needs its own
+surviving-session lifecycle; examined Activity navigation needs no patch.

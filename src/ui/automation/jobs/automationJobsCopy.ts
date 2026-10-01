@@ -3,6 +3,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const AUTOMATION_JOBS_EMPTY_COPY =
   'Open a project → Automate Project → run and review a canary → approve and queue.';
 
+export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Jobs';
+
+export const AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY =
+  'The requested job could not be verified. The current Jobs status is shown.';
+
 export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
   next: 'Next Artifacts',
   previous: 'Previous Artifacts',

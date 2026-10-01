@@ -41,6 +41,7 @@ import {
   refreshAutomationJobsWithoutUnhandledRejection,
 } from './AutomationJobsDialog';
 import { automationJobsHealth } from './automationJobsHealth';
+import { AUTOMATION_JOBS_REFRESH_LABEL } from './automationJobsCopy';
 
 describe('Automation Jobs dialog contracts', () => {
   it('uses the bounded announcement duration', () => {
@@ -610,12 +611,12 @@ describe('Jobs degraded-health presentation', () => {
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, snapshotStale: true }),
       ),
-    ).toBe('Refresh Jobs');
+    ).toBe(AUTOMATION_JOBS_REFRESH_LABEL);
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, mutationUnconfirmed: true }),
       ),
-    ).toBe('Refresh Jobs');
+    ).toBe(AUTOMATION_JOBS_REFRESH_LABEL);
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({
@@ -624,7 +625,7 @@ describe('Jobs degraded-health presentation', () => {
           snapshotStale: true,
         }),
       ),
-    ).toBe('Refresh Jobs');
+    ).toBe(AUTOMATION_JOBS_REFRESH_LABEL);
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, runnerUnavailable: true }),

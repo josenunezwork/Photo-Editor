@@ -31,7 +31,7 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     expect(effect).toContain('const latestStore = useAutomationJobsStore.getState();');
     expect(dialog).toContain(
       `setHealthRefreshFeedback(feedback);
-    if (feedback.kind === 'status') {
+    if (feedback.kind === 'status' && targetToken === null) {
       setFocusAfterHealthRecovery(true);
     }`,
     );

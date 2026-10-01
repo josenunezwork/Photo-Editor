@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -57,7 +58,9 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
   AUTOMATION_JOBS_ARTIFACT_COPY,
+  AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
+  AUTOMATION_JOBS_REFRESH_LABEL,
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
@@ -520,7 +523,7 @@ export function automationJobsHealthActionLabel(
   if (health.isFatal) return 'Retry Loading Jobs';
   return health.issues.includes('mutation-unconfirmed') ||
     health.issues.includes('snapshot-stale')
-    ? 'Refresh Jobs'
+    ? AUTOMATION_JOBS_REFRESH_LABEL
     : null;
 }
 
@@ -1947,6 +1950,8 @@ export function AutomationJobsDialog({
     health.issues.length > 0,
   );
   const [healthRefreshPending, setHealthRefreshPending] = useState(false);
+  const [exactRequestRetryToken, setExactRequestRetryToken] = useState<string | null>(null);
+  const exactRequestRetryDescriptionId = useId();
   const [openingRefreshRecord, setOpeningRefreshRecord] = useState<Readonly<{
     requestToken: string;
     generation: number;
@@ -1954,6 +1959,18 @@ export function AutomationJobsDialog({
   }> | null>(null);
   const [focusAfterHealthRecovery, setFocusAfterHealthRecovery] =
     useState(false);
+  const exactRequestRetryCurrent =
+    exactRequestRetryToken !== null &&
+    exactRequestRetryToken === exactTargetRequestToken;
+  const exactRequestRetryDescriptionVisible =
+    exactRequestRetryCurrent &&
+    exactTarget !== null &&
+    !sections.some((section) =>
+      section.jobs.some((job) => job.id === exactTarget.jobId),
+    );
+  const refreshActionLabel =
+    healthActionLabel ??
+    (exactRequestRetryCurrent ? AUTOMATION_JOBS_REFRESH_LABEL : null);
   const healthRefreshFeedbackId = useRef(0);
   const healthIssueCountRef = useRef(health.issues.length);
   healthIssueCountRef.current = health.issues.length;
@@ -2210,6 +2227,7 @@ export function AutomationJobsDialog({
       artifactPagerFocus.current = null;
       resolvedExactTargetToken.current = null;
       unverifiedExactTargetToken.current = null;
+      setExactRequestRetryToken(() => null);
       retryExactTargetFocusAllowance.current = null;
       return;
     }
@@ -2247,9 +2265,12 @@ export function AutomationJobsDialog({
     );
     if (handoff === 'pending') return;
     if (handoff === 'unverified') {
+      setExactRequestRetryToken((current) =>
+        current === exactTarget.requestToken ? current : exactTarget.requestToken,
+      );
       if (unverifiedExactTargetToken.current !== exactTarget.requestToken) {
         unverifiedExactTargetToken.current = exactTarget.requestToken;
-        setDialogAnnouncement('The requested job could not be verified. The current Jobs status is shown.');
+        setDialogAnnouncement(AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY);
         const fallback = automationJobsFocusDestination(root, automationJobsFocusCandidates(focusAttention, true));
         if (fallback && automationJobsMayTakeExactTargetFocus(root)) {
           fallback.scrollIntoView({ block: 'nearest' });
@@ -2258,6 +2279,9 @@ export function AutomationJobsDialog({
       }
       return;
     }
+    setExactRequestRetryToken((current) =>
+      current === exactTarget.requestToken ? null : current,
+    );
     resolvedExactTargetToken.current = exactTarget.requestToken;
     retryExactTargetFocusAllowance.current = null;
     didInitialFocus.current = true;
@@ -2440,7 +2464,7 @@ export function AutomationJobsDialog({
       useAutomationJobsStore.getState(),
     );
     setHealthRefreshFeedback(feedback);
-    if (feedback.kind === 'status') {
+    if (feedback.kind === 'status' && targetToken === null) {
       setFocusAfterHealthRecovery(true);
     }
   };
@@ -2555,18 +2579,6 @@ export function AutomationJobsDialog({
                     <p key={body}>{body}</p>
                   ))}
                 </div>
-                {healthActionLabel ? (
-                  <button
-                    aria-busy={healthRefreshPending}
-                    className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover"
-                    disabled={healthRefreshPending}
-                    onClick={(event) => void refreshHealth(event.currentTarget)}
-                    type="button"
-                  >
-                    <RefreshCw aria-hidden="true" className="h-4 w-4" />
-                    {healthActionLabel}
-                  </button>
-                ) : null}
               </section>
             ) : null}
             {visibleHealthRefreshFeedback ? (
@@ -2582,8 +2594,33 @@ export function AutomationJobsDialog({
                 {visibleHealthRefreshFeedback.text}
               </p>
             ) : null}
+            {refreshActionLabel ? (
+              <button
+                aria-busy={healthRefreshPending}
+                aria-describedby={
+                  exactRequestRetryDescriptionVisible
+                    ? exactRequestRetryDescriptionId
+                    : undefined
+                }
+                className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover"
+                disabled={healthRefreshPending}
+                onClick={(event) => void refreshHealth(event.currentTarget)}
+                type="button"
+              >
+                <RefreshCw aria-hidden="true" className="h-4 w-4" />
+                {refreshActionLabel}
+              </button>
+            ) : null}
+            {exactRequestRetryDescriptionVisible ? (
+              <p
+                className="mt-2 text-[11px] text-secondary"
+                id={exactRequestRetryDescriptionId}
+              >
+                {AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY}
+              </p>
+            ) : null}
             <section
-              className={`${health.issues.length > 0 ? 'mt-3 ' : ''}rounded border border-accent-muted bg-accent-surface p-3`}
+              className={`${health.issues.length > 0 || refreshActionLabel ? 'mt-3 ' : ''}rounded border border-accent-muted bg-accent-surface p-3`}
               aria-label="Local automation privacy"
             >
               <div className="flex gap-2">

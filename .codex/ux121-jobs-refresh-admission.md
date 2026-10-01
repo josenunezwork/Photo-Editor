@@ -68,9 +68,10 @@ Preserve data/Undo, consent/Stop/provider boundaries, accounting and fixed limit
 True establishes admission at publication time, not atomic/continuing freshness
 through later Dialog effects. A later refresh/mutation or synchronous subscriber
 may retire that snapshot. Keep this explicit; no broader currentness proof.
-When supersession leaves health healthy and the exact row absent, the health-only
-Refresh control is unavailable. Existing Close and a fresh Review request provide
-recovery; an always-available exact-request Retry is a separate UI proposal.
+At this baseline, healthy supersession with an absent exact row leaves only
+Close and a fresh Review request for recovery. UX123 now adds the separate
+current-request Refresh control and persistent description, with source
+clearance and executable acceptance deferred.
 
 ## Deferred acceptance
 
@@ -107,8 +108,8 @@ architecture, adversarial, product/accessibility and reader actual-source review
 are CLEAR; no required correction or additional migration. The five existing
 fixtures retain their positive boolean and rejection scenarios without new
 cases/fixtures. No executable qualification; UX43–121 remain local/unqualified
-and main stays unchanged. Point-in-time freshness and exact-request Retry
-remain separate.
+and main stays unchanged. Point-in-time freshness remains separate; UX123
+records the later exact-request Retry correction and its deferred acceptance.
 
 ## Continuation
 
@@ -116,8 +117,8 @@ Independent engine discovery confirms the remaining executeProposal region
 opening can survive Stop. UX122 implements the existing execution-owned region
 predicate and stop outcome with final source clearance; pre-run Mark remains
 separate. Product discovery also confirms the healthy-unverified exact-request
-recovery gap. UX123 prepares one stable shared Refresh Jobs action after
-independent product/accessibility, architecture and adversarial design clearance.
+recovery gap. UX123 implements one stable shared Refresh Jobs action with final
+product/accessibility, architecture, adversarial and reader source clearance.
 Both retain deferred executable acceptance.
 
 Context architecture confirms project-controller replacement inside a surviving

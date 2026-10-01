@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Exact job refresh recovery (2026-10-01)
+
+- Jobs keeps one Refresh Jobs action and a persistent explanation when the requested saved job cannot be verified, including while Retry is pending. Recovery clears with the request's resolution or an actual dialog close. Exact-request Retry uses its existing guarded focus handoff, so its completion cannot also queue a generic heading focus update.
+
 ### Execution region retirement (2026-10-01)
 
 - Stop, document replacement and closing Agent Run retire a pending proposal-time region handoff before it can reopen review or restore paused state. Current reviewed and task pauses retain their existing outcomes, along with local review of earlier confirmed edits and already-issued Library saves.
