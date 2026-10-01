@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Unclaimed job recovery copy (2026-10-01)
+
+- Saved-job recovery asks for project review without claiming work was attempted. An interrupted series can be retained before a worker claims it; evidence-specific Resume and uncertainty guidance remains available.
+
 ### Pause during explicit review (2026-10-01)
 
 - Pause stays disabled while a Plan or Proposal review awaits a decision, keeping the review guidance visible. A Pause already requested remains queued; review decisions, navigation and Stop remain available.

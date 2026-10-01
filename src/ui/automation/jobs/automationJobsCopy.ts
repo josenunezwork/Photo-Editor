@@ -8,6 +8,9 @@ export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Jobs';
 export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
   'Resume cannot be confirmed for this saved batch. Review the project to start a new batch.';
 
+export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
+  'Review the project before running again; this job cannot auto-resume.';
+
 export const AUTOMATION_JOBS_RESUME_SAVED_COPY = 'Resume saved.';
 
 export const AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY =

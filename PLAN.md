@@ -2146,7 +2146,12 @@ Interrupted by the exact unclaimed transaction. Jobs' generic recovery fallback
 asserts attempted work despite zero attempts and pending targets. Independent
 data discovery and adversarial source design are GO for neutral copy-owned
 guidance, preserving all evidence-specific branches. Root records scope before
-one isolated writer; no implementation or executable acceptance yet. Tests/
+one isolated writer; the copy constant and final fallback are implemented.
+Independent GPT-6.1 Sol adversarial and product actual-source reviews are CLEAR,
+including reader compatibility. No mandatory migration or new cases/fixtures/
+assertions. Writer ownership is returned; root commits locally, with serial
+engine integration pending. All executable/native/typing/fit acceptance stays
+unwritten/unrun. Tests/
 checks/build/browser/installs/gates remain deferred; local/unqualified, main
 unchanged. Data/Undo/consent/Stop/provider, accounting and limits remain.
 

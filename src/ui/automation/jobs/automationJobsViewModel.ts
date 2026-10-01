@@ -12,6 +12,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import {
   AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY,
+  AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY,
   automationJobsBatchOutcomeSummary,
 } from './automationJobsCopy';
 
@@ -683,7 +684,7 @@ export function automationJobResumeMessage(
     return AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY;
   if (job.batchSummary?.resumeSafety === 'uncertain')
     return 'A target was interrupted after dispatch. Review the project before starting a new batch; this job cannot auto-resume.';
-  return 'Work was attempted. Review the project before running again; this job cannot auto-resume.';
+  return AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY;
 }
 
 /**
