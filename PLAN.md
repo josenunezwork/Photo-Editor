@@ -2160,3 +2160,37 @@ Retained IDs keep remaining counts/original expiry through revoked/expired state
 no authority or consent change. Implementation follows UX136 in one isolated
 checkout. All runtime/native/typing/fit acceptance remains deferred; no checks
 run, local/unqualified and primary main unchanged.
+
+## UX135 — Pending Instant Auditions (2026-10-01) 🔵
+
+[UX135](.codex/ux135-pending-instant-auditions.md) records pending last-edit
+capture reinstalling a History overlay after an explicit comparison release or
+before-window choice. Display-only gestures preserve the native capture witness.
+Architecture discovery is GO for exact private request retirement with mounted/
+identity/abort completion, leaving installed History priority and nullable frames
+unchanged. Independent adversarial/product source designs are GO; no source
+implementation yet. One engine worker follows recorded scope. All executable/
+native/typing/fit acceptance remains deferred; local/unqualified, main unchanged.
+
+## UX138 — Context Consumption During Inspection (2026-10-01) 🔵
+
+[UX138](.codex/ux138-context-consumption-during-inspection.md) records local
+reference inspection marking exact consumed records unused solely because actions
+are busy. Independent UX discovery and adversarial design are GO for display-only
+busy admission with unchanged exact manifest/dependency evidence and disabled
+controls. Production invalidation and Canvas consumption retain stale boundaries.
+One engine worker follows UX135; no source implementation yet. No authority/data/
+provider change or identified reader migration. Runtime/native/typing/fit and all
+checks stay deferred; local/unqualified and primary main unchanged.
+
+## UX137 — Pause During Explicit Review (2026-10-01) 🔵
+
+[UX137](.codex/ux137-pause-during-explicit-review.md) records a live controller
+waiting on Plan/Proposal review while Pause replaces its feedback with running-
+action prose. UX discovery is GO for exact pending-review exclusion in the
+button and current handler refs, preserving prior queued Pause and all review/
+Stop decisions. A suggested review-specific timing label is rejected because
+proposal approval may execute its approved action before observing Pause.
+Independent architecture/product source designs are GO. One engine worker
+follows UX135/UX138. All executable/native/typing/fit acceptance remains deferred;
+no implementation yet, local/unqualified and primary main unchanged.
