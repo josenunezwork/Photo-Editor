@@ -3241,7 +3241,11 @@ no mandatory migration identified; final spec must confirm inferred-shape caller
 Own indexed final spec precedes any writer; held canonical/refresh/project-switch/
 ABA/quota/refusal/Strict/native/type/fit and shared end gate acceptance stays unrun.
 
-## UX167/168 — Comparison Feedback and Confirmed Context Drafts (2026-10-01) 🔵
+## UX167/168 — Comparison Feedback and Confirmed Context Drafts (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent source review
+are complete at the 22:17 checkpoint below. Owner-deferred executable/native/typing/
+fit acceptance and the shared landing gate remain unrun; main stays fixed.
 
 The 22:17 heartbeat resumes clean engine c6e56e26 and isolated c4240b8f;
 primary main/local origin main remains clean b2ddd3c1. Fresh attachments/status/
@@ -3263,7 +3267,11 @@ after explicit return, serially, then freezes combined source for independent
 review. No main integration or gate until owner authorization. Provider/resource/
 consent/Stop/Undo/data/authority and fixed limits stay binding; no cosmetic sweep.
 
-## UX169 — Jobs Row Gesture Retirement (2026-10-01) 🔵
+## UX169 — Jobs Row Gesture Retirement (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent source review
+are complete at the checkpoint below. Owner-deferred executable/native/typing/fit
+acceptance and the shared landing gate remain unrun; main stays fixed.
 
 Parallel architecture, adversarial discovery and matching UX identify a concrete
 source path: held Resume plus another queued Start Now can remove the newer button
@@ -3340,3 +3348,26 @@ remain limitations. No mandatory reader migration identified. An own indexed spe
 and final independent confirmations precede a sole writer; held-lock/no-write/
 below-cap/custom-instance-policy/unsafe/other-kind/accounting and end-gate evidence
 stay unwritten/unrun. This candidate remains unimplemented.
+
+## UX170 — Canonical Ordinary Resume Capacity (2026-10-01) 🔵
+
+The 23:04 heartbeat resumes clean engine 5f57813ab and attached isolated 3a5c9737;
+primary main/local origin reference remains clean b2ddd3c1. Fresh attachment/status/
+process reads confirm reusable checkouts and no owned acceptance or preview process.
+Root reads full AGENTS, PLAN, current spec and spec-authoring before editing. Owner
+defers every executable acceptance and new material; this round stays local.
+
+Independent architecture/data-boundary, adversarial/readers and matching UX support
+the real waiting ordinary Resume race described above. UX170 indexes the one-file
+canonical guard before source: after unsafe-evidence refusal and before any mutation,
+exact ordinary project-batch-v1 at the database-instance attempt cap returns existing
+invalid-transition. Queued idempotence, below-cap positive, other kinds/controls and
+complete job/item/event state stay intact. No schema/copy/API/import/budget change.
+
+Final indexed confirmations precede a sole engine data-engineer writer; root records/
+commits after explicit return and independent actual-source review. Parallel Ask
+Context rename, Activity destination and corrective-instruction lanes remain bounded
+read-only discovery. Refusal does not refresh the snapshot; older writers and already
+queued exhausted rows remain limitations. Held-lock/no-write/custom-policy/native/
+typing/closure/fit and the shared end gate stay unwritten/unrun. The prior UX167–169
+markers now accurately show completed local source with deferred qualification.
