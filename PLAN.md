@@ -2488,3 +2488,30 @@ These are source/record receipts only: the entire authorized-end acceptance abov
 remains unrun. Fresh status reads retain clean primary/origin main b2ddd3c1,
 clean isolated 2157149b and no owned executable checks, browser or server process.
 The heartbeat remains ACTIVE; no automation update or publication is requested.
+
+## UX153 — Completed Series and Look Report Notice (2026-10-01) ⬜
+
+Next bounded read-only discovery is GO against frozen product 04446fe5. Normal
+checkpointed series/look targets commit an editable Library head through the
+production port (agentProjectLookRolloutController:201), then finishItem records
+the receipt (coordinator:936). Their completed report at coordinator:1168 uses
+projectBatchReportSummary, which still says outputs are not retained. Jobs
+artifact display and Copy Report Summary preserve that sentence. This is a
+reachable source path; no affected owner record or surviving historical version
+is claimed. The partial helper has only the guarded legacy ordinary-batch caller,
+so no new-kind partial-report defect is supported.
+
+Before product edits, author/index the separate UX153 spec and obtain independent
+design review. One future writer owns projectBatchReport.ts and coordinator.ts
+together. Suggested private completed renderer plus narrow sibling export retains
+the original one-argument ordinary helper and bytes; use the existing neutral
+series/look notice and switch only checkpointed completion sites :607/:1168.
+No coordinator/barrel re-export. The :607 report-only branch accepts these kinds,
+but user-facing crashed-job requeue reachability is unproven; qualify it. Legacy
+completion/partial calls remain unchanged. Newly generated summaries alone change;
+already stored/reused reports remain. No migration/backfill or reader change is
+identified; validate that assumption during design. Preserve ledger/receipts,
+metrics/IDs, redaction, grants/Stop/Cancel, Undo, resources and the fixed 800 limit.
+No source implementation has begun. All runtime/native/typing/fit acceptance,
+including successful series/look receipt, zero exports, all-skipped output,
+ordinary byte compatibility and displayed/copied notices, remains deferred.
