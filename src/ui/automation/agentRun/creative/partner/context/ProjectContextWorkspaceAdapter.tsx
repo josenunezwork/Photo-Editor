@@ -115,6 +115,10 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
   onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange }: ProjectContextWorkspaceAdapterProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
+  const closeBrief = useCallback(() => {
+    setEditingBrief(false);
+    void controller.refresh();
+  }, [controller]);
   const [temperatureSelected, setTemperatureSelected] = useState(true);
   const [note, setNote] = useState<Extract<ProjectContextPayloadV1, { kind: 'unresolved-choice' }> | null>(localDraft?.note ?? null);
   const [choice, setChoice] = useState<Extract<ProjectContextPayloadV1, { kind: 'veto'; origin: 'written' }> | null>(localDraft?.choice ?? null);
@@ -210,8 +214,8 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
       onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
       brief={state.project && <section className="space-y-2">
-        {editingBrief ? <><AgentProjectBriefEditor project={state.project} consentCopy={COPY.local} />
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setEditingBrief(false); void controller.refresh(); }}>{COPY.closeBrief}</button></>
+        {editingBrief ? <AgentProjectBriefEditor project={state.project} consentCopy={COPY.local}
+          close={{ onClose: closeBrief, label: COPY.closeBrief, className: ASK_CONTROL_CLASS }} />
           : state.inventory?.code === 'ready' && state.inventory.brief && <>
             <p className="text-[12px] text-primary">{state.inventory.brief.objective}</p>
             <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox" disabled={!available.enabled}

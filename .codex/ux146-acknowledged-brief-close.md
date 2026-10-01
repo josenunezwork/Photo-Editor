@@ -62,3 +62,41 @@ Default Project Detail remains unchanged. No new cases/assertions/fixtures now.
 All tests/checks/scanners/type/lint/docs/build/browser/server/smoke/installs/gates
 stay unrun; native/typing/closure/fit unqualified. Report source/reader/deviation/
 remaining boundaries accurately. Source rollback is coherent; no data rollback.
+
+> **DEVIATION (source review, 2026-10-01):** Edited-valid admission and a literal
+> true flush result alone do not prove that the current draft received a save
+> acknowledgement. Editor.clearBrief increments its revision and drops pending
+> saves before storage; if autosave and Clear both fail, the visible edited
+> draft remains with no queued save. flushBrief then returns its no-pending true
+> result and the first Close implementation can discard those words. The Close
+> correction captures the exact visible draft, project and newly bumped Clear
+> revision before cancelling pending saves. Failed Clear restores that valid
+> edited draft to an empty pending slot only for the optional Close caller while
+> its callback/mount/project/revision/exact draft are current, using autosave's
+> storage/compiler admission. No timer or
+> immediate retry is added. If the captured pre-Clear revision was zero, restore
+> zero for the unchanged loaded draft instead, retaining its invalid-close escape.
+> The prior flush has settled before restoration and Close cannot overlap Clear.
+> Default Project Detail has no optional Close and retains its existing behavior.
+> Ordinary saves, successful Clear and acknowledged Close remain unchanged;
+> storage/database APIs stay fixed.
+> Architecture and adversarial correction design are GO. Final actual-source
+> review evaluates this correction together with the acknowledged Close.
+
+## Implementation outcome
+
+The optional editor-owned Close claims an exact synchronous request, awaits the
+existing flush once and requires literal true plus current request/mount/project/
+revision/callback before hiding the editor and requesting refresh. Edited-invalid
+text stays mounted; newer typing retires completion. Close remains focusable
+during its own pending save, with existing copy/style and alerts. Persistence
+and decision gestures consult the request latch while brief text stays editable.
+Failed Clear restores only this optional Close owner's exact valid edited draft
+to an empty pending slot, or the unchanged loaded revision-zero escape, as recorded
+above. No timer/immediate retry or storage API is added; default callers are unchanged.
+Two product files change by 144 insertions/15 deletions; no mandatory reader
+migration and no new cases/assertions/fixtures. Architecture, adversarial and
+matching UX actual-source reviews are CLEAR on the corrected source.
+Root owns commits after writer
+return. Held save/Clear failure, retry, retirement, native focus/speech, Strict
+replay, typing/closure and fixed bundle fit remain unrun and unqualified.

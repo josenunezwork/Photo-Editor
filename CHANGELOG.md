@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Brief editor close acknowledgement (2026-10-01)
+
+- Close Brief Editor waits for its current valid draft's save acknowledgement. A failed save or newer typing keeps the editor open, and a failed Clear preserves edited words for the next save attempt. Unchanged loaded briefs retain their Close escape.
+
 ### Paused series project review (2026-10-01)
 
 - Safely paused creative series and look rollouts offer Review Project when their project is available. The action opens that exact project; Resume and series-review decisions keep their existing eligibility.

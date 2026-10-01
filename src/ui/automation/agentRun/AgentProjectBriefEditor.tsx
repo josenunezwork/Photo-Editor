@@ -40,6 +40,12 @@ type EditorNotice = Readonly<{
 export interface AgentProjectBriefEditorProps {
   readonly consentCopy: string;
   readonly project: Pick<LibraryProject, 'brief' | 'decisions' | 'id' | 'name'>;
+  /** Explicit close waits for the current draft's save acknowledgement. */
+  readonly close?: Readonly<{
+    readonly onClose: () => void;
+    readonly label: string;
+    readonly className?: string;
+  }>;
 }
 
 function draftFromBrief(brief: LibraryProjectBriefV1 | undefined): ProjectBriefDraftV1 {
@@ -149,6 +155,7 @@ function decisionCanEnterGoal(note: string): boolean {
 export function AgentProjectBriefEditor({
   consentCopy,
   project,
+  close,
 }: AgentProjectBriefEditorProps) {
   const { brief, id: projectId, name: projectName } = project;
   const decisions = project.decisions ?? EMPTY_PROJECT_DECISIONS;
@@ -164,11 +171,23 @@ export function AgentProjectBriefEditor({
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [publishBusy, setPublishBusy] = useState(false);
+  const [closePending, setClosePending] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
 
   const mounted = useRef(true);
   const draftRevision = useRef(0);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const closeCallbackRef = useRef(close?.onClose);
+  closeCallbackRef.current = close?.onClose;
+  const closeRequest = useRef<Readonly<{
+    readonly projectId: string;
+    readonly revision: number;
+    readonly onClose: () => void;
+  }> | null>(null);
   const saveTimer = useRef<number | null>(null);
   const saveInFlight = useRef<Promise<boolean> | null>(null);
   const pendingSave = useRef<Readonly<{
@@ -228,8 +247,10 @@ export function AgentProjectBriefEditor({
 
   useEffect(() => {
     mounted.current = true;
+    setClosePending(false);
     return () => {
       mounted.current = false;
+      closeRequest.current = null;
       void flushBrief();
     };
   }, [flushBrief]);
@@ -247,6 +268,7 @@ export function AgentProjectBriefEditor({
   const editDraft = (next: ProjectBriefDraftV1) => {
     const revision = draftRevision.current + 1;
     draftRevision.current = revision;
+    draftRef.current = next;
     setDraft(next);
     setNotice(null);
     setPersistenceError(null);
@@ -277,6 +299,7 @@ export function AgentProjectBriefEditor({
   const canPublish = evaluation.storageError === null && evaluation.inspection.ok;
 
   const publishBrief = async () => {
+    if (closeRequest.current) return;
     if (!canPublish || publishBusy || clearBusy) {
       setNotice({ tone: 'error', text: invalidCopy ?? 'The standing brief is not ready.' });
       return;
@@ -335,20 +358,53 @@ export function AgentProjectBriefEditor({
   };
 
   const clearBrief = async () => {
-    if (clearBusy || publishBusy) return;
+    if (closeRequest.current || clearBusy || publishBusy) return;
+    const preClearRevision = draftRevision.current;
+    const capturedDraft = draftRef.current;
+    const capturedProjectId = projectId;
+    const capturedClose = close?.onClose;
     setClearBusy(true);
-    draftRevision.current += 1;
+    const clearRevision = preClearRevision + 1;
+    draftRevision.current = clearRevision;
     cancelScheduledSave();
     try {
       await saveInFlight.current;
       await clearProjectBrief(projectId);
-      setDraft(draftFromBrief(undefined));
+      const clearedDraft = draftFromBrief(undefined);
+      draftRef.current = clearedDraft;
+      setDraft(clearedDraft);
       setPersistenceError(null);
       setNotice({
         tone: 'neutral',
         text: 'Standing brief cleared. Settled decisions remain on this device.',
       });
     } catch {
+      if (
+        capturedClose &&
+        closeCallbackRef.current === capturedClose &&
+        mounted.current &&
+        projectIdRef.current === capturedProjectId &&
+        draftRevision.current === clearRevision &&
+        draftRef.current === capturedDraft &&
+        pendingSave.current === null
+      ) {
+        if (preClearRevision === 0) {
+          draftRevision.current = 0;
+        } else if (
+          storageError(capturedDraft) === null &&
+          (!draftHasContent(capturedDraft) || inspectLibraryProjectBriefGoalBlockV1(
+            projectName,
+            briefFromDraft(capturedDraft, brief?.updatedAt ?? 0),
+            decisions,
+          ).ok)
+        ) {
+          pendingSave.current = {
+            draft: capturedDraft,
+            projectId: capturedProjectId,
+            revision: clearRevision,
+          };
+        }
+      }
       setPersistenceError('The standing brief could not be cleared on this device.');
     } finally {
       setClearBusy(false);
@@ -356,6 +412,7 @@ export function AgentProjectBriefEditor({
   };
 
   const recordDecision = async () => {
+    if (closeRequest.current) return;
     const note = decisionNote.trim();
     if (!note || decisionBusy) return;
     if (decisionVerdict === 'kept' && !decisionCanEnterGoal(note)) {
@@ -378,6 +435,54 @@ export function AgentProjectBriefEditor({
   };
 
   const draftBusy = clearBusy || publishBusy;
+  const editedDraftUnsaveable = draftRevision.current > 0 && (
+    evaluation.storageError !== null ||
+    (draftHasContent(draft) && !evaluation.inspection.ok)
+  );
+
+  const closeBrief = async () => {
+    const onClose = close?.onClose;
+    if (
+      !onClose ||
+      !mounted.current ||
+      closeRequest.current ||
+      projectIdRef.current !== projectId ||
+      closeCallbackRef.current !== onClose ||
+      draftBusy ||
+      decisionBusy
+    )
+      return;
+    const revision = draftRevision.current;
+    const currentDraft = draftRef.current;
+    if (revision > 0) {
+      if (storageError(currentDraft) !== null) return;
+      if (draftHasContent(currentDraft) && !inspectLibraryProjectBriefGoalBlockV1(
+        projectName,
+        briefFromDraft(currentDraft, brief?.updatedAt ?? 0),
+        decisions,
+      ).ok) return;
+    }
+    const request = { projectId, revision, onClose };
+    closeRequest.current = request;
+    setClosePending(true);
+    try {
+      const saved = await flushBrief();
+      if (
+        saved !== true ||
+        closeRequest.current !== request ||
+        !mounted.current ||
+        projectIdRef.current !== request.projectId ||
+        draftRevision.current !== request.revision ||
+        closeCallbackRef.current !== request.onClose
+      ) return;
+      request.onClose();
+    } finally {
+      if (closeRequest.current === request) {
+        closeRequest.current = null;
+        if (mounted.current) setClosePending(false);
+      }
+    }
+  };
 
   const listField = (
     key: 'keep' | 'avoid' | 'successChecks',
@@ -476,13 +581,13 @@ export function AgentProjectBriefEditor({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           aria-describedby="project-brief-consent-copy"
-          aria-disabled={!canPublish || draftBusy}
+          aria-disabled={!canPublish || draftBusy || closePending}
           className={
             'focus-ring inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover ' +
-            (!canPublish || draftBusy ? 'cursor-not-allowed opacity-50' : '')
+            (!canPublish || draftBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
           }
           data-project-brief-publish="true"
-          disabled={draftBusy}
+          disabled={draftBusy || closePending}
           onClick={() => void publishBrief()}
           type="button"
         >
@@ -491,7 +596,7 @@ export function AgentProjectBriefEditor({
         <button
           className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-project-brief-clear="true"
-          disabled={draftBusy}
+          disabled={draftBusy || closePending}
           onClick={() => void clearBrief()}
           type="button"
         >
@@ -549,8 +654,11 @@ export function AgentProjectBriefEditor({
             <select
               aria-label="Project decision verdict"
               className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-              disabled={decisionBusy}
-              onChange={(event) => setDecisionVerdict(event.currentTarget.value as LibraryProjectDecisionV1['verdict'])}
+              disabled={decisionBusy || closePending}
+              onChange={(event) => {
+                if (!closeRequest.current)
+                  setDecisionVerdict(event.currentTarget.value as LibraryProjectDecisionV1['verdict']);
+              }}
               value={decisionVerdict}
             >
               <option value="kept">Kept</option>
@@ -567,20 +675,23 @@ export function AgentProjectBriefEditor({
             <input
               aria-label="Project decision note"
               className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
-              disabled={decisionBusy}
+              disabled={decisionBusy || closePending}
               maxLength={MAX_PROJECT_DECISION_NOTE_CHARS}
-              onChange={(event) => setDecisionNote(event.currentTarget.value)}
+              onChange={(event) => {
+                if (!closeRequest.current) setDecisionNote(event.currentTarget.value);
+              }}
               placeholder="Warm grade at twelve"
               value={decisionNote}
             />
           </label>
           <button
-            aria-disabled={!decisionNote.trim() || decisionBusy}
+            aria-disabled={!decisionNote.trim() || decisionBusy || closePending}
             className={
               'focus-ring inline-flex min-h-11 items-center justify-center rounded border border-border bg-panel px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary ' +
-              (!decisionNote.trim() || decisionBusy ? 'cursor-not-allowed opacity-50' : '')
+              (!decisionNote.trim() || decisionBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
             }
             data-project-decision-record="true"
+            disabled={closePending}
             onClick={() => void recordDecision()}
             type="button"
           >
@@ -588,6 +699,20 @@ export function AgentProjectBriefEditor({
           </button>
         </div>
       </section>
+      {close ? (
+        <div className="mt-3">
+          <button
+            aria-busy={closePending}
+            aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
+            className={close.className ?? 'focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
+            disabled={draftBusy || decisionBusy}
+            onClick={() => void closeBrief()}
+            type="button"
+          >
+            {close.label}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
