@@ -3017,12 +3017,21 @@ array order, retains outer record time by recovered object and uses one maximum
 for grouped display/order. Architecture/adversarial/UX designs are GO; final
 spec confirmation precedes the isolated sole writer and actual-source review.
 
-UX164 develops late ordinary Resume presentation ownership. Source confirms
-the real shared lock wait and still-editable Search. A private click owner must
-guard later History/health cleanup and focus, preserve saved acknowledgment
-independently, retire newer user Search gestures including edit-return, and
-survive one-shot state clearing/Strict scheduling. Architecture/adversarial/
-UX refinement is pending before its own indexed spec or engine source assignment.
+UX163 pre-edit 2cda554c yields sole isolated source +16/−5 across two products;
+architecture/adversarial/UX actual reviews are CLEAR. Root commits f8570946 and
+serially imports to engine with the same SHA. Both checkouts are clean; helper
+body/callers/first-match, statuses/counts/keys/inert review and standalone facts
+stay intact. No reader migration, test material or deviation. Runtime/native/
+typing/emitted-fit acceptance remains deferred.
+
+UX164's indexed Jobs-only spec now records the refined late ordinary Resume
+presentation design and dated deviations. Private click ownership guards later
+History/health cleanup and each focus retry; every user Search gesture retires
+before setting, including Clear/ABA. Keep captured live-visit/root acknowledgment
+in the existing !loading passive timing independent of focus ownership. Preserve
+queued ownership after one-shot state clear and retire competing intents before
+their waits. Architecture/adversarial/UX refined designs are GO; final spec
+confirmation precedes the sole engine writer and actual-source review.
 
 One writer per checkout, explicit return and serial integration remain binding.
 All tests/quick checks/scanners/type/lint/docs/whitespace/build/browser/server/
