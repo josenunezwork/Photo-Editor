@@ -1452,6 +1452,7 @@ export function AgentRunWorkspace({
     readonly DeferredMilestoneResult[]
 >([]);
   const controllerRef = useRef<AbortController | null>(null);
+  const commonRunAdmissionRef = useRef<{ pending: boolean } | null>(null);
   /** Mirrors deferredResults for the serial async run loop. */
   const deferredResultsRef = useRef<readonly DeferredMilestoneResult[]>([]);
   /** ADR 0010 session allowlist state mirrored from the trust dial. */
@@ -4835,7 +4836,7 @@ export function AgentRunWorkspace({
       reviewedPreview?.runSource === autopilotTask.runSource &&
       reviewedPreview.providerTransportKind === autopilotTask.providerKind &&
       !autopilotAdmissionControllerRef.current?.signal.aborted;
-    if (controllerRef.current || executionOwnerRef.current !== null) return;
+    if (controllerRef.current || executionOwnerRef.current !== null || commonRunAdmissionRef.current?.pending) return;
     if (
       !api ||
       !sourceForRunReady ||
@@ -4894,297 +4895,307 @@ export function AgentRunWorkspace({
     }
     const runGoal = autopilotTask?.goal ?? (continuingRun ? runGoalRef.current : goal.trim());
     if (!runGoal) return;
-    // ADR 0020: a continuation supplies closed prior-segment context to the
-    // first fresh observation only. It is neither a budget debit nor a waiver
-    // of the new run's initial exact preview and consent.
-    const continuationContext =
-      !continuingRun && continuationSeed
-        ? agentRunContinuationContextFromSeedV1(continuationSeed)
-        : null;
-    const resumingHydrated =
-      !continuingRun &&
-      hydratedCheckpointRef.current !== null &&
-      runBindingsRef.current !== null &&
-      interactiveCheckpointRef.current !== null;
-    if (resumingHydrated) {
-      const goalDigest = await digestCanonicalJson(
-        { goal: runGoal },
-        {
-          maxDepth: 2,
-          maxNodes: 8,
-          maxStringCodeUnits: 2048,
-          maxUtf8Bytes: 4096,
-        },
-        { domain: 'gimpshop/interactive-run-goal/v1' },
-      );
-      const catalogDigest = await digestCanonicalJson(
-        { protocol: AGENT_RUN_PROTOCOL_VERSION, tools: AGENT_TOOL_NAMES },
-        {
-          maxDepth: 3,
-          maxNodes: 64,
-          maxStringCodeUnits: 4096,
-          maxUtf8Bytes: 4096,
-        },
-        { domain: 'gimpshop/interactive-run-catalog/v1' },
-      );
-      const engineDigest = await digestCanonicalJson(
-        { engine: 'gimpshop-webgl', protocol: AGENT_RUN_PROTOCOL_VERSION },
-        {
-          maxDepth: 2,
-          maxNodes: 8,
-          maxStringCodeUnits: 128,
-          maxUtf8Bytes: 1024,
-        },
-        { domain: 'gimpshop/interactive-run-engine/v1' },
-      );
-      const bindings = runBindingsRef.current;
-      if (
-        !bindings ||
-        goalDigest !== bindings.goal ||
-        reviewedPreview.input.sha256 !== bindings.source ||
-        catalogDigest !== bindings.catalog ||
-        engineDigest !== bindings.engine
-      ) {
-        setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY['checkpoint-bindings-mismatch'],
+    const commonRunAdmission = { pending: true };
+    commonRunAdmissionRef.current = commonRunAdmission;
+    let continuationContext: ReturnType<typeof agentRunContinuationContextFromSeedV1> | null = null;
+    let resumingHydrated = false;
+    try {
+      // ADR 0020: a continuation supplies closed prior-segment context to the
+      // first fresh observation only. It is neither a budget debit nor a waiver
+      // of the new run's initial exact preview and consent.
+      continuationContext =
+        !continuingRun && continuationSeed
+          ? agentRunContinuationContextFromSeedV1(continuationSeed)
+          : null;
+      resumingHydrated =
+        !continuingRun &&
+        hydratedCheckpointRef.current !== null &&
+        runBindingsRef.current !== null &&
+        interactiveCheckpointRef.current !== null;
+      if (resumingHydrated) {
+        const goalDigest = await digestCanonicalJson(
+          { goal: runGoal },
+          {
+            maxDepth: 2,
+            maxNodes: 8,
+            maxStringCodeUnits: 2048,
+            maxUtf8Bytes: 4096,
+          },
+          { domain: 'gimpshop/interactive-run-goal/v1' },
         );
-        return;
-      }
-      // The redacted counters/checkpoint link were hydrated earlier. A new
-      // run ID is local coordination only; no proposal or authority is reused.
-      runIdRef.current = nowRunId();
-      runGoalRef.current = runGoal;
-      hydratedCheckpointRef.current = null;
-    }
-    if (!continuingRun) {
-      runDocumentRef.current = reviewedPreview.document;
-      if (!resumingHydrated) {
-        runIdRef.current = autopilotTask?.runId ?? nowRunId();
+        const catalogDigest = await digestCanonicalJson(
+          { protocol: AGENT_RUN_PROTOCOL_VERSION, tools: AGENT_TOOL_NAMES },
+          {
+            maxDepth: 3,
+            maxNodes: 64,
+            maxStringCodeUnits: 4096,
+            maxUtf8Bytes: 4096,
+          },
+          { domain: 'gimpshop/interactive-run-catalog/v1' },
+        );
+        const engineDigest = await digestCanonicalJson(
+          { engine: 'gimpshop-webgl', protocol: AGENT_RUN_PROTOCOL_VERSION },
+          {
+            maxDepth: 2,
+            maxNodes: 8,
+            maxStringCodeUnits: 128,
+            maxUtf8Bytes: 1024,
+          },
+          { domain: 'gimpshop/interactive-run-engine/v1' },
+        );
+        const bindings = runBindingsRef.current;
+        if (
+          !bindings ||
+          goalDigest !== bindings.goal ||
+          reviewedPreview.input.sha256 !== bindings.source ||
+          catalogDigest !== bindings.catalog ||
+          engineDigest !== bindings.engine
+        ) {
+          setCheckpointStatus(
+            CHECKPOINT_STATUS_COPY['checkpoint-bindings-mismatch'],
+          );
+          return;
+        }
+        // The redacted counters/checkpoint link were hydrated earlier. A new
+        // run ID is local coordination only; no proposal or authority is reused.
+        runIdRef.current = nowRunId();
         runGoalRef.current = runGoal;
+        hydratedCheckpointRef.current = null;
       }
-      // These bindings are fixed for a run.  They are local integrity
-      // metadata, not a replayable goal or provider payload.
-      if (!resumingHydrated) {
-        const pendingBindings = {
-          goal: await digestCanonicalJson(
-            { goal: runGoal },
-            {
-              maxDepth: 2,
-              maxNodes: 8,
-              maxStringCodeUnits: 2048,
-              maxUtf8Bytes: 4096,
-            },
-            { domain: 'gimpshop/interactive-run-goal/v1' },
-          ),
-          source: reviewedPreview.input.sha256,
-          catalog: await digestCanonicalJson(
-            { protocol: AGENT_RUN_PROTOCOL_VERSION, tools: AGENT_TOOL_NAMES },
-            {
-              maxDepth: 3,
-              maxNodes: 64,
-              maxStringCodeUnits: 4096,
-              maxUtf8Bytes: 4096,
-            },
-            { domain: 'gimpshop/interactive-run-catalog/v1' },
-          ),
-          engine: await digestCanonicalJson(
-            { engine: 'gimpshop-webgl', protocol: AGENT_RUN_PROTOCOL_VERSION },
-            {
-              maxDepth: 2,
-              maxNodes: 8,
-              maxStringCodeUnits: 128,
-              maxUtf8Bytes: 1024,
-            },
-            { domain: 'gimpshop/interactive-run-engine/v1' },
-          ),
+      if (!continuingRun) {
+        runDocumentRef.current = reviewedPreview.document;
+        if (!resumingHydrated) {
+          runIdRef.current = autopilotTask?.runId ?? nowRunId();
+          runGoalRef.current = runGoal;
+        }
+        // These bindings are fixed for a run.  They are local integrity
+        // metadata, not a replayable goal or provider payload.
+        if (!resumingHydrated) {
+          const pendingBindings = {
+            goal: await digestCanonicalJson(
+              { goal: runGoal },
+              {
+                maxDepth: 2,
+                maxNodes: 8,
+                maxStringCodeUnits: 2048,
+                maxUtf8Bytes: 4096,
+              },
+              { domain: 'gimpshop/interactive-run-goal/v1' },
+            ),
+            source: reviewedPreview.input.sha256,
+            catalog: await digestCanonicalJson(
+              { protocol: AGENT_RUN_PROTOCOL_VERSION, tools: AGENT_TOOL_NAMES },
+              {
+                maxDepth: 3,
+                maxNodes: 64,
+                maxStringCodeUnits: 4096,
+                maxUtf8Bytes: 4096,
+              },
+              { domain: 'gimpshop/interactive-run-catalog/v1' },
+            ),
+            engine: await digestCanonicalJson(
+              { engine: 'gimpshop-webgl', protocol: AGENT_RUN_PROTOCOL_VERSION },
+              {
+                maxDepth: 2,
+                maxNodes: 8,
+                maxStringCodeUnits: 128,
+                maxUtf8Bytes: 1024,
+              },
+              { domain: 'gimpshop/interactive-run-engine/v1' },
+            ),
+          };
+          if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) return;
+          runBindingsRef.current = pendingBindings;
+        }
+        if (!resumingHydrated) {
+          interactiveCheckpointRef.current = null;
+          checkpointEpochRef.current += 1;
+          journalRef.current = [];
+          cumulativeRawJournalRef.current = [];
+          setRunUnservedClauses(null);
+          planPresetResolutionsRef.current = [];
+          persistedCheckpointJournalRef.current = [];
+          setContinuationSeed(null);
+          setSegmentHandoff(null);
+        }
+        readResultsRef.current = Object.freeze([]);
+        // A new run identity gets no other run's feedback or retained parts.
+        clearModelFeedbackState();
+        checkpointDiffResultsRef.current = Object.freeze([]);
+        pendingCheckpointDiffRef.current = false;
+        mutationCheckpointRef.current = null;
+        rejectedProposalRef.current = null;
+        rendererRecoveryRequiredRef.current = false;
+        setRendererRecoveryRequired(false);
+        if (!resumingHydrated) {
+          activeRunBudgetRef.current = autopilotActive
+            ? AGENT_AUTOPILOT_OPERATIONAL_BUDGET
+            : AGENT_RUN_OPERATIONAL_BUDGET;
+          setActiveRunBudget(activeRunBudgetRef.current);
+          mutationsRef.current = 0;
+          setTurns(0);
+          setMutations(0);
+        }
+        if (autopilotActive && (!autopilotTask.grant || autopilotTask.runId !== runIdRef.current)) {
+          settleThisAutopilot('uncertain');
+          return;
+        }
+        // IMP15 lane F: a new run identity starts an empty accepted-mutation
+        // ledger. A hydrated resume also starts empty: its pre-reload mutations
+        // are unrecoverable in-tab, so the recorder's mutations-used check
+        // refuses a partial export for the resumed run.
+        acceptedMutationLedgerRef.current =
+          EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
+        setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+        resetRepairState();
+        // A freshly minted run identity gets fresh telemetry (counters and
+        // provider latency only — never text) and a fresh history-append key.
+        telemetryRef.current = createAgentRunTelemetry({ now });
+        historyPersistRef.current = {
+          runKey: runIdRef.current,
+          persisted: false,
         };
-        if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) return;
-        runBindingsRef.current = pendingBindings;
+        // AX9/AX6 handoff. One-shot: bind this fresh run identity to the
+        // Assignment segment that drafted its goal, when one did. Correlation
+        // only — the binding carries no authority and a bridge failure must
+        // never affect the run.
+        try {
+          assignmentSegmentRef.current = consumeBoundAgentAssignmentSegment();
+        } catch {
+          assignmentSegmentRef.current = null;
+        }
+        // AX19 — retain the link past the receipt's one-shot close so the
+        // continuation handoff can display which Assignment segment preceded
+        // this run. Display-only correlation; nothing reads it for authority.
+        handoffAssignmentRef.current = assignmentSegmentRef.current
+          ? {
+              assignmentId: assignmentSegmentRef.current.assignmentId,
+              priorSegmentId: assignmentSegmentRef.current.segmentId,
+            }
+          : null;
+        // ADR 0046. Mint this run's one-use key authorization and lock its
+        // binding, here rather than earlier because the grant is bound to this
+        // run's identity and document — and the run id above is the first point
+        // at which both are final. A later availability probe may change what a
+        // NEW run can choose; it must never rewrite this run's transport truth
+        // or silently re-authorize spending the operator's key.
+        if (browserProviderForRun !== null) {
+          const runIdForGrant = runIdRef.current;
+          const documentIdForGrant = reviewedPreview.document.id;
+          const unsigned: AgentBrowserProviderGrantDescriptorV1 | null =
+            runIdForGrant === null
+              ? null
+              : {
+                  version: AGENT_BROWSER_PROVIDER_GRANT_V1,
+                  grantDigest: '',
+                  runId: runIdForGrant,
+                  documentId: documentIdForGrant,
+                  provider: browserProviderForRun,
+                  maxTurns: activeRunBudgetRef.current.maxTurns,
+                };
+          const descriptor: AgentBrowserProviderGrantDescriptorV1 | null =
+            unsigned === null
+              ? null
+              : {
+                  ...unsigned,
+                  grantDigest:
+                    await digestAgentBrowserProviderGrantDescriptorV1(unsigned),
+                };
+          const reviewToken =
+            descriptor === null
+              ? null
+              : await mintAgentBrowserProviderReviewTokenV1({ descriptor });
+          const grant =
+            reviewToken === null || descriptor === null
+              ? null
+              : mintAgentBrowserProviderGrantV1({
+                  trustedHumanReviewToken: reviewToken,
+                  descriptor,
+                });
+          const transport =
+            grant === null || descriptor === null
+              ? null
+              : await resolveAgentBrowserProviderTransportV1({
+                  documentId: descriptor.documentId,
+                  grant,
+                  provider: browserProviderForRun,
+                  runId: descriptor.runId,
+                });
+          if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) {
+            revokeAgentBrowserProviderGrantV1(grant);
+            return;
+          }
+          if (transport === null) {
+            // Fail closed and visibly. An arming gesture that cannot produce a
+            // binding must stop the run, never fall through to another route.
+            revokeAgentBrowserProviderGrantV1(grant);
+            runIdRef.current = null;
+            setStatusCode('companion-unavailable');
+            if (autopilotTask) settleThisAutopilot('unsupported');
+            return;
+          }
+          runBrowserGrantRef.current = grant;
+          runBrowserTransportRef.current = transport;
+        }
       }
-      if (!resumingHydrated) {
+      telemetryRef.current ??= createAgentRunTelemetry({ now });
+      if (
+        runDocumentRef.current !== reviewedPreview.document ||
+        useEditorStore.getState().document !== reviewedPreview.document ||
+        !(autopilotPreviewAuthority || previewAuthorityMatches(reviewedPreview, needsConsent))
+      ) {
+        runIdRef.current = null;
+        runGoalRef.current = null;
+        runDocumentRef.current = null;
+        runBindingsRef.current = null;
         interactiveCheckpointRef.current = null;
-        checkpointEpochRef.current += 1;
-        journalRef.current = [];
-        cumulativeRawJournalRef.current = [];
-        setRunUnservedClauses(null);
-        planPresetResolutionsRef.current = [];
         persistedCheckpointJournalRef.current = [];
-        setContinuationSeed(null);
-        setSegmentHandoff(null);
-      }
-      readResultsRef.current = Object.freeze([]);
-      // A new run identity gets no other run's feedback or retained parts.
-      clearModelFeedbackState();
-      checkpointDiffResultsRef.current = Object.freeze([]);
-      pendingCheckpointDiffRef.current = false;
-      mutationCheckpointRef.current = null;
-      rejectedProposalRef.current = null;
-      rendererRecoveryRequiredRef.current = false;
-      setRendererRecoveryRequired(false);
-      if (!resumingHydrated) {
-        activeRunBudgetRef.current = autopilotActive
-          ? AGENT_AUTOPILOT_OPERATIONAL_BUDGET
-          : AGENT_RUN_OPERATIONAL_BUDGET;
-        setActiveRunBudget(activeRunBudgetRef.current);
-        mutationsRef.current = 0;
-        setTurns(0);
-        setMutations(0);
-      }
-      if (autopilotActive && (!autopilotTask.grant || autopilotTask.runId !== runIdRef.current)) {
-        settleThisAutopilot('uncertain');
+        checkpointEpochRef.current += 1;
+        invalidatePreviewAuthority();
+        setStatusCode('document-changed-during-action');
+        setStage('stopped');
+        if (autopilotTask) settleThisAutopilot('uncertain');
         return;
       }
-      // IMP15 lane F: a new run identity starts an empty accepted-mutation
-      // ledger. A hydrated resume also starts empty: its pre-reload mutations
-      // are unrecoverable in-tab, so the recorder's mutations-used check
-      // refuses a partial export for the resumed run.
-      acceptedMutationLedgerRef.current =
-        EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
-      setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
-      resetRepairState();
-      // A freshly minted run identity gets fresh telemetry (counters and
-      // provider latency only — never text) and a fresh history-append key.
-      telemetryRef.current = createAgentRunTelemetry({ now });
-      historyPersistRef.current = {
-        runKey: runIdRef.current,
-        persisted: false,
-      };
-      // AX9/AX6 handoff. One-shot: bind this fresh run identity to the
-      // Assignment segment that drafted its goal, when one did. Correlation
-      // only — the binding carries no authority and a bridge failure must
-      // never affect the run.
-      try {
-        assignmentSegmentRef.current = consumeBoundAgentAssignmentSegment();
-      } catch {
-        assignmentSegmentRef.current = null;
-      }
-      // AX19 — retain the link past the receipt's one-shot close so the
-      // continuation handoff can display which Assignment segment preceded
-      // this run. Display-only correlation; nothing reads it for authority.
-      handoffAssignmentRef.current = assignmentSegmentRef.current
-        ? {
-            assignmentId: assignmentSegmentRef.current.assignmentId,
-            priorSegmentId: assignmentSegmentRef.current.segmentId,
-          }
-        : null;
-      // ADR 0046. Mint this run's one-use key authorization and lock its
-      // binding, here rather than earlier because the grant is bound to this
-      // run's identity and document — and the run id above is the first point
-      // at which both are final. A later availability probe may change what a
-      // NEW run can choose; it must never rewrite this run's transport truth
-      // or silently re-authorize spending the operator's key.
-      if (browserProviderForRun !== null) {
-        const runIdForGrant = runIdRef.current;
-        const documentIdForGrant = reviewedPreview.document.id;
-        const unsigned: AgentBrowserProviderGrantDescriptorV1 | null =
-          runIdForGrant === null
-            ? null
-            : {
-                version: AGENT_BROWSER_PROVIDER_GRANT_V1,
-                grantDigest: '',
-                runId: runIdForGrant,
-                documentId: documentIdForGrant,
-                provider: browserProviderForRun,
-                maxTurns: activeRunBudgetRef.current.maxTurns,
-              };
-        const descriptor: AgentBrowserProviderGrantDescriptorV1 | null =
-          unsigned === null
-            ? null
-            : {
-                ...unsigned,
-                grantDigest:
-                  await digestAgentBrowserProviderGrantDescriptorV1(unsigned),
-              };
-        const reviewToken =
-          descriptor === null
-            ? null
-            : await mintAgentBrowserProviderReviewTokenV1({ descriptor });
-        const grant =
-          reviewToken === null || descriptor === null
-            ? null
-            : mintAgentBrowserProviderGrantV1({
-                trustedHumanReviewToken: reviewToken,
-                descriptor,
-              });
-        const transport =
-          grant === null || descriptor === null
-            ? null
-            : await resolveAgentBrowserProviderTransportV1({
-                documentId: descriptor.documentId,
-                grant,
-                provider: browserProviderForRun,
-                runId: descriptor.runId,
-              });
-        if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) {
-          revokeAgentBrowserProviderGrantV1(grant);
-          return;
-        }
-        if (transport === null) {
-          // Fail closed and visibly. An arming gesture that cannot produce a
-          // binding must stop the run, never fall through to another route.
-          revokeAgentBrowserProviderGrantV1(grant);
-          runIdRef.current = null;
-          setStatusCode('companion-unavailable');
-          if (autopilotTask) settleThisAutopilot('unsupported');
-          return;
-        }
-        runBrowserGrantRef.current = grant;
-        runBrowserTransportRef.current = transport;
-      }
-    }
-    telemetryRef.current ??= createAgentRunTelemetry({ now });
-    if (
-      runDocumentRef.current !== reviewedPreview.document ||
-      useEditorStore.getState().document !== reviewedPreview.document ||
-      !(autopilotPreviewAuthority || previewAuthorityMatches(reviewedPreview, needsConsent))
-    ) {
-      runIdRef.current = null;
-      runGoalRef.current = null;
-      runDocumentRef.current = null;
-      runBindingsRef.current = null;
-      interactiveCheckpointRef.current = null;
-      persistedCheckpointJournalRef.current = [];
-      checkpointEpochRef.current += 1;
-      invalidatePreviewAuthority();
-      setStatusCode('document-changed-during-action');
-      setStage('stopped');
-      if (autopilotTask) settleThisAutopilot('uncertain');
-      return;
-    }
-    pauseRequestedRef.current = false;
-    stopRequestedRef.current = false;
+      pauseRequestedRef.current = false;
+      stopRequestedRef.current = false;
 
-    // The motivating remove/redact/blur class is a local human-review lane.
-    // Route it before provider dispatch so no terminal response or alternative
-    // provider proposal can bypass the region and treatment authority boundary.
-    if (agentGoalRequiresLocalRegionReview(runGoal)) {
-      if (autopilotActive) {
-        // ADR 0088: pause in place before any provider dispatch. The run is
-        // not settled, so its counters and grant survive the pause. The stage
-        // moves only after the pause has opened; an opener that cannot mount
-        // leaves the base `unsupported` settlement in place. The opener names
-        // the opening in the timeline, so this branch adds no second entry.
-        const opened = (await openRegionPauseRef.current?.('run')) ?? false;
-        if (!opened) {
-          settleThisAutopilot('unsupported');
+      // The motivating remove/redact/blur class is a local human-review lane.
+      // Route it before provider dispatch so no terminal response or alternative
+      // provider proposal can bypass the region and treatment authority boundary.
+      if (agentGoalRequiresLocalRegionReview(runGoal)) {
+        if (autopilotActive) {
+          // ADR 0088: pause in place before any provider dispatch. The run is
+          // not settled, so its counters and grant survive the pause. The stage
+          // moves only after the pause has opened; an opener that cannot mount
+          // leaves the base `unsupported` settlement in place. The opener names
+          // the opening in the timeline, so this branch adds no second entry.
+          const opened = (await openRegionPauseRef.current?.('run')) ?? false;
+          if (!opened) {
+            settleThisAutopilot('unsupported');
+            return;
+          }
+          previewPendingRef.current = false;
+          setPreviewTransferState('local-only');
+          setConsented(false);
+          setStage('paused');
           return;
         }
+        // OAS M4c (ruling 5b): the reviewed run pauses in place through the
+        // same opener. It has no grant to settle, so an opener that cannot
+        // mount leaves the run paused with the failure named in the timeline.
         previewPendingRef.current = false;
         setPreviewTransferState('local-only');
         setConsented(false);
+        addTimeline('local-region-review-required', 'ok');
+        await openRegionPauseRef.current?.('run');
         setStage('paused');
         return;
       }
-      // OAS M4c (ruling 5b): the reviewed run pauses in place through the
-      // same opener. It has no grant to settle, so an opener that cannot
-      // mount leaves the run paused with the failure named in the timeline.
-      previewPendingRef.current = false;
-      setPreviewTransferState('local-only');
-      setConsented(false);
-      addTimeline('local-region-review-required', 'ok');
-      await openRegionPauseRef.current?.('run');
-      setStage('paused');
-      return;
+    } finally {
+      if (commonRunAdmissionRef.current === commonRunAdmission) {
+        commonRunAdmission.pending = false;
+      }
     }
 
     providerExecutionGenerationRef.current += 1;
@@ -12492,9 +12503,11 @@ export function AgentRunWorkspace({
   useEffect(() => {
     const resume = (detail: InteractiveAgentRunRecoveryLocator) => {
       const recoveryRequestToken = readInteractiveAgentRunRecoveryRequestToken();
+      const recoveryAdmission = commonRunAdmissionRef.current;
       const isCurrent = () =>
         mountedRef.current &&
-        isInteractiveAgentRunRecoveryRequestCurrent(recoveryRequestToken);
+        isInteractiveAgentRunRecoveryRequestCurrent(recoveryRequestToken) &&
+        commonRunAdmissionRef.current === recoveryAdmission;
       if (detail.authorityGranted !== false) return;
       if (!isCurrent()) return;
       // Do not race a live transport/executor with a hydration request. The
@@ -12507,6 +12520,13 @@ export function AgentRunWorkspace({
         if (!isCurrent()) return;
         setCheckpointStatus(
           CHECKPOINT_STATUS_COPY['checkpoint-resume-blocked-by-live-run'],
+        );
+        return;
+      }
+      if (recoveryAdmission?.pending) {
+        if (!isCurrent()) return;
+        setCheckpointStatus(
+          CHECKPOINT_STATUS_COPY['checkpoint-resume-blocked-by-pending-run'],
         );
         return;
       }

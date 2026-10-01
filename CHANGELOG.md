@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Run admission recovery ownership (2026-10-01)
+
+- Recovery explains when a shared run's preparation prevents opening a checkpoint. A newer accepted run retires older checkpoint reads, goal restoration and focus work through preparation and settlement, including task-mode shared-run entry. Later explicit recovery remains available after preparation settles.
+
 ### Start Fresh refusal clarity (2026-10-01)
 
 - Context explains when Start Fresh must wait for an edit to be kept, when the last edit's outcome needs review, or when the assignment superseded its reply. An unconfirmed reset has a neutral retry message. Successful clearing and ordinary saved-context feedback retain their existing behavior.

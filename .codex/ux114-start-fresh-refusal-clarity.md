@@ -134,3 +134,10 @@ Staged product/changelog binary-diff SHA-256:
 (three product files and CHANGELOG only). This is bookkeeping, not
 qualification. Hooks are bypassed under the owner's testing deferral;
 no main integration, publication or executable acceptance is implied.
+
+## Continuation
+
+UX115 records the next shared-run admission ordering slice. It retains private
+accepted-run identity across preparation and settlement so older recovery
+cannot revive; Fresh behavior remains unchanged. UX114 acceptance and combined
+qualification remain deferred.

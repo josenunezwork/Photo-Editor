@@ -1629,3 +1629,27 @@ tests/builds/browser/installs/gates remain deferred; typing/source/docs and fixe
 combined fit remain unverified. UX43–114 remain local/unqualified; main stays
 unchanged. Broader recovery admission/foreground and automatic-invalidated
 Context recovery remain separate follow-ups.
+
+## UX115 — Run Admission Recovery Ownership (2026-10-01) 🔵
+
+[UX115](.codex/ux115-run-admission-recovery-ownership.md) claims private exact
+ordering for every accepted shared run() prelude, including task-mode entry.
+Pending blocks duplicate common entry outside unsupported settlement, and
+recovery's live/review refusal retains priority before a distinct preparation
+notice. Exact-owner finally releases pending on returns/throws while retaining
+identity through settlement; older hydration, goal restoration and focus remain
+retired. Preserve later settled-preview/idle-draft recovery, lazy/Strict handoff,
+earlier task admission, existing Stop/preview/provider fences, redaction,
+accounting, data/Undo, consent and fixed limits. One builder owns two products,
+then returns ownership to root. Root and adversarial review identify an initial
+task-mode exclusion; the builder corrects shared-entry ownership and local
+indentation. Final actual-source architecture, adversarial, product/accessibility
+and reader reviews are CLEAR. No new cases/fixtures or reader
+migration identified. Held admission/read/goal/focus, task-mode duplicate entry,
+failure cleanup, Stop/Clear and native acceptance remain unwritten/unrun.
+All checks/tests/builds/browser/installs/gates remain deferred; typing/source/
+docs and combined fixed fit remain unverified. UX43–115 remain local/unqualified;
+main stays unchanged. Existing late browser-grant retention and region
+settlement, earlier admissions and broader foreground/mailbox/effect retirement
+remain separate. UX116's independent Jobs cancellation visibility design is
+prepared for the next serial slice.
