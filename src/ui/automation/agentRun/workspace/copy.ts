@@ -441,6 +441,7 @@ export type CheckpointStatusCodeV1 =
   | 'checkpoint-saved'
   | 'checkpoint-save-refused'
   | 'checkpoint-save-failed'
+  | 'checkpoint-resume-failed'
   | 'checkpoint-resume-blocked-by-live-run'
   | 'checkpoint-resumed-redacted'
   | 'checkpoint-resumed-with-goal'
@@ -495,6 +496,8 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'The recovery checkpoint was not saved: the local Jobs store turned the write down. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
   'checkpoint-save-failed':
     'The recovery checkpoint could not be saved. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
+  'checkpoint-resume-failed':
+    'The recovery checkpoint could not be opened. Refresh Jobs and try again.',
   'checkpoint-resume-blocked-by-live-run':
     'The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.',
   'checkpoint-resumed-redacted':

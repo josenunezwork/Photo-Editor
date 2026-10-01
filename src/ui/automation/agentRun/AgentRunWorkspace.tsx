@@ -395,6 +395,8 @@ import {
   AutomationMemoryDatabase,
 } from '@/lib/automation/project/memory';
 import {
+  isInteractiveAgentRunRecoveryRequestCurrent,
+  readInteractiveAgentRunRecoveryRequestToken,
   subscribeInteractiveAgentRunRecovery,
   type InteractiveAgentRunRecoveryLocator,
 } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
@@ -12456,10 +12458,11 @@ export function AgentRunWorkspace({
    * cleared, the stage stays idle, and every preview and consent step still
    * stands between the redrafted goal and any edit.
    */
-  const restoreParkedGoalDraft = useCallback(async (planDigest: string) => {
+  const restoreParkedGoalDraft = useCallback(async (planDigest: string, isCurrent: () => boolean) => {
+    if (!isCurrent()) return;
     try {
       const listed = await listAgentAssignmentsV1();
-      if (listed.status !== 'ready') return;
+      if (!isCurrent() || listed.status !== 'ready') return;
       for (const record of listed.assignments) {
         const briefDigest = await digestCanonicalJson(
           { goal: record.brief },
@@ -12471,9 +12474,11 @@ export function AgentRunWorkspace({
           },
           { domain: 'gimpshop/interactive-run-goal/v1' },
         );
+        if (!isCurrent()) return;
         if (briefDigest !== planDigest) continue;
-        if (!mountedRef.current || runIdRef.current !== null) return;
+        if (!isCurrent() || runIdRef.current !== null) return;
         publishAgentWorkspaceGoalDraft(record.brief);
+        if (!isCurrent()) return;
         setCheckpointStatus(
           CHECKPOINT_STATUS_COPY['checkpoint-resumed-with-goal'],
         );
@@ -12486,7 +12491,12 @@ export function AgentRunWorkspace({
 
   useEffect(() => {
     const resume = (detail: InteractiveAgentRunRecoveryLocator) => {
+      const recoveryRequestToken = readInteractiveAgentRunRecoveryRequestToken();
+      const isCurrent = () =>
+        mountedRef.current &&
+        isInteractiveAgentRunRecoveryRequestCurrent(recoveryRequestToken);
       if (detail.authorityGranted !== false) return;
+      if (!isCurrent()) return;
       // Do not race a live transport/executor with a hydration request. The
       // person can Stop, wait for settlement, then Continue from Jobs.
       if (
@@ -12494,6 +12504,7 @@ export function AgentRunWorkspace({
         executionOwnerRef.current !== null ||
         pendingProposalReviewRef.current
       ) {
+        if (!isCurrent()) return;
         setCheckpointStatus(
           CHECKPOINT_STATUS_COPY['checkpoint-resume-blocked-by-live-run'],
         );
@@ -12506,9 +12517,16 @@ export function AgentRunWorkspace({
           true,
         )
         .then((loaded) => {
-          if (loaded.status !== 'loaded' || !mountedRef.current) return;
+          if (!isCurrent()) return;
+          if (loaded.status !== 'loaded') {
+            setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-resume-failed']);
+            return;
+          }
+          if (!isCurrent()) return;
           resolvePendingProposalReview('stop');
+          if (!isCurrent()) return;
           invalidatePreviewAuthority();
+          if (!isCurrent()) return;
           // Hydrate only bounded redacted progress. Goal text, proposals,
           // provider material, pixels and authority never enter this state.
           hydratedCheckpointRef.current = loaded.run.checkpoint;
@@ -12534,7 +12552,9 @@ export function AgentRunWorkspace({
           acceptedMutationLedgerRef.current =
             EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1;
           setAcceptedMutationLedger(EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1);
+          if (!isCurrent()) return;
           resetRepairState();
+          if (!isCurrent()) return;
           setTurns(loaded.run.checkpoint.counters.turns);
           const mutationAccounting =
             deriveInteractiveRunMutationAccountingV1(
@@ -12550,29 +12570,42 @@ export function AgentRunWorkspace({
               : mutationAccounting.mutationAuthorityCurrent;
           mutationsRef.current = currentMutationAuthority;
           setMutations(currentMutationAuthority);
+          if (!isCurrent()) return;
           setVisuals(loaded.run.checkpoint.counters.visualObservations);
+          if (!isCurrent()) return;
           runIdRef.current = null;
           runGoalRef.current = null;
           runDocumentRef.current = null;
           unfinishedGoalRef.current = false;
           goalRef.current = '';
           clearUnsubmittedGoal(draftSourceIdRef.current);
+          if (!isCurrent()) return;
           setGoal('');
           setAgentWorkspaceComposerOccupied(false);
+          if (!isCurrent()) return;
           setResultConversation(null);
           setStage('idle');
           setStatusCode('run-cleared');
+          if (!isCurrent()) return;
           setCheckpointStatus(
             CHECKPOINT_STATUS_COPY['checkpoint-resumed-redacted'],
           );
+          if (!isCurrent()) return;
           // AX9: the person's own words may come back — as a draft, after
           // the clear above, and only on an exact plan-digest match. The
           // redacted status just set stands unless the draft really lands.
-          void restoreParkedGoalDraft(loaded.run.checkpoint.digests.plan);
-          focus.afterFrame({
-            preventScroll: true,
-            target: ['reviewRequiredHeading', 'checkpointStatus'],
+          void restoreParkedGoalDraft(loaded.run.checkpoint.digests.plan, isCurrent);
+          if (!isCurrent()) return;
+          focus.afterFrame(() => {
+            if (!isCurrent()) return null;
+            return {
+              preventScroll: true,
+              target: ['reviewRequiredHeading', 'checkpointStatus'],
+            };
           });
+        }, () => {
+          if (!isCurrent()) return;
+          setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-resume-failed']);
         });
     };
     return subscribeInteractiveAgentRunRecovery(resume);

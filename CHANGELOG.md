@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Recovery gesture ownership (2026-10-01)
+
+- A newer recovery choice retires an older queued checkpoint and its pending read, goal restoration and focus work, even if the newer choice cannot be verified. Dismissed Jobs visits cannot navigate or close a later visit. Current checkpoint read failures explain how to retry; superseded failures stay quiet. Successful recovery remains available after Jobs closes and Agent Run loads.
+
 ### Retained series review availability (2026-10-01)
 
 - Activity disables an earlier live series' Open Review while the current series is busy and shows the existing current-step explanation. The action becomes available after settlement; current and saved reviews, Stop, and Return keep their existing rules.

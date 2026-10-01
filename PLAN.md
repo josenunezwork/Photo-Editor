@@ -1578,3 +1578,28 @@ design requires private bridge ownership for queued or delivered A superseded
 by failed B, with truthful current failure/admission feedback and deliberate
 settled-preview recovery preserved. The bounded candidate is recorded in
 UX112 and remains unimplemented.
+
+## UX113 — Recovery Gesture Ownership (2026-10-01) 🔵
+
+[UX113](.codex/ux113-recovery-gesture-ownership.md) binds the bridge's one
+redacted locator and async recovery presentation to the latest explicit
+gesture, begun before validation/read/focus. Preserve tokenless entry, exact
+three-field payload, one-argument listener, independent digest reads, lazy
+handoff after successful Jobs close and baseline Strict one-use drain.
+Dialog lifetime, helper reentry, checkpoint hydration, parked-goal continuation
+and deferred focus use that owner; current DB reread failure uses existing
+checkpoint feedback. Preserve preview/idle-draft positives, data/Undo, consent/
+Stop/provider boundaries, empty mutation ledger, accounting and fixed limits.
+One builder owns four product files, then returns ownership to root. Source
+review corrects production conditional unmount with identity-owned local
+cleanup/non-null admission, then carries currentness to the row's failure
+publication across a rejected-promise microtask. Final independent GPT-6.1 Sol
+architecture, adversarial, product/accessibility and reader actual-source
+reviews are CLEAR; no reader migration or new cases/fixtures.
+Held A/B/failed-B, actual dismissal/reopen, synchronous reentry, cold Strict
+handoff, status speech and focus acceptance remain unwritten/unrun. All
+checks/tests/builds/browser/installs/gates remain deferred. Foreground goal/
+source/run-admission/mailbox/effect-generation ownership remains separate;
+typing/source/docs and combined fixed-budget fit remain unverified.
+UX43–113 remain local/unqualified; main stays unchanged. Precise Fresh-only
+refusal design is recorded in UX113 for the next bounded serial slice.

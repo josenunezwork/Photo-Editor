@@ -144,3 +144,12 @@ bedf204a507c4bfe12ed9f399597828c8bdfba77089d9e6169109957c9863320
 (three product files and CHANGELOG only). This is bookkeeping, not
 qualification. Commit hooks are bypassed under the testing deferral;
 no main integration, publication or executable acceptance is implied.
+
+## Continuation note (2026-10-01)
+
+UX113 writes the first recovery correction: latest explicit gesture ownership
+through the bridge, dialog, hydration, parked-goal feedback and focus, plus
+current read failure feedback. Source review corrects the production unmount
+visit and rejection-to-row-feedback boundaries. The broader foreground/source/
+admission/mailbox/effect-lifetime findings remain queued rather than covered
+by that narrower correction. Precise Fresh refusal design proceeds separately.

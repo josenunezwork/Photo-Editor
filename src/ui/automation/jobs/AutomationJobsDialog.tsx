@@ -43,7 +43,12 @@ import { saveTextFile } from '@/lib/export/encode';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
-import { enqueueInteractiveAgentRunRecovery } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
+import {
+  beginInteractiveAgentRunRecoveryRequest,
+  enqueueInteractiveAgentRunRecovery,
+  isInteractiveAgentRunRecoveryRequestCurrent,
+  type InteractiveAgentRunRecoveryRequestToken,
+} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
@@ -199,17 +204,37 @@ export interface AutomationJobsContinueInteractiveAgentRunDetail {
   readonly authorityGranted: false;
 }
 
+type InteractiveAgentRunRecoveryOwnership = Readonly<{
+  isCurrent: () => boolean;
+  token: InteractiveAgentRunRecoveryRequestToken;
+}>;
+
+class InteractiveAgentRunRecoveryFailure extends Error {
+  constructor(readonly isCurrent: () => boolean, failure: unknown) {
+    super(failure instanceof Error ? failure.message : 'Interactive Agent Run checkpoint could not be verified.');
+  }
+}
+
 export function dispatchAutomationJobsContinueInteractiveAgentRun(
   detail: AutomationJobsContinueInteractiveAgentRunDetail,
-): void {
-  const locator = Object.freeze({ ...detail, authorityGranted: false as const });
-  enqueueInteractiveAgentRunRecovery(locator);
+  ownership?: InteractiveAgentRunRecoveryOwnership,
+): boolean {
+  const token = ownership?.token ?? beginInteractiveAgentRunRecoveryRequest();
+  const isCurrent = ownership?.isCurrent ?? (() => isInteractiveAgentRunRecoveryRequestCurrent(token));
+  if (!isCurrent()) return false;
+  const locator = Object.freeze({
+    jobId: detail.jobId,
+    checkpointDigest: detail.checkpointDigest,
+    authorityGranted: false as const,
+  });
+  if (!enqueueInteractiveAgentRunRecovery(locator, token) || !isCurrent()) return false;
   window.dispatchEvent(
     new CustomEvent<AutomationJobsContinueInteractiveAgentRunDetail>(
       AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
       { detail: locator },
     ),
   );
+  return isCurrent();
 }
 
 /**
@@ -220,9 +245,14 @@ export function dispatchAutomationJobsContinueInteractiveAgentRun(
  */
 export function openInteractiveAgentRunRecovery(
   detail: AutomationJobsContinueInteractiveAgentRunDetail,
-): void {
+  ownership?: InteractiveAgentRunRecoveryOwnership,
+): boolean {
+  const token = ownership?.token ?? beginInteractiveAgentRunRecoveryRequest();
+  const isCurrent = ownership?.isCurrent ?? (() => isInteractiveAgentRunRecoveryRequestCurrent(token));
+  if (!isCurrent()) return false;
   dispatchAutomationPanelCommand('focus');
-  dispatchAutomationJobsContinueInteractiveAgentRun(detail);
+  if (!isCurrent()) return false;
+  return dispatchAutomationJobsContinueInteractiveAgentRun(detail, { token, isCurrent });
 }
 
 const automationJobsOperationalFocusCandidates = [
@@ -1153,7 +1183,8 @@ function JobRow({
     setFeedback(null);
     try {
       await onContinueInteractiveAgentRun(job);
-    } catch {
+    } catch (error) {
+      if (error instanceof InteractiveAgentRunRecoveryFailure && !error.isCurrent()) return;
       setFeedback(
         'This local recovery checkpoint could not be verified. Inspect the document and its history, then start a fresh Agent Run.',
       );
@@ -1881,8 +1912,17 @@ export function AutomationJobsDialog({
   const unverifiedExactTargetToken = useRef<string | null>(null);
   const exactTargetVerificationGeneration = useRef(0);
   const exactTargetTokenRef = useRef(exactTarget?.requestToken ?? null);
+  const recoveryOpenVisitRef = useRef<object | null>(null);
+  const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
   exactTargetTokenRef.current = exactTarget?.requestToken ?? null;
+  useLayoutEffect(() => {
+    const visit = open ? {} : null;
+    recoveryOpenVisitRef.current = visit;
+    return () => {
+      if (recoveryOpenVisitRef.current === visit) recoveryOpenVisitRef.current = null;
+    };
+  }, [open]);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [reviewAcknowledgement, setReviewAcknowledgement] = useState<
@@ -1953,27 +1993,48 @@ export function AutomationJobsDialog({
   }, []);
   const continueInteractiveAgentRun = useCallback(
     async (job: AutomationJobRecord) => {
-      if (job.plan.kind !== 'interactive-agent-run-v1')
-        throw new Error('Job is not an interactive Agent Run checkpoint.');
+      const openVisit = recoveryOpenVisitRef.current;
+      if (openVisit === null) return;
+      const token = beginInteractiveAgentRunRecoveryRequest();
+      recoveryRequestTokenRef.current = token;
+      const isCurrent = () =>
+        openVisit !== null &&
+        recoveryOpenVisitRef.current === openVisit &&
+        recoveryRequestTokenRef.current === token &&
+        isInteractiveAgentRunRecoveryRequestCurrent(token);
+      if (job.plan.kind !== 'interactive-agent-run-v1') {
+        if (!isCurrent()) return;
+        throw new InteractiveAgentRunRecoveryFailure(isCurrent, new Error('Job is not an interactive Agent Run checkpoint.'));
+      }
       // Read the pair first to obtain the exact persisted digest, then ask the
       // foreground-only database path to read it again with that digest. This
       // prevents a stale visible row from handing off a replaced checkpoint.
-      const loaded = await automationJobsDatabase.loadInteractiveRunJob(job.id);
+      const loaded = await automationJobsDatabase.loadInteractiveRunJob(job.id)
+        .catch((error: unknown): null => {
+          if (!isCurrent()) return null;
+          throw new InteractiveAgentRunRecoveryFailure(isCurrent, error);
+        });
+      if (!isCurrent() || loaded === null) return;
       if (loaded.status !== 'loaded')
-        throw new Error('Interactive Agent Run checkpoint is unavailable.');
-      const verified =
-        await automationJobsDatabase.loadInteractiveRunForExplicitResume(
+        throw new InteractiveAgentRunRecoveryFailure(isCurrent, new Error('Interactive Agent Run checkpoint is unavailable.'));
+      const verified = await automationJobsDatabase.loadInteractiveRunForExplicitResume(
           loaded.run.job.id,
           loaded.run.checkpoint.checkpointDigest,
           true,
-        );
+        )
+        .catch((error: unknown): null => {
+          if (!isCurrent()) return null;
+          throw new InteractiveAgentRunRecoveryFailure(isCurrent, error);
+        });
+      if (!isCurrent() || verified === null) return;
       if (verified.status !== 'loaded')
-        throw new Error('Interactive Agent Run checkpoint no longer matches.');
-      openInteractiveAgentRunRecovery({
+        throw new InteractiveAgentRunRecoveryFailure(isCurrent, new Error('Interactive Agent Run checkpoint no longer matches.'));
+      if (!openInteractiveAgentRunRecovery({
         jobId: verified.run.job.id,
         checkpointDigest: verified.run.checkpoint.checkpointDigest,
         authorityGranted: false,
-      });
+      }, { token, isCurrent })) return;
+      if (!isCurrent()) return;
       onOpenChange(false);
     },
     [onOpenChange],
