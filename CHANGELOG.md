@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Jobs active target status (2026-10-01)
+
+- Saved batches show “Working on target” while their displayed status is Running. A failed batch can retain its target metadata for review without claiming work is continuing; progress, artifacts and elapsed information remain available.
+
 ### Repair settlement ownership (2026-10-01)
 
 - Clear and newer preparation keep their feedback when an older Undo & Try Again request finishes waiting. Retired repair settlement leaves the current workspace intact; current repair outcomes and checked Undo retain their existing behavior.

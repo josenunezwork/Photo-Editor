@@ -1334,7 +1334,8 @@ function JobRow({
             {automationJobBatchProgressLabel(batchProgress)} ·{' '}
             {countNoun(batchProgress.exported, 'browser download request')}{' '}
             initiated
-            {job.batchSummary?.activeOrdinal !== null &&
+            {job.status === 'running' &&
+            job.batchSummary?.activeOrdinal !== null &&
             job.batchSummary?.activeOrdinal !== undefined
               ? ` · Working on target ${job.batchSummary.activeOrdinal + 1}`
               : ''}

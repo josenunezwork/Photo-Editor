@@ -2092,13 +2092,18 @@ Independent architecture/product source designs are GO; isolated implementation/
 actual review remain pending. Native
 speech may coalesce; all acceptance deferred, main unchanged.
 
-## UX134 — Jobs Active Target Status (2026-10-01) ⬜
+## UX134 — Jobs Active Target Status (2026-10-01) 🔵
 
 [UX134](.codex/ux134-jobs-active-target-status.md) records a failed uncertainty
 settlement followed by a successful job-only Failed transition retaining the
 active ordinal. The visible row claims current work; narration already gates
 on Running. Independent data discovery and adversarial design are GO for that
 same guard on visible feedback. Keep retained metadata/progress/artifacts and
-all existing controls. One-file implementation/actual review remain pending;
-no schema/backfill/data rollback. All checks/tests/build/browser/installs/gates
-stay deferred under owner direction; main and publication unchanged.
+all existing controls. The sole builder adds that condition after UX131 and
+returns ownership. Final independent GPT-6.1 Sol adversarial, product/
+accessibility and reader actual-source reviews are CLEAR; one same-profile
+capacity retry precedes adversarial clearance. No required reader migration,
+new cases/fixtures/assertions, API/dependency/schema/backfill/data rollback.
+Fault reproduction, mounted/native, typing/source/docs and bundle-fit acceptance
+remain unwritten/unrun. All checks/tests/build/browser/installs/gates stay
+deferred under owner direction; local/unqualified, main and publication unchanged.

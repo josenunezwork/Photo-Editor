@@ -5,7 +5,9 @@ ux129-jobs-resume-evidence.md. Date: 2026-10-01.
 Baseline: clean 062c046b in agent-engine-ux. Implementation follows UX131 in
 that checkout, one builder at a time. Root integrates the independent Activity/
 Ask slices serially afterward. Main remains b2ddd3c1. All testing is deferred
-until the owner authorizes the end. Implementation/actual-source review pending.
+until the owner authorizes the end. The visible status guard is implemented;
+independent adversarial, product/accessibility and reader actual-source reviews
+are CLEAR. Implementation baseline: 0e409125; UX131 precedes its local commit.
 
 ## Evidence and bounded goal
 
@@ -61,3 +63,25 @@ All fault reproduction, browser/native, typing/source/docs and emitted fit
 acceptance remains unwritten/unrun. No tests/checks/scanners/build/browser/server/
 installs/gates until authorized end. This slice stays local/unqualified; main
 and publication remain unchanged until one shared gate qualifies the frozen tree.
+
+## Implementation outcome
+
+The sole product delta adds job.status === 'running' before the existing ordinal
+presence checks. The same builder implements UX131 first, then this condition,
+and returns ownership to root. No design deviation, copy/API/dependency/reader
+migration or new cases/fixtures/assertions. Independent GPT-6.1 Sol adversarial,
+product/accessibility and reader actual-source reviews are CLEAR. The adversarial
+actual review completes after one same-profile model-capacity retry.
+
+Running target feedback remains; non-running snapshots with retained ordinals
+omit the current-work claim. Narration, counts, elapsed information, controls
+and durable metadata are unchanged. Fault reproduction, mounted/native behavior,
+typing/source/docs and emitted fit remain unwritten/unrun. No executable checks
+ran. This slice stays local/unqualified; main and publication are unchanged.
+
+## Local commit receipt
+
+Staged product/changelog binary-diff SHA-256:
+642ac3c7e6a021583651fde79118588b7421cd68f99a08468a8c2db9347e056b
+(Jobs Dialog and CHANGELOG only). This is bookkeeping, not qualification.
+Commit hooks are bypassed under the owner's testing deferral.
