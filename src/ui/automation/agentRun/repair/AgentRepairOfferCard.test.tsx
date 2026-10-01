@@ -58,9 +58,25 @@ describe('AgentRepairOfferCard', () => {
     // states what happened and what the choice costs; the economics live in
     // the receipts and the manual. This pin exists to stop drive-by copy
     // drift — change it only on purpose, with the manual updated to match.
-    renderCard();
+    const props = renderCard();
     const card = screen.getByTestId('agent-run-repair-offer');
-    expect(within(card).getByText(AGENT_REPAIR_OFFER_AUTHORITY_COPY)).toBeTruthy();
+    const paragraph = within(card).getByText(AGENT_REPAIR_OFFER_AUTHORITY_COPY);
+    expect(paragraph.tagName).toBe('P');
+    expect(paragraph.id).toBeTruthy();
+    expect(paragraph.textContent).toBe(AGENT_REPAIR_OFFER_AUTHORITY_COPY);
+    expect(paragraph.textContent?.trim()).not.toBe('');
+    for (const name of ['Undo & Try Again', 'Keep Reviewing']) {
+      const button = within(card).getByRole('button', {
+        name,
+        description: AGENT_REPAIR_OFFER_AUTHORITY_COPY,
+      });
+      expect(button.getAttribute('aria-describedby')).toBe(paragraph.id);
+      expect(
+        document.getElementById(button.getAttribute('aria-describedby') ?? ''),
+      ).toBe(paragraph);
+    }
+    expect(props.onUndoAndRetry).not.toHaveBeenCalled();
+    expect(props.onKeepReviewing).not.toHaveBeenCalled();
   });
 
   it('states that nothing is undone until the person chooses', () => {

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Repair decision accessibility (2026-09-30)
+
+- Both repair choices now include the existing explanation of Undo, edit limits, and further review for screen readers.
+
 ### Opacity comparison recovery (2026-09-30)
 
 - Agent Run explains when the selected opacity already matches the layer or a comparison is no longer available. Recovery names the existing Discard Candidate Sheet and Generate Candidates actions. An unconfirmed result asks you to check the layer and History before trying again.

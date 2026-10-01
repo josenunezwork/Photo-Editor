@@ -107,6 +107,11 @@ Rejected apply promises and remount/lifetime fencing are outside this copy
 slice and unchanged. Native recovery and uncertain-outcome speech/behavior
 remain unobserved.
 
+Status note (2026-09-30): UX88 selects the retained repair-action description
+association for a separate local markup repair and prepared acceptance. UX87's
+opacity feedback product is unchanged; rejected promises and lifetime fencing
+remain outside that copy slice.
+
 ## Implemented outcome and source review
 
 ContactSheet's non-applied branch now uses the sibling helper. Its type-only

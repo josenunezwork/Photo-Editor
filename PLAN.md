@@ -1039,3 +1039,32 @@ Actual outcomes/Undo, keyboard/focus/speech/verbosity, narrow/zoom layout,
 typing/source/docs and fixed combined emitted fit remain unverified.
 Qualified main stays unchanged; UX43–87 remain local/unqualified. No acceptance
 or gate ran.
+
+## UX88 — Repair Action Descriptions (2026-09-30) 🔵
+
+[UX88](.codex/ux88-repair-action-descriptions.md) selects the repair description
+finding retained by UX86/87. The card visibly explains Undo, edit allowance,
+explicit choice and renewed review, but neither decision button references
+that paragraph. Add one unconditional per-instance useId, the existing
+paragraph's ID and aria-describedby on both choices. Preserve full copy,
+names/classes/order/heading/focus/direct dispatch, checked Undo/refund/review,
+data, consent/Stop, providers/resources and fixed limits. Root is the sole
+writer; independent GPT-6.1 Sol architecture, adversarial and product designs
+are GO. Prepare the existing explanatory case with nonempty exact paragraph,
+actual references, unchanged names/computed descriptions and zero callbacks;
+add no new case/file or style-mirror test. All testing/checks/builds/native
+inspection and gates remain deferred. Qualified main stays unchanged and
+UX43–88 remain local/unqualified. Native repetition/verbosity remains unverified;
+existing fixed heading ownership is outside the bounded slice.
+Independent GPT-6.1 Sol architecture, adversarial and product/accessibility
+actual-diff source reviews are CLEAR. One unconditional ID now connects the
+existing explanation to both actions. Names/copy/classes/hierarchy/order,
+focus/direct callbacks, producer/checked execution and accounting stay intact.
+No design deviation or reader/pin migration is needed. The existing explanatory
+case gains actual nonempty P/ID/exact copy, both unchanged names with computed
+descriptions, exact referenced-node identity and zero callbacks; no new case,
+test file or dependency is added. All prepared and retained acceptance stays
+unrun. Native speech/repetition/verbosity, keyboard/activation/focus, touch/
+narrow/zoom layout, actual checked Undo/refund/review/decline, typing/source/
+docs and fixed combined emitted fit remain unverified. Qualified main stays
+unchanged; UX43–88 remain local/unqualified. No acceptance or gate ran.

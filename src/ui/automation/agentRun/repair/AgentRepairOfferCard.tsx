@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Undo2 } from 'lucide-react';
 
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
@@ -77,6 +78,7 @@ export function AgentRepairOfferCard({
   readonly previousDistanceBp?: number | null;
   readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
 }) {
+  const authorityDescriptionId = useId();
   const outlook = repairOutlookV1({
     attemptsUsed,
     maxAttempts,
@@ -101,7 +103,10 @@ export function AgentRepairOfferCard({
           vocabulary, not a decision aid. This states what happened and what
           the choice costs in the operator's terms; the economics stay in the
           receipts and the manual's Repair economics section. */}
-      <p className="mt-2 text-[12px] leading-5 text-secondary">
+      <p
+        className="mt-2 text-[12px] leading-5 text-secondary"
+        id={authorityDescriptionId}
+      >
         {AGENT_REPAIR_OFFER_AUTHORITY_COPY}
       </p>
       <p
@@ -204,6 +209,7 @@ export function AgentRepairOfferCard({
       </div>
       <div className="mt-3 grid gap-2">
         <button
+          aria-describedby={authorityDescriptionId}
           className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
           onClick={onUndoAndRetry}
           type="button"
@@ -212,6 +218,7 @@ export function AgentRepairOfferCard({
           Undo &amp; Try Again
         </button>
         <button
+          aria-describedby={authorityDescriptionId}
           className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           onClick={onKeepReviewing}
           type="button"
