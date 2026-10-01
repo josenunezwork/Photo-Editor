@@ -34,7 +34,8 @@ export function AskExperience(props: AskExperienceProps) {
   const conversationButtonRef = useRef<HTMLButtonElement | null>(null);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
-  const [failure, setFailure] = useState<Readonly<{ revision: number; message: string }> | null>(null);
+  const failureSequence = useRef(0);
+  const [failure, setFailure] = useState<Readonly<{ revision: number; message: string; eventId: number }> | null>(null);
   const bindComposer = useCallback((node: HTMLTextAreaElement | null) => {
     inputRef.current = node; assignRef(composerRef, node);
   }, [composerRef]);
@@ -51,12 +52,16 @@ export function AskExperience(props: AskExperienceProps) {
     priorBody.current = activeBody; priorPresentation.current = presentation;
   }, [activeBody, decisionId, presentation]);
 
+  const publishFailure = (message: string) => {
+    const eventId = ++failureSequence.current;
+    setFailure({ revision: view.viewRevision, message, eventId });
+  };
   const emit = (input: CreativeAssignmentInputV1) => {
     setFailure(null);
     try {
       const result = onInput(input);
-      if (result?.code === 'refused') setFailure({ revision: view.viewRevision, message: ASK_REFUSAL_COPY[result.reason] });
-    } catch { setFailure({ revision: view.viewRevision, message: ASK_COPY.failedAction }); }
+      if (result?.code === 'refused') publishFailure(ASK_REFUSAL_COPY[result.reason]);
+    } catch { publishFailure(ASK_COPY.failedAction); }
   };
   const action = view.actions.steer.enabled && draft.context !== null ? 'steer' : 'submit';
   const availability = view.actions[action];
@@ -84,7 +89,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Mark Area teaches that grey means unavailable. Presentation only: no availability is widened
   // and `assignmentLifecycle` is untouched.
   const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
-  const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
+  const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
+  const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
     && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
@@ -117,7 +123,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={currentFailure ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {currentFailure ? <span key={`refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
+          {currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>

@@ -2084,7 +2084,7 @@ assertions. Stop/Continue, held/late publication, native focus/speech, typing/
 source/docs and emitted fit stay unwritten/unrun. No executable checks;
 local/unqualified, serial integration pending, main unchanged.
 
-## UX133 — Ask Refusal Events (2026-10-01) ⬜
+## UX133 — Ask Refusal Events (2026-10-01) 🔵
 
 [UX133](.codex/ux133-ask-refusal-events.md) records repeated explicit local
 refusals at one unchanged viewRevision retaining identical inner status DOM.
@@ -2092,9 +2092,16 @@ The production typed-during-render context survives checked settlement, then
 runtime rejects it without revision advancement. UX discovery is GO for private
 local event identity allocated outside updaters, preserving runtime-refusal
 priority, revision visibility and stable outer descriptions/announcements.
-Independent architecture/product source designs are GO; isolated implementation/
-actual review remain pending. Native
-speech may coalesce; all acceptance deferred, main unchanged.
+Independent architecture/product source designs are GO. One GPT-6.1 Sol worker
+implements the private sequence/publisher and exact visible-local provenance
+serially after UX132, then returns ownership. Final independent architecture,
+product/accessibility and reader actual-source reviews are CLEAR. Source delta:
+11 insertions, five deletions; no mandatory migration, new cases/fixtures/
+assertions, public API/copy/dependency change. The runtime revision key and outer
+region/descriptions, prompt/focus/action wiring remain. Actual DOM events,
+speech/coalescing/Strict behavior, typing/source/docs and fit stay unwritten/
+unrun. All executable acceptance deferred; local/unqualified, serial integration
+pending, main unchanged.
 
 ## UX134 — Jobs Active Target Status (2026-10-01) 🔵
 

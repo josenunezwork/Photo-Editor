@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Ask refusal events (2026-10-01)
+
+- Repeated explicit Ask actions that receive the same local refusal create a fresh status update. The existing message, runtime-refusal priority and prompt focus remain; the shared announcement area stays mounted.
+
 ### Stopped draft activity (2026-10-01)
 
 - Activity describes an unkept Ask draft as “Work stopped” after Stop settles. The draft stays available for explicit continuation; pending work, unconfirmed outcomes and confirmed kept edits retain their existing descriptions.
