@@ -3528,3 +3528,21 @@ copy/API/import/state/subscription/budget change or mandatory reader migration.
 Final indexed three-role GO precedes sole isolated worker; explicit return and
 actual-source reviews precede root serial integration. All held gestures/native/
 typing/closure/fit/end acceptance and new material stay deferred; main stays fixed.
+
+## UX175 — Cleared Run Preparation Presentation (2026-10-01) 🔵
+
+Architecture, adversarial/readers and matching UX confirm reviewed Run → held real
+binding digest → mounted Clear → editable newer goal. Old completion repopulates
+bindings/resets presentation, then its exact-preview refusal overwrites idle stage/
+status and newer preview; words remain preserved and execution still fails closed.
+No separate asynchronous plan-editor or recovery/Start Over patch is justified.
+
+Own indexed Workspace-only contract reuses existing mounted/admission/preview-
+generation ownership at four publication boundaries. Local grant/transport capture
+precedes quiet retirement; exact cleanup and pending admission remain with owning
+finally. Current refusals/native exact gates/Autopilot/region ordering stay intact.
+Bounded existing-closure fence adds no state/ref/import/authority/resources/budget;
+ADR 0068 extraction/feature expansion is outside scope. Final indexed three-role GO
+precedes sole engine builder after Activity writer return. Actual-source reviews
+precede root serial integration; all held/native/typing/closure/fit/end acceptance
+and new material remain deferred. Qualified main stays fixed and publication local.
