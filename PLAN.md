@@ -3107,7 +3107,7 @@ No mandatory existing reader migration found; cap-minus-one/cap, queued/safe/
 uncertain, cross-tab/custom policy and native controls require later acceptance.
 Own indexed pre-edit spec/final design and actual reviews must precede a writer.
 
-## UX165 — Exhausted Ordinary Resume Guidance (2026-10-01) 🔵
+## UX165 — Exhausted Ordinary Resume Guidance (2026-10-01) ⚠️
 
 The 21:40 heartbeat resumes clean engine ba82a69e and isolated f8570946;
 primary remains clean on main. Fresh process/attachment reads show reusable
@@ -3141,7 +3141,7 @@ adversarial/readers and matching UX actual reviews are CLEAR. No reader migratio
 new test material or executable acceptance. Custom policy and stale/direct
 transactional admission remain limits; all native/runtime/typing/fit/gate unrun.
 
-## UX166 — Delayed Review Presentation Ownership (2026-10-01) 🔵
+## UX166 — Delayed Review Presentation Ownership (2026-10-01) ⚠️
 
 Indexed one-file engine spec follows UX165 import. Real IndexedDB acknowledgment
 can settle after newer Search/health/focus choices; shared private Review/Resume
@@ -3155,3 +3155,88 @@ Parallel engine Stop discovery is NO-GO for a new product slice: inspected curre
 leases, cancellation and production callers reveal no remaining reachable defect.
 Context pending-save discovery is source-backed and still read-only design work;
 its own reviewed indexed spec must precede any implementation.
+
+### UX165/166 local source checkpoint — 2026-10-01
+
+Status note: both slices are source-complete and independently reviewed;
+all executable acceptance remains deferred. UX165 isolated c4240b8f imports
+serially as b2fff470f. UX166 final indexed pre-edit 53a7573c has three GO reviews;
+its first implementation requires the missing private finalizer binding and a
+live-scope factual-feedback guard. Root records both in 8eaa9f82 before the same
+sole builder corrects them and returns. Final architecture/adversarial/readers/
+matching UX actual-source reviews are CLEAR, with no further required correction
+or mandatory reader migration. Source commit 19c5f3ae freezes the corrected tree.
+
+Against heartbeat baseline ba82a69e, three products total +244/−82: UX165 +18/−1,
+UX166 JobsDialog +226/−81. No reader/test-file edits or new cases/assertions/
+fixtures. Root records source cost and scope in both indexed specs. Shared Review/
+Resume ownership preserves newer Search/health/focus choices; token-aware Review
+positives, null-only Resume, !loading timing, once factual receipts, current
+destination order/retry budget and exact-target takeover remain intact in source.
+No persistence/authority/provider/resource/consent/Stop/Undo/fixed-limit change.
+
+The combined architecture source pass is CLEAR on frozen 19c5f3ae, with no further
+source correction or contract migration. Root retains the source freeze while
+closing records. This is source review, never a landing
+gate. Cap boundaries/custom-policy/stale cross-tab control, held storage, ABA/
+competing gestures/every retry, close-reopen/root replacement/Strict/native speech
+and focus, typing/closure/emitted fit and shared end gate remain unrun. No tests,
+quick checks/scanners/type/lint/docs/whitespace/build/browser/server/smoke/install/
+gate ran in this heartbeat; the historical UX161 mechanical exception did not recur.
+
+Primary main and local origin/main freshly remain clean at b2ddd3c1. No owned
+executable-check/build/browser/server process. The existing heartbeat is ACTIVE
+at its unchanged cadence with testing deferral, local publication and specialist
+instructions retained. No main integration, push or deployment occurred.
+
+Final records review is CLEAR for both specs and PLAN: ancestry, source deltas,
+Read First/acceptance paths, correction history, deferred gates and unimplemented
+next candidates are accurate. Root commits these records with the source frozen.
+
+### Next bounded discovery — closed Series comparison feedback, no source edits
+
+Architecture, adversarial/readers and matching UX designs are GO for one future
+file: src/automationRuntime/creativePartnerSeriesRuntime.ts. Mounted Activity
+Open Review → Compare Source and Draft exposes enabled Close Comparison before
+runtime.inspectSource settles. Close advances inspectionEpoch and aborts native
+inspection; a held metadata/native read can then publish obsolete needs-source,
+cancelled/missing-preview or proof-unavailable feedback into the retained review.
+Successful preview adoption already checks the captured epoch.
+
+Reuse !disposed and exact ownedEpoch equality after held metadata reads before
+further native work/refusal, and for native-refusal/missing-preview/catch feedback.
+Preserve late successful-token release and unconditional inspectionRunning/busy
+finally. Do not add stopped to currentness: Stop leaves the epoch current and
+retains factual cancellation. No API/copy/UI/state/module/ledger/authority/limit
+change. Runtime path pin in scripts/chunk-policy.ts stays intact; no mandatory
+reader migration found. Own indexed spec/final confirmation must precede a writer.
+Held Close-versus-Stop/read rejection/token release/busy/native/fit remain unrun.
+
+### Next bounded discovery — confirmed Context draft consumption, no source edits
+
+Architecture, adversarial/readers and matching UX designs are GO for a future
+two-product boundary: ProjectContextWorkspaceAdapter.tsx and
+projectContextController.ts. Ask→Context project A→Save a note or written project
+veto→switch B while pending→return A can restore a draft already canonically saved.
+Repeated explicit Save allocates a fresh ID: unresolved choices consume the three
+choice allowance; written vetoes consume shared 24-record/metadata limits. No owner
+record or runtime reproduction is claimed; quotas and stored rows stay unchanged.
+
+Canonical save returns saved/unchanged only after transaction completion. Deliver
+that early receipt before controller epoch/disposal checks and foreground refresh,
+sharing one write with unchanged ordinary boolean settlement; every refusal/non-
+admission/exception settles unconfirmed. Mount owns only note/choice/scope above
+the keyed child through a private controlled connection and pure reducer. Exact
+field generation/payload/scope/latest request governs consumption; explicit edits,
+Cancel/reopen/scope ABA or newer Save retire it. Selector/controller retirement
+preserves consumption of its unchanged submitted draft, including already-remounted
+A. Retention mirrors only other fields, preventing draft resurrection. Standalone
+Adapter needs completion data with application-time current controller/draft checks
+in a reducer, preserving UX154's eager-state guard and instruction ownership.
+
+No storage/parser/revision/quota/inclusion/provider/Stop/Undo/authority change,
+no new write/retry or success focus/live channel. No deduplication/backfill or
+continuous cross-tab promise. Existing real-controller/persistence readers need
+no mandatory migration identified; final spec must confirm inferred-shape callers.
+Own indexed final spec precedes any writer; held canonical/refresh/project-switch/
+ABA/quota/refusal/Strict/native/type/fit and shared end gate acceptance stays unrun.

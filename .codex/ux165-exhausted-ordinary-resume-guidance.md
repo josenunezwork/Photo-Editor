@@ -4,8 +4,8 @@ Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md,
 ux158-exhausted-job-queue-admission.md and ux164-delayed-resume-presentation-ownership.md.
 Date: 2026-10-01. Heartbeat baseline ba82a69e; primary main b2ddd3c1 stays fixed.
 Owner says “also dont test until end”; this round stays local, with all executable
-acceptance deferred until owner authorization. UX164 source remains qualified
-by source review only; no runtime or emitted-fit qualification is implied.
+acceptance deferred until owner authorization. UX164 remains source-reviewed
+only; no runtime or emitted-fit qualification is implied.
 
 ## Evidence and bounded goal
 
@@ -125,3 +125,8 @@ remain bounded limits. Database claim and UX158 scheduling remain authoritative;
 no refusal/refund/backfill, durable mutation, authority or fixed-limit change.
 Native focus when Resume disappears, keyboard/speech discoverability and wrapping
 remain unverified. No executable check or new test material ran in this heartbeat.
+
+Serial integration receipt: isolated c4240b8fc1d544ebf7b54b94466a5a6c19fff04f
+imports as engine b2fff470f. Product content is retained in combined source
+freeze 19c5f3ae, alongside UX166. Primary main and local origin/main stay
+b2ddd3c1; this is local source completion with executable acceptance deferred.
