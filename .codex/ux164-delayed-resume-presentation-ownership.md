@@ -97,12 +97,20 @@ There is no public caller/fixture-shape migration.
 - Parent interactive recovery retires after nonnull visit admission and before
   recovery token creation/database reads; preserve its existing currentness.
 - New enabled Resume replaces the prior claim before awaiting.
+- Cancel's admitted requestCancel gesture retires before opening ConfirmDialog.
+  Move only that stable useCallback below initialized retireResumePresentation
+  and depend on it, avoiding dependency evaluation before declaration. Keep
+  dismissal, durable cancellation and attempt-owned notice semantics unchanged.
 - Committed exact-target/open layout transitions retire before passive target
   resolution. Existing committed visit cleanup fences close/unmount/Strict.
 
 An earlier Review result has its own pre-existing unowned presentation; this
 slice does not generalize focus history or acknowledgment producer ownership.
 Fresh focus allows only trigger/root/body; unrelated controls retain focus.
+Pin/Unpin and Start Now have row feedback but no parent focus handoff; historic
+gesture protection after returning to body remains outside this bounded slice.
+Project navigation closes Jobs before destination focus; visit/root teardown
+covers that existing production path.
 
 ## DEVIATIONS (2026-10-01) — design refinements before source
 
@@ -131,6 +139,21 @@ only private presentation ownership; durable Resume requests stay unchanged.
 Final indexed spec confirmations are GO from architecture, adversarial/readers
 and matching UX roles. No additional correction or mandatory reader migration.
 
+> **DEVIATION (implementation, 2026-10-01):** Initial named retirement seams omit
+> requestCancel's parent-held ConfirmDialog. Its initialFocusRef explicitly
+> transfers focus (Dialog.tsx:111–115), so opening/dismissing it during a held
+> Resume can return root/body and revive older presentation. Freeze the initial
+> source after writer return, amend the spec before the bounded correction, and
+> retire at requestCancel before setCancelConfirmation. The existing callback
+> precedes the new retirement declaration, so move only its definition below
+> that initialized stable callback and add the correct dependency. No other
+> gesture, cancellation/storage/notice behavior or authority changes. Architecture
+> is GO; adversarial/UX amendment confirmation precedes this source correction.
+
+Cancel-only amendment confirmations are GO from all three roles. Root resumes
+the sole writer for this tightly coupled callback correction after committed
+amendment; actual corrected source reviews remain pending.
+
 ## Readers and unrun acceptance
 
 No mandatory reader migration identified. Preserve exported helper shape and
@@ -142,7 +165,7 @@ existing cancel/focus/announcement readers; none proves this held-lock behavior.
 At owner-authorized end: relevant Jobs dialog/QR1 readers, npm run verify:quick,
 one frozen combined npm run gate and repository boot acceptance. Witness actual
 held lock + Search then root/body, ABA/Clear, every competing Review/Refresh/
-recovery/Resume, each bounded retry, row-unmount→body positive, failure finally,
+recovery/Resume/Cancel confirmation, each bounded retry, row-unmount→body positive, failure finally,
 closed/reopened visits/root replacement, Strict one-time scheduling/acknowledgment
 and native keyboard/pointer/speech. Typing/closure/emitted fit remain unmeasured.
 
