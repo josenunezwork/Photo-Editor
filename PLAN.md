@@ -4166,7 +4166,10 @@ is a required composition dependency; arbitrary ancestor mutation/future memoiza
 is outside guarantee. Native keyboard/scroll/held success/refusal/Strict/newer focus/
 hidden→shown/typing/speech/fit and shared authorized end gate remain unwritten/unrun.
 
-## UX187 — Planning Receipt Presentation (2026-10-01) 🔵
+## UX187 — Planning Receipt Presentation (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local source complete after independent source review;
+all executable/native acceptance and new test material remain owner-deferred.
 
 Own indexed .codex/ux187-planning-receipt-presentation.md. Source-backed native Copy
 holds while canonical GC/snapshot refresh may remove first internal receipt identity.
@@ -4192,3 +4195,27 @@ mechanism change, mandatory migration or implementation deviation. Root records 
 six confirmations before source/writer assignment. UX187 DATA serialization boundary
 agrees with the minimum. Indexed engine SHA after this receipt becomes the explicit
 isolated branch base; root Jobs and isolated Context ownership remain disjoint.
+
+UX187 root frozen delta over 09ca0126 is sole Jobs +17/−13. Architecture/adversarial/
+readers/matching UX actual-source CLEAR confirms exact byte key/pending/feedback
+membership and all four captured completion producers. No correction/deviation or
+mandatory migration. Internal identity counts/sort, serializer, native clipboard/
+download and unconditional shared-lock/pending cleanup remain exact. No new hook/
+ref/effect/import/resource/authority/limit. Root full diff read then coherent local
+commit; native timing/busy/focus/speech/typing/bytes/cleanup/fit remain deferred.
+
+Read-only verifier inventories existing Card unfocused one-argument/delete/owned
+preview/cross-tab/Strict/draft readers and Jobs receipt JSON/filename/aggregation/
+normal export consumers. No mandatory migration for either slice. Those readers
+do not establish native Context focus handoff or held Jobs membership/progress/
+feedback/lock behavior; existing AI Treatment clipboard readers are a different
+surface. No executions/new cases/assertions/fixtures or pass claims.
+
+Independent engine uncertainty discovery records no new justified source slice:
+recovery helpers still have visible unfenced completions, but native uncertainty
+with usable renderer plus held Stop/new-goal capture remains unproven. Ordinary
+visual routes are already UX185-fenced. This is not a blanket lifetime guarantee.
+Independent Context canonical discovery finds no valid inclusion/consumption/save/
+Forget/deletion/recreation defect: exact revisions/lifecycle/provenance and staged
+save fences remain in source. No canonical/schema/storage edits; native witnesses
+remain unrun. Both NO-GOs avoid speculative new authority/lifetime machinery.

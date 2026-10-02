@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Planning receipt presentation (2026-10-01)
+
+- Equivalent saved planning receipts retain Copy progress when an older contributing job is cleaned up. Copy and Download feedback appears only while the matching export remains available.
+
 ### Final preview completion ownership (2026-10-01)
 
 - A late final-preview capture from an ended run preserves the status and receipt of a newer draft. Current-run previews keep their existing behavior.

@@ -77,3 +77,14 @@ no correction or mandatory migration. DATA confirms valid equal-byte producers a
 canonical cleanup. Membership-only feedback preserves factual historical semantics;
 no generation/visit/ABA framework is justified. Root records all three confirmations
 before the sole Jobs source edit. f244430d changes only UX186's prerequisite name.
+
+## Actual source checkpoint
+
+Root's complete frozen delta over 09ca0126 is one Jobs product +17/−13.
+Independent architecture/adversarial/readers/matching UX actual-source reviews are
+CLEAR with no correction/deviation/mandatory migration. All four producers carry
+captured bytes; key/pending/membership consistently use serialized text. Internal
+identities/counts/sort and serializer remain exact. Native clipboard/download and
+unconditional shared-lock/pending cleanup retain their paths. No new hooks/refs/
+effects/imports/authority/resource owner. Root records and commits locally; native
+focus/busy/speech/timing/typing/export/fit and shared qualification remain deferred.

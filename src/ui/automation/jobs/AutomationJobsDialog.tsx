@@ -2119,8 +2119,9 @@ export function AutomationJobsDialog({
   const [planningReceiptFeedback, setPlanningReceiptFeedback] = useState<{
     id: number;
     text: string;
+    serialized: string;
   } | null>(null);
-  const [planningReceiptPendingIdentity, setPlanningReceiptPendingIdentity] =
+  const [planningReceiptPendingSerialized, setPlanningReceiptPendingSerialized] =
     useState<string | null>(null);
   const clipboardBusyRef = useRef(false);
   const setClipboardLock = useCallback((busy: boolean) => {
@@ -2192,29 +2193,32 @@ export function AutomationJobsDialog({
     return () => window.clearTimeout(timer);
   }, [dialogAnnouncement, open]);
   const announcePlanningReceipt = useCallback(
-    (text: string) =>
+    (serialized: string, text: string) =>
       setPlanningReceiptFeedback((current) => ({
         id: (current?.id ?? 0) + 1,
         text,
+        serialized,
       })),
     [],
   );
   const copyPlanningReceipt = useCallback(
-    async (identity: string, serialized: string) => {
+    async (serialized: string) => {
       if (clipboardBusyRef.current) return;
       setClipboardLock(true);
-      setPlanningReceiptPendingIdentity(identity);
+      setPlanningReceiptPendingSerialized(serialized);
       try {
         await navigator.clipboard.writeText(serialized);
         announcePlanningReceipt(
+          serialized,
           'Planning receipt from a reviewed plan copied. Planner metadata is unverified; actual usage is unavailable.',
         );
       } catch {
         announcePlanningReceipt(
+          serialized,
           'Could not copy the planning receipt. Download the local JSON instead.',
         );
       } finally {
-        setPlanningReceiptPendingIdentity(null);
+        setPlanningReceiptPendingSerialized(null);
         setClipboardLock(false);
       }
     },
@@ -2229,10 +2233,12 @@ export function AutomationJobsDialog({
           'application/json;charset=utf-8',
         );
         announcePlanningReceipt(
+          serialized,
           'Planning receipt from a reviewed plan download requested. Confirm it saved. Planner metadata is unverified; actual usage is unavailable.',
         );
       } catch {
         announcePlanningReceipt(
+          serialized,
           'Could not download the planning receipt. Try Copy Planning Receipt instead.',
         );
       }
@@ -3292,20 +3298,19 @@ export function AutomationJobsDialog({
                     </p>
                     <div className="mt-2 space-y-2">
                       {planningReceiptExports.map((entry, index) => {
-                        const identity = entry.identities[0]!;
                         const role =
                           entry.receipt.planner.plannerRole === 'fast'
                             ? 'Fast Plan'
                             : 'Detailed Plan';
                         const headingId = `planning-receipt-${index + 1}`;
                         const pending =
-                          planningReceiptPendingIdentity === identity;
+                          planningReceiptPendingSerialized === entry.serialized;
                         const label = `${entry.receipt.planner.providerLabel} · ${role} · Receipt ${index + 1} of ${planningReceiptExports.length}`;
                         return (
                           <section
                             aria-labelledby={headingId}
                             className="rounded border border-border bg-panel px-2 py-2"
-                            key={identity}
+                            key={entry.serialized}
                           >
                             <h3
                               className="text-[11px] font-medium text-primary"
@@ -3325,10 +3330,7 @@ export function AutomationJobsDialog({
                                 className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
                                 disabled={clipboardBusy}
                                 onClick={() =>
-                                  void copyPlanningReceipt(
-                                    identity,
-                                    entry.serialized,
-                                  )
+                                  void copyPlanningReceipt(entry.serialized)
                                 }
                                 type="button"
                               >
@@ -3356,7 +3358,9 @@ export function AutomationJobsDialog({
                         );
                       })}
                     </div>
-                    {planningReceiptFeedback ? (
+                    {planningReceiptFeedback && planningReceiptExports.some(
+                      (entry) => entry.serialized === planningReceiptFeedback.serialized,
+                    ) ? (
                       <p
                         className="mt-2"
                         data-planning-receipt-feedback={
