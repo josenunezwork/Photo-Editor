@@ -93,3 +93,26 @@ equality and conditional argument; no array/new hook/state/import/API/authority/
 resource/persistence/limit. Emitted cost is unmeasured. Native names/actions/History/
 Undo/Redo/focus/speech/fit/type/shared-gate witnesses remain unwritten/unrun;
 source completion does not qualify runtime or main integration.
+
+## Combined source closeout (2026-10-02)
+
+Coherent Properties source/records commit and immutable combined freeze:
+73af0994af7509728ca8caa1d2398c317d9157aa. Independent combined architecture returns
+SOURCE CLEAR. Complete update from prior ten-product freeze 3920ce45 is exactly
+five products +72/−17; earlier ten products compare unchanged. Total fifteen
+products +227/−41 versus 9de9f76d, broader eleven +201/−36 versus 9250a7e1.
+Both imported Tool Options products compare exactly with isolated b31032df.
+No correction or mandatory migration. Optional/lazy ingest presentation, exact
+Stop/admission, local cleanup/dialog lifetime and native effect/History/Undo
+composition preserve existing provider/resource/consent/algorithm/fixed limits.
+
+Independent individual/index/records review is CLEAR at 73af0994; closing receipt
+review follows this append. Root freezes all source through records-only closeout.
+Native timing/storage/focus/speech/fit/type/lint/tests/build/emitted/shared-gate
+qualification stays deferred. Qualified main and publication remain untouched by
+this work. Both checkouts are root-owned; the authorized improvement loop stays
+ACTIVE. Future snapshot-feedback discovery has no source approval here.
+
+Final independent appended records review returns CLEAR at source freeze 73af0994:
+exact scope/import/ownership/deferred limits and future discovery bounds agree.
+Root performs a records-only closeout, retaining identical source and local main.
