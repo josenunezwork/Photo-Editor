@@ -4,7 +4,8 @@ Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and UX207/200/203.
 Date: 2026-10-02. Clean engine baseline 6d450265a07d9d45fd156eb4e19af979d2b04d8c.
 Root owns engine/records; a sole isolated Sol writer follows final indexed GOs.
 Qualified main b2ddd3c1 stays fixed. All executable checks and new test material
-are owner-deferred until the end. Initial indexing grants no source approval.
+are owner-deferred until the end. At initial indexing, no source approval had
+been granted; final indexed GOs and actual receipts record the later grants.
 
 ## Evidence and goal
 
@@ -89,3 +90,28 @@ current-refusal bounded source window as an actual implementation obligation.
 Linear canonical-list reads and native scheduling/caret/IME/observer timing,
 type/emitted/end qualification remain deferred. Explicit return and actual frozen
 three-role CLEAR precede coherent local source commit and serial import.
+
+## Actual source review and ownership return (2026-10-02)
+
+Sole isolated GPT-6.1 Sol writer explicitly returns intake ownership at approval
+25cb362ca716bce3df56ed256929a78a4911ef26, branch
+codex/ux216-pristine-project-title. Root reads the complete ordinary diff:
+ProjectDetail.tsx alone, +28/−5. Independent actual architecture,
+adversarial/readers and matching UX return CLEAR without correction or mandatory
+migration. The current-refusal literal lookup and bounded source window remain.
+
+One initially false edited ref and a title-only layout effect implement pristine
+sync without widening disclosure dependencies. Live-name commit, separate
+success/refusal settlement, exact shown-ID/generation/existence guards and
+post-toast ownership checks preserve newer drafts. Ordinary Escape restores the
+fresh canonical name; the existing composition/229 guard remains first. No ref
+mutations inside functional updaters. UX200/203, focus/markup/layout/copy and
+native rename persistence stay exact.
+
+Cost: one Boolean ref, one title layout effect, one success callback and linear
+canonical-list reads. No imports, new string state/listeners/timers/resources/
+schema/authority; emitted cost unknown. Held Panel rename, A/B/A scheduling,
+caret/IME, reentry, stale settlement, missing projects, speech/fit/type/emitted/
+end acceptance remain unrun. No tests/checks/new material. Root may commit the
+returned local slice and serially import after all three actual CLEAR; combined
+source and records review follow, without main/publication qualification.

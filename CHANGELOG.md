@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Pristine project titles (2026-10-02)
+
+- Untouched project titles follow completed renames without saving stale text on blur. Typed drafts remain available until submitted or cancelled.
+
+### Active color save feedback (2026-10-02)
+
+- Saving the active color from Saved or Recent explains an unconfirmed result and asks you to check Saved before trying again.
+
+### Unavailable LUT Solo preview (2026-10-02)
+
+- Properties explains why a missing or corrupt LUT cannot start Solo preview, keeping Exit and ordinary disabled-effect audition available.
+
 ### Export preset composition (2026-10-02)
 
 - Export preset names leave input-method composition keystrokes available, with ordinary Enter still saving the preset and explicit Export retaining its action.
