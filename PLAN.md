@@ -5351,3 +5351,16 @@ ownership needs the existing editorStore import and fallback-only current flag;
 the native frame late-reads project ID while both refs only gate enqueue.
 Root records the dated deviation and preserves exact-card/null-ID Create timing.
 Renewed independent final GOs precede isolated implementation. No source changed.
+
+### 2026-10-02 — UX213 Pinned Readout Rename Cancellation 🔵
+
+Root indexes a bounded private ColorPanel row fix. Escape queues the stored name
+then synchronously blurs through a handler that still captures the edited draft;
+the real sampler action persists and publishes that canceled name. Suggested
+single ref suppresses only that synchronous blur and clears in finally even if
+blur is missing or throws. Enter/ordinary blur/blank restoration, row keys,
+external-name synchronization, IME behavior and all pixel/data boundaries remain
+unchanged. Independent final indexed three-role review precedes root source.
+The existing mocked-blur reader needs its stale explanation corrected at the
+owner-authorized end; no reader/new test material is changed now. Every
+executable acceptance remains deferred, main fixed, and the broader loop ACTIVE.
