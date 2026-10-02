@@ -4396,3 +4396,23 @@ clean serial import/source comparison, three-product cost/scope, future Stop
 classification limits and process-origin uncertainty. Root's final records-only
 commit preserves source freeze 7614be80. All native/executable qualification remains
 owner-deferred; the local improvement loop stays active.
+
+### 🔵 UX191 — Demonstration Stop Feedback (2026-10-01)
+
+Owner continues tasteful local improvements with more independent agents and all
+acceptance/new test material deferred. Clean baseline engine9de9f76d42e8d7e316f82e1d541024941a70d2d5;
+qualified main stays b2ddd3c1, isolated UX190 source611a0a31 remains clean. Initial
+process cwd reads identify live npm/node work in unrelated resume-app; shorter
+children exit before inspection. Root starts no acceptance/preview process.
+
+The preceding unimplemented Stop candidate now receives independent preliminary
+architecture/adversarial/readers/matching UX GO. Consumed native ticket's isCurrent
+remains positive environment proof because it does not inspect WeakMap membership.
+[UX191](.codex/ux191-demonstration-stop-feedback.md) scopes a same-operation Stop
+classification to Adapter.prepare, preserving every native/lifetime/recovery guard.
+Root owns this one engine product after final indexed GOs; read-only Activity,
+durable Jobs and Context discovery continue independently. Context persistence lane
+returns NO-GO: transactions/acknowledgments/preview disposal/form retention remain
+truthful, and no mounted export route/new known-valid native discrepancy is found.
+No source changes, test/check/build/browser/new material or main publication here
+at initial indexing.
