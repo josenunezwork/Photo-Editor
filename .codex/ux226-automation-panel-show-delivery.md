@@ -105,3 +105,16 @@ unrun limits. No main/landing/publication qualification; broader loop ACTIVE.
 > managed host passes two props. The contract now records this second existing
 > reader adaptation for owner-authorized end, preserving the skeleton requirement.
 > No reader was executed or edited. Renewed indexed GOs precede source grant.**
+
+## Final amended indexed receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return renewed final indexed GO at
+416afdedd4f222894053ae56026ed498d09eee7d. The dated reader-premise deviation and
+two deferred migrations resolve the only blocker; no product-design correction.
+The initial no-grant clause is historical after root records these GOs and grants
+the sole isolated GPT-6.1 Sol writer the exact three products. Root owns all
+records/Git; returned ownership and frozen actual three-role CLEAR precede commit
+and serial import. All five skeleton seats and null-fallback boundaries remain.
+Formal/emitted/native/executable/new-material/end evidence stays deferred, main
+fixed, broader loop ACTIVE.

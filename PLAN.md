@@ -6526,3 +6526,16 @@ dock skeleton/seat assertion while accepting intended managed props. No reader w
 run or edited. Earlier architecture/UX GOs are historical pending renewed final
 indexed GOs; no source grant. Products/manuals remain bbd0a86f, main fixed, all
 executable/new-material/end acceptance deferred, broader loop ACTIVE.
+
+### 2026-10-02 — UX226 Amended Indexed Source Approval 🔵
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return renewed final indexed GO at
+416afded. The reader-premise deviation is closed; no product-design correction.
+Root records all receipts before granting a sole isolated GPT-6.1 Sol writer
+MenuBar/AppShell/PanelDock only. Root retains every record/manual/Git operation.
+Pro setup and managed dock-seat assertion adaptations remain unmade authorized-end
+work, preserving all skeleton/seat/null-fallback contracts. Explicit return and
+actual frozen three-role CLEAR precede commit/import, then combined architecture
+and final records. Main fixed, all executable/new-material/end work deferred;
+broader loop ACTIVE.
