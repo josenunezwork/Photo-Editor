@@ -109,3 +109,23 @@ against immutable 387e74e5. UX229 imports separately without overlap; the combin
 four-product/manual tree is frozen for independent source architecture and final
 records review. Standard per-row Tooltip lifecycle/formal/emitted cost and native
 behavior remain unqualified. Main and publication stay fixed; broader loop ACTIVE.
+
+## Combined source receipt (2026-10-02)
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+ab94ef7a against 387e74e5: four products +40/−6, two manuals +10/−2. No required
+product correction/deviation or additional migration. Select's exact button, slot,
+selector, row selection and prior composition/Solo source remain intact. Standard
+per-row Radix lifecycle and native Escape ordering remain unqualified. UX229's
+three old failure-output expectations and prior UX213 mocked-blur explanation
+repair remain unmade end work. All native/type/formal/emitted/shared-gate evidence
+stays owner-deferred. Final independent records review follows; product/manual
+freeze and main remain fixed, broader loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+Independent /root/checkpoint_records_review returns records CLEAR for the four
+record additions at ab94ef7a. Index/Unreleased/manual/source counts, named approvals,
+actual clearances, per-row lifecycle cost and deferred qualification align; no
+correction or additional migration. Root records before the clean local checkpoint.
+Product/manual freeze stays ab94ef7a; no executable acceptance or new material.

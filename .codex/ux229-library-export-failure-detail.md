@@ -146,3 +146,26 @@ checkouts. Independent combined source architecture and final records review fol
 The three incompatible old failure-summary expectations remain required, unmade
 copy-derived end migration. All executable/new-material/native/type/formal/emitted/
 end qualification remains owner-deferred; main fixed, broader loop ACTIVE.
+
+## Combined source receipt (2026-10-02)
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+ab94ef7a against 387e74e5: four products +40/−6, two manuals +10/−2. The isolated/
+import comparison is empty. No required product correction/deviation or additional
+migration. Clearance explicitly retains three unchanged incompatible failure-output
+expectations and all owner-authorized end qualification, alongside the prior UX213
+mocked-blur explanation reader repair. Both formatters' inventories, bounded display,
+fixed reason classification and exact export records/permissions/bytes/UX219/DT7
+source match. Lazy boundaries/fixed budgets/Stop/provider/Undo remain binding;
+formal/emitted/native evidence unknown. Final independent records review follows.
+Root owns both clean source checkouts, main fixed; broader improvement loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+Independent /root/checkpoint_records_review returns records CLEAR for the four
+record additions at ab94ef7a. Index/Unreleased/manual/source counts, named approvals,
+actual clearances, returned ownership/serial import and conditional qualification
+align; no correction or additional migration. Three incompatible export assertions
+and prior UX213 reader repair remain unmade end work. Root records before the clean
+local checkpoint. Product/manual freeze stays ab94ef7a; main fixed and no executable
+acceptance or new material. Broader improvement loop ACTIVE.

@@ -6270,3 +6270,37 @@ This remains unindexed/unimplemented with no source grant, no native/type/formal
 emitted qualification and no claimed zero-runtime cost. Final indexed architecture,
 reader and UX GOs are still required. Jobs deletion remains a distinct future
 three-product design, also without source grant; broader app loop ACTIVE.
+
+### 2026-10-02 — UX227–229 Combined Source Review ⚠️
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+ab94ef7a152becc304cc98bdcf4ee0b0e76d5fdd against 387e74e5: four products +40/−6,
+two manuals +10/−2. No required product correction/deviation or additional migration.
+Exact isolated c31b95dc/import 5d2d59601 comparison is empty. Mixed lock ARIA and
+Select Tooltip preserve native control/selection/mutation source; export feedback
+keeps counts/tone/records/permissions/sequencing/bytes/UX219/DT7 exact. Prior UX222–225
+and UX219–221 compose unchanged outside intended wrappers/summary. Standard Radix
+per-row lifecycle cost and copy formatting are explicit, formal/emitted unmeasured.
+Fresh aggregate product metadata is 39 files +716/−212 against 9de9f76d and broader
+35 files +690/−207 against 9250a7e1. These are source counts, without qualification.
+UX229's three incompatible failure-output expectations and prior UX213 mocked-blur
+explanation repair remain unmade end work. Final independent records review now
+covers exact receipts/index/Unreleased/manual alignment; product/manual freeze stays
+ab94ef7a. All executable/new-material/native/type/formal/emitted/shared-gate evidence
+deferred. Main b2ddd3c1 fixed; future panel/Jobs designs have no source grants.
+Broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX227–229 Final Records Checkpoint ⚠️
+
+Independent /root/checkpoint_records_review returns records CLEAR for exactly
+PLAN/spec227/spec228/spec229 at immutable product/manual freeze ab94ef7a, with
+committed index/Unreleased/manual alignment. No required correction or additional
+migration. Named approvals/actual receipts, returned writer, serial import identity,
+source counts, ⚠️/historical status notes and conditional qualification match.
+Three incompatible export assertions and prior UX213 mocked-blur explanation
+repair remain unmade owner-authorized end work. Root records this verdict before
+a coherent clean local checkpoint; products/manuals remain ab94ef7a. Primary main
+b2ddd3c1 and isolated c31b95dc stay clean, both worktrees root-owned. No executable
+acceptance or new material ran; native/type/formal/emitted/landing/publication
+qualification remains deferred. Automation Show READY and Jobs deletion remain
+future-only designs without index or implementation grants. Broader loop ACTIVE.

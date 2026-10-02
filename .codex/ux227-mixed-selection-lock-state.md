@@ -100,3 +100,22 @@ against immutable 387e74e5. UX229 imports separately without overlap; the combin
 four-product/manual tree is frozen for independent source architecture and final
 records review. All native/type/formal/emitted/end qualification stays deferred;
 this local source integration does not qualify main or publication.
+
+## Combined source receipt (2026-10-02)
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+ab94ef7a against 387e74e5: four products +40/−6, two manuals +10/−2. No required
+product correction/deviation or additional migration. The normalized target, ARIA
+forwarding, active-member action and reversible command remain exact. UX229's
+three old failure-output expectations and prior UX213 mocked-blur explanation
+repair remain unmade end work. Native/type/formal/emitted/shared-gate qualification
+stays owner-deferred. Root now obtains final independent records review; products
+and manuals remain immutable, main fixed and broader loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+Independent /root/checkpoint_records_review returns records CLEAR for the four
+record additions at ab94ef7a. Index/Unreleased/manual/source counts, named approvals,
+actual clearances, ownership and conditional deferred qualification align; no
+correction or additional migration. Root records before the clean local checkpoint.
+Product/manual freeze stays ab94ef7a; no executable acceptance or new material.
