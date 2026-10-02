@@ -1,0 +1,74 @@
+# UX182 — Circle It Apply Revocation
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and
+cr7-circle-it.md.
+Date: 2026-10-01. Baseline clean engine 46eb06e9; main b2ddd3c1 stays fixed.
+All executable acceptance and new test material are owner-deferred until the end.
+
+## Evidence and goal
+
+Mounted exact Circle It review offers Apply, Cancel, Back and Escape, including
+phone peek. Apply's existing three-stage executor accepts signal/assertActive but
+Workspace forwards neither. Stage 1 consumes its capability before native gate
+wait, removing it from the live set. A peer same-origin native File/Open holds the
+shared lock through awaited project import. Cancel revokes live tokens but cannot
+retire that consumed predecessor; later publication/successor stages can continue.
+Old completion also blindly clears review, writes notice/timeline and finishes.
+This source-supported native chronology is unrun. Architecture, adversarial/readers
+and matching UX design are GO for Workspace ownership using existing executor inputs.
+
+## Ownership and suggested contract
+
+One sole engine writer owns only AgentRunWorkspace.tsx's Circle It owner/lifecycle/
+Apply seams. UX179's distinct flush change shares that sole writer. Root owns records/
+commits after explicit return. Final indexed three-role GO precedes source; independent
+actual-source reviews precede serial integration. No executor/capability/API redesign.
+
+1. Replace Boolean Apply fence with one private exact owner containing captured
+   preparation, fresh AbortController and monotonic receiptRetired flag. Claim it
+   synchronously before mint/callback work. Keep slot until exact owning finally.
+   Declare stable retire/clear helpers beside early refs before callbacks using them.
+2. Pass existing executor signal and assertActive requiring mounted Workspace,
+   exact occupied owner, unaborted controller, exact current preparation and live
+   documentReplacementEpoch equal to preparation.canvasGeneration. Check live epoch
+   synchronously and subscribe only to genuine epoch replacement for prompt retirement.
+3. Cancel/Back/Escape abort before clearing review/revoking live tokens, retaining
+   factual receipt eligibility. Stop/Clear, teardown, genuine replacement, accepted
+   new run/recovery/goal/source scope, and new review monotonically retire receipt
+   BEFORE abort/clear/publication. Respect source invalidation's captured-live-run
+   early return. Inspect every actual admission hook before relying on it.
+4. Do not retire unconditionally in clearRunForDocumentChange or compare original
+   Document, checkpoint/provider generation, run ID, stage or stopRequested. Circle
+   It's own checked stage 1 replaces Document identity and can retire those run refs.
+   Native checked commands preserve documentReplacementEpoch; replacement increments it.
+5. Current execution results retain existing complete/refused/partial presentation.
+   Explicitly cancelled exact owner with receipt not retired, mounted same replacement
+   epoch and completedStages>0 may publish ONLY existing completed-count/Undo notice.
+   It must not clear another review, publish applied, append completion timeline or
+   change stage. Zero-work cancelled or stronger-retired completion stays quiet.
+6. Finally clears only exact owning slot, allowing native cleanup to finish. Already
+   published History/checkpoints remain real and undoable. A successor may be minted
+   while a published predecessor settles; next inactive stage revokes it before dispatch.
+   Guarantee no subsequent dispatch/publication after inactivity, without rollback claims.
+7. Preserve capability/executor/gate/store APIs, strip props/copy, provider/consent,
+   resource/checkpoint cleanup, budgets/accounting and limits. No stored migration,
+   generic authority or new command. Pre-gate clone/mask allocation remains possible;
+   cancellation promises queued-publication prevention, not zero transient allocation.
+8. No tests/checks/scanners/diff-check/type/lint/docs/build/browser/server/install/
+   gates or new cases/assertions/fixtures. Report falsification or mandatory migration
+   BEFORE widening; dated DEVIATION precedes corrective reliance.
+
+## Readers, cost, rollback and deferred acceptance
+
+No mandatory existing strip/executor reader migration identified. Cost is one bounded
+owner/controller/flag, stable helpers, an epoch subscription, existing-input wiring
+and scoped retirement hooks in the existing lazy Workspace. Emitted byte cost is
+unmeasured; fixed limits remain binding. Rollback removes Workspace wiring without
+data repair; committed native History remains intact.
+
+Native peer-lock Apply→Cancel/Back/Escape, zero-work quiet result, cancellation after
+1/2/3 proven steps/count Undo receipt, stronger/newer scope silence, own-stage successor
+preservation, GPU cleanup, three ordinary Undos, phone focus/speech, Stop/Clear,
+replacement/same-object replacement, Strict teardown/replay, current success/refusal,
+typing/closure/fixed emitted fit and one shared frozen owner-authorized end gate remain
+unwritten/unrun. Source review is local and cannot qualify cancellation behavior.

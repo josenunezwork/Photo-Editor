@@ -3779,3 +3779,43 @@ current local/testing-deferred/multi-agent/Sol-6.1 instructions. No executable t
 checks/scanners/type/lint/docs/diff-check/build/browser/server/install/gates or new
 acceptance material in this heartbeat; Git mutation hooks are bypassed. Records-only
 checkpoint closes after independent record review; combined source stays frozen.
+
+## UX179 — Retired Instant Tally Feedback (2026-10-01) 🔵
+
+Own Workspace-flush contract captures existing checkpoint epoch/admission identity
+and gates only late negative-result presentation. Keep retains both; Clear epoch,
+settled Start Over and newer accepted admission retire old feedback. Canonical
+writes remain unconditional, existing displayed text/same-owner diagnostics remain
+outside scope. Three-role source design GO; indexed GO precedes engine builder,
+actual-source reviews follow return. All acceptance/new material remains deferred.
+
+## UX180 — Saved Job Retention Guidance (2026-10-01) 🔵
+
+Own two-copy/two-consumer contract explains normal cleanup of unpinned acknowledged
+work before Acknowledge and removes terminal-only Pin advice. DATA/canonical,
+adversarial/readers, copy and exact matching UX design GO.
+Keep original help sentence for existing contained-text reader; no test edits.
+Pin/GC ordering grants no grace/resurrection; policy and fixed limits stay intact.
+Indexed confirmations precede root source edit after engine writer return; all
+native/typing/closure/fit/end acceptance and new material remain deferred.
+
+## UX181 — Saved Review Filter Identity (2026-10-01) 🔵
+
+Own Host-only key scopes private saved-review filter to selected savedSeriesId.
+Native persisted A Unchanged → header Activity → ready B currently retains A filter
+and hides B targets. Different ID defaults All; same ID/tab/metadata/missing entry
+retains filter. Three-role source design GO; inert subtree creates no runtime/read/
+resource/authority. Indexed GO precedes isolated writer, source reviews after return
+precede serial import. No mandatory migration; all owner-deferred acceptance remains.
+
+## UX182 — Circle It Apply Revocation (2026-10-01) 🔵
+
+Own Workspace-only owner/lifecycle contract wires existing executor signal/currentness.
+Real peer Open can hold shared gate after Apply consumes its token; Cancel currently
+revokes only live tokens and queued native stages can continue. Three-role design GO
+uses exact owner/preparation/mounted/replacement epoch, preserving own stage 1 and
+its native cleanup. Cancel retains only factual completed-count/Undo receipt; stronger
+boundaries retire it monotonically. No API/executor/capability/authority/budget change.
+One sole engine writer owns both this and disjoint UX179 flush. Indexed GO precedes
+writer; source review after return. Native/partial/resource/typing/fit/end acceptance
+and new material remain deferred; fixed main and local publication stay unchanged.

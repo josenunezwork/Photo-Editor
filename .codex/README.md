@@ -581,6 +581,10 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux176-fresh-put-back-stop-controls.md`](ux176-fresh-put-back-stop-controls.md) | UX176 — Fresh Put Back Stop Controls (2026-10-01) |
 | [`ux177-provider-scoped-key-save-feedback.md`](ux177-provider-scoped-key-save-feedback.md) | UX177 — Provider Scoped Key Save Feedback (2026-10-01) |
 | [`ux178-verdict-neutral-tally-failure-copy.md`](ux178-verdict-neutral-tally-failure-copy.md) | UX178 — Verdict Neutral Tally Failure Copy (2026-10-01) |
+| [`ux179-retired-instant-tally-feedback.md`](ux179-retired-instant-tally-feedback.md) | UX179 — Retired Instant Tally Feedback (2026-10-01) |
+| [`ux180-saved-job-retention-guidance.md`](ux180-saved-job-retention-guidance.md) | UX180 — Saved Job Retention Guidance (2026-10-01) |
+| [`ux181-saved-review-filter-identity.md`](ux181-saved-review-filter-identity.md) | UX181 — Saved Review Filter Identity (2026-10-01) |
+| [`ux182-circle-it-apply-revocation.md`](ux182-circle-it-apply-revocation.md) | UX182 — Circle It Apply Revocation (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
