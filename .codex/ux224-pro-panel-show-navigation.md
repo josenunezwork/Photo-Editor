@@ -123,3 +123,22 @@ preference and toast exceptions retain existing semantics. The dated global-hidd
 goal and narrow/stale/focus limits remain binding. Root commits/imports serially
 before distinct Project Detail source, then combines frozen review. Every native/
 type/speech/fit/emitted/end qualification and new acceptance material is deferred.
+
+Actual receipts commit 21e42974 precedes returned isolated source dded12c4. Root
+imports it serially as 5bfc0f686; the exact MenuBar comparison with isolated source
+is empty. Distinct Project Detail commits next as 387e74e5. Combined product/manual
+source 387e74e5c081afce3da724db0fdea2064eb6489c is frozen for independent combined
+architecture and final records review; no further product/manual writes.
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR at immutable
+387e74e5 for three products +13/−1 and manual +4/−1 versus 9a1656fa5. Actual
+navigation/Detail paths compose; eight command identities and earlier palette/
+History/UX219–221 source remain exact outside the intentional callback. No required
+architecture correction or migration. Source inventories and deferred costs match.
+Final independent records review follows without product/manual edits or qualification.
+
+Independent /root/checkpoint_records_review returns Records CLEAR for the exact
+PLAN/spec224/spec225 records at 387e74e5, with the source/manual freeze unchanged.
+Named receipts, returned ownership, commit/import identity, counts, deviations,
+index/Unreleased/manual and deferred qualification match; no required correction
+or migration. Root records the verdict before a clean local records checkpoint.

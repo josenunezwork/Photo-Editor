@@ -6067,3 +6067,72 @@ formal/emitted/native qualification remains deferred. UX222–223 prerequisite
 closeout is complete. Root records before sole engine source, with distinct
 isolated UX224 already returned; actual frozen three-role CLEAR precedes commits,
 serial integration and combined review. Main fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX224–225 Serial Source Checkpoint ⚠️
+
+Actual UX224 receipts commit 21e42974 precedes isolated source dded12c4 and root
+serial import 5bfc0f686. The exact MenuBar comparison is empty. Root then completes
+UX225 after all corrected GOs and actual three-role SOURCE CLEAR, committing its
+source/manual/records as 387e74e5. Immutable combined product/manual source is
+387e74e5c081afce3da724db0fdea2064eb6489c: three products +13/−1 and manual +4/−1
+versus 9a1656fa5. Both checkouts are root-owned; primary main b2ddd3c1 is fixed.
+
+Independent combined architecture and final records review follow with source/
+manual frozen. Native/type/speech/fit/closure/lifetime/emitted/end qualification
+and new acceptance material remain owner-deferred. Ordinary metadata totals are
+38 products +676/−206 versus 9de9f76d, and broader 34 +650/−201 versus 9250a7e1.
+These counts establish no runtime or publication result. Color reader explanation
+repair remains explicit end work; broader loop ACTIVE.
+
+### 2026-10-02 — Separate Automation Show Design
+
+Independent architecture identifies event loss when an absent or delayed Automation
+dock is shown. Its future minimum design retains one generation-bound private Show
+request in AppShell, consumes it after actual wide/narrow dock mount, and retires
+it on later Hide/reset/closure/presentation exit. Three products would need one
+sole writer after indexing and independent GOs; generic UX224 does not solve this
+separate lifetime. No source grant, implementation or native/emitted proof exists.
+The design avoids timers, eager panel imports, store/schema/authority or budget
+changes and retains existing Focus routing. It remains future review work.
+
+### 2026-10-02 — Recovery Checkpoint Capacity Discovery
+
+Independent architecture and data-boundary review support a future explicit Jobs
+checkpoint-deletion design. Up to 100 distinct recent interactive checkpoints can
+reach the fixed cap despite acknowledgement/unpinning: ordinary cleanup retains
+recent rows under the existing 90-day/500-row policy. No affected owner data or
+current capacity occupancy is observed; this is source evidence, not a native failure.
+
+The existing exact-digest four-store transaction can delete one verified checkpoint
+with its Jobs/event/item metadata, without touching Assignments, pixels or Undo.
+Future UI must bind confirmation to the loaded exact pair, handle conflicts/missing/
+corrupt/rejected results separately, distinguish committed deletion from refresh
+failure, and state permanent deletion plus explicit pin semantics. It must not
+promise next Park succeeds, orphan/corrupt repair, automatic relinking or revocation
+of already-loaded progress. A loaded workspace can retain a deleted checkpoint id;
+visit ownership, that lifetime and focus fallback need final design before indexing.
+No source grant or product change. Caps/schema/provider/Stop boundaries remain fixed.
+
+### 2026-10-02 — UX224–225 Combined Source Review ⚠️
+
+Independent combined architecture returns SOURCE CLEAR at immutable 387e74e5
+versus 9a1656fa5 for three products +13/−1 and manual +4/−1. No required
+architecture correction or migration. Existing navigation and ingest ownership,
+command identities, Stop, palette/History and UX219–221 source compose unchanged
+outside the intended edits. No new imports, arrays/pixels, authorities or schemas;
+source inventories match, formal/emitted/native/end evidence remains deferred.
+Final records review now covers the actual receipts and future-only designs with
+product/manual freeze unchanged. Main and publication remain outside qualification.
+
+### 2026-10-02 — UX224–225 Final Records Checkpoint ⚠️
+
+Independent records review returns CLEAR for the exact three record files at
+387e74e5, plus committed index/Unreleased/manual alignment. Named source receipts,
+returned ownership, serial import identity, counts, dated deviations/historical
+status and deferred qualification match; no required correction or migration.
+Root records this verdict before a clean local checkpoint. Products/manual remain
+immutable 387e74e5. Main b2ddd3c1 and isolated dded12c4 stay clean and root-owned;
+no executable acceptance or new material ran. Automation Show and Jobs deletion
+remain future designs, with no source grant. All native/type/speech/fit/formal/
+emitted/landing/publication evidence is deferred until owner authorization.
+Broader improvement loop ACTIVE.

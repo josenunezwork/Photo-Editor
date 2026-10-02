@@ -143,3 +143,23 @@ authority. Formal closure/lifetime/emitted costs remain unknown. Root retains so
 ownership and commits, then freezes the UX224–225 combined source for architecture
 and final records review. Every executable/native/type/speech/fit/emitted/end
 qualification and new acceptance material remains deferred; main unchanged.
+
+Coherent root source/manual/records commit 387e74e5 follows exact UX224 serial
+import 5bfc0f686. Combined immutable product/manual source is
+387e74e5c081afce3da724db0fdea2064eb6489c: three products +13/−1 and manual
++4/−1 versus 9a1656fa5. Independent combined architecture and final records review
+follow, with no product/manual changes or executable qualification.
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR at immutable
+387e74e5 for three products +13/−1 and manual +4/−1 versus 9a1656fa5. Exact owner
+release/Stop and Show routing compose with existing imports, lazy bounds and prior
+source. No required correction or migration. One retained Boolean and declared
+source inventories match; native/formal/emitted evidence remains deferred. Final
+records review follows with product/manual freeze unchanged.
+
+Independent /root/checkpoint_records_review returns Records CLEAR at 387e74e5 for
+the exact PLAN/spec224/spec225 records and committed index/Unreleased/manual claims.
+Named actual receipts, revised predicate, counts, status/deviation, source/import
+sequence and unrun qualification match; no required correction or migration.
+Future Automation Show and Jobs deletion stay unindexed and unimplemented. Root
+records this verdict before the clean local records checkpoint; source stays frozen.
