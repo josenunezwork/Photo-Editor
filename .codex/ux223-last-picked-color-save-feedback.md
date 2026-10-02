@@ -76,3 +76,16 @@ native acceptance. No quick/check/test/type/lint/docs/whitespace/build/browser/
 server/smoke/install/gate or new material now. Report scope/cost/closures/readers/
 deviations/receipts/ownership/commits/unrun limits. Source review is not runtime,
 main or publication qualification; broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture /root/sample_save_design, adversarial/readers
+/root/handoff_actual_review and matching UX /root/handoff_actual_ux each return
+final indexed GO at f53e4cb2e for the unchanged contract. No correction or mandatory
+reader/data migration. Nullable-actions distinctions, mutation-only protection,
+neutral copy and success notification outside catch remain binding. Six outer source
+values per handler by inspection; formal measurement/emitted/native/end acceptance
+deferred. Missing/throwing notifications cannot guarantee delivery, and observer
+exceptions can follow completed publication. UX219–221 combined source and records
+CLEAR close the prerequisite. Root records before sole isolated Sol branch/grant;
+explicit writer return/actual three-role CLEAR precedes commit/serial import.

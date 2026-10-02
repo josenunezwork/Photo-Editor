@@ -89,3 +89,15 @@ Source review grants no runtime/main/publication qualification; loop ACTIVE.
 > clarification makes the production schedule precise before source approval.
 > The same prewrite admission/fallback design applies. Final indexed GOs must
 > cover this clarification; no runtime witness or new acceptance material exists.
+
+## Final indexed receipts (2026-10-02)
+
+Independent persistence-boundary architecture /root/history_admission_design,
+adversarial/readers /root/handoff_actual_review and matching UX /root/handoff_actual_ux
+each return final indexed GO at f53e4cb2e, including the dated chronology clarification.
+No required correction or mandatory reader/data migration. The same reader cap,
+prior stored envelope, current bounded fallback, later fitting writes and truthful
+notice/manual remain binding. Formal closure/emitted/native/end proof is deferred.
+UX219–221 combined architecture and records CLEAR close the prerequisite checkpoint.
+Root records all GOs before sole engine implementation; actual frozen three-role
+CLEAR precedes local commit. Isolated UX223 is distinct and imports serially.

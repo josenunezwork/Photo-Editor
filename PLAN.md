@@ -5928,3 +5928,15 @@ verdict before the clean local checkpoint. Immutable product/manual source stays
 f53e4cb2e; all native/type/emitted/end qualification and new material stay deferred.
 Primary main b2ddd3c1 and isolated 3cfd0292 are clean; engine records checkpoint
 follows. UX222/223 remain unimplemented, navigation future work and loop ACTIVE.
+
+### 2026-10-02 — UX222–223 Indexed Approval
+
+All three final independent roles return GO per exact indexed contract at f53e4cb2e.
+History includes its dated analytical/incremental chronology clarification; sampled
+Save retains its existing null-actions distinctions and truthful confirmation copy.
+No further correction or mandatory reader/data migration. UX219–221 combined source
+and records CLEAR close the prerequisite. Root records before sole engine History
+implementation and isolated GPT-6.1 Sol sampled-Save branch/grant. Explicit return,
+actual frozen three-role CLEAR, coherent commits and serial combined review follow.
+All execution/new material/native/type/emitted/end qualification remains deferred;
+main unchanged and broader loop ACTIVE.
