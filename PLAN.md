@@ -4906,3 +4906,14 @@ UX200 receives renewed final indexed architecture/adversarial/readers/matching U
 GOs at 512a75a6. No further correction or mandatory migration. Root records before
 two-product Library implementation; actual frozen-diff review follows. UX201
 awaits its final independent adversarial receipt; its source remains unchanged.
+
+### 2026-10-02 — UX202: Available Effect Stack Toggle 🔵
+
+Independent Properties discovery traces a native unresolved-LUT mixed stack whose
+header offers an impossible Enable and can record a no-op History command. Root
+indexes a one-product available-count projection for toggle metadata, retaining
+actual Save Look counts, exact missing/disabled predicate, all-unavailable and
+empty presentation and native setter/History guards. Final indexed architecture/
+adversarial/readers/matching UX GOs are pending. Root sequences this source after
+UX200's frozen review/commit; isolated UX201 owns only Tool Options. No Properties
+source changes or qualification yet; all acceptance/new material remains deferred.
