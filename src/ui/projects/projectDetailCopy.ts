@@ -5,6 +5,7 @@ export const PROJECT_DETAIL_COPY = {
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   addCurrentTooltip: (title: string): string => `Add “${title}” to this project`,
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
+  emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
   notesQueued: 'Notes have unsaved changes.',
   notesSaving: 'Saving notes…',
   notesFailed: 'Notes could not be saved. Your draft remains available while this tab is open.',

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Empty project drop feedback (2026-10-02)
+
+- Project Detail explains when a file or folder drop adds no files and suggests a practical retry, while keeping stopped or replaced preparation quiet.
+
 ### Pro panel reveal (2026-10-02)
 
 - In Pro, a panel's Show command restores a globally hidden dock before opening that panel. Existing Hide and Focus commands retain their behavior.

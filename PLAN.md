@@ -6014,7 +6014,7 @@ cleanly without runtime/type/speech/fit/emitted/landing/publication qualificatio
 Primary main b2ddd3c1 and isolated b5f2d543 remain clean; testing/new material are
 owner-deferred. Broader loop ACTIVE, with future designs requiring their own GOs.
 
-### 2026-10-02 — UX225 Empty Project Detail Drop 🔵
+### 2026-10-02 — UX225 Empty Project Detail Drop ⚠️
 
 Indexed .codex/ux225-empty-project-detail-drop.md at product 9a1656fa5 after
 independent Hub/Library discovery. Genuine empty folder preparation can release
@@ -6026,6 +6026,15 @@ isolated UX224 owns MenuBar. Final indexed three-role GOs and UX222–223 closeo
 precede source; actual frozen CLEAR precedes commit/serial combined review. No
 initial source grant, checks/new material/native/type/emitted/end proof deferred;
 main unchanged and broader loop ACTIVE.
+
+*Status note (2026-10-02):* Initial indexing-only grant language is historical.
+Root completes and freezes two products +12/−0 and one manual paragraph +4/−1
+against clean 5bfc0f686 after exact UX224 import. All renewed GOs were recorded
+before source; architecture, adversarial/readers and matching UX actual SOURCE
+CLEAR precede coherent commit. No required correction or migration. One retained
+Boolean, eight fulfilled identifiers, ten component bindings and seven dependencies
+are source inventory; Stop/current-owner/finally cleanup and ordinary imports stay
+exact. Every native/type/emitted/end qualification remains owner-deferred.
 
 ### 2026-10-02 — UX224 Indexed Approval
 

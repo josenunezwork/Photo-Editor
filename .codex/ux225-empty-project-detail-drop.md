@@ -8,6 +8,9 @@ GOs. UX222–223 source/records closeout precedes implementation. No initial sou
 grant; every executable check and new test material remains owner-deferred.
 Published main b2ddd3c1 remains fixed.
 
+*Status note (2026-10-02):* The initial indexing-only grant clause is historical;
+renewed final GOs and actual source receipts below govern the completed source.
+
 ## Evidence and goal
 
 Native Project Hub → open a project → drop a folder onto the detail pane. An empty
@@ -111,3 +114,32 @@ renewed GOs before sole engine source; isolated UX224 owns the distinct MenuBar
 callback and has returned ownership. Actual frozen three-role CLEAR precedes
 coherent commits/serial integration/combined review. All executable/native/type/
 emitted/end qualification and new acceptance material remain owner-deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes UX225 against clean source base 5bfc0f68681d9e6c44a67bb4c9dbaef641023a93
+after exact UX224 serial import. The three owned files have no committed delta
+against 9a1656fa5 before source; renewed GOs were recorded in ca5c8292 first.
+Frozen actual delta: ProjectDetail +11/−0, existing copy +1/−0, one existing
+manual paragraph +4/−1. Independent architecture /root/detail_drop_design,
+adversarial/readers /root/handoff_actual_review and matching UX
+/root/hub_library_discovery each return actual SOURCE CLEAR before coherent commit.
+No required correction or mandatory reader/data migration or further manual change.
+
+The captured Boolean, exact-current/non-aborted guard, zero-only optional info
+notice, finally release and early return match the corrected contract. Text-only
+completion stays silent; Stop/navigation/replacement decline stale completion.
+The exact owner cannot clear a reentrant replacement; absent or throwing notice
+still executes cleanup. A thrown notice may reject the discarded fulfillment
+promise, without import-error reclassification. Successful/truncated/rejected
+resolution and per-file summaries, UX200 projection and native persistence stay
+exact. Approved copy and card/Detail/per-file manual distinction are present.
+
+Actual source inventory: eight fulfilled external identifiers, ten unchanged
+component bindings and seven unchanged dependencies. Cost is one retained Boolean,
+one bounded branch/copy member and existing optional toast; no new array/File/pixel
+copy, await, import edge, state/hook/controller/listener/timer/schema/resource or
+authority. Formal closure/lifetime/emitted costs remain unknown. Root retains sole
+ownership and commits, then freezes the UX224–225 combined source for architecture
+and final records review. Every executable/native/type/speech/fit/emitted/end
+qualification and new acceptance material remains deferred; main unchanged.

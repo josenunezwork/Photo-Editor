@@ -1077,6 +1077,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
         .filter((item) => item.kind === 'file')
         .map((item) => getHandleFromDataTransferItem(item));
+      const hasFilePayload = files.length > 0 || handlePromises.length > 0;
       const owner = beginIngest();
       if (!owner) {
         actions?.showToast(PROJECT_INGEST_BUSY, 'info');
@@ -1085,6 +1086,16 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       void resolveDropSources(files, handlePromises).then(
         ({ sources, truncated }) => {
           if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+          if (sources.length === 0) {
+            try {
+              if (hasFilePayload) {
+                actions?.showToast(PROJECT_DETAIL_COPY.emptyDrop, 'info');
+              }
+            } finally {
+              releaseIngest(owner);
+            }
+            return;
+          }
           if (truncated) {
             actions?.showToast(folderScanLimitNotice('ingest'), 'info');
           }

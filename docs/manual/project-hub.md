@@ -309,8 +309,11 @@ line reads **"Adding K of N…"**. A project card exposes a named progress bar a
 **Processed K of N files**, counting processed files whether added or skipped. The
 whole batch is reported in a single toast: **"Added N"**, or **"Added N · Skipped M"**
 followed by up to two distinct skip reasons in parentheses — for example *"unsupported file
-type"* or *"storage budget"*. Dropping something the app cannot read at all gives
+type"* or *"storage budget"*. On a project card, preparation with no usable sources gives
 *"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."*
+In Project Detail, a file or folder drop that resolves to no files reports that nothing
+was added and suggests dropping supported files directly or placing them near the top
+of the folder. Per-file aggregate summaries retain the behavior described above.
 
 While files are being added, a **Stop** button sits beside the progress line, and on each project
 card mid-drop. Stopping finishes the file being added and leaves the rest untouched; the summary
