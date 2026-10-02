@@ -4425,7 +4425,7 @@ product edit, implementation deviation or mandatory migration. UX accepts stoppe
 stopping for the settled demonstration while assignment cleanup may remain pending.
 Root may now implement the single Adapter hunk; actual review precedes source commit.
 
-### 🔵 UX192 — Matching Job Command Feedback (2026-10-01)
+### ⚠️ UX192 — Matching Job Command Feedback (2026-10-01)
 
 Parallel architecture/adversarial/readers/matching UX discovery proves a repeated
 native run-project-batch with the same canonical plan/key can return a retained
@@ -4478,3 +4478,14 @@ reviewed UX191/193. Writer receives only the two products and returns before roo
 touches that checkout. Actual independent review and serial import follow; every
 native/executable/end witness remains deferred. Source commits UX191 b474b34d and
 UX193 are local only, without qualification/main integration/publication.
+
+**Status note (2026-10-01):** UX192 local source complete, all acceptance deferred.
+Sole GPT-6.1 Sol writer explicitly returns at isolated d53d1ee7 with Panel+7/−3 and
+new sibling copy+6/−0. Root reads full two-product delta; actual independent
+architecture/adversarial/readers/matching UX return CLEAR, no correction/deviation/
+migration. Exact duplicate text and byte-equivalent created text preserve recipe,
+query-only receipt/job ID/result-ref/MCP/native authority. Two copy definitions,
+one sibling import and two alternatives; no state/status lookup/native resource/
+accounting/budget change, emitted cost unmeasured. Root records before source-only
+isolated commit and clean serial import. Native repeats/errors/permission/MCP,
+toast/focus/speech/long-ID/typing/fit and owner-authorized end gate remain unrun.

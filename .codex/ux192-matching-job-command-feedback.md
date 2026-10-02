@@ -88,3 +88,17 @@ from this receipt commit. Root's previously reviewed UX191/193 source is inherit
 the sole GPT-6.1 Sol writer receives only Panel command branch and new sibling copy
 until explicit return. Actual independent review precedes source commit/import.
 Every native/executable witness remains deferred.
+
+## Actual source receipt (2026-10-01)
+
+Sole GPT-6.1 Sol writer explicitly returns ownership at isolated d53d1ee7, with
+Panel +7/−3 and new sibling copy +6/−0, total +13/−3. Root reads full tracked diff
+and complete new module. Independent actual architecture/adversarial/readers/matching
+UX return CLEAR: exact indexed duplicate text, byte-equivalent created messages,
+unchanged recipe branch, query-only permissions, actual receipt/job ID, synchronous
+result-ref mirror and MCP attribution/envelope/outcome. No correction, implementation
+deviation or mandatory migration. No state/ref/effect/status lookup/native work/
+authority/schema/resource/accounting/budget change. Emitted cost unmeasured.
+Root owns both checkouts after explicit return and records before source-only isolated
+commit and serial engine import. Every native/runtime/typing/fit/end witness remains
+unwritten/unrun; source clearance does not authorize main landing or publication.
