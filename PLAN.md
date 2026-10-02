@@ -4549,7 +4549,7 @@ semantics. Root owns Cull only after final indexed architecture/adversarial/read
 matching UX GOs. Clean broader baseline9250a7e1 inherits source freeze50672e516;
 all acceptance/new material deferred, qualified main fixed. No source at indexing.
 
-### 🔵 UX195 — Admitted Export Footer (2026-10-01)
+### ⚠️ UX195 — Admitted Export Footer (2026-10-01)
 
 Parallel Export architecture discovery traces admitted native filenames/total while
 editable draft configuration can change the footer. [UX195](.codex/ux195-admitted-export-footer.md)
@@ -4610,3 +4610,16 @@ assigns independent architecture/adversarial/readers/matching UX review before i
 source-only commit and serial import. Pending footer uses captured submitted name
 and original total; idle draft expression remains exact. No broader qualification
 or main integration is implied; all executable work and new material remain deferred.
+
+**Status note (2026-10-02):** UX195's frozen returned +11/−6 ExportDialog delta
+receives actual independent architecture/adversarial/readers/matching UX CLEAR at
+c1861dd9. Root records before isolated source-only commit and serial import. The
+admitted nullable name is carried in every progress record; pending footer uses the
+original count, omits missing/empty names and never substitutes draft text. Idle
+draft wording, native normalization, Stop, completed-ref, partial/Remaining/Restart,
+catch/finally/close and preview remain exact. No correction or mandatory migration.
+One scalar on existing records; no added hook/ref/array/API/authority/accounting/
+limit. Native timing/delivery, focus/speech/narrow fit, typing/emitted fit and the
+shared end gate remain deferred. UX194 local commit is 69616923; qualified main
+stays fixed. Layers rename-focus and Close Document exit-description architecture
+lanes continue independently by source inspection, with no broader source edits.

@@ -83,3 +83,24 @@ Remaining count and all lifecycle/native normalization boundaries stay exact. No
 further correction or mandatory migration. Root records before an explicit isolated
 receipt branch/sole GPT-6.1 Sol writer handoff; actual review follows explicit return.
 Every native/executable/end witness remains deferred.
+
+## Returned source review (2026-10-02)
+
+The sole isolated writer explicitly returns ownership with HEAD still c1861dd9 and
+only ExportDialog changed (+11/−6). Root reads the full frozen delta. Independent
+actual architecture, adversarial/readers and matching UX reviews return CLEAR
+against c1861dd9a44ad83e98aeac726a388172b4dc0105. The admitted singleFileName scalar
+is captured for original total1, carried in initial/every callback record and used
+only by the pending footer. Missing or empty names omit separator/name, with no
+draft fallback. Original batch totals for Remaining and the exact idle expression
+are preserved. Native filename normalization and all Stop, partial/fingerprint,
+completed-ref, catch/finally/close, preview and resource paths stay unchanged.
+
+No correction, deviation or mandatory reader migration. Existing progress/control/
+copy forms and the load-bearing [open] effect reader remain compatible. Cost is one
+existing-string reference in each existing progress record and bounded rendering;
+no new hook/ref/effect/import/array/public prop/schema/authority/accounting/limit.
+Emitted cost is unmeasured. Root owns both checkouts before local source-only commit
+and serial import. All native/visible-delivery/focus/speech/narrow-fit/type/emitted-
+fit/end-gate acceptance remains unwritten/unrun and unqualified. No tests, checks,
+builds, browser/server work, installs or new acceptance material are run or added.
