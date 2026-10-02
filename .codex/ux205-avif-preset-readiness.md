@@ -30,6 +30,17 @@ no unsupported preview/export admission.
 > validation/guards. The exact correction below needs renewed independent GOs
 > before source edits and fresh frozen actual review afterward.
 
+> **DEVIATION (implementation, 2026-10-02):** The first correction index assumed
+> extracting existing duplicate checks preserved filename-collision feedback.
+> But masked scoped dimensions make downloadTargets empty at ExportDialog:326,
+> so duplicateFileName has no names to inspect. buildExportDownloadTargets derives
+> filenames independently of geometry in workspace.ts:247. Use that existing
+> helper only for bounded pending-name validation with actual validated document
+> dimensions, immediately retaining its lowercase filename strings. Those
+> temporary metadata dimensions never enter display, execution or persistence.
+> Architecture confirms both original issues and withdraws its first CLEAR;
+> renewed exact correction approval still precedes all source edits.
+
 ## Ownership and suggested contract
 
 1. Sole isolated writer owns only src/ui/dialogs/ExportDialog.tsx and existing
@@ -80,13 +91,22 @@ no unsupported preview/export admission.
    exact [open] effect and following if(!open) anchor, fallback copy/non-AVIF
    behavior. No mandatory migration identified; indexed reviewers confirm.
    Falsified claims require dated DEVIATION and renewed GOs before reliance.
-8. Derive duplicateConfigurationError once from the exact existing duplicate
-   scale/name copy. Canonical queueError remains targetValidationError ??
-   duplicateConfigurationError; all submit/save and disabled guards keep reading
-   it unchanged. Derive awaitingScopedAvifDimensions only for pending support,
+8. Derive awaitingScopedAvifDimensions only for pending support,
    non-null documentId with finite positive documentWidth/Height, available
    selected scope (selection + hasSelection, or active-layer +
    activeLayerExportable), and either scoped source dimension exactly null.
+   Only in that narrow case, derive pendingValidationFileNames by calling existing
+   buildExportDownloadTargets with current draft filename/format/effective sizes
+   and actual validated documentWidth/Height, immediately mapping to lowercase
+   filename strings. Otherwise null; ordinary duplicateFileName keeps its exact
+   downloadTargets scan. Pending duplicateFileName checks the projected names.
+   Temporary helper targets are never retained or used in displayed dimensions,
+   downloadTargets, preview, fingerprint, presets, submit/progress/recovery.
+   This is bounded by the existing queue limit and reuses native normalization.
+   Derive duplicateConfigurationError once from exact existing scale/name copy.
+   Canonical queueError remains targetValidationError ?? duplicateConfigurationError;
+   target validation still wins in the pending unknown-dimension case, so its
+   result and all submit/save/disabled guards stay unchanged.
    displayedQueueError is duplicateConfigurationError only in that narrow case,
    otherwise canonical queueError. Only the existing alert consumes this
    presentation projection. Retain duplicate and genuine absent-document/known-
@@ -95,7 +115,9 @@ no unsupported preview/export admission.
 9. Cost widened existing state, bounded projections/guards, copy/helper and two
    action Tooltip wrappers plus one stable existing Select tooltip. Correction
    adds duplicate/error and pending-scope projections, with finite checks only
-   during a pending draft. Emitted cost unknown. No pixels/math/data/Undo/
+   during a pending draft, plus at most one fixed-queue metadata array and one
+   lowercase filename array only for pending valid scoped dimensions. Emitted
+   cost unknown. No pixels/math/data/Undo/
    provider/consent/authority/resources/accounting/fixed-limit change. Rollback
    two products. Frozen actual independent three-role review precedes commit
    and serial integration; combined review follows.
@@ -127,7 +149,8 @@ No native/type/emitted/end qualification or main/publication authority.
 ## First-pass actual disposition and correction index (2026-10-02)
 
 Sole writer returns ownership with exactly two frozen products +85/−50 against
-1a037d40. Architecture returns CLEAR for the original contract; independent
+1a037d40. Architecture initially returns CLEAR for the original contract and
+withdraws it after confirming both presentation issues; independent
 adversarial/readers and matching UX return NO-GO for the two recorded presentation
 paths. No mandatory migration identified. Root alone updates this correction
 index/PLAN on engine; isolated source stays frozen and uncommitted. Renewed exact

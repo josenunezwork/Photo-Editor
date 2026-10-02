@@ -4723,6 +4723,14 @@ Renewed GOs precede writer reassignment and fresh actual reviews. No source comm
 import yet. History/title remain complete by source inspection, main fixed and
 all acceptance/new material deferred.
 
+UX205 architecture confirms both presentation findings and withdraws first-pass
+CLEAR. It also falsifies the first correction's duplicate-name assumption:
+masked downloadTargets are empty. Root records a second dated DEVIATION before
+reliance: pending valid scoped feedback uses native helper normalization solely
+for a bounded lowercase filename projection, never displayed geometry, targets,
+fingerprint, persistence or execution. Canonical validation/guards remain exact.
+Renewed exact indexed correction GOs are still pending; no corrective source edit.
+
 UX198 receives all final indexed independent architecture/adversarial/readers/
 matching UX GOs at af0b6d71. Root records before its one-file engine implementation;
 the exact native success scope, void-return limit and same-error propagation guard
