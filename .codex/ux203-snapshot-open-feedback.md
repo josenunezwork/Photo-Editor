@@ -116,3 +116,22 @@ This preserves an own true fact without assigning through an inherited setter
 or adding temporary result-fragment allocations. Success and early refusals
 remain exact. All acceptance/new material stays deferred. Independent actual
 three-role review follows the frozen returned delta before local commit/import.
+
+## Actual source and serial import (2026-10-02)
+
+The sole writer explicitly returns isolated intake at dbaa73ae plus exactly four
+products +30/−8. Root reads the full ordinary delta. All actual independent
+architecture, adversarial/readers and matching UX return CLEAR: seven marks
+follow existing native toasts, four silent exits/five early refusals stay exact,
+shared private option carrier and literal own true result match, and only the
+three caller notifications gain own-property/value guards. No further correction
+or mandatory migration. Native Boolean/success/linkage/unwind/resources/transient
+reason/persistent History remain unchanged. No new hook/state/import/copy/authority.
+
+Root commits isolated source-only 6254d8826eddf63c39d3c09e301826ae55468694 and serially
+imports e1ae9a2fe8c80ec3e7f7498c9d94e26e3b5c98dc into engine. Exact four-product
+ordinary comparison is empty. Both checkouts return to root ownership. Runtime
+cost remains one carrier/options object, seven marks and three own/value guards;
+one result literal is evaluated. Emitted cost remains unmeasured. All native,
+notification/speech, typing and combined qualification remains unwritten/unrun.
+Combined source review follows the separate palette slice; main stays fixed.

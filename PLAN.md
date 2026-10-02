@@ -5026,3 +5026,26 @@ preserving removed anchors, repeated ranges and native synchronous/reentrant
 selection ownership requires deeper design. Retained follow-up only; no source
 or acceptance. Export AVIF pending-support fallback is separate discovery with
 no implementation approval. No speculative cosmetic change is selected.
+
+**UX203 status note (2026-10-02):** Source is complete by inspection: four products
++30/−8, sole writer return and all actual architecture/adversarial/readers/matching
+UX CLEAR at dbaa73ae. No further correction or mandatory migration. Root commits
+isolated 6254d882 and serially imports e1ae9a2fe; exact four-product comparison is
+empty. Both attached checkouts are root-owned. Explicit native reporting keeps
+silent/legacy feedback and exact success/History/transient behavior. All native/
+speech/type/emitted/end-gate acceptance remains deferred; ⚠️ records unqualified
+source completion. The distinct palette contract awaits final indexed GOs.
+
+AVIF discovery retains a future two-product draft-only design: unknown support
+must preserve a selected preset, confirmed false may fall back to PNG, pending
+AVIF must defer submit/Restart/preview encoding and show truthful checking copy.
+Shared Select has no per-option disabled API; no primitive/encoder/schema change
+is proposed. Current readers identify no mandatory migration. Native probe timing,
+pending supported/unsupported transitions, preview/cancel/fit and all acceptance
+remain deferred. This is follow-up evidence, with no indexed source approval.
+
+UX204 receives final indexed architecture/adversarial/readers/matching UX GOs
+at 65bee85c. No correction or mandatory migration. Palette remains unchanged
+through the reviewed UX203 serial import. Root records before sole two-scalar/
+dependency source implementation and frozen actual review. Source clearance
+does not qualify native scroll, typing or emitted fit; main remains fixed.

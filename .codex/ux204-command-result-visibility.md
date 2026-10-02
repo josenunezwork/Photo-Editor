@@ -67,3 +67,13 @@ emitted output. End gate includes typecheck/build/vitest/both Playwright suites,
 automation:check/automation:artifacts:check/docs:check and AGENTS requirements.
 Report exact indexed/actual receipts, diff, cost, readers/migrations, local commit
 and all unrun witnesses. Source review does not qualify native scroll or landing.
+
+## Pre-source receipts (2026-10-02)
+
+Final independent architecture, adversarial/readers and matching UX return GO
+for exact indexed 65bee85cd441c9a5f3259cb182c930592ac0d0ac. No correction or
+mandatory migration. Palette source remains the same through reviewed serial
+UX203 import e1ae9a2fe. Root alone records before deriving the two primitives
+and extending the existing dependencies, then freezes the complete sole-product
+delta for actual independent three-role review. No acceptance/new material or
+main integration is authorized by these source receipts.
