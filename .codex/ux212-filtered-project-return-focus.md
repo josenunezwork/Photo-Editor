@@ -96,3 +96,12 @@ automation:check, automation:artifacts:check and docs:check. Report exact indexe
 actual and combined receipts, ownership return, diff/cost/readers/deviations,
 local commits and deferred limits. Source review never implies native/runtime/
 typing/emitted/landing or publication qualification.
+
+## Final corrected indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+for corrected f2f9c8c3; spec/product stay identical in records-only 27f03034.
+No further correction or mandatory reader migration. Fresh Hub-open check and
+native late project-ID timing address the dated deviation. Root records approval
+before granting isolated sole ownership. Actual frozen three-role review precedes
+source commit/import; every native/type/emitted/end acceptance remains deferred.
