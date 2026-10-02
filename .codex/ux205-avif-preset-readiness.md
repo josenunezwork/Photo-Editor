@@ -17,6 +17,19 @@ probe establish the native source path; actual timing remains unwitnessed.
 Goal: preserve selected AVIF until support is known, with truthful feedback and
 no unsupported preview/export admission.
 
+> **DEVIATION (implementation, 2026-10-02):** The indexed presentation assumed
+> guidance beside Format and masked scoped dimensions would remain calm. Frozen
+> first-pass ExportDialog:1151 instead adds a conditional flow block that moves
+> the auto-sized grid/card when support settles. Its :301 scoped-dimension mask
+> also reaches exportTargetValidationError's missing-document branch and :1371
+> role=alert during a valid pending scoped export. Architecture cleared the
+> original source contract, but actual adversarial/readers and matching UX return
+> NO-GO on these two native source paths. No source commit/import occurs. Replace
+> the flow block with the existing single-line label and stable Select tooltip;
+> separately project displayed queue feedback while preserving canonical queue
+> validation/guards. The exact correction below needs renewed independent GOs
+> before source edits and fresh frozen actual review afterward.
+
 ## Ownership and suggested contract
 
 1. Sole isolated writer owns only src/ui/dialogs/ExportDialog.tsx and existing
@@ -49,7 +62,14 @@ no unsupported preview/export admission.
    label, preview status/overlay and measurement note. Use existing polite
    preview region; idle data-export-progress stays empty; aria-busy is run-only.
    False support never announces checking.
-6. Pending Format guidance sits beside enabled control. Primary/Restart retain
+6. Remove the extra pending Format flow block. The existing Format cell gains
+   min-w-0; its existing label row gains truncate and shows previewLabel while
+   pending, otherwise exact 'Format'. The enabled Select always receives a
+   nonempty tooltip: pending formatNote, otherwise existing copy-leaf addition
+   EXPORT_FORMAT_TOOLTIP = 'Choose the export format'. Tooltip presence stays
+   true so its native trigger is not reparented across readiness. Existing
+   overlay/label/note/polite status preserve visible guidance. No reserved blank
+   large row, new control or focus stop. Primary/Restart retain
    native types/handlers/identity/focus order/disabled semantics. Pending and
    !exporting aria labels append the reason to exact existing captions; existing
    Tooltip supplies the reason. Normal names/admitted Encoding remain exact.
@@ -60,12 +80,26 @@ no unsupported preview/export admission.
    exact [open] effect and following if(!open) anchor, fallback copy/non-AVIF
    behavior. No mandatory migration identified; indexed reviewers confirm.
    Falsified claims require dated DEVIATION and renewed GOs before reliance.
-8. Cost widened existing state, bounded projections/guards, copy/helper and two
-   existing Tooltip wrappers. Emitted cost unknown. No pixels/math/data/Undo/
+8. Derive duplicateConfigurationError once from the exact existing duplicate
+   scale/name copy. Canonical queueError remains targetValidationError ??
+   duplicateConfigurationError; all submit/save and disabled guards keep reading
+   it unchanged. Derive awaitingScopedAvifDimensions only for pending support,
+   non-null documentId with finite positive documentWidth/Height, available
+   selected scope (selection + hasSelection, or active-layer +
+   activeLayerExportable), and either scoped source dimension exactly null.
+   displayedQueueError is duplicateConfigurationError only in that narrow case,
+   otherwise canonical queueError. Only the existing alert consumes this
+   presentation projection. Retain duplicate and genuine absent-document/known-
+   dimension refusals. No prose-string classification, blanket suppression or
+   execution/preset validation relaxation. Stale dimension masking stays exact.
+9. Cost widened existing state, bounded projections/guards, copy/helper and two
+   action Tooltip wrappers plus one stable existing Select tooltip. Correction
+   adds duplicate/error and pending-scope projections, with finite checks only
+   during a pending draft. Emitted cost unknown. No pixels/math/data/Undo/
    provider/consent/authority/resources/accounting/fixed-limit change. Rollback
    two products. Frozen actual independent three-role review precedes commit
    and serial integration; combined review follows.
-9. Owner defers all tests/checks/type/lint/docs/whitespace/build/browser/server/
+10. Owner defers all tests/checks/type/lint/docs/whitespace/build/browser/server/
    installs/gates and new test material. Git mutations bypass hooks. Source
    review never qualifies native behavior or landing. Main/publication stay fixed.
 
@@ -89,3 +123,14 @@ sole Sol writer the two products. Stable Tooltip compositions retain native
 hosts; initial blocked masking and idle clear are both required. Explicit writer
 return and frozen actual reviews precede coherent commit and serial import.
 No native/type/emitted/end qualification or main/publication authority.
+
+## First-pass actual disposition and correction index (2026-10-02)
+
+Sole writer returns ownership with exactly two frozen products +85/−50 against
+1a037d40. Architecture returns CLEAR for the original contract; independent
+adversarial/readers and matching UX return NO-GO for the two recorded presentation
+paths. No mandatory migration identified. Root alone updates this correction
+index/PLAN on engine; isolated source stays frozen and uncommitted. Renewed exact
+indexed architecture/adversarial/readers/matching UX GOs are required before sole
+writer reassignment. History/title are separately reviewed/committed on engine.
+Every executable/native/type/emitted/end witness remains deferred.

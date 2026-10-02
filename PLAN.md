@@ -4711,6 +4711,18 @@ only after final indexed three-role GOs, while isolated UX197 owns LayersPanel.
 No source at indexing; all native/executable/new-material acceptance deferred.
 Qualified main remains fixed.
 
+UX205's first isolated source pass returns ownership, exactly two products
++85/−50 against 1a037d40. Architecture clears its original contract; actual
+adversarial/readers and matching UX return NO-GO: conditional Format guidance
+shifts the auto-sized grid/card, and masked scoped dimensions yield a false
+missing-document alert during valid pending AVIF. Root records dated DEVIATION
+and exact correction index before edits: reuse one-line label + stable Select
+tooltip; project only readiness-induced missing scoped dimensions out of displayed
+feedback while preserving canonical queue/duplicate/genuine validation guards.
+Renewed GOs precede writer reassignment and fresh actual reviews. No source commit/
+import yet. History/title remain complete by source inspection, main fixed and
+all acceptance/new material deferred.
+
 UX198 receives all final indexed independent architecture/adversarial/readers/
 matching UX GOs at af0b6d71. Root records before its one-file engine implementation;
 the exact native success scope, void-return limit and same-error propagation guard
