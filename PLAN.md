@@ -4540,7 +4540,7 @@ wording corrections. Root's records-only closeout preserves exact source freeze
 50672e516; no executable/native/type/fit/end qualification. The broader loop remains
 active and source-only under the owner's testing deferral.
 
-### 🔵 UX194 — Cull Modifier Shortcuts (2026-10-01)
+### ⚠️ UX194 — Cull Modifier Shortcuts (2026-10-01)
 
 Broader Project/Library UX discovery proves native modifier chords can enter bare
 Cull mappings, persist Pick/clear ratings and advance. [UX194](.codex/ux194-cull-modifier-shortcuts.md)
@@ -4590,7 +4590,23 @@ availability does not imply product failure or native qualification.
 UX194 and narrowed UX195 receive all final indexed architecture/adversarial/readers/
 matching UX GOs at783b4b5d, superseding obsolete dispositions. Root records before
 source/handoff. Root owns one Cull guard; separate sole GPT-6.1 Sol writer receives
-only ExportDialog from this explicit receipt SHA until return. Modified Escape close
+only ExportDialog from approval-record handoff base c1861dd9 until return. Modified Escape close
 and admitted export name/total/normalization/Remaining boundaries are fixed. Actual
 independent reviews/serial integration follow. All acceptance/new material remains
 deferred; qualified main stays unchanged.
+
+**Status note (2026-10-02):** UX194 source is complete by inspection: CullMode has
+exactly one guard excluding non-Escape Meta/Ctrl/Alt chords before bare-key mapping.
+Independent actual architecture/adversarial/readers/matching UX reviews return CLEAR
+against c1861dd9. Modified Escape retains Cull close/modal/pending/failure ownership;
+Shift/native Space and canonical metadata/advance paths stay exact. No further
+deviation or mandatory migration; no import/state/ref/copy/allocation/API/accounting/
+limit change. Emitted cost is unmeasured. Root commits this coherent local slice with
+all native/default-delivery/focus/speech/type/fit/end-gate acceptance deferred.
+
+UX195's sole isolated writer explicitly returns ownership with only ExportDialog
+changed (+11/−6), HEAD c1861dd9 unchanged. Root owns the frozen actual source and
+assigns independent architecture/adversarial/readers/matching UX review before its
+source-only commit and serial import. Pending footer uses captured submitted name
+and original total; idle draft expression remains exact. No broader qualification
+or main integration is implied; all executable work and new material remain deferred.

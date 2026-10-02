@@ -75,3 +75,22 @@ predicate preserves Cull-owned Escape and queued/failure-aware close, rejecting 
 modified mapped actions before consumption. No further correction/migration. Root
 records before one engine guard; actual independent review follows. All acceptance
 and new material stay deferred; no native/runtime/type/fit qualification.
+
+## Source closeout (2026-10-02)
+
+Root implements exactly one guard in CullMode after the text-entry exclusion and
+before cullKeyAction: non-Escape Meta/Ctrl/Alt chords return without consumption.
+Shift and every Escape retain their existing paths. Full actual one-line diff
+against c1861dd9a44ad83e98aeac726a388172b4dc0105 receives independent architecture,
+adversarial/readers and matching UX CLEAR. Source trace retains the underlying Hub's
+defaultPrevented boundary, Cull's higher-modal/native-control handling, canonical
+rating/flag completion and queued/failure-aware close. No further deviation or
+mandatory reader migration. No import, state, ref, copy, allocation, native call,
+schema, authority, accounting or limit change; emitted cost remains unmeasured.
+
+Root remains sole engine writer. This local source slice is complete by inspection;
+all modified-key/default-delivery, bare/Shift/native Space, Escape idle/pending/
+failure/modal, canonical metadata/completion, focus/speech/typing/emitted-fit and
+shared end-gate witnesses remain unwritten/unrun and unqualified. No tests, checks,
+builds, browser/server work, installs or new acceptance material are run or added.
+Qualified main remains fixed until the owner-authorized combined frozen end gate.

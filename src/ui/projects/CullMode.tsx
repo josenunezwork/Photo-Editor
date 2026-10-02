@@ -598,6 +598,7 @@ export function CullMode() {
       if (isTextEntryTarget(event.target)) {
         return;
       }
+      if (event.key !== 'Escape' && (event.metaKey || event.ctrlKey || event.altKey)) return;
       const action = cullKeyAction(event.key);
       if (!action) {
         // Leave Enter (activate a focused button) and Tab (the focus trap) alone.

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Cull modifier shortcuts (2026-10-02)
+
+- Modified rating and navigation shortcuts leave Cull metadata unchanged. Escape keeps its existing close handling.
+
 ### Matching job command feedback (2026-10-01)
 
 - Repeating a matching project automation command identifies the saved job and points to Jobs for its current status and results.
