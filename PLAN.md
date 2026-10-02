@@ -4896,3 +4896,8 @@ other-project activity visibility are residuals. Brush deletion preserves toast/
 intent/store contracts through caught rejection and per-target mounting. Closing
 animation/focus equivalence and duplicate assertive speech remain unqualified.
 All acceptance/new material stays deferred, main fixed and local hooks bypassed.
+
+UX200 pre-source falsification finds the original local Stop lacks the described
+shown-project guard. The dated DEVIATION corrects the contract to add that check
+before borrowed/local dispatch, preserving the remaining body. Renewed indexed
+approval is required; no source has changed.

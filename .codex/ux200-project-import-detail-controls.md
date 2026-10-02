@@ -43,8 +43,9 @@ native import/automation admission, preserving sequential durable file writes.
    onClick={stopIngest}, status role, target floor, stopping-disabled state and
    Detail wording. done/total are processing counts, not saved/merged counts.
 5. Stop uses the lane selected at render. Borrowed delegation returns terminally
-   even if declined, never falling through to newer local work. Keep shown-project
-   guard and original local Stop body. Detail cleanup aborts only its local owner.
+   even if declined, never falling through to newer local work. Add the
+   shownProjectIdRef.current === project.id guard before borrowed/local dispatch;
+   preserve the remaining local Stop body. Detail cleanup aborts only its local owner.
 6. Native admission queries current local reservation plus hasRequest(project.id)
    and retains shownProjectIdRef's boundary: beginIngest before reservation;
    handleAddFiles before FSA/fallback intent/click, guarded begin before FSA
@@ -83,3 +84,9 @@ typecheck/build/vitest/both Playwright suites/automation:check/
 automation:artifacts:check/docs:check and AGENTS requirements. Report exact indexed/
 actual receipts, full diff/cost/readers/migrations and local commit/unrun witnesses.
 Source clearance does not qualify runtime or landing.
+
+> **DEVIATION (implementation, 2026-10-02):** The initial contract called the
+> shown-project Stop check preserved. ProjectDetail's original stopIngest has no
+> such check, although native ingest admissions use that boundary. The dispatcher
+> adds the check before borrowed/local selection and preserves the remaining
+> local body. This correction precedes source; final indexed approvals are renewed.
