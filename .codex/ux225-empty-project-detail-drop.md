@@ -30,9 +30,12 @@ practical retry direction. Canceled/stale/text-only preparation remains silent.
    paragraph in docs/manual/project-hub.md. No resolver/runIngest/Hub card/importer/
    persistence/schema/bounds/source-kind/UX200 progress or Stop projection change.
 2. Preserve synchronous File/handle-promise capture and current owner reservation.
+   Derive one hasFilePayload Boolean from files.length>0 || handlePromises.length>0
+   in the native handler after capture, before source resolution. Retain only that
+   predicate in the new fulfilled path rather than capturing the arrays there.
    After the existing exact-current/non-aborted check in the fulfilled callback,
    handle sources.length===0 separately, before existing truncated/success logic.
-   Notify only when captured files.length>0 || handlePromises.length>0. The latter
+   Notify only when hasFilePayload is true. The captured handle-promises array
    already includes only file-kind items. Text-only drops still release silently.
 3. Suggested zero branch: try the optional existing info toast when genuine;
    finally releaseIngest(owner), then return. Preserve the owner identity check in
@@ -48,9 +51,11 @@ practical retry direction. Canceled/stale/text-only preparation remains silent.
 5. Narrowly qualify the existing manual paragraph: project-card no-source refusal
    retains its existing message; Detail preparation resolving no sources gives
    the empty-result guidance. Per-file aggregate summaries remain unchanged.
-6. Cost one Boolean branch/captured-payload predicate, one copy object member and
-   existing optional toast, with exact-owner release. No new await, retained
-   state, hook/listener/timer/resource/import edge or authority. Source inventory
+6. Cost one Boolean branch, one per-drop Boolean retained until resolution, one
+   copy object member and existing optional toast, with exact-owner release. No
+   new arrays, File/pixel copies, await, React state, hook/listener/timer/resource/
+   import edge or authority. The same ten component-scope outer bindings/dependencies
+   remain; the copy object is module-scope and already imported. Source inventory
    and formal closure/emitted costs must be reported; no budget increase. Preserve
    pixels/math/data/Undo/consent/Stop/provider/accounting. Rollback both products
    and manual together; no migration/backfill.
@@ -75,3 +80,11 @@ and native acceptance. No quick/check/test/type/lint/docs/whitespace/build/brows
 server/smoke/install/gate or new acceptance material now. Report scope/evidence/
 cost/readers/deviations/ownership/receipts/commits/unrun limits. Source CLEAR is
 not runtime/main/publication qualification; broader loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02):** Independent architecture observes
+> that the initial inline fulfilled-payload predicate retains two captured arrays
+> until resolution. The contract now derives hasFilePayload synchronously from
+> their existing lengths and retains one Boolean in the new path. This preserves
+> the exact genuine file-kind predicate while avoiding additional array/File
+> retention there. Ten component ports and existing dependencies remain unchanged;
+> formal measurement is deferred. Renew final indexed GOs before source reliance.
