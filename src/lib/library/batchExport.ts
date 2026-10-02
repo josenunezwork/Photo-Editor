@@ -1,7 +1,7 @@
 /**
- * Project "Export all documents (PNG)" batch (IMP6 Home & Library). Every
- * document in a Pro project is downloaded as its own PNG — deliberately no zip
- * dependency, matching the project's client-side-only guardrail. Each file goes
+ * Project "Export all documents" batch. Snapshots are encoded as PNG; linked
+ * files retain their original bytes and an admitted suffix from File.name.
+ * Each document has its own download, without a zip dependency. Each file goes
  * through the shared {@link import('@/lib/export/encode').downloadBlob} helper.
  *
  * The parts that are worth getting exactly right — turning titles into safe,
@@ -16,6 +16,22 @@ import type { LibraryDocumentRef } from './types';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 const PNG_EXTENSION = '.png';
+
+function linkedFileExportExtension(fileName: string): string {
+  const lastDot = fileName.lastIndexOf('.');
+
+  if (lastDot < 0) {
+    return '.bin';
+  }
+
+  const suffix = fileName.slice(lastDot + 1);
+
+  if (suffix.length === 0 || suffix.length > 16 || /[^A-Za-z0-9]/.test(suffix)) {
+    return '.bin';
+  }
+
+  return '.' + suffix;
+}
 
 /** Path/reserved characters, whitespace runs, and hyphens collapse to `_`. */
 const UNSAFE_FILENAME_CHARS = /[\\/:*?"<>|\s-]+/g;
@@ -189,7 +205,11 @@ export async function runProjectExport(
         continue;
       }
 
-      deps.download(file, entry.fileName);
+      const fileName = ref.source.kind === 'handle'
+        ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
+        : entry.fileName;
+
+      deps.download(file, fileName);
       succeeded += 1;
     } catch (error) {
       failed.push({

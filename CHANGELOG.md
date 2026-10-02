@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Linked batch export filenames (2026-10-02)
+
+- Library batch exports keep linked files’ original bytes and use their safe filename suffixes. Stored snapshots remain PNG, and the export control describes the mixed formats accurately.
+
 ### Pristine project titles (2026-10-02)
 
 - Untouched project titles follow completed renames without saving stale text on blur. Typed drafts remain available until submitted or cancelled.

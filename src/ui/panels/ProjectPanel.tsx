@@ -8,6 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
@@ -106,7 +107,7 @@ function assertVersionSourceStillLive(captured: EditorDocument): void {
  * On top of the project-metadata CRUD (create / rename / delete) this panel adds
  * per-project document rows: capture the active document as a durable tile
  * snapshot ("Add current document"), reopen a stored document into a tab, remove
- * a document (cascading its snapshot), and download every document as its own PNG
+ * a document (cascading its snapshot), and download each resolved document file
  * ("Export all documents"). It stays UI-only — the snapshot storage, tab
  * hydration, and batch-export plumbing all live in pure/browser lib modules and
  * the pre-existing {@link CanvasActions}. Lazy-loaded from
@@ -488,9 +489,9 @@ export function ProjectPanel() {
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : 'Export all documents (PNG)')} side="left">
+                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : PROJECT_BATCH_EXPORT_COPY.tooltip)} side="left">
                   <button
-                    aria-label={refusedProjectControlName('Export all documents in ' + project.name, working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : null))}
+                    aria-label={refusedProjectControlName(PROJECT_BATCH_EXPORT_COPY.label(project.name), working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : null))}
                     className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                     data-project-export-all={project.id}
                     disabled={working || project.documents.length === 0}

@@ -396,8 +396,10 @@ rated ★3 or higher."*
 documents shown"* plus two actions:
 
 - **Export picks** (with the Picks filter on) / **Export shown** (any other filter) —
-  downloads exactly the filtered set, one PNG each. Colliding names get ` (2)`, ` (3)`
-  suffixes, and the result is summarised: *"Exported all N documents."*, or *"Exported 3 of
+  downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files
+  keep their original bytes and a final filename suffix of 1–16 ASCII letters or digits, or `.bin`
+  when that suffix is absent or unsafe. Planned stem collisions get ` (2)`, ` (3)` ordinals.
+  The download requests are summarised: *"Exported all N documents."*, or *"Exported 3 of
   5 documents. 2 could not be exported."*
 - **Remove rejects** — the one action that is *not* scoped to the filter: it targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
@@ -743,7 +745,7 @@ preference.
 
 Per project row the panel offers **Open in the Projects browser** (which opens the hub on
 that project), **Add current document**, **Save version** (only when the active document
-was opened from that project's snapshot), **Export all documents (PNG)**, **Rename
+was opened from that project's snapshot), **Export all documents**, **Rename
 project**, and **Delete project**. Individual documents can be opened or removed from the
 rows below. **New Project** sits in the panel header.
 

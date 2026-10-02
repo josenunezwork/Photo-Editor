@@ -476,13 +476,13 @@ Clipboard image support depends on the browser. Where it is missing, the app say
 These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail view.
 
 - **Export shown** / **Export picks** — downloads every document in the current filtered set as its
-  own file, one per document, each under a planned `.png` name. There is no ZIP, by design. It uses
-  the same handle-aware resolution as the single-document export, so a stored snapshot really is
-  re-encoded as PNG while a linked file contributes its original bytes under that `.png` name.
-  Titles become safe file names (path and reserved characters,
-  whitespace, and hyphens collapse to `_`), and colliding names get ` (2)`, ` (3)` suffixes so a
-  download folder cannot silently clobber. The result is one summary line naming how many succeeded
-  and how many could not be exported.
+  own file, one per document. There is no ZIP, by design. A stored snapshot is re-encoded as PNG;
+  a linked file keeps its original bytes and the final suffix from its resolved filename when that
+  suffix contains 1–16 ASCII letters or digits. An absent or unsafe suffix becomes `.bin`; this
+  naming rule does not inspect or convert the format. Titles become safe filename stems (path and
+  reserved characters, whitespace, and hyphens collapse to `_`), with ` (2)`, ` (3)` ordinals for
+  collisions within the batch. The summary reports how many download requests succeeded and how
+  many could not be requested; it does not confirm that the files reached disk.
 - **Export this document** (the download icon on a document tile) — exports one document. A linked
   file exports its original bytes; a stored snapshot is rebuilt and encoded as PNG. If the pixels are
   gone: *"This document's pixels are no longer available."*
@@ -497,7 +497,7 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   included) lists each skipped document with a reason, and offers **Download Partial Archive**.
   Inspect that list before treating the file as a complete backup.
 
-The docked **Project** panel offers the same "Export all documents (PNG)" batch, and that panel is
+The docked **Project** panel offers the same **Export all documents** batch, and that panel is
 **Pro-workspace only** — in Essentials the command reads *"Open Project Panel in Pro Workspace"*.
 
 **Cloud backup** is hosted-build only, per-project, off by default, and absent from standalone

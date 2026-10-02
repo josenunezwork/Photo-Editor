@@ -5789,7 +5789,7 @@ acceptance remain explicit. Both worktrees are root-owned; no main integration,
 publication, executable checks or new test material. The broader loop remains
 ACTIVE, with next candidate designs ready for indexing.
 
-### 2026-10-02 — UX219 Linked Batch Export Names 🔵
+### 2026-10-02 — UX219 Linked Batch Export Names ⚠️
 
 Indexed .codex/ux219-linked-batch-export-names.md at clean fac9c8f8. Native linked
 files contribute original File bytes while the batch labels every result .png.
@@ -5801,6 +5801,12 @@ retains Rule 12; four existing manual claims align after the dated manual-invent
 deviation. Initial source grant awaits
 independent final indexed three-role GOs. All execution/new material/native/type/
 emitted/end qualification deferred; main fixed and broader loop ACTIVE.
+
+*Status note (2026-10-02):* Naming, neutral control copy and all four manual claims
+are source-complete; three actual independent roles return SOURCE CLEAR at approval
+c5904a3b. Three products +32/−7 and manuals +13/−11. Initial grant language above
+is historical. Native/type/emitted/end qualification remains owner-deferred; local
+commit and serial combined review follow without main integration.
 
 ### 2026-10-02 — UX220 Closed Recipe Handoff 🔵
 

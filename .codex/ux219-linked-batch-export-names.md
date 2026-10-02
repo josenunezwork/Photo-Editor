@@ -5,7 +5,7 @@ batchExport/ProjectPanel/ProjectDetail resolution paths and DT7 readers.
 Date: 2026-10-02. Clean engine baseline fac9c8f880785237fb940487ba3379320fe47359.
 Root alone owns engine products/manual/records; an isolated Sol writer owns
 distinct UX220. Qualified main b2ddd3c1 stays fixed. All executable checks and
-new test material are owner-deferred. At initial indexing no source grant is issued.
+new test material are owner-deferred. Historical initial indexing issued no source grant.
 
 ## Evidence and goal
 
@@ -109,3 +109,18 @@ implementation. Same File, exact public planners/stems, suffix full-admission,
 Rule 12 copy signals and request-only accounting remain binding. Actual frozen
 three-role CLEAR precedes local source commit. Native/type/emitted/end acceptance
 and new material remain deferred; main fixed and loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX each return SOURCE
+CLEAR for the frozen implementation against approval c5904a3b. Three products
++32/−7, including the explicitly read four-line import-free copy leaf; two manuals
++13/−11 across all four owned claims. No further correction or mandatory reader
+migration. The only premise deviation remains the dated fourth-manual inventory.
+The same resolved File, unchanged public planners and stems, full suffix admission,
+nonempty .bin fallback, Rule 12 signals, permissions/order/failures and request-only
+accounting remain exact. Filename work is linear in resolved File.name; no retained
+state/resources, new await, decoding, schema or authority. Emitted cost unknown.
+Root retains sole engine ownership, records these verdicts before local commit,
+and awaits serial UX220 import/combined source and records review. All native,
+speech/fit/type/emitted/end qualification and new material remain deferred.
