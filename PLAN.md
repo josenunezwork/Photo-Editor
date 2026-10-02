@@ -4021,7 +4021,7 @@ or mandatory migration. Testing and all new acceptance material remain deferred.
 UX183 source checkpoint 5a75c12b precedes this lane. Independent matching UX and
 architecture source discovery supports exact private ownership for Host's separate
 cancelled saved-intention notice: accepted Continue clears canonical cancellation
-but Host currently retains the old sentence above recovered Ask. Suggested private
+but baseline Host retained the old sentence above recovered Ask. Suggested private
 tagged state distinguishes only cancelled Use; other refusal strings remain exact.
 Capture before dispatch and functional exact-identity retirement preserve newer/
 unrelated diagnostics and refused Continue. Continue applies no saved intention.
@@ -4038,7 +4038,8 @@ cancelled-only same-session notice. The shared producer also serves unsaved writ
 choices; it is not saved-record identity. Current-session check precedes retirement
 enqueue; exact functional identity protects application. Session JavaScript closure
 can remain reachable until existing clear/unmount, while existing disposal continues
-to release native resources. No source implementation or native qualification yet.
+to release native resources. At discovery, no source implementation or native
+qualification had occurred; the current local source receipt follows below.
 
 UX184 final indexed b783c3d0 receives three-role GO. Root corrects only the deferred
 witness wording before assignment: Continue may resume existing unfinished work;
@@ -4081,3 +4082,64 @@ mandatory migration. Original entry epoch, inner exact post-capture scope and tw
 outer retained-scope predicates match the indexed three-site contract. Current
 null/success, same-document Stop/terminal nulling, receipt order and unconditional
 preparation/controller/provider cleanup remain. No executable acceptance/new material.
+
+### Local source checkpoint — UX183/184/185
+
+UX183 source 5a75c12b; UX184 isolated af53f0a5 → serial engine aa2189786; UX185
+source 4dd7ad1b. Sol implementation/review specialists use GPT-6.1 Sol; root handles
+the single-step Adapter and tightly coupled eight-line Workspace edits. One writer
+per checkout, explicit isolated return, final indexed and actual independent reviews
+precede each source commit. No deviation or mandatory reader migration. Host import
+is exact and PLAN merges cleanly.
+
+Frozen combined 4dd7ad1bcff90afe05080fbcabe4873eb4daeed4 changes three products
++26/−4 versus e29b4d1e, plus six record files. No tests/readers/scripts/config/
+package/dependency changes or new cases/assertions/fixtures. No new public API,
+ref/effect/module edge, schema, authority, transport, native resource owner,
+accounting or fixed limit. The Host notice retains one session closure in existing
+state until ordinary clear/unmount; native disposal remains exact. Scalar captures,
+comparisons and string derivation have unmeasured emitted cost. Independent combined
+architecture/source integration inspection returns CLEAR at exact frozen
+4dd7ad1bcff90afe05080fbcabe4873eb4daeed4, covering all three products, native capture/
+cleanup and cross-slice presentation ownership. No correction or mandatory migration;
+this supplies no native/runtime/fit/landing gate.
+
+Read-only verifier inventories existing Adapter Use success/refusal and Host dispatch/
+Ask Continue/refusal consumers, preserving public return/copy shapes. No mandatory
+migration; mounted notice recovery/application ownership and every native Context
+inspection witness remain unwritten/unrun. UX185 read-only inventory at ce15926d
+confirms final-turn mocked success/thrown-failure copy and repair/budget accounting,
+Stop/provider/checkpoint/post-commit readers and unchanged CR6 source pins. No
+mandatory migration; final capture resolving null or held across Stop/new goal,
+both direct routes, lifetime and native speech/typing/fit are not established by
+those existing readers. Inventory creates no new acceptance material or pass claim.
+Current and retired capture timing, both repair/outer routes, same-document Stop,
+terminal nulling, cleanup, notices/receipt speech/focus/typing/layout, closure/fixed
+fit and one shared owner-authorized frozen end gate remain deferred. Prior backlog
+remains unqualified. No test/check/scanner/type/lint/docs/diff-check/build/browser/
+server/install/gate execution or new acceptance material in this heartbeat.
+
+Future Context Delete focus is deliberately unimplemented this heartbeat. Architecture
+narrows it to explicit admitted native activation in Card/type and a private Adapter
+one-use focus request to existing Refresh Context. Estimated 90–130 added lines,
+four refs, two layout effects and six event bindings warrant careful native acceptance.
+Visibility retirement relies on current unmemoized Host → Context composition and
+paired body/presentation/active hide commits; arbitrary ancestor mutations/future
+memoization require reconsideration. Final revised matching UX/indexed review and
+keyboard/scroll/hidden→shown/competing focus/Strict witnesses are outstanding. No new
+focus source, control, callback contract or authority is introduced in this checkpoint.
+
+Fresh primary HEAD/main/local origin reference remains clean b2ddd3c1; isolated is
+clean af53f0a5 and engine source freeze clean 4dd7ad1b. No live remote verification,
+main integration, push or deployment. Process-name metadata identifies only app
+tool runtimes among related processes, with no owned acceptance/preview candidate.
+Saved heartbeat remains ACTIVE every 20 minutes with deferred/local/multi-agent/
+Sol-6.1 instructions. All Git mutations bypass hooks. Final records-only commit
+follows independent review; the three-product source stays frozen.
+
+Independent final records review is CLEAR after two historical PLAN phrases are
+corrected to describe baseline/discovery rather than pending current source. The
+three closed statuses, own contracts/receipts, index/changelog, imported scope/cost,
+deferred reader/native backlog and unimplemented future focus design are consistent.
+Root adds the received exact combined source CLEAR; final records-only commit
+preserves the source freeze and all deferred qualification limits.
