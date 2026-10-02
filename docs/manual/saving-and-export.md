@@ -482,7 +482,11 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   naming rule does not inspect or convert the format. Titles become safe filename stems (path and
   reserved characters, whitespace, and hyphens collapse to `_`), with ` (2)`, ` (3)` ordinals for
   collisions within the batch. The summary reports how many download requests succeeded and how
-  many could not be requested; it does not confirm that the files reached disk.
+  many could not be requested; it does not confirm that the files reached disk. When a request
+  fails, the summary also names the first failed document using a short title and explains known
+  read-permission or unavailable-pixel refusals. Other failures ask you to check the document and
+  browser downloads before trying again. Long titles are shortened in the middle; the full title
+  remains in Library, and identical titles can still refer to different documents.
 - **Export this document** (the download icon on a document tile) — exports one document. A linked
   file exports its original bytes; a stored snapshot is rebuilt and encoded as PNG. If the pixels are
   gone: *"This document's pixels are no longer available."*

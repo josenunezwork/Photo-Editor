@@ -6240,3 +6240,33 @@ Exact aggregate/success/empty/tone/execution/bytes/caller/DT7 source and bounded
 fixed reason display match. Root records before coherent source commit and serial
 import. Formal/emitted/native/new-material/every executable obligation deferred,
 main fixed, broader loop ACTIVE; no new source grant for panel/Jobs designs.
+
+### 2026-10-02 — UX227–229 Local Combined Freeze ⚠️
+
+Root commits the actual-cleared Layers/Properties correction as 6ed1f9d5. Returned
+isolated UX229 is committed c31b95dc and serially imported 5d2d59601 after actual
+three-role SOURCE CLEAR; the exact two-product comparison is empty. Root joins the
+approved two manual passages and Unreleased statement to the source receipts.
+Against immutable 387e74e5 this heartbeat has four products +40/−6 and two manuals
++10/−2. No additional correction/deviation or mandatory migration beyond UX229's
+three incompatible old failure-output expectations. Those remain unmade until
+owner-authorized testing, alongside the prior Color UX213 mocked-blur explanation
+reader repair. Both checkouts root-owned; independent combined architecture then
+final records review precede the clean local checkpoint. All executable/new-material/
+native/type/formal/emitted/end evidence deferred, main fixed; broader loop ACTIVE.
+
+### 2026-10-02 — Automation Show Future Design Clarification
+
+Independent /root/automation_panel_reveal_design returns READY for future UX226
+indexing with explicit later-Focus retirement, reservation/current/host surface
+binding and a narrow-marker completion condition that also handles a retained
+awaitingVisibility marker. A pre-consumption breakpoint change declines that
+request; an old host cannot consume a fresh request for its replacement surface.
+No cross-breakpoint or blocked-storage remount resilience is promised. A Show
+reserved reentrantly during an older store notification may refuse fail-closed;
+there is no automatic retry or delivery guarantee for that chronology. Studio is
+explicitly ineligible and opening it retires Show through a third scoped observer.
+This remains unindexed/unimplemented with no source grant, no native/type/formal/
+emitted qualification and no claimed zero-runtime cost. Final indexed architecture,
+reader and UX GOs are still required. Jobs deletion remains a distinct future
+three-product design, also without source grant; broader app loop ACTIVE.

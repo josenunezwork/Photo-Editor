@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Library export failure detail (2026-10-02)
+
+- Library batch exports identify the first failed document with a shortened title and a known read-refusal reason. Other failures give neutral guidance to check that document and browser downloads before trying again.
+
 ### Mixed layer lock state (2026-10-02)
 
 - Layers reports a mixed lock state for selections containing both locked and unlocked layers.

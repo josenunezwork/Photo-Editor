@@ -91,3 +91,12 @@ local reads; no new retained value, callback/hook/import or authority. Root owns
 both checkouts, with distinct isolated UX229 source pending. Coherent commit then
 immutable combined review/records follow; all native/type/formal/emitted/end
 qualification and new material remain deferred. Main fixed, broader loop ACTIVE.
+
+## Local source integration (2026-10-02)
+
+Root commits the reviewed Layers attribute with the independently cleared Properties
+wrapper in coherent existing-control slice 6ed1f9d5. The two products remain +7/−4
+against immutable 387e74e5. UX229 imports separately without overlap; the combined
+four-product/manual tree is frozen for independent source architecture and final
+records review. All native/type/formal/emitted/end qualification stays deferred;
+this local source integration does not qualify main or publication.

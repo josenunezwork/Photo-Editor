@@ -133,3 +133,16 @@ copy-derived migration when testing is authorized. Root records verdicts before
 sole source commit and serial import, then immutable combined/records review.
 Every executable/new-material/native/type/formal/emitted/end obligation remains
 deferred. Both checkouts root-owned, main fixed; broader improvement loop ACTIVE.
+
+## Serial source integration (2026-10-02)
+
+Root commits the returned two-product slice in the isolated checkout as c31b95dc,
+then imports it serially as 5d2d59601 after recorded actual three-role clearance.
+The exact two-product isolated/import comparison is empty. Root commits the two
+approved manual passages (+10/−2) and Unreleased statement with integration records;
+no additional product correction or deviation. The full heartbeat delta against
+immutable 387e74e5 is four products +40/−6 and two manuals +10/−2. Root owns both
+checkouts. Independent combined source architecture and final records review follow.
+The three incompatible old failure-summary expectations remain required, unmade
+copy-derived end migration. All executable/new-material/native/type/formal/emitted/
+end qualification remains owner-deferred; main fixed, broader loop ACTIVE.

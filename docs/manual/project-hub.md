@@ -403,7 +403,11 @@ documents shown"* plus two actions:
   keep their original bytes and a final filename suffix of 1–16 ASCII letters or digits, or `.bin`
   when that suffix is absent or unsafe. Planned stem collisions get ` (2)`, ` (3)` ordinals.
   The download requests are summarised: *"Exported all N documents."*, or *"Exported 3 of
-  5 documents. 2 could not be exported."*
+  5 documents. 2 could not be exported."* A failed batch also names its first failed document
+  with a short title and explains known read-permission or unavailable-pixel refusals. Other
+  failures ask you to check that document and browser downloads before trying again. Long titles
+  are shortened in the middle, so use the Library title to identify the full name; duplicate
+  titles remain possible. File arrival on disk remains unconfirmed.
 - **Remove rejects** — the one action that is *not* scoped to the filter: it targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
   the confirmation names that count. It confirms first (*"Snapshot documents have their

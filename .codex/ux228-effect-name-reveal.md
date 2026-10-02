@@ -100,3 +100,12 @@ Per-row standard Radix lifecycle cost remains unmeasured, native Escape ordering
 unrun. Root's distinct Layers source is also cleared. Coherent local commit then
 immutable combined/records review follow. No executable/new-material/type/formal/
 emitted/native/end qualification; main fixed and broader loop ACTIVE.
+
+## Local source integration (2026-10-02)
+
+Root commits the reviewed Properties wrapper with the independently cleared Layers
+attribute in coherent existing-control slice 6ed1f9d5. The two products remain +7/−4
+against immutable 387e74e5. UX229 imports separately without overlap; the combined
+four-product/manual tree is frozen for independent source architecture and final
+records review. Standard per-row Tooltip lifecycle/formal/emitted cost and native
+behavior remain unqualified. Main and publication stay fixed; broader loop ACTIVE.
