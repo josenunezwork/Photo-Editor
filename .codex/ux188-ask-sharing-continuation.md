@@ -1,6 +1,7 @@
 # UX188 — Ask Sharing Continuation
 
-Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and UX16's Ask contract.
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and
+.codex/cp1-ask-experience.md (the sharing and paused/stopped action contract).
 Date: 2026-10-01. Engine baseline 970829dcdfe963f257f815f1bd7b32fe161f3e50;
 qualified main b2ddd3c1 stays fixed. Owner defers executable acceptance and new
 test material until the end of this resumed round.
