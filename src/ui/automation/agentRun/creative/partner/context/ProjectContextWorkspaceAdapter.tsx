@@ -491,7 +491,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       needsContextReset={state.needsContextReset}
       startFreshProjectId={state.needsContextReset ? controller.getProjectId() : null}
       operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
-      onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); replaceRenaming(null); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
+      onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); replaceRenaming(null); setSavedIntentionFailure(false); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}
       onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}

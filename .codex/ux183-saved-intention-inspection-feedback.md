@@ -65,3 +65,11 @@ Indexed 5f18c1a3 receives independent architecture, adversarial/readers and matc
 UX GO without correction. Same-ID explicit Inspect and separate Host diagnostic
 limits are confirmed; no mandatory reader migration. Root records all three before
 source. Actual-source review and all executable acceptance remain pending.
+
+## Actual source checkpoint
+
+Root adds the approved setter only, +1/−1 in the Adapter over 994b17a6. Complete
+ordinary diff inspection and independent architecture, adversarial/readers and
+matching UX actual-source review are CLEAR with no correction, deviation or
+mandatory migration. Current Use refusal and the separate Host diagnostic remain
+exact. Source completion stays local; all deferred acceptance above remains unrun.

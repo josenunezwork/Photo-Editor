@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved intention inspection feedback (2026-10-01)
+
+- Inspecting saved Context starts fresh feedback for that inspection. A refused Use for This Edit still shows its warning when attempted again.
+
 ### Circle It cancellation (2026-10-01)
 
 - Cancel, Back and Escape revoke an in-flight Circle It Apply while keeping completed History steps undoable. New tasks, cleared runs and replaced documents retire its old completion feedback.
