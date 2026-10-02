@@ -4290,3 +4290,17 @@ Incremental final-records review returns CLEAR for the received combined SOURCE
 CLEAR, fresh local references and unrelated-process receipt. Prior records CLEAR
 stands. Root's final records-only commit preserves source freeze 92a76567; all native/
 executable acceptance remains owner-deferred and the improvement loop stays active.
+
+### 🔵 UX188 / UX189 — Ask Sharing and Pending Repair (2026-10-01)
+
+Owner continues tasteful local improvements with more independent agents and all
+tests/checks/new acceptance material deferred until the end. Baseline clean engine
+970829dcdfe963f257f815f1bd7b32fe161f3e50; qualified main stays b2ddd3c1.
+Source-backed discovery finds upper Ask Continue cannot advance pending sharing
+review, and queued repair completion can defeat a later Keep Reviewing without
+Undo. Preliminary architecture/adversarial/matching UX review informs bounded
+[UX188](.codex/ux188-ask-sharing-continuation.md) and
+[UX189](.codex/ux189-pending-repair-decline.md). Root owns the two disjoint engine
+products sequentially; final indexed GOs precede source. Independent Jobs copy
+ownership design continues in parallel before its own indexed slice. No current
+source changes, executable acceptance, new test material or main publication.
