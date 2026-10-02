@@ -47,7 +47,7 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { exportPreviewAssetLabel, type ExportPreviewFallbackReason } from '@/ui/dialogs/exportPreviewCopy';
+import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportAvifPendingActionLabel, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
@@ -260,7 +260,10 @@ export function ExportDialog({
   const [scopeFallbackNotice, setScopeFallbackNotice] = useState<string | null>(null);
   const selectionUnavailableReason = hasSelection ? null : EXPORT_SCOPE_COPY.selectionUnavailableReason;
   const layerUnavailableReason = activeLayerExportable ? null : EXPORT_SCOPE_COPY.layerUnavailableReason(activeLayerName);
-  const [avifSupported, setAvifSupported] = useState(false);
+  const [avifSupported, setAvifSupported] = useState<boolean | null>(null);
+  const avifSupportPending = exportFormat === 'avif' && avifSupported === null;
+  const avifExportBlocked = exportFormat === 'avif' && avifSupported !== true;
+  const displayedPreview = avifExportBlocked ? INITIAL_EXPORT_PREVIEW_STATE : preview;
   const wasOpenRef = useRef(false);
   const metadataDocumentIdRef = useRef(documentId);
   const previewRequestRef = useRef(0);
@@ -296,13 +299,13 @@ export function ExportDialog({
       : 'Not included in ' + metadataFormatLabel;
   const scopedSourceWidth = exportScope === 'document'
     ? documentWidth
-    : preview.scope === exportScope
-      ? preview.sourceWidth
+    : displayedPreview.scope === exportScope
+      ? displayedPreview.sourceWidth
       : null;
   const scopedSourceHeight = exportScope === 'document'
     ? documentHeight
-    : preview.scope === exportScope
-      ? preview.sourceHeight
+    : displayedPreview.scope === exportScope
+      ? displayedPreview.sourceHeight
       : null;
   const activeDimensions = exportTargetDimensions(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
   const fileNamePreview = exportFileNamePreview(exportFileName, exportFormat);
@@ -330,12 +333,25 @@ export function ExportDialog({
   const duplicateScale = effectiveSizeTargets.some((target, index) => (
     effectiveSizeTargets.findIndex((candidate) => Math.abs(candidate.scale - target.scale) < 0.0001) !== index
   ));
-  const duplicateFileName = downloadTargets.some((target, index) => (
-    downloadTargets.findIndex((candidate) => candidate.fileName.toLocaleLowerCase() === target.fileName.toLocaleLowerCase()) !== index
-  ));
-  const queueError = targetValidationError
-    ?? (duplicateScale ? 'Each queued export must use a different scale.' : null)
+  const awaitingScopedAvifDimensions = avifSupportPending
+    && documentId !== null
+    && documentWidth !== null && Number.isFinite(documentWidth) && documentWidth > 0
+    && documentHeight !== null && Number.isFinite(documentHeight) && documentHeight > 0
+    && ((exportScope === 'selection' && hasSelection) || (exportScope === 'active-layer' && activeLayerExportable))
+    && (scopedSourceWidth === null || scopedSourceHeight === null);
+  const pendingValidationFileNames = awaitingScopedAvifDimensions && documentWidth !== null && documentHeight !== null
+    ? buildExportDownloadTargets(exportFileName, exportFormat, effectiveSizeTargets, documentWidth, documentHeight)
+      .map((target) => target.fileName.toLocaleLowerCase())
+    : null;
+  const duplicateFileName = pendingValidationFileNames !== null
+    ? pendingValidationFileNames.some((fileName, index) => pendingValidationFileNames.indexOf(fileName) !== index)
+    : downloadTargets.some((target, index) => (
+      downloadTargets.findIndex((candidate) => candidate.fileName.toLocaleLowerCase() === target.fileName.toLocaleLowerCase()) !== index
+    ));
+  const duplicateConfigurationError = (duplicateScale ? 'Each queued export must use a different scale.' : null)
     ?? (duplicateFileName ? 'Each queued export must resolve to a unique file name.' : null);
+  const queueError = targetValidationError ?? duplicateConfigurationError;
+  const displayedQueueError = awaitingScopedAvifDimensions ? duplicateConfigurationError : queueError;
   const presetOptions = [
     { value: EXPORT_PRESET_NONE, label: presets.length > 0 ? 'Choose a saved preset' : 'No saved presets yet' },
     ...presets.map((preset) => ({ value: preset.name, label: preset.name })),
@@ -357,14 +373,20 @@ export function ExportDialog({
     ? [...presetOptions, { value: EXPORT_PRESET_MODIFIED, label: 'Modified — ' + selectedPresetName }]
     : presetOptions;
   const presetPickerValue = selectedPresetIsModified ? EXPORT_PRESET_MODIFIED : selectedPresetName;
-  const previewStatusText = preview.status === 'loading'
-    ? 'Updating live export preview and encoded size.'
-    : preview.status === 'error'
-      ? preview.error ?? 'Export preview unavailable.'
-      : preview.status === 'ready'
-        ? 'Live export preview ready.'
-        : 'Live export preview is idle.';
-  const previewAssetLabel = exportPreviewAssetLabel(preview.source, preview.fallbackReason);
+  const previewStatusText = avifSupportPending
+    ? EXPORT_AVIF_PENDING_COPY.previewLabel
+    : displayedPreview.status === 'loading'
+      ? 'Updating live export preview and encoded size.'
+      : displayedPreview.status === 'error'
+        ? displayedPreview.error ?? 'Export preview unavailable.'
+        : displayedPreview.status === 'ready'
+          ? 'Live export preview ready.'
+          : 'Live export preview is idle.';
+  const previewAssetLabel = avifSupportPending
+    ? EXPORT_AVIF_PENDING_COPY.previewLabel
+    : avifExportBlocked
+      ? ''
+      : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason);
   const exportConfigurationFingerprint = JSON.stringify({
     background: backgroundForFormat,
     bitDepth: deepColor ? 16 : 8,
@@ -405,7 +427,7 @@ export function ExportDialog({
   }, []);
 
   useEffect(() => {
-    if (!avifSupported && exportFormat === 'avif') {
+    if (avifSupported === false && exportFormat === 'avif') {
       onFormatChange('png');
     }
   }, [avifSupported, exportFormat, onFormatChange]);
@@ -467,6 +489,10 @@ export function ExportDialog({
     const requestId = previewRequestRef.current + 1;
     previewRequestRef.current = requestId;
     replacePreviewObjectUrl(null);
+    if (avifExportBlocked) {
+      setPreview({ ...INITIAL_EXPORT_PREVIEW_STATE, scope: exportScope });
+      return;
+    }
     let canceled = false;
     const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
     const captureMaxEdge = estimateEligibility.eligible
@@ -605,6 +631,7 @@ export function ExportDialog({
   }, [
     actions,
     activeTarget.scale,
+    avifExportBlocked,
     backgroundForFormat,
     deepMeasurementNote,
     documentDpi,
@@ -757,7 +784,7 @@ export function ExportDialog({
   // ── 6. Export Batch Recovery ─────────────────────────────────────────────────
 
   const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
-    if (queueError || downloadTargets.length === 0 || exporting) {
+    if (queueError || downloadTargets.length === 0 || exporting || avifExportBlocked) {
       return;
     }
 
@@ -844,6 +871,13 @@ export function ExportDialog({
   const exportBatchTotal = exportProgress?.total ?? downloadTargets.length;
   const exportBatchCompleted = exportProgress?.completed ?? 0;
   const exportEncodingLabel = exportBatchEncodingLabel(exportBatchCompleted, exportBatchTotal);
+  const exportPrimaryLabel = exporting
+    ? exportEncodingLabel
+    : partialBatch && !partialBatchInvalid
+      ? 'Export Remaining'
+      : downloadTargets.length > 1
+        ? 'Export ' + countNoun(downloadTargets.length, 'file')
+        : 'Export file';
   const exportBatchProgress = exporting && exportBatchTotal > 1
     ? {
         completed: exportBatchCompleted,
@@ -952,7 +986,7 @@ export function ExportDialog({
               <section
                 aria-label="Live export preview"
                 className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start"
-                data-export-preview={preview.status}
+                data-export-preview={displayedPreview.status}
               >
                 <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
                   <div className="min-w-0">
@@ -967,33 +1001,33 @@ export function ExportDialog({
                 </header>
 
                 <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
-                  {preview.dataUrl ? (
+                  {displayedPreview.dataUrl ? (
                     <img
                       alt={(documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
                       className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
                       draggable={false}
-                      src={preview.dataUrl}
+                      src={displayedPreview.dataUrl}
                     />
                   ) : null}
-                  {preview.status === 'loading' ? (
+                  {avifSupportPending || displayedPreview.status === 'loading' ? (
                     <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
                       <div className="flex items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary shadow-xl">
                         <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
-                        Rendering preview…
+                        {avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Rendering preview…'}
                       </div>
                     </div>
                   ) : null}
-                  {preview.status === 'error' ? (
+                  {displayedPreview.status === 'error' ? (
                     <div className="mx-auto max-w-[310px] rounded border border-danger bg-panel px-4 py-3 text-center shadow-xl" role="alert">
                       <AlertCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-danger" />
                       <div className="text-[12px] font-medium text-primary">Preview unavailable</div>
-                      <div className="mt-1 text-[11px] leading-4 text-secondary">{preview.error}</div>
+                      <div className="mt-1 text-[11px] leading-4 text-secondary">{displayedPreview.error}</div>
                     </div>
                   ) : null}
                 </div>
 
                 <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
-                  <div className="text-[10px] text-secondary" data-export-preview-fallback={preview.fallbackReason ?? undefined} data-export-preview-source={preview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
                     <ToggleGroup
@@ -1011,18 +1045,18 @@ export function ExportDialog({
                   <div className="grid grid-cols-2 gap-2">
                     <div
                       className="rounded border border-border bg-input px-3 py-2"
-                      data-export-encoded-bytes={preview.byteSize ?? 'unavailable'}
+                      data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
                     >
                       <div className="text-[10px] uppercase tracking-normal text-muted">Encoded size</div>
                       <div className="numeric mt-1 text-[15px] font-semibold text-primary">
-                        {preview.byteSize === null ? '—' : formatExportBytes(preview.byteSize)}
+                        {displayedPreview.byteSize === null ? '—' : formatExportBytes(displayedPreview.byteSize)}
                       </div>
-                      <div className="mt-1 text-[10px] leading-4 text-muted">{preview.measurementNote}</div>
+                      <div className="mt-1 text-[10px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.measurementNote}</div>
                     </div>
                     <div className="rounded border border-border bg-input px-3 py-2">
                       <div className="text-[10px] uppercase tracking-normal text-muted">Source capture</div>
                       <div className="numeric mt-1 text-[15px] font-semibold text-primary">
-                        {preview.width && preview.height ? dimensionText(preview.width, preview.height, '') : '—'}
+                        {displayedPreview.width && displayedPreview.height ? dimensionText(displayedPreview.width, displayedPreview.height, '') : '—'}
                       </div>
                       <div className="mt-1 text-[10px] leading-4 text-muted">{summary.alphaText}</div>
                     </div>
@@ -1107,12 +1141,12 @@ export function ExportDialog({
                   </label>
                   <div className="numeric truncate text-[10px] text-muted" id="export-file-name-preview">{fileNamePreview.note}</div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="mb-1 block text-[10px] text-muted">Format</span>
+                    <div className="min-w-0">
+                      <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
                       <Select
                         label="Export format"
                         onChange={(value) => onFormatChange(
-                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || value === 'pdf' || (value === 'avif' && avifSupported)
+                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || value === 'pdf' || (value === 'avif' && (avifSupported === true || avifSupportPending))
                             ? value
                             : 'png',
                         )}
@@ -1120,11 +1154,12 @@ export function ExportDialog({
                           { value: 'png', label: 'PNG' },
                           { value: 'jpeg', label: 'JPEG' },
                           { value: 'webp', label: 'WebP' },
-                          ...(avifSupported ? [{ value: 'avif', label: 'AVIF' }] : []),
+                          ...(avifSupported === true || avifSupportPending ? [{ value: 'avif', label: 'AVIF' }] : []),
                           { value: 'tiff', label: 'TIFF' },
                           { value: 'bmp', label: 'BMP' },
                           { value: 'pdf', label: 'PDF' },
                         ]}
+                        tooltip={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}
                         value={exportFormat}
                       />
                     </div>
@@ -1344,7 +1379,7 @@ export function ExportDialog({
                       </div>
                     ))}
                   </div>
-                  {queueError ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
+                  {displayedQueueError ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{displayedQueueError}</div> : null}
                 </section>
 
                 <section
@@ -1577,29 +1612,29 @@ export function ExportDialog({
                   </button>
                 </Tooltip>
                 {partialBatch ? (
-                  <button
-                    className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-                    disabled={exporting || Boolean(queueError)}
-                    onClick={() => { void submit('restart'); }}
-                    type="button"
-                  >
-                    Restart All
-                  </button>
+                  <Tooltip content={avifSupportPending && !exporting ? EXPORT_AVIF_PENDING_COPY.actionReason : 'Restart All'} side="top">
+                    <button
+                      aria-label={avifSupportPending && !exporting ? exportAvifPendingActionLabel('Restart All') : undefined}
+                      className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
+                      disabled={exporting || Boolean(queueError) || avifExportBlocked}
+                      onClick={() => { void submit('restart'); }}
+                      type="button"
+                    >
+                      Restart All
+                    </button>
+                  </Tooltip>
                 ) : null}
-                <button
-                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
-                  disabled={exporting || Boolean(queueError) || downloadTargets.length === 0}
-                  type="submit"
-                >
-                  {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
-                  {exporting
-                    ? exportEncodingLabel
-                    : partialBatch && !partialBatchInvalid
-                      ? 'Export Remaining'
-                      : downloadTargets.length > 1
-                      ? 'Export ' + countNoun(downloadTargets.length, 'file')
-                      : 'Export file'}
-                </button>
+                <Tooltip content={avifSupportPending && !exporting ? EXPORT_AVIF_PENDING_COPY.actionReason : exportPrimaryLabel} side="top">
+                  <button
+                    aria-label={avifSupportPending && !exporting ? exportAvifPendingActionLabel(exportPrimaryLabel) : undefined}
+                    className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
+                    disabled={exporting || Boolean(queueError) || downloadTargets.length === 0 || avifExportBlocked}
+                    type="submit"
+                  >
+                    {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
+                    {exportPrimaryLabel}
+                  </button>
+                </Tooltip>
               </div>
             </footer>
           </form>
