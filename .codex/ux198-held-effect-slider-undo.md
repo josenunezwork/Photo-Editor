@@ -90,3 +90,17 @@ event ordering and failure propagation guard are confirmed. Root records before
 the one-file branch and remains sole engine writer. Isolated UX197 writer has
 returned; its frozen source is undergoing independent actual review. All acceptance,
 new material and emitted/runtime qualification remain deferred.
+
+## Source closeout (2026-10-02)
+
+Root implements exactly the approved capture branch (+13/−0). Actual independent
+architecture, adversarial/readers and matching UX return CLEAR against
+61cdc6330829f5e750624af36b7aa75356833769. All predicate exclusions, synchronous
+endGesture, successful propagation and preventDefault/stopPropagation/same-error
+rethrow match the indexed contract. Existing finish/endGesture/step/pointer/blur/
+preview/callback and native store/History/keymap paths remain exact. No correction,
+deviation or mandatory migration. No new import/hook/ref/state/listener/API/resource/
+authority/accounting/limit; emitted cost unmeasured. Native successful chronology,
+void-return and excluded lifetime limits remain explicit. Root commits this local
+slice while unrelated Layers is held for corrective ownership review. Every native/
+error/focus/speech/typing/fit/end witness remains unwritten/unrun and unqualified.

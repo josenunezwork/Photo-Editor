@@ -4697,7 +4697,7 @@ the focus claim; no rename authority or selection changes. Root retains engine
 records and serial integration. Actual review follows explicit writer return;
 native focus remains inferred, and all acceptance/new material remains deferred.
 
-### 🔵 UX198 — Held Effect Slider Undo (2026-10-02)
+### ⚠️ UX198 — Held Effect Slider Undo (2026-10-02)
 
 Independent effects architecture traces a held keyboard preview lacking its own
 History command when global ordinary Undo consumes Add Effect and unmounts its editor.
@@ -4720,3 +4720,20 @@ root reads the full frozen delta and assigns actual three-role review before sou
 commit/import. One ref slot holds two short-lived capture/armed records sharing
 existing references, without copied pixel bytes. Root owns both checkouts; all
 native/executable/new-material and typing/fit/end-gate acceptance remains deferred.
+
+**Status note (2026-10-02):** UX198 source is complete by inspection (+13/−0) after
+actual independent architecture/adversarial/readers/matching UX CLEAR against
+61cdc633. The exact held-key ordinary Undo predicate settles through existing
+endGesture; success propagates and failure stops the event before identical-error
+rethrow. Existing handlers/native store/History and bounded void-return/excluded
+lifetime limits remain intact. No correction or mandatory migration; no new import/
+hook/ref/state/resource/authority/accounting/limit. Emitted cost and every native/
+executable/new-material/end-gate witness remain deferred; root commits locally.
+
+UX197 actual adversarial NO-GO supersedes prior architecture/matching UX CLEAR:
+its pre-command capture lives outside the ref slot, so a synchronous blur/start/new
+exit can retire the slot while the outer arm revives that local candidate. Root
+records dated spec DEVIATION before corrective reliance, holds source/commit/import
+and requests minimum surviving-identity, pre-closure-layout and throw-cleanup design.
+Source remains frozen at returned +86/−5; renewed corrected indexed reviews precede
+writer changes. No mandatory reader migration or native qualification is claimed.

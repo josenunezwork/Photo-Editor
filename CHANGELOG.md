@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Held effect slider Undo (2026-10-02)
+
+- Ordinary Undo settles a held keyboard effect adjustment before reversing it. If settlement throws, that Undo event stops and preserves the error.
+
 ### Close Document explanation (2026-10-02)
 
 - Close Document keeps the complete save guidance visible through its exit animation.

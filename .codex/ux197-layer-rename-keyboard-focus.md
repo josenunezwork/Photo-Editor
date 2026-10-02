@@ -92,3 +92,15 @@ CloseDocumentDialog source is independently CLEAR and locally committed at a3ac3
 the isolated writer receives that inherited source through the explicit approval
 record base. Root owns engine records, writer owns only isolated LayersPanel until
 explicit return. All native/executable/new-material acceptance remains deferred.
+
+> **DEVIATION (implementation, 2026-10-02):** Actual adversarial review falsifies
+> retirement completeness in the returned +86/−5 delta. Capture returns a local
+> pre-command candidate while the sole slot remains null; blur/start/new exit retire
+> only that slot. Synchronous native rename notification can blur and restore the
+> same input before the outer command returns, allowing arm to revive the retired
+> local candidate. Prior actual architecture/matching UX CLEAR is superseded; root
+> holds commit/import and leaves source frozen. The proposed correction stores the
+> capture identity in the existing slot and requires surviving exact identity before
+> arming. Pre-closure layout and thrown-command cleanup are independently reviewed
+> before corrected indexed GOs and renewed sole-writer handoff. No correction is
+> implemented yet; all native reentry/executable/end witnesses remain deferred.

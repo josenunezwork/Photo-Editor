@@ -33,6 +33,19 @@ export function EffectDraftSlider({ begin, commit, constrain, label, max, min, o
 
   return <div
     onKeyDownCapture={event => {
+      if (!event.defaultPrevented && !event.nativeEvent.isComposing
+        && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
+        && event.key.toLowerCase() === 'z' && gesture.current.active
+        && gesture.current.keys.size > 0 && !gesture.current.pointer) {
+        try {
+          endGesture();
+        } catch (error) {
+          event.preventDefault();
+          event.stopPropagation();
+          throw error;
+        }
+        return;
+      }
       if (!event.defaultPrevented && !event.nativeEvent.isComposing && SLIDER_STEP_KEYS.has(event.key)) gesture.current.keys.add(event.key);
     }}
     onKeyUpCapture={event => {
