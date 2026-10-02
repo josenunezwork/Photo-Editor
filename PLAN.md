@@ -4143,3 +4143,44 @@ three closed statuses, own contracts/receipts, index/changelog, imported scope/c
 deferred reader/native backlog and unimplemented future focus design are consistent.
 Root adds the received exact combined source CLEAR; final records-only commit
 preserves the source freeze and all deferred qualification limits.
+
+## UX186 — Context Delete Focus (2026-10-01) 🔵
+
+Baseline clean engine 92ca0c88; primary and isolated clean, qualified main b2ddd3c1
+fixed. Owner defers all executable acceptance/new test material and wants broader
+parallel useful discovery with Sol 6.1. Current process metadata identifies only
+app tool runtimes among related candidates; no owned acceptance or preview process.
+Own indexed .codex/ux186-context-delete-focus.md revisits the previously unimplemented
+Context Delete keyboard focus handoff. Native verified deletion removes focused
+keyed Card without replacement; its controller awaits transaction/refresh/busy
+settlement. Browser focus loss remains inferred, not observed.
+
+Independent architecture/adversarial/readers/matching UX revised discovery GO supports
+three Context products, private optional focused detail-zero activation and existing
+Refresh destination. Isolated sole Sol-6.1 writer branches from final indexed engine
+SHA after recorded confirmations. Three refs reuse existing draftLifetimeRef without
+changing its effect/forms; one tick, two layouts/six bindings retire competing focus,
+gestures, lifetime, foreground visibility and mismatched ready inventory. Estimated
+90–130 lines and emitted cost unmeasured. Current ordinary unmemoized Host hide chain
+is a required composition dependency; arbitrary ancestor mutation/future memoization
+is outside guarantee. Native keyboard/scroll/held success/refusal/Strict/newer focus/
+hidden→shown/typing/speech/fit and shared authorized end gate remain unwritten/unrun.
+
+## UX187 — Planning Receipt Presentation (2026-10-01) 🔵
+
+Own indexed .codex/ux187-planning-receipt-presentation.md. Source-backed native Copy
+holds while canonical GC/snapshot refresh may remove first internal receipt identity.
+Exact byte-equivalent survivor loses busy marker; removed export's generic completion
+may appear beside different bytes. Architecture/DATA/adversarial/readers/matching UX
+support byte identity for existing key/pending/feedback and membership rendering.
+Adversarial earlier request/ABA/visit requirement is withdrawn before indexing: same
+safe bytes returning does not falsify historical acknowledgment; shared lock prevents
+new receipt action during Copy and native close unmounts. No lifecycle framework.
+
+Root owns sole Jobs product in engine, disjoint from isolated UX186. Final indexed
+three-role GOs precede source and actual reviews precede local commit/integration.
+Keep serializer/counts/sort/GC/Pin/native copy/download/finally/shared lock exact.
+No state allocation hook/effect/module edge/authority/resource/budget expansion.
+Held native clipboard/GC/equivalent or different survivor/busy/speech/focus/typing/
+export bytes/cleanup/fit remain unwritten/unrun. No tests/checks/new material/main
+integration/push/deployment; all Git mutations bypass hooks.
