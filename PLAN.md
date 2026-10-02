@@ -5577,3 +5577,17 @@ UX195 and every other input/form/admission path remain exact. Root records befor
 coherent isolated source commit and serial import. No checks or new material;
 native composition/submission/focus/speech/type/emitted/end gate remain deferred.
 Main stays fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX214–215 Local Source Checkpoint ⚠️
+
+Root commits Recovery ac255f83 and Export review/discovery records73557b52.
+Returned isolated Export03be97a8 commits only after all actual three-role CLEAR;
+serial import101e2252d freezes the combined source. Exact ExportDialog comparison
+is empty. Two-product delta +15/−8 versus4dd89bd4, manual +9/−4; aggregate twenty-six
+products +528/−181 versus9de9f76d, broader twenty-two +502/−176 versus9250a7e1.
+Prior twenty-four products unchanged; prior Export receives its intended additive
+fix. Both worktrees are clean/root-owned; main remains clean b2ddd3c1, with no live
+remote publication claim. Combined architecture and records review follow.
+All checks/new test material/native/type/emitted/end gate/publication remain
+deferred. Existing Color mocked-blur explanation repair remains end work;
+future candidates have no source approval. Broader loop ACTIVE.

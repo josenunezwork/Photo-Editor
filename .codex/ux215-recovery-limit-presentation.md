@@ -102,3 +102,14 @@ Cost one eager import-free helper and limit formatting; emitted unknown.
 Root commits this local slice before isolated Export's serial import. All native
 background/mixed/retained-checkpoint, speech/notification/fit/type/emitted/end
 acceptance remains deferred. No runtime or landing qualification.
+
+## Local combined source checkpoint (2026-10-02)
+
+Root commits Recovery product/manual/records ac255f83, then records Export actual
+reviews and future discovery in 73557b52. Isolated Export03be97a8 serially imports
+101e2252dfe902ce0fabe0a96ea593f897119f9e, the immutable source freeze. UX214 records
+exact scope/totals and empty isolated comparison. Both checkouts are root-owned
+and clean; main remains clean b2ddd3c1. Combined source/records review follows.
+No tests/checks/build/browser/type/emitted/end acceptance, new test material,
+main integration or publication occurred. Existing Color mocked-blur explanation
+repair remains owner-authorized end work; broader loop ACTIVE.

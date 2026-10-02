@@ -89,3 +89,16 @@ Cost constant-time predicate/attribute; no imports/hooks/resources; emitted unkn
 Root records before source commit and serial import. Every native composition/
 implicit submission/explicit action/focus/speech/type/fit/emitted/end acceptance
 remains deferred; source review supplies no qualification.
+
+## Local source import (2026-10-02)
+
+Root commits isolated source 03be97a8ab6f5c431be9987a095186cebd0a2fda after actual
+three-role CLEAR and explicit return; serial import is
+101e2252dfe902ce0fabe0a96ea593f897119f9e. Exact ExportDialog comparison is empty.
+Recovery already commits ac255f83bcacdf14d2e53f574b9dc06e01985bc1. Immutable
+combined source is 101e2252d: two products +15/−8 versus 4dd89bd4, manual +9/−4;
+total twenty-six +528/−181 versus 9de9f76d and broader twenty-two +502/−176 versus
+9250a7e1. Prior twenty-four products remain unchanged; Export has its intended
+three-line addition. Both checkouts are clean/root-owned. Main stays clean
+b2ddd3c1. Combined architecture/records review follows, with all executable/new
+material/native/type/emitted/end/publication acceptance deferred.
