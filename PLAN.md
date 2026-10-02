@@ -5082,3 +5082,28 @@ Final independent appended UX203/204 records review returns CLEAR at source
 freeze 514fd7a9. Root's records-only local closeout preserves source exactly;
 both worktrees remain root-owned. All qualification stays deferred and main
 unchanged. The improvement loop remains ACTIVE.
+
+### 2026-10-02 — UX205: AVIF Preset Readiness ⚠️
+
+Unresolved native support is represented as false, so a saved AVIF preset is
+silently changed to PNG. Root indexes two Export products: preserve selected
+pending AVIF, false-only fallback, exact-true preview/submit admission and truthful
+checking feedback. Isolated sole Sol writer follows final indexed GOs; no source
+approval yet. Admitted batch/Stop/partial recovery/probe lifetime stay exact.
+All acceptance/new material is deferred and main remains fixed.
+
+### 2026-10-02 — UX206: History Filter Keyboard Focus ⚠️
+
+Keyboard reset unmounts focused filter-reset buttons without a handoff. Root
+indexes sole History event-time focus to surviving Search or baseline action.
+Pointer reset/follow stays exact. Final indexed independent GOs precede root
+source. Native focus/Timeline/type/emitted/end acceptance stays deferred.
+
+### 2026-10-02 — UX207: Project Title Composition ⚠️
+
+Title keyboard handlers currently blur/commit or cancel during tagged composition.
+Root indexes native isComposing/229 guard, sealing composing Escape from Hub
+navigation and preserving ordinary settlement. Sole ProjectDetail scope follows
+indexed GOs, serial with History; isolated Export owns distinct products. No
+source/native qualification. Jobs Report Copy remount is read-only design;
+Layers anchor ownership remains unapproved deeper design.

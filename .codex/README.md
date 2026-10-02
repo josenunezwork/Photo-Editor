@@ -607,6 +607,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux202-available-effect-stack-toggle.md`](ux202-available-effect-stack-toggle.md) | UX202 — Available Effect Stack Toggle (2026-10-02) |
 | [`ux203-snapshot-open-feedback.md`](ux203-snapshot-open-feedback.md) | UX203 — Snapshot Open Feedback (2026-10-02) |
 | [`ux204-command-result-visibility.md`](ux204-command-result-visibility.md) | UX204 — Command Result Visibility (2026-10-02) |
+| [`ux205-avif-preset-readiness.md`](ux205-avif-preset-readiness.md) | UX205 — AVIF Preset Readiness (2026-10-02) |
+| [`ux206-history-filter-keyboard-focus.md`](ux206-history-filter-keyboard-focus.md) | UX206 — History Filter Keyboard Focus (2026-10-02) |
+| [`ux207-project-title-composition.md`](ux207-project-title-composition.md) | UX207 — Project Title Composition (2026-10-02) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
