@@ -76,7 +76,7 @@ after publication stopping global Undo and preserving same error; no-op/endpoint
 held repeat, pointer takeover/cancel, blur, Gamma/numeric, modifiers/composition/
 prevented paths. Window loss/open-gesture Redo/other teardown remain separate work.
 Focus/speech/typing/emitted fit and shared end gate remain deferred. Gate includes
-typecheck/build/vitest/both Playwright suites/automation:check/automation:artifacts:
-check/docs:check plus AGENTS requirements. Report full diff, native chronology/
+typecheck/build/vitest/both Playwright suites/automation:check/
+automation:artifacts:check/docs:check plus AGENTS requirements. Report full diff, native chronology/
 failure boundary, indexed/actual receipts, costs/readers/migrations/deviations/local
 commits and every unrun witness. Source clearance is not runtime qualification.
