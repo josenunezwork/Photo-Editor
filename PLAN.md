@@ -4738,6 +4738,16 @@ Independent Hub/navigation discovery continues without source assignments.
 Every executable/end-gate and new acceptance material stays deferred and qualified
 main b2ddd3c1 remains unchanged. The broader loop stays ACTIVE.
 
+### 2026-10-02 — UX211: Toolbar Menu Keyboard Ownership ⚠️
+
+Independent navigation discovery finds More menu Home/End can bubble as an
+already prevented event into Toolbar and trigger its own roving tool selection.
+Root indexes sole Toolbar early defaultPrevented refusal, preserving intentional
+closed-trigger and direct-tool navigation. Indexed GOs precede source; native
+portal/menu/focus/speech/type/emitted/end acceptance stays deferred. Distinct Hub
+return-focus discovery remains future architecture, without source approval.
+No authority/pixels/data/Undo/bundle-limit change. Main remains fixed.
+
 ### 2026-10-02 — UX205–207 Combined Source Closeout ⚠️
 
 Independent combined architecture returns SOURCE CLEAR at immutable source
