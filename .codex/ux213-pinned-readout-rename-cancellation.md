@@ -87,3 +87,12 @@ labels/layout/IME/store paths stay exact. Cost one ref per row within 24, no
 import/effect/resource change; emitted unknown. Root commits this coherent local
 slice before serial UX212 import. Mocked-blur explanation repair and every
 native/type/emitted/end acceptance remain deferred. No qualification is claimed.
+
+## Local combined source receipt (2026-10-02)
+
+Root commits the reviewed Color slice/records as f5ff1885. Serial UX212 import
+317742e47 freezes the combined source; UX212 records exact aggregate counts and
+import identity. The two changed products preserve their earlier independent
+improvements; other twenty-three products remain exact. Combined independent
+review follows. Existing mocked-blur explanation repair and all native/type/
+emitted/end-gate acceptance/publication remain deferred; main stays fixed.

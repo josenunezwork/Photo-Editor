@@ -5332,7 +5332,11 @@ worktrees remain root-owned, main stays clean at b2ddd3c1, and every native/type
 emitted/end-gate qualification and publication remains deferred. The broader
 improvement loop remains ACTIVE.
 
-### 2026-10-02 — UX212 Filtered Project Return Focus 🔵
+### 2026-10-02 — UX212 Filtered Project Return Focus ⚠️
+
+*Status note (2026-10-02):* Source is implemented, independently reviewed and
+serially imported locally; all executable/native/type/emitted acceptance remains
+deferred to the authorized end.
 
 Root indexes a bounded ProjectsSection missing-card return focus lane from clean
 engine 53a26b88. Search can open a project outside the retained color filter;
@@ -5390,3 +5394,53 @@ No source correction or behavioral migration. Root commits locally; isolated
 UX212 source is returned frozen for separate actual reviews and serial import.
 Every executable/native/type/emitted/end check and existing mocked-reader repair
 remains deferred; main stays fixed and the broader loop ACTIVE.
+
+### 2026-10-02 — UX212–213 Local Source Checkpoint ⚠️
+
+Root commits reviewed Color source/records f5ff1885. Returned isolated Hub
++44/−1 receives actual independent architecture/adversarial-readers/matching UX
+CLEAR, commits deb840d6 and serially imports 317742e47. Exact ProjectsSection
+comparison is empty. Both checkouts are clean/root-owned. Source freeze is
+317742e47d5facfc64cb4d6f1e2762b98e0047a0: two-product update +52/−2 versus
+53a26b88, total twenty-five +513/−173 versus 9de9f76d and broader twenty-one
++487/−168 versus 9250a7e1. Earlier twenty-three products remain unchanged;
+intended additive Hub/Color improvements preserve the preceding fixes.
+Combined source/records review follows. All executable checks and native/type/
+emitted/end-gate qualification remain deferred; main stays clean b2ddd3c1.
+Existing Color mocked-blur explanation needs correction at the authorized end.
+No new test material, dependency/algorithm/data/Undo/provider/consent/Stop/resource/
+accounting/fixed-limit changes; publication deferred and loop ACTIVE.
+
+### 2026-10-02 — Parallel Discovery for the Next Slices
+
+These are source-backed future candidates, without indexed source approval or
+implementation. No executable acceptance or new test material was performed.
+
+- Export preset composition is ready for indexing after independent design:
+  composing Enter currently persists a partial preset name inside the Export
+  form. Suggested input-only form="" ownership plus native composing/229 early
+  return preserves composition defaults, ordinary Enter and explicit Save/Export.
+  React/types/jsdom source supports that mechanism; native implicit submission
+  remains unwitnessed. No state/ref/import or broader Export admission change.
+- Recovery-limit presentation is ready for indexing: retained worst-code outcomes
+  can belong to background tabs, and native limit can mean document/metadata or
+  shared count/aggregate refusal, with an older checkpoint retained. Suggested
+  limit-only Recovery limit label, exact countNoun tab scope and per-tab Save
+  remedy avoids claiming the active document is individually oversized. Three
+  nearby comment statements and both existing manual references require alignment;
+  other codes/status/severity/count/notifications/data remain unchanged.
+- Ordinary Jobs Host close focus has a concrete future ownership candidate.
+  Existing unowned frame can outlive a later focus choice or reopening. Inventory
+  covers launcher/workspace/reviewed-event/boolean openings, Close/Escape and
+  direct Project/Projects closes, plus Host teardown. A private exact return owner
+  must cover those seams and preserve connected newer focus and hidden Studio
+  presentation. Project L token signal and independent project-destination frames
+  stay separate. Architecture/indexed approval remains outstanding.
+- Gradient Map Remove unmounts its focused button, but deeper architecture rejects
+  the proposed synchronous one-ref handoff: void onSet and connected DOM do not
+  prove exact ramp removal/current native owner. A first committed replacement
+  with exact submitted-ramp/removal/native-lifetime proof needs a fuller design.
+  No source/index approval. Layers range-anchor remains the prior deeper NO-GO.
+
+The extra specialist lanes broadened discovery without adding unsupported
+cosmetic changes. Qualified main stays fixed and the broader loop ACTIVE.

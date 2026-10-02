@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Filtered project return focus (2026-10-02)
+
+- Returning from a project hidden by the current color filter can focus a visible local card or recovery action without changing the filter or taking focus from another control.
+
 ### Pinned readout rename cancellation (2026-10-02)
 
 - Escape cancels a pinned Color readout rename without saving its temporary name; later Enter and ordinary blur keep the existing rename behavior.

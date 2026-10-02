@@ -105,3 +105,24 @@ No further correction or mandatory reader migration. Fresh Hub-open check and
 native late project-ID timing address the dated deviation. Root records approval
 before granting isolated sole ownership. Actual frozen three-role review precedes
 source commit/import; every native/type/emitted/end acceptance remains deferred.
+
+## Actual source and serial import receipts (2026-10-02)
+
+Isolated sole writer returns ownership at approval 7c3eba9d with one product
++44/−1. Independent actual architecture, adversarial/readers and matching UX
+return CLEAR. No correction or mandatory migration. Existing timing/exact/null-ID/
+delete routes stay exact; only missing non-null card retires refs before fresh
+Hub/Library/root/branch/existence/foreground/visibility/native-focus guards.
+Local eligible card/Show All/Create receives one caught attempt with no later
+cleanup. Cost one existing-store import/ref/binding, transient candidate refs,
+queries and style/layout reads; no new scheduling/state/resource/authority,
+emitted unknown. Root commits isolated deb840d6 and serially imports 317742e47;
+exact ProjectsSection comparison is empty. Both checkouts are clean/root-owned.
+Every native/type/emitted/end-gate acceptance remains deferred.
+
+Combined source freeze is 317742e47d5facfc64cb4d6f1e2762b98e0047a0. This round
+changes two products +52/−2 versus 53a26b88. Total pending scope is twenty-five
+products +513/−173 versus 9de9f76d; broader scope is twenty-one +487/−168 versus
+9250a7e1. Earlier twenty-three products remain unchanged; ProjectsSection and
+ColorPanel carry the intended additive changes. Combined independent review
+follows. Main remains clean at b2ddd3c1; all qualification/publication deferred.
