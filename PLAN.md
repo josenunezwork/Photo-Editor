@@ -3722,3 +3722,60 @@ constant and consumer/status semantics remain exact; adjacent comment describes
 the settled verdict despite failed tally persistence. No correction or mandatory
 migration. Root records/commits locally; native failure/speech/fit/end acceptance
 and new material remain deferred, with delayed diagnostic ownership outside scope.
+
+### Local source checkpoint — UX176/177/178
+
+- UX176: indexed 47780fa6 → records 282a7588 → source 319e3fee;
+  creativePartnerSeriesRuntime.ts +3/−1. A fresh admitted Put Back resets current
+  Stop before notification and guards both sides of fulfilled owner preparation.
+- UX177: indexed 47780fa6 → combined records 282a7588 → isolated
+  a0ca95a36 → engine 05ec8cc03b2c4cc445615ca5440df5f92c515513;
+  ProviderControls +5/−1. Two credential-free provider owners guard only obsolete
+  Save failures; every canonical operation, success reread and failed Forget stays.
+  PLAN/CHANGELOG-only import conflicts preserve all receipts and closed status
+  notes. No product correction; scoped imported Controls comparison is empty.
+- UX178: indexed 47780fa6 → source 533ce912 after UX176 writer return/commit;
+  workspace/copy.ts +2/−2. Existing failure sentence remains exact for kept/undone
+  verdicts, with neutral adjacent mechanism comment and unchanged status consumer.
+
+Each slice receives final indexed architecture/adversarial/readers/matching UX GO
+and independent actual-source CLEAR. UX177 additionally receives indexed/actual
+DATA-security clearance. Root reads complete product diffs, keeps one writer per
+checkout, records only after explicit returns and integrates serially. Sol specialists
+and isolated worker use GPT-6.1 Sol; the fixed builder/verifier retain their profiles.
+
+Frozen combined 05ec8cc03b2c4cc445615ca5440df5f92c515513 receives one independent
+combined architecture/source CLEAR: three products +10/−4 versus 990a5fa2, plus
+six record files. No tests/readers/scripts/config/packages, import edges, public API,
+schema, authority, consent, Undo, provider transport, native resources, resource
+accounting or fixed limits change. Cost is two request guards and one existing
+notification field, one bounded provider-owner ref/one rejection comparison, and
+shorter copy. No runtime, emitted-fit or landing qualification is claimed.
+
+Read-only verifier inventories existing runtime Keep Stop/accounting, Series owner/
+Workspace/controller, Ask key controls/native key store/browser happy path, Instant
+verdict ledger, serialized tally locks/storage and Workspace readers. Baseline copy
+inventory precedes UX178's source change. No mandatory migration or new material.
+Missing held fresh Put Back/notification Stop/fulfilled preparation Stop-disposal,
+execution cancellation and outcomes; native provider overlap/quota, cross-provider
+failure preservation and every failed Forget; native Undo/divergent commit/refused
+tally; focus/speech, Strict replay, typing, closure, fixed emitted fit and one shared
+frozen owner-authorized end gate remain unwritten/unrun. Earlier backlog remains.
+
+Independent discovery finds no additional bounded correction in source admission
+or durable cancellation receipts: native admission retirement fulfills through exact
+controller/currentness fences; its shared occupancy protects resource lifetimes.
+Mounted cancellation rereads canonical state, keeps terminal outcomes distinct,
+and reuses the exact durable report key. These NO-GOs grant no broader authority.
+UX176's rejected-read catch and already-dispatched restore, UX177's shared-alert
+resets/delayed Forget warning and conditional quota witness, and UX178's delayed
+tally feedback after Clear remain explicit separate limits.
+
+Fresh primary HEAD/main/local origin reference stays clean b2ddd3c1; isolated
+checkout is clean at a0ca95a3 and engine is clean at source freeze. No live remote
+verification, main integration, push or deployment. Process reads show no owned
+acceptance or preview process. Saved heartbeat remains ACTIVE at 20 minutes with
+current local/testing-deferred/multi-agent/Sol-6.1 instructions. No executable tests,
+checks/scanners/type/lint/docs/diff-check/build/browser/server/install/gates or new
+acceptance material in this heartbeat; Git mutation hooks are bypassed. Records-only
+checkpoint closes after independent record review; combined source stays frozen.
