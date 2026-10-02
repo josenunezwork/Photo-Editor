@@ -68,3 +68,17 @@ Root records before sole serial source ownership. Actual frozen three-role SOURC
 CLEAR precedes commit, then combined architecture/final records. Initial no-grant
 clause is historical after this receipt and root grant. Source/formal/emitted/native
 limits, testing deferral and fixed main remain binding; broader loop ACTIVE.
+
+## Actual frozen source receipts (2026-10-02)
+
+Architecture /root/layers_discovery, adversarial/readers /root/handoff_actual_review
+and matching UX /root/layered_export_ux return SOURCE CLEAR at approval HEAD
+6ba5a64a5a1b60d764ea35e2cfff74a7e3b86edb. No required correction/deviation or additional
+migration. Two products +17/−3 contain the exact supplied-name templates and retained payload
+content/exports/errors. Three success expectations remain unmade end migrations.
+No mandatory manual migration. Root records before coherent source commit;
+combined architecture/final records follow. Three products total +18/−4; captured
+input formatting and existing notification cost stay explicit. Formal/emitted/
+native/executable/new-material/end acceptance and prior reader obligations remain
+deferred. Initial no-grant clause is historical; root retains source/record/Git
+ownership, main fixed, broader loop ACTIVE.

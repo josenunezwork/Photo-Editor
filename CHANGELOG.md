@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Layer handoff source feedback (2026-10-02)
+
+- Copied CSS, HTML and combined layer handoffs identify the supplied layer with a shortened name in the completion notice and notification history.
+
+### LUT empty option clarity (2026-10-02)
+
+- The empty LUT Asset option says No imported asset, matching its existing clearing behavior. Import 3D LUT retains its separate file-picker action.
+
 ### Unavailable layered export feedback (2026-10-02)
 
 - OpenRaster, Flattened OpenRaster and Photoshop explain when the canvas is unavailable before an export can start and ask you to check the canvas before trying again.

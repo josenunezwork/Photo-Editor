@@ -1,5 +1,6 @@
 import type { Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
+import { layerCssCopySuccess, layerHtmlCopySuccess, layerHtmlCssCopySuccess } from './layerCssCopy';
 
 export interface LayerCssClipboardPayload {
   errorMessage: string;
@@ -123,7 +124,7 @@ export function layerClipboardPayload(format: LayerClipboardFormat, layer: Layer
   if (format === 'html') {
     return {
       errorMessage: 'Could not copy layer HTML.',
-      successMessage: 'Copied layer HTML',
+      successMessage: layerHtmlCopySuccess(layer.name),
       text: layerHtml(layer),
     };
   }
@@ -131,14 +132,14 @@ export function layerClipboardPayload(format: LayerClipboardFormat, layer: Layer
   if (format === 'html-css') {
     return {
       errorMessage: 'Could not copy layer HTML and CSS.',
-      successMessage: 'Copied layer HTML and CSS',
+      successMessage: layerHtmlCssCopySuccess(layer.name),
       text: layerHtmlCss(layer),
     };
   }
 
   return {
     errorMessage: 'Could not copy layer CSS.',
-    successMessage: 'Copied layer CSS',
+    successMessage: layerCssCopySuccess(layer.name),
     text: layerCss(layer, layerCssSelector(layer.name)),
   };
 }

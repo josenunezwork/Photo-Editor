@@ -576,7 +576,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     // The binary payload is document-owned and intentionally not a ParamValue.
     // These references are set only by the local file-picker import command.
     params: [
-      { name: 'assetId', label: 'LUT Asset', kind: 'choice', defaultValue: '', options: [{ value: '', label: 'Import a 3D LUT…' }] },
+      { name: 'assetId', label: 'LUT Asset', kind: 'choice', defaultValue: '', options: [{ value: '', label: 'No imported asset' }] },
       { name: 'digest', label: 'LUT Digest', kind: 'choice', defaultValue: '', options: [{ value: '', label: 'No imported asset' }] },
     ],
   },

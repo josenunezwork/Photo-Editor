@@ -6501,7 +6501,10 @@ Main b2ddd3c1 fixed; all executable/new-material/end gates remain owner-deferred
 including prior UX229/UX213 reader work. Broader independent Jobs/data-boundary,
 Layers/Properties/Project/save discovery continues without other source grants.
 
-### 2026-10-02 — UX236–237 Indexed Layers and LUT Scope 🔵
+### 2026-10-02 — UX236–237 Indexed Layers and LUT Scope ⚠️
+
+*Status note (2026-10-02): Root source is complete and independently source-cleared;
+qualification and existing-reader migrations remain owner-deferred.*
 
 Fresh independent discovery supports two minimal root slices: three layer handoff
 success templates retain the supplied shortened name; the empty LUT asset option
@@ -6571,7 +6574,10 @@ remain deferred. No mandatory existing-reader migration yet established. Project
 Add Current and Export Stop remain separate future READY discoveries. Main fixed,
 broader loop ACTIVE.
 
-### 2026-10-02 — UX236–237 Indexed Source Approval 🔵
+### 2026-10-02 — UX236–237 Indexed Source Approval ⚠️
+
+*Status note (2026-10-02): Root source is complete and independently source-cleared;
+qualification and existing-reader migrations remain owner-deferred.*
 
 Architecture /root/layers_discovery, adversarial/readers /root/handoff_actual_review
 and matching UX /root/layered_export_ux each return final indexed GO at416afded,
@@ -6582,3 +6588,17 @@ LUT reader or manual migration. Actual frozen three-role CLEAR precedes commit,
 then combined architecture/final records. UX226 isolated sole writer remains in
 its own checkout; root retains all records/Git. Main fixed and all executable/
 new-material/end work deferred, broader loop ACTIVE.
+
+### 2026-10-02 — UX236–237 Actual Source Approval ⚠️
+
+Architecture /root/layers_discovery, adversarial/readers /root/handoff_actual_review
+and matching UX /root/layered_export_ux return SOURCE CLEAR for exact frozen three
+products +18/−4 at approval HEAD 6ba5a64a. No correction/deviation or new migration.
+Layer payload/copy +17/−3 captures supplied names before clipboard work; one LUT
+metadata label +1/−1 preserves values/import/clear/prune/rendering. Three layerCss
+success expectations remain unmade end work; no mandatory manuals/LUT readers.
+Root records before coherent source commit; UX226 isolated writer continues with
+no overlapping product ownership. Combined architecture and final records follow
+serial import of cleared navigation. Formal/emitted/native/all executable/new-
+material/end acceptance and prior UX229/UX213/UX226 obligations remain deferred.
+Main fixed, broader loop ACTIVE.
