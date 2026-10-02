@@ -5345,3 +5345,9 @@ adversarial/readers and matching UX review precede isolated source ownership.
 Parallel Color, Properties, navigation and Agent Run discovery is read-only.
 All executable acceptance and new test material stay deferred; qualified main
 b2ddd3c1 and publication stay fixed. The broader loop remains ACTIVE.
+
+UX212 indexed architecture falsifies two premises before source: fresh Hub-open
+ownership needs the existing editorStore import and fallback-only current flag;
+the native frame late-reads project ID while both refs only gate enqueue.
+Root records the dated deviation and preserves exact-card/null-ID Create timing.
+Renewed independent final GOs precede isolated implementation. No source changed.

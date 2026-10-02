@@ -30,8 +30,9 @@ read-only. Independent final architecture, adversarial/readers and matching UX
 GOs on the indexed spec precede source. Actual frozen three-role CLEAR precedes
 source commit, followed by serial import and combined source/records review.
 
-1. Keep the existing passive effect, one cancellable animation frame and the
-   late read of both return refs at frame execution. Add one DOM ref to the
+1. Keep the existing passive effect, one cancellable animation frame and its
+   enqueue eligibility read of both refs, followed by the late project-ID read
+   at frame execution. Add one DOM ref to the
    existing section wrapper. Do not capture the claim at frame enqueue or add
    a layout-effect drain, retry, timer, poll or deferred focus debt.
 2. Preserve the existing exact-card route and explicit deletion-empty Create
@@ -41,7 +42,7 @@ source commit, followed by serial import and combined source/records review.
    consume the attempt; no post-focus cleanup may erase a synchronous new claim.
 3. Require the same connected local section root, a committed grid/filtered-empty/
    empty branch, current hubProjectId null, active Projects section, and fresh
-   canonical projects/remoteProjects array identity equal to this render's
+   fresh useEditorStore.getState().hubOpen and canonical projects/remoteProjects array identity equal to this render's
    arrays. Reject intervening Library publication. The captured project must
    still exist canonically; removed-project routing remains the explicit
    deletion producer's responsibility.
@@ -60,8 +61,8 @@ source commit, followed by serial import and combined source/records review.
    projectDeletionFocusTarget's next/previous selection and exact-card reader
    projects-browser.home-library.spec.ts:138 unchanged. No mandatory reader
    migration was found during discovery; final independent review confirms.
-6. Cost: one DOM ref/binding, bounded local DOM queries and currentness/focus
-   guards, retirement of two existing primitive refs. No imports, state,
+6. Cost: one existing editorStore import, one DOM ref/binding, bounded local DOM queries and currentness/focus
+   guards, retirement of two existing primitive refs. No new module boundary, state,
    effects, listeners, copy, storage, authority or resources. Hub residency and
    fixed bundle limits stay unchanged; emitted cost is unknown. Preserve exact
    pixels/algorithms, data, History/Undo, consent, Stop, provider boundaries and
@@ -70,6 +71,18 @@ source commit, followed by serial import and combined source/records review.
    before reliance. No reader/test/assertion/fixture/config/package/generated
    changes or new acceptance material. Tests/checks/type/lint/docs/whitespace/
    builds/browser/server/install/gates are deferred; all Git mutations bypass hooks.
+
+> **DEVIATION (implementation, 2026-10-02):** Independent indexed architecture
+> falsifies two suggested premises before source. ProjectsSection has no
+> editorStore import, while CanvasView's Hub mount follows hubOpen; a close
+> publication can precede its committed unmount. Connected/visible local DOM
+> cannot prove fresh Hub-open ownership. Add the existing useEditorStore import
+> and a fallback-only fresh hubOpen check; the already-present editor graph
+> remains resident and emitted cost remains unknown. The existing return effect
+> late-reads only project ID, with both refs serving enqueue eligibility.
+> Retain that exact timing and the null-ID Create route rather than adding a
+> late empty-action refusal. Only the new missing-card branch clears both refs
+> before its guards/focus. Renewed final three-role GOs precede reliance.
 
 ## Deferred acceptance and report
 
