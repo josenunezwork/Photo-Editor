@@ -102,3 +102,19 @@ total twenty-six +528/−181 versus 9de9f76d and broader twenty-two +502/−176 
 three-line addition. Both checkouts are clean/root-owned. Main stays clean
 b2ddd3c1. Combined architecture/records review follows, with all executable/new
 material/native/type/emitted/end/publication acceptance deferred.
+
+## Combined source and records review (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR at immutable 101e2252d:
+complete two-product +15/−8 and manual +9/−4, prior twenty-four products exact,
+aggregate twenty-six +528/−181 and broader twenty-two +502/−176. Isolated Export
+and committed Recovery comparisons are empty. Preset additions compose with
+prior AVIF/admitted-target/progress/Stop/recovery work; Recovery metadata retains
+all writer/count/snapshot/notification contracts. No correction or migration;
+emitted and native behavior remain unknown.
+
+Independent records review at 307d27be identifies only two initial PLAN source-
+grant clauses needing explicit historical wording. Root applies that correction
+and appends this receipt with source frozen; final bounded appended-records review
+precedes checkpoint. All acceptance/new material/main integration/publication
+remain deferred. Qualified main stays fixed and broader loop ACTIVE.

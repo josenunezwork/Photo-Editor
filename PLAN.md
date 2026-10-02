@@ -5480,8 +5480,9 @@ composing/229 return, preserving composition defaults, ordinary Enter and explic
 Save/Export. React/types/jsdom source supports ownership; native submission is
 unwitnessed. Sole isolated Sol writer follows final indexed architecture,
 adversarial/readers and matching UX GOs; actual frozen three-role CLEAR precedes
-coherent local commit and serial import. No source grant yet. Owner defers all
-execution and new test material; main b2ddd3c1 stays fixed and loop ACTIVE.
+coherent local commit and serial import. At initial indexing, no source grant
+had been issued. Owner defers all execution and new test material; main b2ddd3c1
+stays fixed and loop ACTIVE.
 
 Status note (2026-10-02): isolated source implemented, ownership returned and
 actual three-role source review CLEAR; native/type/emitted/end acceptance deferred.
@@ -5494,8 +5495,9 @@ active-document “Too large” wording; older checkpoints may remain. Root owns
 limit-only Recovery limit/countNoun scope/per-tab Save copy, three comment
 statements and two existing manual references. All codes/severity/count/writer/
 notifications/data and budgets remain exact. Final indexed three-role GOs precede
-source; frozen actual CLEAR precedes local commit/combined review. No source grant
-or runtime/type/emitted acceptance yet. Testing/new material/publication deferred;
+source; frozen actual CLEAR precedes local commit/combined review. At initial
+indexing, no source grant had been issued. Runtime/type/emitted acceptance remains
+deferred, along with testing/new material/publication;
 qualified main stays fixed and the broader loop ACTIVE.
 
 Status note (2026-10-02): source/manual implemented and independently reviewed;
@@ -5591,3 +5593,28 @@ remote publication claim. Combined architecture and records review follow.
 All checks/new test material/native/type/emitted/end gate/publication remain
 deferred. Existing Color mocked-blur explanation repair remains end work;
 future candidates have no source approval. Broader loop ACTIVE.
+
+### 2026-10-02 — UX214–215 Combined Source Closeout ⚠️
+
+Independent combined architecture returns SOURCE CLEAR at immutable
+101e2252dfe902ce0fabe0a96ea593f897119f9e. Complete two-product +15/−8 update and
+manual +9/−4, prior twenty-four products exact, total twenty-six +528/−181 and
+broader twenty-two +502/−176. Isolated Export and Recovery commit comparisons
+are empty. Prior AVIF/admitted Export/progress/Stop/recovery and existing recovery
+writer/count/snapshot/dedupe contracts compose unchanged. No correction or
+mandatory migration. Native/type/emitted/end-gate acceptance remains deferred.
+
+Independent records review at 307d27be finds only two initial PLAN grant clauses
+needing explicit historical wording. Root corrects those clauses and appends
+combined receipts with source frozen; final bounded appended-records review
+precedes the records checkpoint. Specs/index/status notes/change entries, approval/
+actual receipts, ownership returns, serial import and future-only boundaries
+otherwise align. Main remains fixed; broader loop ACTIVE, without checks/new test
+material/main integration/publication. Color reader explanation repair remains
+explicit owner-authorized end work.
+
+Final independent corrected/appended UX214–215 records review returns CLEAR.
+Root commits this records-only checkpoint with immutable source 101e2252d
+preserved. Both worktrees remain root-owned; qualified main stays clean b2ddd3c1.
+All executable/native/type/emitted/end-gate qualification and publication remain
+deferred. No new test material. The broader improvement loop remains ACTIVE.
