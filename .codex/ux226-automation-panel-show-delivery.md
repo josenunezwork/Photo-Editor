@@ -165,3 +165,16 @@ correction fences stale scheduled Focus in its frame and keeps retirement orderi
 exact. The original deferred-before-newer-Show chronology is blocked before dispatch;
 already admitted synchronous/reentrant dispatch retains the indexed fail-closed
 limits. No source relied on the rejected draft; renewed indexed GOs remain pending.
+
+## Final clarified replay indexed receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return renewed final indexed GO at exact
+e79331c7fa691a92729b62c8ecb70c61b5c72e75. No further pre-source correction or reader
+migration. Root records before taking sole one-file AppShell correction ownership
+in the returned isolated checkout; MenuBar/PanelDock remain frozen. The original
+candidate's actual HOLD persists until the corrected complete three-product tree
+receives all three renewed actual SOURCE CLEAR verdicts. Listener 14/replay 7 and
+bounded payload/updater allocations remain explicit. Two AppShell migrations and
+all native/executable/new-material/formal/emitted/end work remain owner-deferred.
+Main fixed, broader loop ACTIVE.

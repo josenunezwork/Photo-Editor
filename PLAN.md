@@ -6667,3 +6667,15 @@ replay 7 and other costs/readers stay exact. Renewed final indexed GOs now cover
 clarified contract before one-file correction and all actual reviews. Original
 candidate frozen/uncommitted, main fixed, all executable/new-material/end work
 owner-deferred, broader loop ACTIVE.
+
+### 2026-10-02 — UX226 Final Clarified Replay Approval 🔵
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return final clarified indexed GO at e79331c7.
+No further pre-source correction/migration. Root records before sole AppShell
+correction in the returned isolated checkout; MenuBar/PanelDock stay frozen. Existing
+Focus payload, retained generation and identity cleanup are the complete amendment;
+retirement ordering stays exact. Original actual HOLD remains until all three
+review the corrected frozen products. No new hook/ref/effect/timer/module/authority;
+listener 14/replay 7 and payload/updater cost explicit. Main fixed, all executable/
+new-material/end work and prior existing readers deferred, broader loop ACTIVE.
