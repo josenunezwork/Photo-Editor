@@ -69,3 +69,13 @@ typecheck/build/vitest/both Playwright suites/automation:check/
 automation:artifacts:check/docs:check and AGENTS requirements. Report indexed/actual
 receipts/full diff/cost/readers/migrations/ownership return/local import and all
 unrun witnesses. Source clearance is not runtime or landing qualification.
+
+## Pre-source receipts (2026-10-02)
+
+Final independent architecture, adversarial/readers and matching UX return GO
+for the exact indexed contract at 24b6f90e100b6f104e0e1f7cfe9535c8e72ba888;
+adversarial review also confirms the six relevant source/spec files unchanged
+through records-only 512a75a6. No correction or mandatory migration. Root records
+before branching the suitable isolated checkout for its sole Sol writer. Library
+changes remain separate engine products; all native/executable/new material stays
+deferred. Actual three-role frozen-diff review follows explicit ownership return.
