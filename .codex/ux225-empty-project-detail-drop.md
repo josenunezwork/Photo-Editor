@@ -1,0 +1,77 @@
+# UX225 — Empty Project Detail Drop
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX200, ProjectDetail
+ingest ownership/resolver, projectDetailCopy and current Project Hub manual/readers.
+Date: 2026-10-02. Product baseline 9a1656fa5; root owns the engine checkout, two
+products/manual/records/Git. Isolated UX224 owns distinct MenuBar source after its
+GOs. UX222–223 source/records closeout precedes implementation. No initial source
+grant; every executable check and new test material remains owner-deferred.
+Published main b2ddd3c1 remains fixed.
+
+## Evidence and goal
+
+Native Project Hub → open a project → drop a folder onto the detail pane. An empty
+folder, one with no eligible names or one whose images lie below the bounded scan
+depth can resolve to sources:[] in resolveDropSources. Fulfilled handleIngestDrop
+forwards that list; runIngest's empty/stale/aborted guard releases the owner without
+an outcome. Preparation and Stop disappear, leaving the user no result or remedy.
+Add Folder already reports an empty scan. An unreadable handle can also yield zero
+sources, so no particular cause is confirmed. This is source chronology, not a
+native reproduction or lost-data claim.
+
+Goal: give a current genuine file/folder drop one accurate empty result with a
+practical retry direction. Canceled/stale/text-only preparation remains silent.
+
+## Ownership and suggested contract
+
+1. Root alone owns the fulfilled handleIngestDrop seam in
+   src/ui/projects/ProjectDetail.tsx, one new property in the existing
+   src/ui/projects/projectDetailCopy.ts object, and the existing unsupported-drop
+   paragraph in docs/manual/project-hub.md. No resolver/runIngest/Hub card/importer/
+   persistence/schema/bounds/source-kind/UX200 progress or Stop projection change.
+2. Preserve synchronous File/handle-promise capture and current owner reservation.
+   After the existing exact-current/non-aborted check in the fulfilled callback,
+   handle sources.length===0 separately, before existing truncated/success logic.
+   Notify only when captured files.length>0 || handlePromises.length>0. The latter
+   already includes only file-kind items. Text-only drops still release silently.
+3. Suggested zero branch: try the optional existing info toast when genuine;
+   finally releaseIngest(owner), then return. Preserve the owner identity check in
+   releaseIngest: reentrant toast, Stop/navigation or a new reservation cannot
+   clear a replacement owner. Throwing/missing notification cannot guarantee
+   delivery, but finally releases this exact owner. Do not catch/reclassify a
+   toast exception as an import error, retry, mutate source lists or write data.
+4. Exact new PROJECT_DETAIL_COPY.emptyDrop sentence:
+   'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.'
+   Outcome-only copy does not diagnose unsupported, empty, depth or read failure.
+   Reuse the existing object import/toast surface. Keep all ordinary successful,
+   truncated, rejected, unsupported-per-file and cancellation paths exact.
+5. Narrowly qualify the existing manual paragraph: project-card no-source refusal
+   retains its existing message; Detail preparation resolving no sources gives
+   the empty-result guidance. Per-file aggregate summaries remain unchanged.
+6. Cost one Boolean branch/captured-payload predicate, one copy object member and
+   existing optional toast, with exact-owner release. No new await, retained
+   state, hook/listener/timer/resource/import edge or authority. Source inventory
+   and formal closure/emitted costs must be reported; no budget increase. Preserve
+   pixels/math/data/Undo/consent/Stop/provider/accounting. Rollback both products
+   and manual together; no migration/backfill.
+7. Readers: ProjectDetail scan bounds/notices/tooltip readers, interactions Stop/
+   replacement/navigation and UX200 owner projection; successful Detail drop
+   browser readers and copy imports. No mandatory migration found in discovery;
+   final reviewers confirm. No cases/assertions/fixtures/generated/new test material.
+8. Final indexed independent architecture, adversarial/readers and matching UX
+   GOs precede root source. Actual frozen three-role CLEAR precedes coherent
+   commit; explicit isolated UX224 return and serial integration/combined review
+   follow. Record falsified premises as dated DEVIATION and renew GOs before
+   reliance. Root owns serial Git with hooks disabled; one writer per checkout.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: genuine empty/unsupported/depth-only/unreadable drops; text-only,
+Stop/navigation/replaced owner and reentrant/throwing/absent notifications; ordinary
+successful/truncated/rejected import; controls/focus/speech/fit/type/closure/emitted
+cost. At owner-authorized end use frozen AGENTS shared gate (typecheck/build/vitest/
+both Playwright suites, automation:check, automation:artifacts:check/docs:check)
+and native acceptance. No quick/check/test/type/lint/docs/whitespace/build/browser/
+server/smoke/install/gate or new acceptance material now. Report scope/evidence/
+cost/readers/deviations/ownership/receipts/commits/unrun limits. Source CLEAR is
+not runtime/main/publication qualification; broader loop ACTIVE.

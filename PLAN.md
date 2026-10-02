@@ -6005,3 +6005,16 @@ UX224's global-hidden dock goal. Root records this final verdict and checkpoints
 cleanly without runtime/type/speech/fit/emitted/landing/publication qualification.
 Primary main b2ddd3c1 and isolated b5f2d543 remain clean; testing/new material are
 owner-deferred. Broader loop ACTIVE, with future designs requiring their own GOs.
+
+### 2026-10-02 — UX225 Empty Project Detail Drop 🔵
+
+Indexed .codex/ux225-empty-project-detail-drop.md at product 9a1656fa5 after
+independent Hub/Library discovery. Genuine empty folder preparation can release
+without an outcome, unlike Add Folder and card drops. Suggested Detail-only
+zero-source fulfilled branch gives neutral no-files feedback for actual file-kind
+payloads, releases the exact owner in finally, and keeps text-only/Stop/stale
+preparation silent. Root owns two products and one existing manual paragraph;
+isolated UX224 owns MenuBar. Final indexed three-role GOs and UX222–223 closeout
+precede source; actual frozen CLEAR precedes commit/serial combined review. No
+initial source grant, checks/new material/native/type/emitted/end proof deferred;
+main unchanged and broader loop ACTIVE.
