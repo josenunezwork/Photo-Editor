@@ -90,3 +90,13 @@ Source clearance does not qualify runtime or landing.
 > such check, although native ingest admissions use that boundary. The dispatcher
 > adds the check before borrowed/local selection and preserves the remaining
 > local body. This correction precedes source; final indexed approvals are renewed.
+
+## Pre-source receipts (2026-10-02)
+
+All final independent architecture, adversarial/readers and matching UX reviews
+return renewed GO at exact 512a75a651da7b93e0e4f8bf8dc27e85a9ed68d0. No further
+correction or mandatory migration. They accept the added shown-project dispatcher
+guard, exact borrowed Stop/live admission separation, native routes, local aliases,
+parent cleanup/lazy/type boundary and explicit residuals. Root records before
+changing only the two Library products; every executable/native/new witness stays
+deferred. Actual-source three-role review follows the complete frozen delta.
