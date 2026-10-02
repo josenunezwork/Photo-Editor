@@ -23,6 +23,16 @@ Goal: retain the existing native detailed notification and suppress the duplicat
 caller notification only when that exact invocation explicitly reports failure.
 Legacy and silent failure results keep their existing caller feedback.
 
+> **DEVIATION (implementation, 2026-10-02):** The initial plain
+> failureReported !== true guard assumes an omitted property cannot read as true.
+> CanvasActionsContext's outcome boundary already treats Object.prototype pollution
+> as possible; ordinary early hydration failures lack this property and can inherit
+> true. Suppression therefore requires Object.hasOwn(result, 'failureReported')
+> and result.failureReported === true. Each caller keeps its toast when either
+> condition fails. This adds three own-property checks, preserving exact early
+> result shapes without an import/helper or new result allocation. Root records
+> before source and renews all indexed approvals; initial GOs are superseded.
+
 ## Ownership and suggested contract
 
 1. One sole writer owns exactly src/ui/canvas/CanvasActionsContext.tsx,
@@ -52,7 +62,8 @@ Legacy and silent failure results keep their existing caller feedback.
    header and texture limit. Escaping errors retain existing caller catches.
 6. Guard only the existing failure toast at ProjectDetail.handleOpenDocument,
    ProjectDetail.handleOpenVersionCopy and ProjectPanel.handleOpenDocument with
-   failureReported !== true. Preserve their return and all success linkage,
+   !Object.hasOwn(result, 'failureReported') || result.failureReported !== true,
+   using each branch's existing result binding. Preserve their return and all success linkage,
    touchProjectOpened, Hub exit, version-copy and finally behavior. No new copy.
 7. Persistent AgentRunHistoryPanel inline failure remains unchanged, as does
    transient snapshot propagation through throw new Error(result.reason) and
@@ -63,7 +74,8 @@ Legacy and silent failure results keep their existing caller feedback.
 8. No new module/import/hook/ref/state/effect/listener/storage or pixel copy.
    ADR 0068 residency stays in the existing IO satellite and caller surfaces.
    Runtime cost one short-lived Boolean carrier and options object per admitted
-   hydration, seven conditional assignments and three caller guards. Emitted
+   hydration, seven conditional assignments and three caller own-property/value
+   guards. Emitted
    cost unmeasured. Rollback plumbing only; no data migration or command ID.
 9. Final indexed independent architecture, adversarial/readers and matching UX
    GOs precede source. Frozen actual reviews precede local commit/integration.

@@ -4994,3 +4994,9 @@ Library caller toasts; Boolean runner, legacy/silent feedback, successful linkag
 persistent History and transient cleanup remain. Final indexed independent GOs
 and actual review are pending; no source approval or qualification. All acceptance
 and new material remains deferred, main fixed, and publication local.
+
+UX203 pre-source adversarial review falsifies the plain optional-field suppression
+premise: an ordinary silent failure can inherit true. Root records a dated
+DEVIATION requiring an own property plus exact true at the three caller guards;
+early/success shapes remain exact. All initial indexed GOs are superseded pending
+renewed independent approval. No source changes or executable acceptance.
