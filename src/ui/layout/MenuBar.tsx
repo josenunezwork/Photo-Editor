@@ -2262,7 +2262,7 @@ export function MenuBar() {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
         label: (collapsedPanels[panel] ? 'Show ' : 'Hide ') + panelLabels[panel] + ' Panel',
-        onSelect: () => togglePanel(panel),
+        onSelect: () => collapsedPanels[panel] ? openProPanel(panel, false) : togglePanel(panel),
       };
     };
 
