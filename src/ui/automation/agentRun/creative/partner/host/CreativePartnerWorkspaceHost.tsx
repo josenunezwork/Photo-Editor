@@ -171,6 +171,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const retryFocusPending = useRef(false);
   const [regionReview, setRegionReview] = useState<CreativePartnerRegionReviewV1 | null>(null);
+  const markPresentationOwner = useRef<object | null>(null);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
   /**
@@ -338,10 +339,21 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const markRegion = (review: CreativePartnerRegionReviewV1) => {
     const live = sessionRef.current;
     if (!live) return;
+    const owner = {}, decisionId = review.decisionId;
+    markPresentationOwner.current = owner;
+    const presentationIsCurrent = () => markPresentationOwner.current === owner && mounted.current
+      && sessionRef.current === live && live.client.getView().decision?.decisionId === decisionId;
     setPeekRequested(true);
     void live.markRegion(review).then(() => {
-      if (mounted.current && sessionRef.current === live && live.client.getView().decision?.decisionId === review.decisionId) requestReview();
-    }).catch(() => { if (mounted.current) { setFailure(COPY.actionFailed); requestReview(); } });
+      if (!presentationIsCurrent()) return;
+      markPresentationOwner.current = null;
+      requestReview();
+    }).catch(() => {
+      if (!presentationIsCurrent()) return;
+      markPresentationOwner.current = null;
+      setFailure(COPY.actionFailed);
+      requestReview();
+    });
   };
   const startRegion = () => {
     const review = sessionRef.current?.createRegionReview();

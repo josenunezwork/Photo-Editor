@@ -3525,7 +3525,11 @@ migration. CHANGELOG records the outcome; all held/native/typing/closure/fit/end
 acceptance and new material stay deferred. Root resumes engine ownership before
 assigning the separate serial UX175 product writer. Main remains fixed.
 
-## UX174 — Current Region Mark Presentation (2026-10-01) 🔵
+## UX174 — Current Region Mark Presentation (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+adversarial/readers and matching UX actual-source review are complete. All
+owner-deferred acceptance remains unrun.
 
 Architecture, adversarial/readers and matching UX confirm Ask's mark A → Open Ask
 → Mark Area B route on the same decision. B synchronously aborts A; A resolves
@@ -3540,6 +3544,15 @@ copy/API/import/state/subscription/budget change or mandatory reader migration.
 Final indexed three-role GO precedes sole isolated worker; explicit return and
 actual-source reviews precede root serial integration. All held gestures/native/
 typing/closure/fit/end acceptance and new material stay deferred; main stays fixed.
+
+Final indexed 2823e389 receives three role confirmations. The sole GPT-6.1 Sol
+worker uses isolated branch from combined indexed 144245d2 and explicitly returns
+Host +14/−2. One private owner ref/currentness predicate captures decision before
+peek/native entry and consumes both current settlements; current false still
+returns to review. Independent three-role actual-source CLEAR and root full diff
+read find no correction or mandatory migration. CHANGELOG records the outcome.
+Root records/commits after return; serial engine import waits for UX175 writer
+return. All held/native/typing/closure/fit/end acceptance remains deferred; main fixed.
 
 ## UX175 — Cleared Run Preparation Presentation (2026-10-01) ⚠️
 

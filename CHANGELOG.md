@@ -26,6 +26,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Ending Ask and returning from Agent Run preserves unsent words and lets the next explicit request use the current photo.
 
+### Area marking continuity (2026-10-01)
+
+- Starting another area mark keeps its canvas view in place while the earlier cancelled mark finishes. The current mark still returns to review when it finishes or is cancelled.
+
 ### Saved Resume capacity (2026-10-01)
 
 - A waiting ordinary Resume request is refused if the saved job has reached its attempt limit, preserving its current state and saved progress.

@@ -77,3 +77,21 @@ tree gate and boot acceptance. Required witnesses remain unwritten/unrun:
 
 Report exact delta, ownership/reader evidence, independent actual-source reviews,
 deviations and all unrun limits. Source clearance does not qualify runtime or landing.
+
+## Implementation receipt — 2026-10-01
+
+Final indexed 2823e389 receives architecture/adversarial/readers/matching UX GO.
+The sole GPT-6.1 Sol worker uses the clean combined indexed 144245d2 on the fresh
+isolated branch and explicitly returns Host +14/−2. Root reads the complete diff.
+One private ref and fresh captured owner/decision precede peek/native entry. Both
+callbacks share exact currentness, consume ownership before presentation and keep
+current true/false returns; only obsolete presentation becomes quiet.
+
+Independent architecture, adversarial/readers and matching UX actual-source CLEAR
+find no correction or mandatory reader migration. Lifecycle/native/resources and
+UX171 remain unchanged. Actual cost includes one predicate closure per invocation,
+with at most one latest owner held in the ref, and no new queue/subscription/state.
+CHANGELOG records the behavior. Root records/commits after return, then awaits
+engine writer return before serial import. No tests/checks/hooks or new acceptance
+material run; held timing/current/retired/native/typing/closure/fit/end acceptance
+remains unrun. Source clearance stays local; main remains fixed.
