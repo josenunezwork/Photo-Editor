@@ -347,8 +347,12 @@ and Pro) and stays until protection returns:
 | --- | --- |
 | **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
 | **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
-| **Too large** | This document is larger than the crash-recovery budget, so no checkpoint was written — save the project to keep your work |
+| **Recovery limit** | A document or shared recovery limit prevented checkpoint updates in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
+
+The Recovery limit tab scope is “1 tab” or “N tabs”, counting only tabs with that
+retained outcome. An older checkpoint may remain; save in each affected tab to
+protect the work after it.
 
 Nothing renders while checkpoints are landing normally. Each transition is announced once to
 assistive technology, and each is recorded in the local diagnostic log as a code only — never with
@@ -577,9 +581,10 @@ undone.
 texture limit."** A hardware limit, not a policy one. Work at a smaller size; the number shown is
 your GPU's actual maximum.
 
-**A red "Storage full" / "Not protected" / "Too large" / "Autosave failed" badge in the status
-bar.** Crash-recovery checkpoints are not being written. Your editing continues normally, but a
-crash would lose unsaved work. Save the project. If the badge says **Storage full**, check the
+**A red "Storage full" / "Not protected" / "Recovery limit" / "Autosave failed" badge in the status
+bar.** Checkpoint updates for affected tabs are not being written. Editing continues normally;
+an older checkpoint may remain, so recent unsaved work may not survive a crash. Save the project
+in each affected tab. If the badge says **Storage full**, check the
 storage meter and export any projects you need to keep, then free space and edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.

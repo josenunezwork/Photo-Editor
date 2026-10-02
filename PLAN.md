@@ -5483,7 +5483,7 @@ adversarial/readers and matching UX GOs; actual frozen three-role CLEAR precedes
 coherent local commit and serial import. No source grant yet. Owner defers all
 execution and new test material; main b2ddd3c1 stays fixed and loop ACTIVE.
 
-### 2026-10-02 — UX215 Recovery Limit Presentation 🔵
+### 2026-10-02 — UX215 Recovery Limit Presentation ⚠️
 
 Indexed .codex/ux215-recovery-limit-presentation.md at clean 4dd89bd4.
 Retained background-tab outcomes and document/shared native limits invalidate
@@ -5495,6 +5495,9 @@ source; frozen actual CLEAR precedes local commit/combined review. No source gra
 or runtime/type/emitted acceptance yet. Testing/new material/publication deferred;
 qualified main stays fixed and the broader loop ACTIVE.
 
+Status note (2026-10-02): source/manual implemented and independently reviewed;
+all executable/native/type/emitted/end acceptance remains deferred.
+
 ### 2026-10-02 — UX214–215 Indexed Approval
 
 Independent architecture, adversarial/readers and matching UX return final GO
@@ -5505,3 +5508,15 @@ Actual frozen three-role CLEAR precedes coherent source commits and serial impor
 Native composition/implicit submission, recovery scope/speech/notification
 freshness and longer badge fit, type/emitted/end acceptance remain deferred.
 All execution/new material/publication remain deferred; main stays fixed.
+
+### 2026-10-02 — UX215 Actual Source Checkpoint ⚠️
+
+Root freezes autosaveStatus +12/−8 and existing manual references +9/−4 against
+approval 6126b2a8. Independent actual architecture/adversarial-readers/matching UX
+return CLEAR without correction or mandatory migration. Limit-only count/copy,
+three comment statements and both references match indexed approval; other codes,
+severity/count/snapshots/diagnostics/writer/dedupe remain exact. Existing persistent
+notifications retain transition-time counts. Root commits locally before serial
+Export import; no executable qualification or new test material. Native speech,
+longer badge fit, background/retained outcomes, type/emitted/end gate/publication
+remain deferred. Main stays fixed and broader loop ACTIVE.

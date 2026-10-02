@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Recovery limit guidance (2026-10-02)
+
+- Recovery limits identify the affected-tab count and give a Save remedy without attributing a shared limit to the active document or implying that an older checkpoint is absent.
+
 ### Filtered project return focus (2026-10-02)
 
 - Returning from a project hidden by the current color filter can focus a visible local card or recovery action without changing the filter or taking focus from another control.

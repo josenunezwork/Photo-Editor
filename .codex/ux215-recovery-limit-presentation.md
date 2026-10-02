@@ -90,3 +90,15 @@ frozen three-role CLEAR precedes source commit. Retained notifications keep thei
 transition-time count under unchanged dedupe; current indicator can update.
 No freshness/navigation promise. Narrow shrink-0 badge fit, native speech and
 notification timing, type/emitted/end acceptance remain deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root's frozen delta against approval 6126b2a8 is one product +12/−8 and manual
++9/−4. Independent actual architecture, adversarial/readers and matching UX
+return CLEAR. No correction or mandatory reader/data migration. Exact limit-only
+count/copy, three comment statements and two manual references match the contract;
+other codes/severity/count/snapshot/notifications/writer/storage stay exact.
+Cost one eager import-free helper and limit formatting; emitted unknown.
+Root commits this local slice before isolated Export's serial import. All native
+background/mixed/retained-checkpoint, speech/notification/fit/type/emitted/end
+acceptance remains deferred. No runtime or landing qualification.

@@ -14,8 +14,8 @@
  * so `sessionRecovery.ts` can publish into it without importing the editor (and
  * so a UI-less caller — tests, automation — sees the same truth):
  *
- * - Per tab, because "too large" is a property of one document while "no
- *   storage at all" is a property of the browser.
+ * - Per tab, because each retained outcome belongs to one tab, even when a
+ *   document or shared recovery limit refuses its checkpoint update.
  * - Once per transition: a diagnostic is recorded only when a tab's protection
  *   actually changes, so a checkpoint firing every few seconds cannot flood the
  *   ring buffer, and the indicator's live region announces once rather than on
@@ -23,6 +23,8 @@
  * - Never with document identity. The diagnostic ring buffer's privacy contract
  *   forbids user data, so only codes and counts are recorded here.
  */
+
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import { recordDiagnostic } from './errorLog';
 import type { TiledRecoverySaveStatus } from './sessionRecovery';
@@ -32,7 +34,7 @@ import type { TiledRecoverySaveStatus } from './sessionRecovery';
  *
  * - `protected` — a checkpoint exists and is current.
  * - `failed` — the write threw for an unclassified reason.
- * - `limit` — the document exceeds the per-record / aggregate checkpoint budget.
+ * - `limit` — a document or shared recovery limit refuses the checkpoint update.
  * - `quota` — the browser is out of storage.
  * - `unavailable` — this browser exposes no IndexedDB at all.
  */
@@ -40,8 +42,8 @@ export type AutosaveProtectionCode = 'protected' | 'failed' | 'limit' | 'quota' 
 
 /**
  * Worst-first. `unavailable` and `quota` are permanent until the environment
- * changes; `limit` is a property of one document the user can still act on by
- * saving; `failed` is the residual unknown.
+ * changes; `limit` records a document or shared recovery refusal, and saving
+ * protects the affected work; `failed` is the residual unknown.
  */
 const SEVERITY: readonly AutosaveProtectionCode[] = ['unavailable', 'quota', 'limit', 'failed'];
 
@@ -200,10 +202,12 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
   }
 
   if (state.code === 'limit') {
+    const limitScope = countNoun(state.tabCount, 'tab');
+
     return {
-      ariaLabel: 'Crash recovery skipped ' + scope + ' — too large; save the project to keep your work',
-      label: 'Too large',
-      tooltip: 'This document is larger than the crash-recovery budget, so no checkpoint was written — save the project to keep your work',
+      ariaLabel: 'Crash recovery reached a limit in ' + limitScope + ' — in each affected tab, save the project to keep your work',
+      label: 'Recovery limit',
+      tooltip: 'A document or shared recovery limit prevented checkpoint updates in ' + limitScope + ' — in each affected tab, save the project to keep your work',
     };
   }
 
