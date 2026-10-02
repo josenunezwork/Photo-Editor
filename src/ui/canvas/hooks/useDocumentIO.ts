@@ -60,6 +60,7 @@ import {
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
+import { LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
@@ -2461,6 +2462,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
+      if (currentDocument) {
+        try {
+          showToast(LAYERED_EXPORT_UNAVAILABLE_COPY, 'info');
+        } catch {
+          // The refused export stays resolved when notification delivery throws.
+        }
+      }
       return;
     }
 
@@ -2494,6 +2502,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
+      if (currentDocument) {
+        try {
+          showToast(LAYERED_EXPORT_UNAVAILABLE_COPY, 'info');
+        } catch {
+          // See exportOpenRaster for the notification guard contract.
+        }
+      }
       return;
     }
 
@@ -2522,6 +2537,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
+      if (currentDocument) {
+        try {
+          showToast(LAYERED_EXPORT_UNAVAILABLE_COPY, 'info');
+        } catch {
+          // See exportOpenRaster for the notification guard contract.
+        }
+      }
       return;
     }
 
