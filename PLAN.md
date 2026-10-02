@@ -3824,8 +3824,8 @@ Root records/commits locally with all native/typing/closure/fit/end acceptance u
 > remains owner-deferred. Main integration and publication remain pending.
 
 Own Host-only key scopes private saved-review filter to selected savedSeriesId.
-Native persisted A Unchanged → header Activity → ready B currently retains A filter
-and hides B targets. Different ID defaults All; same ID/tab/metadata/missing entry
+Source baseline persisted A Unchanged → header Activity → ready B retained A filter
+and hid B targets. Different ID defaults All; same ID/tab/metadata/missing entry
 retains filter. Three-role source design GO; inert subtree creates no runtime/read/
 resource/authority. Indexed GO precedes isolated writer, source reviews after return
 precede serial import. No mandatory migration; all owner-deferred acceptance remains.
@@ -3844,9 +3844,9 @@ navigation, focus/speech/layout, typing/closure/fit/end gate remain unwritten/un
 > all executable acceptance remains owner-deferred. Main and publication pending.
 
 Own Workspace-only owner/lifecycle contract wires existing executor signal/currentness.
-Real peer Open can hold shared gate after Apply consumes its token; Cancel currently
-revokes only live tokens and queued native stages can continue. Three-role design GO
-uses exact owner/preparation/mounted/replacement epoch, preserving own stage 1 and
+Real peer Open can hold shared gate after Apply consumes its token; baseline Cancel
+revoked only live tokens and queued native stages could continue. Three-role design GO
+uses exact owner/preparation/committed lifetime/replacement epoch, preserving own stage 1 and
 its native cleanup. Cancel retains only factual completed-count/Undo receipt; stronger
 boundaries retire it monotonically. No API/executor/capability/authority/budget change.
 One sole engine writer owns both this and disjoint UX179 flush. Indexed GO precedes
@@ -3903,3 +3903,76 @@ architecture/DATA-canonical/adversarial/readers/matching UX GO plus copy review.
 No correction or mandatory migration; retained first sentence keeps existing Jobs
 reader intact. Root records these confirmations before assignment. Sol writers use
 GPT-6.1 Sol with one writer per checkout; no executable acceptance/new material.
+
+### Local source checkpoint — UX179/180/181/182
+
+- UX180: indexed 6d930ea9 → root source be8a3204; Jobs copy +6/−0 and
+  Dialog +4/−3, exact two strings/two consumers through the existing sibling edge.
+- UX179/182: indexed 6d930ea9 → recorded first-pass lifetime departures and
+  revised fe92a44d three-role clearance → same writer return 628dc33e → third
+  recorded Autopilot entry correction/indexed GO 3ebae8ff/receipt 5029da57 →
+  root source dd4422f4. Workspace +88/−14: flush +7/−1, Circle +81/−13.
+  Final three-role source CLEAR supersedes incomplete cleanup/hook dispositions.
+- UX181: indexed 6d930ea9/receipts ec6d88cf → isolated f1915848466d76afb5fffddb943ffa6243fb6a21
+  → engine 1469d6c6d62ce10a601ac99324063fe3b65bbb88; Host +1/−1.
+  PLAN/CHANGELOG-only import conflicts preserve all source receipts and closed
+  dated statuses. Scoped imported Host comparison is empty; no product correction.
+
+Every slice has final indexed architecture/adversarial/readers/matching UX GO and
+independent actual-source CLEAR. UX180 has separate DATA/canonical clearance.
+Root reads complete product diffs and integrates serially only after explicit
+writer returns. Sol specialists and both isolated/Workspace workers use GPT-6.1 Sol;
+the read-only verifier retains its fixed profile. No separate acceptance execution.
+
+Frozen combined 1469d6c6d62ce10a601ac99324063fe3b65bbb88 contains four products
++99/−18 versus 46eb06e9 plus seven record files. No tests/readers/scripts/config/
+package edits or new assertions/cases/fixtures. No new dependency edge, public API,
+schema, authority, transport, provider consent, native resource/checkpoint/Undo
+owner, accounting or fixed-limit change. The bounded owner/controller/lifetime
+subscription and existing-input wiring, two flush captures/comparisons, two copy
+constants and one inert body key have unmeasured emitted cost. One independent
+combined architecture/source integration inspection returns CLEAR on exact frozen
+1469d6c6d62ce10a601ac99324063fe3b65bbb88. Full four-product diff, native existing
+executor and cross-slice boundaries match the separate final clearances, with no
+required correction or mandatory reader migration. This is not a landing gate,
+runtime proof or emitted-fit qualification.
+
+Read-only verifier inventories existing Workspace/Instant admission, native Keep
+and taste ledger/storage; Jobs acknowledgement/cancellation/health/Pin/browser
+contained-text; saved Host/inert review/pure Series filters; Circle strip/preview
+cleanup, three-stage executor/checkpoint/Undo, capabilities and browser review.
+No mandatory migration. Inventory captures its initial ec6d88cf view during
+implementation; later ownership/lifecycle and direct Autopilot call are covered
+by final source reviewers. It creates no acceptance material or test-pass claim.
+
+Missing native Clear/new admission/settled Start Over vs tally refusal; current
+kept/undone and late successful persistence; Pin/Acknowledge/default-GC ordering
+and atomic rows/resources; persisted A/Unchanged/header/B→All, same-ID/missing-entry
+filter/focus continuity; peer-lock Cancel/Back/Escape/Stop/Clear with 0/1/2/3 steps,
+stronger receipt silence, own-stage successors, GPU cleanup/three Undos, genuine
+and same-object replacement, injected-seam/Strict lifetime, delayed probe/Recheck/
+accepted Make It; phone/focus/speech/layout, typing/closure/fixed emitted fit and
+one shared frozen owner-authorized end gate remain unwritten/unrun. Prior backlog
+remains. Already-displayed/same-owner tally diagnostics and legacy shared mounted
+behavior remain outside this slice; native transient allocation and committed
+History cannot be retroactively erased by cancellation.
+
+Parallel future Context discovery supports an Inspect reset for transferred saved-
+intention refusal: production admission callback is synchronous, so no deferred A
+refusal can overwrite explicit Inspect B. No specification or implementation yet.
+Saved-Context Delete focus needs a bounded exact focus-intent/lifetime design before
+any source work. These remain candidate follow-up work, without qualification.
+
+Fresh primary HEAD/main/local origin reference remains clean b2ddd3c1; isolated
+is clean at f1915848 and engine at combined source freeze. No live remote verification,
+main integration, push or deployment. Process metadata inventory identifies no owned
+acceptance or preview candidate in these checkouts. Saved heartbeat remains ACTIVE
+at 20 minutes with local/testing-deferred/multi-agent/Sol-6.1 instructions. No tests,
+checks/scanners/type/lint/docs/diff-check/build/browser/server/install/gates or new
+test material in this heartbeat; all Git mutations bypass hooks. Final records-only
+commit follows independent record review; combined source stays frozen.
+
+Independent final records review is CLEAR on all four closed status notes, own
+specifications/deviations, changelog/index, commit/import receipts, final scope/cost,
+future candidates and explicit deferred qualification. Root's final commit changes
+records only; the four-product source remains exact at the shared source freeze.
