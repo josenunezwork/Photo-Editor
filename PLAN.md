@@ -5957,3 +5957,51 @@ implementation and isolated GPT-6.1 Sol sampled-Save branch/grant. Explicit retu
 actual frozen three-role CLEAR, coherent commits and serial combined review follow.
 All execution/new material/native/type/emitted/end qualification remains deferred;
 main unchanged and broader loop ACTIVE.
+
+### 2026-10-02 — UX222–223 Serial Source Checkpoint ⚠️
+
+All actual independent three-role clearances precede coherent commits. Root History
+source/manual/records commits as 12e54ea6; sampled-Save actual receipts are recorded
+in 7175c22a before returned isolated source b5f2d543 is committed and imported
+serially as 9a1656fa5. Exact two-product isolated/import comparison is empty.
+Immutable combined product/manual source 9a1656fa5fc811b8c9cda6abdf889ff0c5d2a2c0
+contains four products +29/−6 and the existing manual +16/−10 versus fed09bffd.
+Both checkouts are root-owned. Main remains clean at b2ddd3c1; no live remote claim.
+
+Independent combined architecture and final records review follow with products/
+manual frozen. Native/type/speech/fit/emitted/end qualification and new acceptance
+material remain owner-deferred. Generic Pro Show navigation and separate retained
+Automation Show remain future designs only, without source approval. Library
+and durable Jobs discovery are independent; no proposed finding is a shipped fix.
+Color reader explanation repair remains explicit end work; broader loop ACTIVE.
+
+Independent combined architecture returns SOURCE CLEAR at immutable 9a1656fa5
+for the four products +29/−6 and manual +16/−10 versus fed09bffd. No required
+source correction or mandatory reader/data migration. Prior palette/Color and
+UX219–221 products are unchanged. Ordinary metadata gives aggregate 37 products
++663/−205 versus 9de9f76d, and broader 33 +637/−200 versus 9250a7e1. These are
+source counts only; every executable/native/type/emitted/end qualification remains
+deferred. Final records review follows while products/manual remain frozen.
+
+### 2026-10-02 — UX224 Pro Panel Show Navigation 🔵
+
+Indexed .codex/ux224-pro-panel-show-navigation.md at product 9a1656fa5. Native
+generic Pro Show changes collapse while leaving a globally hidden dock absent.
+Suggested sole MenuBar Show branch reuses openProPanel(panel,false); Hide,
+Essentials, Focus, Ask and command identity remain exact. Separate Automation
+Show needs retained mount delivery and is excluded. One isolated Sol writer follows
+final indexed three-role GOs and UX222–223 combined source/records closeout,
+explicit return/actual CLEAR and serial import. No source grant yet. Every check/
+new material/native/type/emitted/end qualification remains owner-deferred; main
+fixed and broader loop ACTIVE. Library and durable Jobs discovery remain separate.
+
+### 2026-10-02 — UX222–223 Final Records Checkpoint ⚠️
+
+Independent records review returns CLEAR for the exact PLAN/spec222/spec223 delta
+and committed index/Unreleased/manual claims at 2fd1046f, using named actual-role
+receipts and ordinary Git metadata. No required correction or migration. Source/
+manual stay immutable 9a1656fa5; the later 2a6fb833 change only clarifies future
+UX224's global-hidden dock goal. Root records this final verdict and checkpoints
+cleanly without runtime/type/speech/fit/emitted/landing/publication qualification.
+Primary main b2ddd3c1 and isolated b5f2d543 remain clean; testing/new material are
+owner-deferred. Broader loop ACTIVE, with future designs requiring their own GOs.

@@ -127,3 +127,16 @@ restores the previous writer. Native boundary/remount, blocked storage, later
 fitting writes, speech/fit/type/emitted/end qualification and new acceptance
 material remain unrun. Root retains sole ownership and commits this coherent local
 slice before serial UX223 import and frozen combined review. Main remains fixed.
+
+Local source/manual commit 12e54ea6 precedes isolated UX223 import 9a1656fa5.
+Combined frozen product/manual source is 9a1656fa5fc811b8c9cda6abdf889ff0c5d2a2c0;
+independent /root/combined_source_architecture returns SOURCE CLEAR for the
+four-product +29/−6 and manual +16/−10 batch versus fed09bffd. Cache, nullable
+Save paths and prior UX219–221 source compose without required correction or
+migration. Final records review follows without product/manual edits or qualification.
+
+Independent /root/checkpoint_records_review returns Records CLEAR for the exact
+UX222–223 records at 2fd1046f, with immutable source/manual 9a1656fa5. Counts,
+named actual role receipts, serial import, initial historical status, index,
+Unreleased/manual and deferred qualification match; no required correction or
+migration. Root records this verdict before a clean local records checkpoint.
