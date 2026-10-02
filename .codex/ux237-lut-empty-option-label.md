@@ -46,3 +46,13 @@ No checks/scanners/tests/type/lint/docs/whitespace/build/browser/server/install/
 new material now. UX229/UX213/UX226/UX236 reader work remains unmade. Report exact
 source/readers/cost/ownership/receipts/deviations/limits; no runtime/main/publication
 qualification. Broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/layers_discovery, adversarial/readers /root/handoff_actual_review
+and matching UX /root/layered_export_ux return final indexed GO at 416afded,
+unchanged through 2760ef76. No pre-source correction/deviation or mandatory reader/
+manual migration. Root records before sole serial source ownership. Actual frozen
+three-role SOURCE CLEAR precedes commit, then combined architecture/final records.
+Initial no-grant clause is historical after this receipt and root grant. Formal/
+emitted/native/end evidence remains deferred and main fixed; broader loop ACTIVE.

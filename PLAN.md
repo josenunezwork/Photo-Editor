@@ -6539,3 +6539,46 @@ work, preserving all skeleton/seat/null-fallback contracts. Explicit return and
 actual frozen three-role CLEAR precede commit/import, then combined architecture
 and final records. Main fixed, all executable/new-material/end work deferred;
 broader loop ACTIVE.
+
+### 2026-10-02 — Jobs Checkpoint Deletion Design READY, Future Only ⚠️
+
+Fresh engine architecture and independent GPT-6.1 Sol data-boundary review support
+a future three-product UI slice (UX235 reserved): AutomationJobsDialog, existing
+automationJobsCopy and a new InteractiveCheckpointDeletion satellite. It remains
+unindexed, ungranted and unimplemented while this bounded slice implements UX226,
+UX236 and UX237. The existing four-store deletion API requires a fully verified
+loaded pair, retained exact job ID/digest and explicit permanent confirmation,
+including pinned checkpoints. It compares envelope/digest without a second full
+rehash or pin fence. Never adopt a replacement digest, retry deletion automatically
+or treat list refresh failure as deletion failure. Committed success precedes one
+independent caught refresh; Done does not await that read. Unconfirmed list guidance
+says Reopen Jobs because Refresh Jobs can be absent after superseded refresh.
+
+Root-modal presentation must survive row regrouping; exact owner/visit/content/
+exact-target-token retirement and owned Cancel/Done focus replace shared canvas
+fallback. A newer exact Jobs request also retires the owner. Cancel before confirmation
+does not write; confirmed transactions can commit after presentation retires.
+Only ready paused/interrupted verified interactive pairs are offered. Delete refusal
+distinguishes absent, corrupt, changed and rejected records; fresh review requires
+a fresh gesture/read. Retain only ID/digest/pin snapshot, not parsed journal data.
+Already loaded Agent Run recovery remains; later saves can refuse and never recreate
+or relink that deleted ID. Corrupt/orphan cleanup, Assignments/Library/pixels/Undo
+and current-run revocation stay outside this UI. One deleted row does not guarantee
+Park capacity. UI rollback cannot restore deleted metadata/ledgers; no schema or
+backfill. Two recovery manual paragraphs would need alignment. Native focus, faults,
+pin/digest concurrency, stale retirement, typing/formal/emitted/end qualification
+remain deferred. No mandatory existing-reader migration yet established. Project
+Add Current and Export Stop remain separate future READY discoveries. Main fixed,
+broader loop ACTIVE.
+
+### 2026-10-02 — UX236–237 Indexed Source Approval 🔵
+
+Architecture /root/layers_discovery, adversarial/readers /root/handoff_actual_review
+and matching UX /root/layered_export_ux each return final indexed GO at416afded,
+unchanged through2760ef76. No correction/deviation. Root records before sole serial
+source of layerCss/new copy leaf and the one LUT registry label. Three layerCss
+success expectations remain deferred; text assertions stay intact. No mandatory
+LUT reader or manual migration. Actual frozen three-role CLEAR precedes commit,
+then combined architecture/final records. UX226 isolated sole writer remains in
+its own checkout; root retains all records/Git. Main fixed and all executable/
+new-material/end work deferred, broader loop ACTIVE.
