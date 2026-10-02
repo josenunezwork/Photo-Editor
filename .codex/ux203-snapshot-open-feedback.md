@@ -98,3 +98,21 @@ both Playwright suites, automation:check, automation:artifacts:check, docs:check
 and AGENTS requirements on the combined frozen tree. Report indexed/actual
 receipts, exact diff/cost/readers/migrations, local commit and all unrun witnesses.
 Source clearance does not qualify runtime, landing or publication.
+
+## Renewed pre-source receipts (2026-10-02)
+
+Final independent architecture, adversarial/readers and matching UX all return
+renewed GO for exact 89bc114e62dba8e0b6b6f6292e6333d34eb2e225. The own-property
+DEVIATION resolves the initial blocker; no further correction or mandatory
+migration. Source remains identical to 625b66c7. Root records before handing
+the attached isolated intake to the sole warm GPT-6.1 Sol production writer,
+branched from this exact approval record. Root retains engine/records and serial
+integration. The writer owns only the four named products, makes no commits or
+records edits and explicitly returns the checkout before actual review.
+
+Use ordinary literal construction for the reported/unreported failed results
+with one shared existing reason binding; only one result object is evaluated.
+This preserves an own true fact without assigning through an inherited setter
+or adding temporary result-fragment allocations. Success and early refusals
+remain exact. All acceptance/new material stays deferred. Independent actual
+three-role review follows the frozen returned delta before local commit/import.
