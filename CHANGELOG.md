@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Export preset composition (2026-10-02)
+
+- Export preset names leave input-method composition keystrokes available, with ordinary Enter still saving the preset and explicit Export retaining its action.
+
 ### Recovery limit guidance (2026-10-02)
 
 - Recovery limits identify the affected-tab count and give a Save remedy without attributing a shared limit to the active document or implying that an older checkpoint is absent.

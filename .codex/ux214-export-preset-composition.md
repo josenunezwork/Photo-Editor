@@ -76,3 +76,16 @@ migration. Root records before branching the clean isolated checkout and grantin
 its sole Sol writer only the preset input. Explicit return and frozen actual
 three-role CLEAR precede source commit/import. Native composition/form semantics,
 type, fit/emitted and all end acceptance remain deferred.
+
+## Actual source receipts (2026-10-02)
+
+Sole isolated Sol writer explicitly returns checkout ownership at approval
+6126b2a8 with one frozen ExportDialog product +3/−0. Independent actual
+architecture, adversarial/readers and matching UX return CLEAR. No correction or
+mandatory reader migration. Only the input's form attribute, native event return
+and mechanism comment change. Ordinary Enter, explicit actions, all other form
+fields, UX205 AVIF and UX195 admitted batch/recovery paths remain exact.
+Cost constant-time predicate/attribute; no imports/hooks/resources; emitted unknown.
+Root records before source commit and serial import. Every native composition/
+implicit submission/explicit action/focus/speech/type/fit/emitted/end acceptance
+remains deferred; source review supplies no qualification.

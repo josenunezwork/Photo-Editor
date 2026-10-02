@@ -5471,7 +5471,7 @@ worktrees are root-owned and main remains clean at b2ddd3c1. All testing, builds
 native/type/emitted/end-gate qualification and publication remain deferred.
 The broader improvement loop remains ACTIVE.
 
-### 2026-10-02 — UX214 Export Preset Composition 🔵
+### 2026-10-02 — UX214 Export Preset Composition ⚠️
 
 Indexed .codex/ux214-export-preset-composition.md at clean 4dd89bd4.
 Native preset-name Enter currently saves during composition and belongs to the
@@ -5482,6 +5482,9 @@ unwitnessed. Sole isolated Sol writer follows final indexed architecture,
 adversarial/readers and matching UX GOs; actual frozen three-role CLEAR precedes
 coherent local commit and serial import. No source grant yet. Owner defers all
 execution and new test material; main b2ddd3c1 stays fixed and loop ACTIVE.
+
+Status note (2026-10-02): isolated source implemented, ownership returned and
+actual three-role source review CLEAR; native/type/emitted/end acceptance deferred.
 
 ### 2026-10-02 — UX215 Recovery Limit Presentation ⚠️
 
@@ -5520,3 +5523,57 @@ notifications retain transition-time counts. Root commits locally before serial
 Export import; no executable qualification or new test material. Native speech,
 longer badge fit, background/retained outcomes, type/emitted/end gate/publication
 remain deferred. Main stays fixed and broader loop ACTIVE.
+
+### 2026-10-02 — Broader Parallel Discovery
+
+Independent source-only lanes returned these future candidates. They are not
+indexed implementation grants and have no native or executable qualification.
+
+- Jobs Host ordinary-close return ownership is now architecture GO-for-indexing:
+  retire an exact ordinary frame owner on every admitted opening, direct
+  destination and teardown; consume before guards and preserve connected newer
+  focus. Host presentation must check its explicit Studio wrapper, separately
+  from Radix ancestor aria-hiding of a surviving portaled workspace. Project L
+  token signals and independent Project/Projects destination frames remain exact.
+- Library title is architecture GO-for-indexing: a delayed Pro-panel rename can
+  publish a new same-ID name while Detail retains pristine old text, then untouched
+  blur writes the old name back. A private edited ref, title-only layout sync,
+  pristine commit refusal and guarded success/refusal ownership release preserve
+  real typing and UX207 composition. Broad disclosure reseeding is unsuitable.
+- Active-color Save is architecture GO-for-indexing in ColorPanel and existing
+  savedColors copy: two callbacks feed three native controls. Storage rejection
+  precedes palette/Undo publication, but a Zustand observer can throw afterward.
+  Use neutral unconfirmed-save copy, protect only the mutation and keep notice
+  dispatch separate; no rollback, retry or blanket unchanged-data assertion.
+  MenuBar/ToolOptions and other palette operations remain distinct future work.
+- Missing-LUT Solo is architecture GO-for-indexing: settled Properties metadata
+  currently permits its identity pass while bypassing working siblings. Preserve
+  duplicate/unsupported/missing precedence and active Exit, then refuse only
+  missing-lut-asset plus disabled. Ordinary disabled audition and direct preview
+  APIs remain exact. Two product files plus three existing adjustments manual
+  claims need a coherent indexed scope; emitted leaf placement is unknown.
+- Terminal Agent Run recipe handoff has a source-backed discovery candidate:
+  after exact captures, final admitted Library append can settle after Close and
+  the old callback globally opens Automate Project. Preserve issued writes;
+  suppress only obsolete navigation. Architecture must settle lifetime/current-open
+  proof and honest caller feedback before indexing. Broader same-mount retirement
+  is separate, not implied by a simple mounted guard.
+- Navigation lane returns NO-GO for a fresh bounded change. Current tab-switch/
+  close ownership is coherent by source; blank-tab focus depends on deferred native
+  disabled/inert timing. Prior smooth-scroll, Layers anchor and Gradient Remove
+  ownership NO-GOs remain unchanged.
+
+Several independent specialist lanes broadened useful discovery without duplicate
+source work or unsupported cosmetic edits. All checks/new test material remain
+deferred. Qualified main stays fixed; the broader loop remains ACTIVE.
+
+### 2026-10-02 — UX214 Actual Source Review ⚠️
+
+Sole isolated Sol writer returns ownership at approval 6126b2a8 with frozen
+ExportDialog +3/−0. Full independent actual architecture/adversarial-readers/
+matching UX return CLEAR without correction or mandatory migration. Root confirms
+complete ordinary diff; input attribute/native return/comment only. Prior UX205/
+UX195 and every other input/form/admission path remain exact. Root records before
+coherent isolated source commit and serial import. No checks or new material;
+native composition/submission/focus/speech/type/emitted/end gate remain deferred.
+Main stays fixed and broader loop ACTIVE.
