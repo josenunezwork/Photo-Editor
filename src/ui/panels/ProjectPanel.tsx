@@ -316,7 +316,9 @@ export function ProjectPanel() {
       if (ref.source.kind === 'snapshot') {
         const result = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title);
         if (!result.opened) {
-          actions.showToast(result.reason, 'error');
+          if (!Object.hasOwn(result, 'failureReported') || result.failureReported !== true) {
+            actions.showToast(result.reason, 'error');
+          }
           return;
         }
       } else {

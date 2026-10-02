@@ -160,7 +160,7 @@ export function createCanvasActionOutcome(fields: CanvasActionOutcome): CanvasAc
 /** Truthful result for a Library snapshot reopen; a failed tab transition is not an opened document. */
 export type OpenLibrarySnapshotResult =
   | { opened: true; fidelity: SnapshotFidelity }
-  | { opened: false; reason: string };
+  | { opened: false; reason: string; failureReported?: true };
 
 /** A file route either publishes a document tab or leaves the current tab unchanged. */
 export type OpenFileResult =

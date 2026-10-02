@@ -124,6 +124,10 @@ import type {
 
 export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
+interface DocumentTabFailureFeedback {
+  reported: boolean;
+}
+
 interface OpenProjectRuntimeOptions {
   dirty?: boolean;
   savedProjectName?: string | null;
@@ -219,6 +223,7 @@ export interface DocumentIOPorts {
     options?: {
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
+      failureFeedback?: DocumentTabFailureFeedback;
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
@@ -1163,6 +1168,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     options: {
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
+      failureFeedback?: DocumentTabFailureFeedback;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1174,10 +1180,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
     if (tabOperationBusyRef.current) {
       showToast('Another document tab is still loading.', 'info');
+      if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
     }
     if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       showToast(documentTabChangeBlockedMessage(), 'info');
+      if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
     }
 
@@ -1186,10 +1194,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // fences only after it is acquired, before taking a source snapshot.
       if (tabOperationBusyRef.current) {
         showToast('Another document tab is still loading.', 'info');
+        if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
       if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
         showToast(documentTabChangeBlockedMessage(), 'info');
+        if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
       // The token must exist before reading/capturing the source document. A
@@ -1209,6 +1219,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!reuseEmptyTab && !hasDocumentTabCapacity(documentTabsRef.current)) {
         if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
         showToast(documentTabLimitMessage(), 'error');
+        if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
 
@@ -1295,6 +1306,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+      if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
       } finally {
         if (tokenActive) {
@@ -1321,6 +1333,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // A lock advertised at capability-check time but rejected at acquisition
           // is a fail-closed condition: never retry the transition unlocked.
           showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+          if (options.failureFeedback) options.failureFeedback.reported = true;
           opened = false;
         }
       }
@@ -3021,6 +3034,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           }
         : null,
     };
+    const failureFeedback: DocumentTabFailureFeedback = { reported: false };
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const createdResourceIds = new Set<string>();
 
@@ -3086,11 +3100,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         throw error;
       }
-    }, tabOptions);
+    }, { ...tabOptions, failureFeedback });
 
-    return opened
-      ? { opened: true, fidelity: header.fidelity }
-      : { opened: false, reason: 'The Library snapshot could not be opened into a document tab.' };
+    if (opened) return { opened: true, fidelity: header.fidelity };
+    const reason = 'The Library snapshot could not be opened into a document tab.';
+    return failureFeedback.reported === true
+      ? { opened: false, reason, failureReported: true }
+      : { opened: false, reason };
   }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(

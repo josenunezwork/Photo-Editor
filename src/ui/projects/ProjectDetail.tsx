@@ -747,7 +747,9 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       if (ref.source.kind === 'snapshot') {
         const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title);
         if (!opened.opened) {
-          actions.showToast(opened.reason, 'error');
+          if (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true) {
+            actions.showToast(opened.reason, 'error');
+          }
           return;
         }
         // `openLibrarySnapshotInTab` has now completed, so the active editor
@@ -793,7 +795,9 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     try {
       const opened = await actions.openLibrarySnapshotInTab(version.tileDocumentId, version.title ?? ref.title);
       if (!opened.opened) {
-        actions.showToast(opened.reason, 'error');
+        if (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true) {
+          actions.showToast(opened.reason, 'error');
+        }
         return;
       }
       // Entering the editor with a live document: leave the hub (guarded on
