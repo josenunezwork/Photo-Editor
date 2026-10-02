@@ -5652,3 +5652,14 @@ Independent indexed three-role GOs precede source; actual frozen CLEAR precedes
 commit. Root writes engine serially, isolated title owns its distinct checkout.
 All executable/new material/native/type/emitted/end acceptance remain deferred;
 no initial source grant, main fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX216–218 Indexed Approval
+
+Independent architecture, adversarial/readers and matching UX return final GO
+for each exact indexed contract at b0431b9e, without correction or mandatory
+migration. Root records before granting isolated sole Sol writer ProjectDetail
+and serially writing engine Palette then Solo metadata/manual. Actual frozen
+three-role CLEAR precedes source commits/serial import; combined review follows.
+Title refusal source window, unconfirmed palette outcome and active Solo Exit/
+direct API limits remain explicit obligations. All execution/new material/native/
+type/emitted/end qualification deferred; main fixed and broader loop ACTIVE.

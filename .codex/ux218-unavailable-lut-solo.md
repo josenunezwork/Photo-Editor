@@ -77,3 +77,13 @@ automation:artifacts:check/docs:check. No quick/test/type/lint/docs/whitespace/
 build/browser/server/smoke/install/gate or new material now. Report exact
 receipts/diff/cost/readers/deviations/local commits/unrun limits; no qualification
 or main/publication authority from source review. Broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at b0431b9eff6788292a2ba6719a2165d03b83bcff. No correction or mandatory migration.
+Root records before serial sole engine metadata/copy/manual edit. Active Exit
+and direct API scope remain binding; no universal unavailable-asset admission
+claim. New copy leaf's existing eager reachability is acknowledged with emitted
+bytes/placement unknown. Actual frozen three-role CLEAR precedes local commit;
+all native/type/emitted/end acceptance remains deferred.

@@ -79,3 +79,13 @@ automation:artifacts:check and docs:check, plus native acceptance. No quick/test
 type/lint/docs/whitespace/build/browser/server/smoke/install/gate or new material
 now. Report indexed/actual/combined receipts, exact diff/cost/readers/deviations,
 commits and unrun limits. Source review never grants qualification/publication.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at b0431b9eff6788292a2ba6719a2165d03b83bcff. No correction or mandatory migration.
+Root records before branching/granting sole isolated Sol title writer. Preserve
+current-refusal bounded source window as an actual implementation obligation.
+Linear canonical-list reads and native scheduling/caret/IME/observer timing,
+type/emitted/end qualification remain deferred. Explicit return and actual frozen
+three-role CLEAR precede coherent local source commit and serial import.

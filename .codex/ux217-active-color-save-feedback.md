@@ -68,3 +68,13 @@ automation:artifacts:check/docs:check. No quick/test/type/lint/docs/whitespace/
 build/browser/server/smoke/install/gate or new test material now. Report exact
 receipts/diff/cost/readers/deviations/commits and unrun limits. Source-only review
 does not qualify runtime, landing or publication; loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at b0431b9eff6788292a2ba6719a2165d03b83bcff. No correction or mandatory migration.
+Root records before sole engine edit. Exact neutral copy, mutation-only protected
+call and shared callback bindings preserve completed writes and ordinary success.
+Optional/throwing notification delivery and interrupted observer delivery remain
+existing limits; no outcome guarantee. Actual frozen three-role CLEAR precedes
+commit. Every native/type/emitted/end acceptance remains deferred.
