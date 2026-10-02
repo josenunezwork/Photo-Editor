@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Edit preference feedback (2026-10-01)
+
+- Edit-preference save failures use a factual message for both kept and undone edits.
+
 ### Fresh restoration controls (2026-10-01)
 
 - Reviewing Put Back after a stopped Series restores the current Stop control. Stopping the new review still prevents its prepared review from appearing.

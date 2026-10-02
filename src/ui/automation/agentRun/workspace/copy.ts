@@ -1624,9 +1624,9 @@ export const AGENT_INSTANT_EXIT_IN_FLIGHT_COPY =
 export const AGENT_INSTANT_WINDOW_KEPT_COPY =
   'Kept. These agent edits stay in History, and Instant saves a new restore point before the next window.';
 /** Not a `CHECKPOINT_STATUS_COPY` code: that table is orchestrator-owned, and
- * this carries no authority — the Keep happened; a tally was lost, not a decision. */
+ * this carries no authority. A failed aggregate tally write leaves the verdict settled. */
 export const AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY =
-  'Your Keep was applied. This device could not update its edit-preference tally just now.';
+  'This device could not update its edit-preference tally just now.';
 /**
  * The two seat refusals answer to one sentence.
  *

@@ -3685,7 +3685,11 @@ Final indexed 47780fa6 receives architecture/data-security/adversarial/readers/
 matching UX GO for the provider-scoped owner. No correction or mandatory migration
 or backfill is required. Canonical operations and failed Forget remain unconditional.
 
-## UX178 — Verdict Neutral Tally Failure Copy (2026-10-01) 🔵
+## UX178 — Verdict Neutral Tally Failure Copy (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+adversarial/readers and matching UX actual-source review are complete. All
+owner-deferred acceptance remains unrun.
 
 Own indexed one-copy contract removes Your Keep was applied from the shared tally
 failure constant, retaining its existing failure sentence and neutral mechanism
@@ -3699,3 +3703,10 @@ remain required; the qualified primary main stays fixed and this round stays loc
 Independent adversarial/readers and matching UX design are GO; indexed 47780fa6
 receives all three role confirmations. No correction or mandatory migration is
 required. The existing direct checkpoint constant/status consumer remains exact.
+
+After UX176 source commit 319e3fee, root finishes the copy-only +2/−2 change and
+freezes source for independent three-role actual-source CLEAR. Existing sentence,
+constant and consumer/status semantics remain exact; adjacent comment describes
+the settled verdict despite failed tally persistence. No correction or mandatory
+migration. Root records/commits locally; native failure/speech/fit/end acceptance
+and new material remain deferred, with delayed diagnostic ownership outside scope.
