@@ -80,3 +80,13 @@ typecheck/build/vitest/both Playwright suites/automation:check/
 automation:artifacts:check/docs:check plus AGENTS requirements. Report full diff, native chronology/
 failure boundary, indexed/actual receipts, costs/readers/migrations/deviations/local
 commits and every unrun witness. Source clearance is not runtime qualification.
+
+## Pre-source receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final indexed
+GO at af0b6d713481b6f51d5f1dd2ce60f676698f2cfd. No correction or mandatory migration.
+The native held-key/changed-preview success scope, void-return limit, capture/global
+event ordering and failure propagation guard are confirmed. Root records before
+the one-file branch and remains sole engine writer. Isolated UX197 writer has
+returned; its frozen source is undergoing independent actual review. All acceptance,
+new material and emitted/runtime qualification remain deferred.

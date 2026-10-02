@@ -4710,3 +4710,13 @@ teardown/failure recovery are separate follow-ups. Root owns ParameterSliderCont
 only after final indexed three-role GOs, while isolated UX197 owns LayersPanel.
 No source at indexing; all native/executable/new-material acceptance deferred.
 Qualified main remains fixed.
+
+UX198 receives all final indexed independent architecture/adversarial/readers/
+matching UX GOs at af0b6d71. Root records before its one-file engine implementation;
+the exact native success scope, void-return limit and same-error propagation guard
+remain bounded. No correction or mandatory migration. UX197's isolated sole writer
+explicitly returns ownership with only LayersPanel +86/−5, HEAD 7e883f31 unchanged;
+root reads the full frozen delta and assigns actual three-role review before source
+commit/import. One ref slot holds two short-lived capture/armed records sharing
+existing references, without copied pixel bytes. Root owns both checkouts; all
+native/executable/new-material and typing/fit/end-gate acceptance remains deferred.
