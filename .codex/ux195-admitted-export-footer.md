@@ -115,3 +115,10 @@ is frozen at ef04e471a across six products (+38/−11 versus9de9f76d); the broad
 Cull/Export pair is +12/−6 versus9250a7e1. Independent combined source review follows
 on that exact commit. All acceptance, emitted measurement, landing and publication
 remain deferred; the primary qualified main stays fixed.
+
+Independent combined architecture returns SOURCE CLEAR at exact ef04e471a: all six
+product deltas compose with retained proof/Stop/uncertainty, canonical dedupe/MCP,
+Cull Escape/Hub and native export/partial boundaries. No further correction or
+mandatory migration. Prior four products equal50672e516; isolated Export equality
+holds. No added native operation, retained target array, authority, resource owner
+or limit. This source disposition qualifies no native/executable/type/fit/end gate.

@@ -4647,3 +4647,12 @@ deferred. Layers design remains read-only; qualified main stays fixed.
 Final records review narrows UX194 changelog to Command/Control/Alt so preserved
 Shift aliases are not described as excluded. No source changes accompany this
 wording correction; combined architecture continues on exact frozen ef04e471a.
+
+Independent combined architecture returns SOURCE CLEAR at exact ef04e471a for six
+products +38/−11. Prior four products remain identical to50672e516; isolated Export
+comparison is empty. Corrected Stop/currentness/recovery, Activity outcome precedence,
+canonical dedupe/results/MCP, Cull modified Escape/Hub and admitted export/native
+normalization/partial paths compose without new authority/resources/accounting or
+limits. No product correction or mandatory migration; emitted cost and every native/
+executable/type/fit/shared-gate witness remain unrun. This source freeze is retained
+before any next indexed lane begins implementation.
