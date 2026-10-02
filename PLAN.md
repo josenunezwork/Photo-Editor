@@ -4416,3 +4416,35 @@ returns NO-GO: transactions/acknowledgments/preview disposal/form retention rema
 truthful, and no mounted export route/new known-valid native discrepancy is found.
 No source changes, test/check/build/browser/new material or main publication here
 at initial indexing.
+
+UX191 pre-source indexed architecture requests one narrowing: null/throwing ticket
+currentness retains the old aborted stale-source fallback. Spec-only 5d5bcb81
+records it; independent architecture/adversarial/readers/matching UX return final
+indexed GO at that corrected SHA, superseding earlier accessor dispositions. No
+product edit, implementation deviation or mandatory migration. UX accepts stopped/
+stopping for the settled demonstration while assignment cleanup may remain pending.
+Root may now implement the single Adapter hunk; actual review precedes source commit.
+
+### 🔵 UX192 — Matching Job Command Feedback (2026-10-01)
+
+Parallel architecture/adversarial/readers/matching UX discovery proves a repeated
+native run-project-batch with the same canonical plan/key can return a retained
+cancelled job, without requeue or project change. Panel nonetheless says Already
+queued. [UX192](.codex/ux192-matching-job-command-feedback.md) scopes truthful saved
+job acknowledgment to that command's result/toast and a narrow sibling copy module.
+Root chooses matching UX wording and architecture/UX sibling seam; adversarial
+incremental seam review precedes indexed final approval. Created strings, recipe
+picker, permission/receipt/MCP/native authority stay fixed. Root branches isolated
+checkout from final indexed receipt SHA, then one GPT-6.1 Sol writer owns the two
+products until explicit return. No source yet; all acceptance/new material deferred.
+
+### 🔵 UX193 — Refused Keep Activity Status (2026-10-01)
+
+Independent matching UX/architecture/adversarial/readers discovery proves refused
+native Keep clears review and retains draft, while Activity wrongly calls it in
+progress. [UX193](.codex/ux193-refused-keep-activity-status.md) adds one existing
+Could not complete branch after uncertain/busy/committed/stopped. Context failure
+before action can produce refusal; possible publication/failed rollback/integrity
+uncertainty retains its existing priority. Root owns this engine projection only
+after final indexed GOs. No copy/runtime/data changes or mandatory migration found.
+No source yet; native refusal chronology and all acceptance/new material deferred.

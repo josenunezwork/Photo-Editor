@@ -51,8 +51,8 @@ three-role review precedes coherent local commit. Preserve every prior local sli
 3. Under the matching Stop view, recovery(native) wins as existing recovery-required.
    Require ticketCurrent(prepared) === true for existing `{ code: 'stopped' }`.
    False or null/throwing currentness retains the existing aborted-acceptance
-   stale-source fallback. No stopped
-   result is returned without positive current native/environment proof.
+   stale-source fallback. No stopped result is returned without positive current
+   native/environment proof.
 4. For unaborted completion retain existing catch recovery/proof refusal and normal
    native-result/recovery/reconciliation/registration handling. Stopped returns
    before reconciled callback, host notification or assignment dispatch. Preserve
@@ -92,3 +92,16 @@ Playwright suites/automation:check/automation:artifacts:check/docs:check and AGE
 Report complete diff, indexed/actual dispositions, exact consumed-ticket proof and
 refusal ordering, cost/deviations/migration, local commit and all unrun witnesses.
 Source clearance is not native/runtime/typing/fit/landing qualification or publication.
+
+## Pre-source indexed receipts (2026-10-01)
+
+Initial indexed c8f97b96 receives architecture correction before any source: retain
+the existing aborted stale-source fallback for null/throwing ticket currentness.
+Spec-only 5d5bcb815cc147d493a0268da944bc5839c32f49 records it. Architecture,
+adversarial/readers and matching UX independently return final indexed GO at that
+corrected SHA. Their earlier throwing-accessor dispositions are superseded. UX
+explicitly accepts stopped/stopping because native demonstration acceptance has
+settled and no direction is adopted; assignment cleanup may still be outstanding.
+No required migration or further correction. Root now owns the one Adapter hunk;
+actual independent review precedes source commit. All native/executable witnesses
+remain deferred. This is pre-source design correction, not implementation deviation.
