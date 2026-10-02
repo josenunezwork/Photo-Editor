@@ -4983,3 +4983,14 @@ Final independent appended UX200–202 records review returns CLEAR at source fr
 73af0994. Root's records-only closeout preserves that source exactly; both worktrees
 remain root-owned. No tests/build/browser/native qualification or main integration
 is performed. The improvement loop remains ACTIVE under the owner's deferral.
+
+### 2026-10-02 — UX203: Snapshot Open Feedback ⚠️
+
+Independent discovery traces a detailed native snapshot-open failure followed by
+a generic caller notification. Root indexes an exact four-product invocation-local
+reported-feedback fact, seven reporting sites, four silent native paths and five
+early hydration refusals. Only explicitly reported failures suppress the three
+Library caller toasts; Boolean runner, legacy/silent feedback, successful linkage,
+persistent History and transient cleanup remain. Final indexed independent GOs
+and actual review are pending; no source approval or qualification. All acceptance
+and new material remains deferred, main fixed, and publication local.

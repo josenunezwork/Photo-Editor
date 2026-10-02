@@ -1,0 +1,88 @@
+# UX203 — Snapshot Open Feedback
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md; UX200–202 and
+CanvasActionsContext, useDocumentIO, ProjectDetail, ProjectPanel, their existing
+readers and ADR 0068. Date: 2026-10-02. Exact clean engine baseline
+625b66c757a7317584c736242d15def09d081e52. Root owns engine and records; isolated
+intake b31032df is root-owned. Qualified main b2ddd3c1 remains unchanged.
+All executable acceptance and new test material is owner-deferred. Initial
+readiness is GO for indexing only; this record approves no source.
+
+## Source evidence and goal
+
+ProjectDetail:748/794 and ProjectPanel:317 await openLibrarySnapshotInTab and toast
+the failure reason. Native snapshot hydration enters runAsNewDocumentTab at
+useDocumentIO:3024. A missing layer resource throws a detailed error during that
+operation; the native runner unwinds and toasts it, returning false. Hydration
+then returns a generic could-not-open-tab reason, which the caller toasts again.
+Source inspection proves the two reporting calls; fresh notification/speech
+timing is unobserved. Silent refusal paths mean false alone cannot justify
+suppressing caller feedback.
+
+Goal: retain the existing native detailed notification and suppress the duplicate
+caller notification only when that exact invocation explicitly reports failure.
+Legacy and silent failure results keep their existing caller feedback.
+
+## Ownership and suggested contract
+
+1. One sole writer owns exactly src/ui/canvas/CanvasActionsContext.tsx,
+   src/ui/canvas/hooks/useDocumentIO.ts, src/ui/projects/ProjectDetail.tsx and
+   src/ui/panels/ProjectPanel.tsx. Root owns PLAN/spec/index, source freeze,
+   coherent commit and serial integration. Other discovery lanes have no source
+   ownership; no overlapping writer or unrelated reversal.
+2. Add optional failureReported?: true only to the failure arm of
+   OpenLibrarySnapshotResult. Omitted means caller remains responsible for its
+   existing failure feedback. Keep success and all early refusal shapes exact.
+3. In the existing IO/Lifecycle Contracts section of useDocumentIO, add the
+   module-private interface DocumentTabFailureFeedback { reported: boolean }.
+   Both DocumentIOPorts.runAsNewDocumentTab and the native callback's existing
+   option annotations gain failureFeedback?: DocumentTabFailureFeedback. Their
+   Boolean return and every other option remain unchanged.
+4. Hydration creates one fresh { reported: false } immediately before the tab
+   opening call, passing { ...tabOptions, failureFeedback }. The native runner
+   marks options.failureFeedback.reported = true, when present, only after its
+   existing failure showToast returns at seven sites: busy before/after lock,
+   active edit/deferred work before/after lock, capacity, transition catch and
+   execution-gate catch. Keep exact toast text/tone, order, guards and unwind.
+5. A false post-tab hydration result adds failureReported: true only when that
+   invocation's carrier is marked. Do not mark the four silent native paths:
+   invalid preservation options, missing previous tab, preserved failed
+   publication or preservation-decision exception. Five pre-tab refusals stay
+   exact: no compositor, storage module load, header load/corruption, missing
+   header and texture limit. Escaping errors retain existing caller catches.
+6. Guard only the existing failure toast at ProjectDetail.handleOpenDocument,
+   ProjectDetail.handleOpenVersionCopy and ProjectPanel.handleOpenDocument with
+   failureReported !== true. Preserve their return and all success linkage,
+   touchProjectOpened, Hub exit, version-copy and finally behavior. No new copy.
+7. Persistent AgentRunHistoryPanel inline failure remains unchanged, as does
+   transient snapshot propagation through throw new Error(result.reason) and
+   cleanup. This fact reports notification only; it grants no publication,
+   resource, execution or History authority. Native pixels, serial upload,
+   disposal, transition tokens/Web Locks, recovery, consent/provider/Stop and
+   fixed limits remain exact. No parser/store/CanvasView closure changes.
+8. No new module/import/hook/ref/state/effect/listener/storage or pixel copy.
+   ADR 0068 residency stays in the existing IO satellite and caller surfaces.
+   Runtime cost one short-lived Boolean carrier and options object per admitted
+   hydration, seven conditional assignments and three caller guards. Emitted
+   cost unmeasured. Rollback plumbing only; no data migration or command ID.
+9. Final indexed independent architecture, adversarial/readers and matching UX
+   GOs precede source. Frozen actual reviews precede local commit/integration.
+   Existing reader inventory identifies no mandatory migration: Boolean runner,
+   rollback/detailed toast, capacity, successful linkage/version, Library lazy
+   entry, transient refusal and persistent History reason contracts remain.
+   Falsified premises need dated DEVIATION and renewed approval before reliance.
+10. No tests/readers/cases/assertions/fixtures/scripts/config/packages/generated
+    files change. No executable tests/checks/scanners/type/lint/docs/whitespace/
+    build/browser/server/install/gates. All Git mutations bypass hooks. Qualified
+    main stays fixed until owner-authorized combined frozen qualification.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: every reported/silent native refusal, corrupt/missing resource,
+rejected Web Lock, unwind failure, legacy/default result, successful head/version
+linkage, transient cleanup, persistent History feedback, notification/speech
+timing, typing and emitted fit. End qualification includes typecheck/build/vitest,
+both Playwright suites, automation:check, automation:artifacts:check, docs:check
+and AGENTS requirements on the combined frozen tree. Report indexed/actual
+receipts, exact diff/cost/readers/migrations, local commit and all unrun witnesses.
+Source clearance does not qualify runtime, landing or publication.
