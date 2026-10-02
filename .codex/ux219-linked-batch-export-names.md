@@ -26,9 +26,9 @@ inspection, transcoding or confirmed disk persistence.
 
 1. Root owns src/lib/library/batchExport.ts, the export tooltip/accessible-name
    seam and corresponding header claim in src/ui/panels/ProjectPanel.tsx, new
-   import-free src/ui/projects/projectBatchExportCopy.ts, and three existing
+   import-free src/ui/projects/projectBatchExportCopy.ts, and four existing
    claims in docs/manual/saving-and-export.md (:478–483, :500) and
-   docs/manual/project-hub.md (:746). No resolver, store, export encoder, format,
+   docs/manual/project-hub.md (:399, :746). No resolver, store, export encoder, format,
    resource, command ID, interface, dependency/config/pin or reader changes.
 2. Preserve public batchExportBaseName, planUniqueExportNames, planProjectExport,
    BatchExportPlanEntry, dependencies and summaries exactly. The project planner
@@ -57,7 +57,7 @@ inspection, transcoding or confirmed disk persistence.
    Preserve busy/empty refusal expressions and disabled/onClick/type/layout.
    This retains check-ui-contract Rule 12's identifier-set contract, rather than
    moving only one literal and changing its signals. No new success/error copy.
-6. Update only the two corresponding module header claims and the three manual
+6. Update only the two corresponding module header claims and the four manual
    passages: original linked format suffix, real PNG snapshots, .bin for an
    absent/unsafe suffix and neutral Panel export label. Source suffix is naming
    metadata, not format validation. No blanket filesystem collision/persistence
@@ -90,3 +90,11 @@ and native acceptance. No quick/test/type/lint/docs/whitespace/build/browser/
 server/smoke/install/gate or new test material now. Report exact scope/cost/
 readers/deviations, approval/actual/combined receipts, local commits and unrun
 limits. Source review does not qualify runtime, main or publication; loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02):** Initial manual inventory omitted
+> project-hub.md:399's “one PNG each” promise for Export picks/shown. Matching UX
+> traces the same ProjectDetail runProjectExport/handle resolver to that passage.
+> Root expands only the manual scope to this fourth existing claim before any
+> source grant. It must describe original linked suffixes and real PNG snapshots;
+> product ownership and admission remain unchanged. Renewed final indexed GOs
+> must cover all four passages before implementation.

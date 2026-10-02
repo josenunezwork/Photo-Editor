@@ -5797,7 +5797,8 @@ Root's suggested naming-only helper preserves unique planned stems, real snapsho
 PNG names and the same original File, admitting a final safe 1–16 ASCII suffix
 with nonempty .bin fallback. Public planners/DT7, permissions/order/failures and
 request counts stay exact. One copy object in both tooltip and accessible name
-retains Rule 12; three existing manual claims align. Initial source grant awaits
+retains Rule 12; four existing manual claims align after the dated manual-inventory
+deviation. Initial source grant awaits
 independent final indexed three-role GOs. All execution/new material/native/type/
 emitted/end qualification deferred; main fixed and broader loop ACTIVE.
 
