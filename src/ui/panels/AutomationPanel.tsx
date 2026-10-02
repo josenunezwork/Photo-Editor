@@ -94,6 +94,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -1613,9 +1614,12 @@ export function AutomationPanel() {
         const receipt = await submitProjectBatch(projectAutomationSubmission(validation.plan, command.idempotencyKey), {
           requestHandlePermission: false,
         });
-        setAgentCommandResult((receipt.status === 'deduped' ? 'Already queued' : 'Queued')
-          + ' project automation job ' + receipt.jobId + '. Open Jobs to track progress and results.');
-        actions?.showToast((receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' project automation. Open Jobs to track it.', 'success');
+        setAgentCommandResult(receipt.status === 'deduped'
+          ? matchingSavedProjectAutomationJobResult(receipt.jobId)
+          : 'Queued project automation job ' + receipt.jobId + '. Open Jobs to track progress and results.');
+        actions?.showToast(receipt.status === 'deduped'
+          ? MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST
+          : 'Queued project automation. Open Jobs to track it.', 'success');
         return;
       }
 
