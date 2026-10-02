@@ -96,3 +96,12 @@ import identity. The two changed products preserve their earlier independent
 improvements; other twenty-three products remain exact. Combined independent
 review follows. Existing mocked-blur explanation repair and all native/type/
 emitted/end-gate acceptance/publication remain deferred; main stays fixed.
+
+## Combined review receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR at 317742e47. The Color
+row's scoped suppression and preceding native sampler changes compose without
+normal rename/blank/prop/record/cap changes. UX212 holds exact aggregate/import
+metadata. Independent closeout records review is CLEAR at 27f46ea5; appended
+receipt review follows with source frozen. Known existing-reader explanation
+repair and every native/type/emitted/end acceptance/publication stay deferred.

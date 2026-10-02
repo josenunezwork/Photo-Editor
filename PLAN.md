@@ -5444,3 +5444,29 @@ implementation. No executable acceptance or new test material was performed.
 
 The extra specialist lanes broadened discovery without adding unsupported
 cosmetic changes. Qualified main stays fixed and the broader loop ACTIVE.
+
+### 2026-10-02 — UX212–213 Combined Source Closeout ⚠️
+
+Independent combined architecture returns SOURCE CLEAR at immutable
+317742e47d5facfc64cb4d6f1e2762b98e0047a0: complete two-product +52/−2 update,
+prior twenty-three exact, aggregate twenty-five +513/−173 and broader twenty-one
++487/−168, exact isolated Hub comparison empty. Hub composes with UX200 import/
+Stop/lazy detail and canonical deletion timing; Color's scoped cancellation
+preserves native rename/blank/prop/record/cap paths. No source correction or
+behavioral migration; emitted unknown. Every native/runtime/type/fit/end-gate
+and publication claim remains deferred.
+
+Independent closeout records review returns CLEAR at 27f46ea5. Specs/index,
+status notes, change entries, corrected pre-source Hub premises, indexed/actual
+three-role approvals, ownership returns, serial import and future candidate
+boundaries are consistent. Root appends receipts with source frozen; final
+appended-records review precedes records-only checkpoint. Both worktrees remain
+root-owned, main clean b2ddd3c1 and all executable checks/new test material unrun/
+unwritten. Color mocked-blur explanation repair remains explicit end work.
+Future Jobs Host architecture is read-only and pending. The broader loop ACTIVE.
+
+Final independent appended UX212–213 records review returns CLEAR. Root commits
+this records-only checkpoint with immutable source 317742e47 preserved. Both
+worktrees are root-owned and main remains clean at b2ddd3c1. All testing, builds,
+native/type/emitted/end-gate qualification and publication remain deferred.
+The broader improvement loop remains ACTIVE.

@@ -126,3 +126,15 @@ products +513/−173 versus 9de9f76d; broader scope is twenty-one +487/−168 ve
 9250a7e1. Earlier twenty-three products remain unchanged; ProjectsSection and
 ColorPanel carry the intended additive changes. Combined independent review
 follows. Main remains clean at b2ddd3c1; all qualification/publication deferred.
+
+## Combined review receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR at immutable 317742e47:
+complete two-product update +52/−2, earlier twenty-three products unchanged,
+exact isolated Hub comparison empty, aggregate counts as recorded. The Hub
+fallback composes with UX200 import-owner/Stop/lazy-detail behavior and the
+existing deletion producer; Color remains the approved scoped cancellation.
+No correction or behavioral migration. Independent closeout records review is
+CLEAR at 27f46ea5. Root appends these receipts with source frozen; final appended
+records review precedes records-only local checkpoint. Every native/type/emitted/
+end qualification and publication remains deferred; main fixed, loop ACTIVE.
