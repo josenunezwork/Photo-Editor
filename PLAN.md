@@ -4045,7 +4045,11 @@ witness wording before assignment: Continue may resume existing unfinished work;
 it creates no work/message from the refused intention. Product contract unchanged,
 no mandatory reader migration. All executable acceptance stays deferred.
 
-## UX185 — Retired Budget Review Completion (2026-10-01) 🔵
+## UX185 — Retired Budget Review Completion (2026-10-01) ⚠️
+
+*Status note (2026-10-01): Source complete locally after indexed and actual
+architecture/adversarial/readers/matching UX clearance. All executable acceptance
+and new test material deferred; no runtime or landing qualification.*
 
 Independent engine discovery supports three missing post-capture presentation
 fences. Ordinary approved final-turn visual check awaits real native capture;
@@ -4070,3 +4074,10 @@ UX184 architecture confirms the corrected witness wording at e28cc586 before wri
 assignment. Isolated returned/final source-clear Host af53f0a5e7a9326d0250561497e79bba20440f0c
 imports serially as aa2189786271893204b5fb1c22db8e3fa6f5e9b0. PLAN merges cleanly;
 scoped imported Host comparison is empty. Qualified main stays unchanged.
+
+Root Workspace over ce15926d is +8/−0 and receives independent architecture/
+adversarial/readers/matching UX actual-source CLEAR without correction/deviation/
+mandatory migration. Original entry epoch, inner exact post-capture scope and two
+outer retained-scope predicates match the indexed three-site contract. Current
+null/success, same-document Stop/terminal nulling, receipt order and unconditional
+preparation/controller/provider cleanup remain. No executable acceptance/new material.

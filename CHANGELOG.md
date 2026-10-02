@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Final preview completion ownership (2026-10-01)
+
+- A late final-preview capture from an ended run preserves the status and receipt of a newer draft. Current-run previews keep their existing behavior.
+
 ### Continued Ask cancellation feedback (2026-10-01)
 
 - Successful Continue retires the earlier written-intention cancellation warning. Other errors and newer warnings remain visible.

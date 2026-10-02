@@ -81,3 +81,16 @@ UX GO without correction or mandatory migration. All agree entry epoch capture a
 quiet existing finish fit the sole caller's immediate original-scope checks; same-
 document Stop/current failures/terminal nulling and unconditional cleanup remain
 admitted. Root records the three confirmations before source.
+
+## Actual source checkpoint
+
+Root source over ce15926d is exactly Workspace +8/−0: entry epoch capture/comment,
+inner post-capture mount/epoch/exact-document check before journal, and two immediate
+existing retained-scope checks. Root reads the complete scoped diff. Independent
+architecture, adversarial/readers and matching UX actual-source reviews are CLEAR
+with no correction, deviation or mandatory migration. All five inner helper routes
+and the sole caller's early rejection preserve the existing private finish outcome.
+Current null/success, same-document Stop, terminal nulling and unconditional owning
+cleanup retain their source paths. No new state/ref/import/API/resource/accounting/
+limit or test material. Root records/commits locally; all deferred native/executable
+acceptance above remains unrun.

@@ -3948,6 +3948,8 @@ export function AgentRunWorkspace({
         the difference.
       */
     ): Promise<'continue' | 'continue-after-uncommitted-failure' | 'pause' | 'region-pause' | 'finish' | 'stop'> => {
+      // Capture before async fences so an old result cannot adopt a newer checkpoint.
+      const proposalCheckpointEpoch = checkpointEpochRef.current;
       const api = window.gimpshopAutomation;
       if (!api) return 'stop';
       const stoppedBeforeExecution = () =>
@@ -4024,6 +4026,10 @@ export function AgentRunWorkspace({
         const localFinalReview = turn >= activeRunBudgetRef.current.maxTurns;
         addTimeline('visual-check-required', 'ok', turn);
         const prepared = await prepareExactPreview({ requestReviewFocus: true });
+        if (
+          !mountedRef.current || checkpointEpochRef.current !== proposalCheckpointEpoch ||
+          useEditorStore.getState().document !== observedDocument
+        ) return 'finish';
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
@@ -6553,6 +6559,7 @@ export function AgentRunWorkspace({
               )
             ) {
               const prepared = await prepareExactPreview();
+              if (!scopeCurrent(retainedReviewScope)) return;
               if (prepared) {
                 const revision = api.getStatus().document?.revision ?? 0;
                 journalRef.current = appendJournal(
@@ -8488,6 +8495,7 @@ export function AgentRunWorkspace({
           )
         ) {
           const prepared = await prepareExactPreview();
+          if (!scopeCurrent(retainedReviewScope)) return;
           if (prepared) {
             const revision = api.getStatus().document?.revision ?? 0;
             journalRef.current = appendJournal(
