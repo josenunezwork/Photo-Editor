@@ -48,3 +48,14 @@ build/browser/server/install/gates or new assertions/fixtures/material now. Prio
 UX229's three incompatible expectations and UX213 reader repair remain end work.
 Report source evidence/readers/cost/receipts/ownership/deviations/unrun limits.
 No runtime/main/publication qualification; broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return final indexed GO for UX230 at
+0b699552, unchanged through 2471d657. No correction/deviation or additional migration.
+No mandatory reader/manual migration.
+Root records before sole serial source. Actual frozen three-role SOURCE CLEAR
+precedes commit, then combined architecture/final records. Source inventories and
+bounded existing-control costs match; native/type/formal/emitted/end qualification
+and prior UX229/UX213 reader work remain owner-deferred. Main fixed; loop ACTIVE.

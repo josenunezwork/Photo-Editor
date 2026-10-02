@@ -53,3 +53,14 @@ shared frozen npm run gate per AGENTS/native acceptance. No tests/checks/scanner
 type/lint/docs/whitespace/build/browser/server/install/gates/new material now. Prior
 UX229/UX213 reader work remains end work. Report source/readers/ports/cost/receipts/
 ownership/deviations/unrun limits. No runtime/main/publication qualification; loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return final indexed GO for UX233 at
+0b699552, unchanged through 2471d657. No correction/deviation or additional migration.
+Root's existing manual checkpoint paragraph alignment is required; no additional reader migration.
+Root records before sole serial source. Actual frozen three-role SOURCE CLEAR
+precedes commit, then combined architecture/final records. Source inventories and
+bounded existing-control costs match; native/type/formal/emitted/end qualification
+and prior UX229/UX213 reader work remain owner-deferred. Main fixed; loop ACTIVE.
