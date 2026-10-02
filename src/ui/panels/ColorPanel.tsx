@@ -466,7 +466,7 @@ function ColorPanelBody() {
             <label
               aria-label={toolbarColorAriaLabel('background', backgroundColor)}
               className={clsx(
-                'focus-ring absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
+                'focus-ring-within absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
                 activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
               )}
               onClick={() => selectColorTarget('background')}
@@ -485,7 +485,7 @@ function ColorPanelBody() {
             <label
               aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
               className={clsx(
-                'focus-ring absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
+                'focus-ring-within absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
                 activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
               )}
               onClick={() => selectColorTarget('foreground')}

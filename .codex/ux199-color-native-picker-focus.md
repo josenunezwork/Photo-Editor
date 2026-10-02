@@ -62,3 +62,19 @@ GO at 96a7a67c945f0927547b4ec04958bc8b0632a642. No correction, deviation or mand
 reader migration. The exact two-token native-frame correction, existing CSS and
 pointer/programmatic/shadow/overlap limits match the approved scope. Root records
 before implementing only ColorPanel; all acceptance/new material remains deferred.
+
+## Actual-source receipts (2026-10-02)
+
+Root implements and freezes the complete +2/−2 ColorPanel delta against fixed HEAD
+6c845ad742b1a7505736dfcd55a6df77271ddb1c. All three independent actual architecture,
+adversarial/readers and matching UX reviews return CLEAR. No correction, deviation
+or mandatory migration. Only the two approved frame tokens change; all native
+inputs, handlers, target styling, Tooltip, HSV/Recent, geometry and CSS stay exact.
+
+The two substitutions add 14 raw source bytes and no CSS/import/hook/ref/state/
+listener/API/resource/persistence/authority/accounting/limit. Emitted cost remains
+unmeasured. Pointer/programmatic painting and temporary active-shadow replacement
+remain the indexed treatment. Root records these receipts with the coherent local
+source commit. Native focus/activation/return/forced-colors/arbitrary-fill/overlap/
+speech/zoom/fit/typing and the shared end gate remain unrun; no qualification or
+main integration/publication is claimed.

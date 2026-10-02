@@ -4790,7 +4790,7 @@ bounded process-name receipt identifies unrelated VS Code runtime and resume-app
 Next processes; the Next processes' cwd is confirmed separately. All remain untouched.
 No owned test/preview process is launched; this is not an exhaustive process audit.
 
-### 🔵 UX199 — Color Native Picker Focus (2026-10-02)
+### ⚠️ UX199 — Color Native Picker Focus (2026-10-02)
 
 Independent Color UX/architecture source discovery traces native picker focus on
 transparent inputs while the visible labels use focus-ring. [UX199](.codex/ux199-color-native-picker-focus.md)
@@ -4846,3 +4846,13 @@ class tokens. No correction, deviation or mandatory migration; existing CSS and
 native input/target/Tooltip/HSV/Recent/geometry stay exact. Actual three-role source
 review follows the frozen diff. Every native/executable/new-material witness stays
 deferred, and qualified main remains fixed.
+
+**Status note (2026-10-02):** UX199 source is complete by inspection, with exactly
+two ColorPanel class substitutions (+2/−2) and 14 added raw source bytes. All actual
+independent architecture/adversarial/readers/matching UX reviews return CLEAR
+against 6c845ad7. Native inputs/labels/target/Tooltip/HSV/Recent/geometry and shared
+CSS stay exact; no correction, deviation or mandatory migration. No new import/
+hook/ref/state/listener/API/resource/authority/accounting/limit; emitted cost is
+unmeasured. Root commits this coherent local slice with native focus/picker return/
+forced-colors/overlap/contrast/speech/zoom/type/fit/end-gate acceptance deferred.
+Qualified main stays fixed and the broader loop remains active.
