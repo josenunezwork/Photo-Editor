@@ -4040,3 +4040,22 @@ UX184 final indexed b783c3d0 receives three-role GO. Root corrects only the defe
 witness wording before assignment: Continue may resume existing unfinished work;
 it creates no work/message from the refused intention. Product contract unchanged,
 no mandatory reader migration. All executable acceptance stays deferred.
+
+## UX185 — Retired Budget Review Completion (2026-10-01) 🔵
+
+Independent engine discovery supports three missing post-capture presentation
+fences. Ordinary approved final-turn visual check awaits real native capture;
+Stop unlocks goal editing, which retires checkpoint epoch/new idle presentation,
+but inner completion can append old receipt/budget/finished state before UX149's
+caller scope guard. Two outer cap captures after a checked repair mutation also
+need the existing retained-review predicate after await. Preflight refusal alone
+records no mutation; it does not prove the outer route.
+
+Own indexed .codex/ux185-retired-budget-review-completion.md. Root owns Workspace
+after final indexed three-role confirmation; isolated Host writer stays disjoint.
+Suggested original entry epoch + inner exact doc/mount completion fence, quiet
+existing finish return and two retained scope checks preserve same-document Stop,
+intentional terminal nulling, current success/failure, narration order and unconditional
+cleanup. No state/API/authority/resource/accounting/limit expansion. Native capture/
+new goal, both outer routes, terminal/Stop/cleanup, speech/focus/typing/closure/fit
+and owner-authorized shared frozen end gate remain unwritten/unrun.

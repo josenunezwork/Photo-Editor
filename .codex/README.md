@@ -587,6 +587,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux182-circle-it-apply-revocation.md`](ux182-circle-it-apply-revocation.md) | UX182 — Circle It Apply Revocation (2026-10-01) |
 | [`ux183-saved-intention-inspection-feedback.md`](ux183-saved-intention-inspection-feedback.md) | UX183 — Saved Intention Inspection Feedback (2026-10-01) |
 | [`ux184-continued-ask-cancellation-feedback.md`](ux184-continued-ask-cancellation-feedback.md) | UX184 — Continued Ask Cancellation Feedback (2026-10-01) |
+| [`ux185-retired-budget-review-completion.md`](ux185-retired-budget-review-completion.md) | UX185 — Retired Budget Review Completion (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
