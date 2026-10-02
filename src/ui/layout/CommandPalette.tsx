@@ -235,6 +235,9 @@ export function CommandPalette({
   const showStarterHome = showContextualHome && !hasDocument;
   const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
   const activeMatch = activeIndex >= 0 ? displayMatches[activeIndex] : undefined;
+  const activeMatchId = activeMatch?.command.id;
+  const activeMatchGoal = activeMatchId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
+    ? agentOfferGoal : null;
   const activeMatchFavorite = activeMatch ? isFavoriteCommand(favoriteCommandIds, activeMatch.command.id) : false;
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
@@ -281,7 +284,7 @@ export function CommandPalette({
     }
 
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [activeIndex]);
+  }, [activeIndex, activeMatchId, activeMatchGoal]);
 
   const runCommand = (command: PaletteCommand) => {
     if (!command.enabled) {

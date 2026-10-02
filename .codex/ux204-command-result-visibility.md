@@ -77,3 +77,18 @@ UX203 import e1ae9a2fe. Root alone records before deriving the two primitives
 and extending the existing dependencies, then freezes the complete sole-product
 delta for actual independent three-role review. No acceptance/new material or
 main integration is authorized by these source receipts.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes the complete sole-palette +4/−1 delta against exact
+45ccceda246f7f46babded58f0c13a5abac93506. Actual independent architecture,
+adversarial/readers and matching UX return CLEAR with no correction or mandatory
+migration. Two primitives and exact dependency extension match; effect body,
+selection/reset/DOM/navigation/Ask/focus/dispatch/imports stay unchanged. No new
+state, effect, listener, timer, copy or authority. Cost two derivations and
+dependency comparisons plus existing scroll calls on changed selected identity;
+emitted cost unmeasured. Native retained geometry, intermediate timing, unchanged
+manual scroll, speech/type/fit and end qualification remain unwritten/unrun.
+
+Root commits this coherent local source/records slice and freezes the combined
+tree for independent composition and records review. Main/publication stay fixed.

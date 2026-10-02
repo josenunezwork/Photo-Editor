@@ -5049,3 +5049,12 @@ at 65bee85c. No correction or mandatory migration. Palette remains unchanged
 through the reviewed UX203 serial import. Root records before sole two-scalar/
 dependency source implementation and frozen actual review. Source clearance
 does not qualify native scroll, typing or emitted fit; main remains fixed.
+
+**UX204 status note (2026-10-02):** Source is complete by inspection: sole palette
++4/−1, all actual independent architecture/adversarial/readers/matching UX CLEAR
+against 45ccceda. No correction/deviation/migration. Two stable primitives extend
+only the existing nearest-scroll dependencies; all DOM/selection/focus/Ask/dispatch
+and unchanged-action manual-scroll rules remain. Root commits locally and freezes
+the combined source for independent composition/records review. Native geometry,
+intermediate timing, speech/type/emitted/end-gate acceptance remains deferred.
+Both checkouts are root-owned and qualified main remains fixed.
