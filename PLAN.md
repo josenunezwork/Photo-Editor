@@ -4632,7 +4632,7 @@ Independent combined architecture reviews this fixed source while further design
 lanes stay read-only. Local source completion does not qualify native/runtime/type/
 fit/end-gate behavior, and no main integration or publication occurs.
 
-### 🔵 UX196 — Close Document Exit Description (2026-10-02)
+### ⚠️ UX196 — Close Document Exit Description (2026-10-02)
 
 Independent recovery/architecture discovery traces native request clear before a
 retained 110ms closing Dialog, which changes no-save/switch-save explanation to
@@ -4676,3 +4676,14 @@ architecture/adversarial/readers/matching UX GOs precede separate sole isolated
 GPT-6.1 Sol writer; explicit return, actual source review and serial integration follow.
 No source at indexing. Root separately owns frozen CloseDocumentDialog actual review;
 all acceptance/new material remains deferred and qualified main fixed.
+
+**Status note (2026-10-02):** UX196 source is complete by inspection (+5/−4 in
+CloseDocumentDialog): existing title/calculation and initial-null copy stay exact;
+one live-updated string ref retains the complete explanation through null exit.
+Every action/open/resolver still reads live request. Actual independent architecture/
+adversarial/readers/matching UX return CLEAR against7fe81fdc; no correction/deviation/
+mandatory migration. One ref, no new computation/import/effect/native work/API/
+authority/accounting/limit. Root's local source commit retains all native exit/reopen/
+decision/focus/speech/typing/fit/end-gate witnesses deferred. UX194/195 corrected
+records independently return CLEAR at3747d213; later UX196/197 were outside that
+records verdict. Qualified main stays fixed.

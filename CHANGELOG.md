@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Close Document explanation (2026-10-02)
+
+- Close Document keeps the complete save guidance visible through its exit animation.
+
 ### Admitted export summary (2026-10-02)
 
 - While exporting, the footer keeps the submitted filename and batch count when the export draft changes.

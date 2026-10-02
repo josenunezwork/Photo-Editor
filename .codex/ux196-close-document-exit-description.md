@@ -75,3 +75,18 @@ and is recorded at3747d213 before this implementation. Root remains sole engine
 writer; only CloseDocumentDialog source may change, followed by actual three-role
 review before local commit. Every native/executable/new-material witness stays
 deferred; no runtime/type/fit/landing qualification is implied.
+
+## Source closeout (2026-10-02)
+
+Root implements only CloseDocumentDialog (+5/−4): existing title/calculation remain
+exact, one unconditional description ref is seeded by that calculation and refreshed
+only for live requests, and Dialog reads its string. Adjacent obsolete comment is
+replaced by the current mechanism. Independent actual architecture, adversarial/
+readers and matching UX return CLEAR against7fe81fdc97a97a731e1e07287e8157499271b232.
+No correction, deviation or mandatory migration. Initial-null and next live variants
+remain exact; live request still exclusively owns open/actions/resolvers/Save/Switch.
+One string ref, no new computation/import/effect/state/native work/resource/authority/
+accounting or limit. Emitted cost remains unmeasured. Root commits this coherent
+local slice with every native/executable/new-material witness deferred and no main
+integration or publication. Actual exit/reopen/speech/focus/data/typing/fit remain
+unrun; source completion does not qualify the shared end gate.

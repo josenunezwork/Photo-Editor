@@ -23,18 +23,19 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   if (request) lastTitleRef.current = request.title;
   const title = request?.title ?? lastTitleRef.current;
 
-  // `=== false` rather than a truthiness check: the exit-animation frame nulls
-  // `request` while `lastTitleRef` still names the document, and the copy must
-  // not flip to the long sentence mid-animation.
   const description = request?.canSave === false && request.canSwitchToSave
     ? CLOSE_DOCUMENT_DIALOG_COPY.descriptionSwitchToSave(title)
     : request?.canSave === false
     ? CLOSE_DOCUMENT_DIALOG_COPY.descriptionWithoutSave(title)
     : CLOSE_DOCUMENT_DIALOG_COPY.description(title);
+  // Live requests refresh the complete explanation; a null request retains only
+  // that text while Radix finishes the exit animation.
+  const lastDescriptionRef = useRef(description);
+  if (request) lastDescriptionRef.current = description;
 
   return (
     <Dialog
-      description={description}
+      description={lastDescriptionRef.current}
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
       dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
       initialFocusRef={cancelButtonRef}
