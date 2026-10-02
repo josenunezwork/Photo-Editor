@@ -4748,6 +4748,14 @@ portal/menu/focus/speech/type/emitted/end acceptance stays deferred. Distinct Hu
 return-focus discovery remains future architecture, without source approval.
 No authority/pixels/data/Undo/bundle-limit change. Main remains fixed.
 
+UX208–211 receive final indexed independent architecture/adversarial-readers/
+matching UX GOs at exact d9892fee. No correction or mandatory reader migration.
+Independent records readiness is CLEAR after sole UX209 publication-wording
+correction. Root records before assigning the isolated sole Sol Jobs writer;
+root owns engine Save/Gradient/Toolbar serially. Explicit return/frozen actual
+reviews precede coherent local commits and serial Jobs integration. All native/
+typing/emitted/end-gate and new acceptance material remain deferred. Main fixed.
+
 ### 2026-10-02 — UX205–207 Combined Source Closeout ⚠️
 
 Independent combined architecture returns SOURCE CLEAR at immutable source

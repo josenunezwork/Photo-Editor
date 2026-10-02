@@ -53,3 +53,12 @@ type/emitted cost. Owner-authorized frozen end gate includes typecheck/build/
 vitest/both Playwright suites, automation:check/automation:artifacts:check/
 docs:check and current AGENTS. Report exact receipts/diff/readers/cost/deviations/
 local commit and unrun limits. Source inspection never qualifies native behavior.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at d9892fee8e4d9c12df90ce621378b0508c4af32a; no correction or mandatory reader
+migration. Records readiness is CLEAR. Root records before sole two-product
+source, serial with Save/Toolbar. Render ordinal names retain stable-ID mutation
+and normalized order. No native speech/removal/focus/Undo/type/emitted/end-gate
+qualification; no focus-recovery promise after a removed row.

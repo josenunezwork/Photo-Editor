@@ -80,3 +80,16 @@ No checks/scanners/diff-check/type/lint/docs/build/browser/server/install/gates.
 All Git mutations bypass hooks. Report exact receipts, source/cost/readers,
 ownership return, deviations, commit/import identity and unrun limits. Source
 review does not qualify behavior, emitted fit, landing or publication.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at d9892fee8e4d9c12df90ce621378b0508c4af32a for all four indexed slices.
+No product correction or mandatory migration. Independent records readiness is
+CLEAR after narrowing UX209's publication wording; no product contract changes.
+Root records before branching the sole isolated Sol Jobs writer from this
+approval receipt. Two existing hooks/callbacks and four generalized props retain
+exact job/kind/result ownership, empty Report admission, lock and native bytes.
+Result-map copies scale with existing retained entries; no report bytes are
+added to a retained collection. Actual frozen review follows explicit return.
+No executable/native/type/emitted/end or publication qualification.

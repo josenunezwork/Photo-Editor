@@ -68,3 +68,13 @@ automation:artifacts:check/docs:check and current AGENTS. All tests/checks/type/
 lint/docs/whitespace/build/browser/server/install/gates and new material deferred.
 Git mutations bypass hooks. Report exact indexed/actual/combined receipts,
 diff/cost/readers/deviations/commit/unrun limits. No qualification/main change.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at d9892fee8e4d9c12df90ce621378b0508c4af32a, with no correction or mandatory
+migration. Independent records readiness is CLEAR after clarifying that work
+is local and publication deferred. Root records before serial source work.
+Two observer-only guards retain toast behavior, reporting latch, every release
+and terminal Boolean result; ordinary refusal behavior stays exact. All native/
+cleanup/typing/emitted/end-gate acceptance remains deferred.

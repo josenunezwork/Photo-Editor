@@ -57,3 +57,12 @@ gate includes typecheck/build/vitest/both Playwright suites, automation:check,
 automation:artifacts:check/docs:check and AGENTS. Report exact indexed/actual/
 combined receipts, diff/cost/readers/deviations/commit and unrun limits. No
 native/runtime/typing/emitted/landing or publication qualification is implied.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at d9892fee8e4d9c12df90ce621378b0508c4af32a. No correction or mandatory reader
+migration; records readiness is CLEAR. Root records before sole Toolbar guard,
+serial with Save/Gradient. Existing closed-trigger helper semantics and explicit
+activation remain exact. All native portal/focus/reveal/type/emitted/end-gate
+acceptance remains deferred.
