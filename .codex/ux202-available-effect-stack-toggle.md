@@ -67,3 +67,13 @@ fit/types/emitted cost. End gate includes typecheck/build/vitest/both Playwright
 suites/automation:check/automation:artifacts:check/docs:check and AGENTS requirements.
 Report indexed/actual receipts/full diff/cost/readers/migrations/local commit and
 all unrun witnesses. Source clearance does not qualify runtime or landing.
+
+## Pre-source receipts (2026-10-02)
+
+All final independent architecture/adversarial/readers/matching UX return GO for
+the exact contract indexed at 849b1c27526d4c70fa2596181b30457cf52c9639, unchanged
+through reviewed engine HEAD 423f6088. No correction or mandatory migration.
+Root records after UX200's reviewed local commit and UX201's reviewed serial
+source-only import. Properties remains at the original count-block baseline.
+Only root changes its count derivation/metadata argument next, then freezes for
+actual three-role review. All acceptance/new material remains deferred.

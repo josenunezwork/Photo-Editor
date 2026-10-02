@@ -79,3 +79,18 @@ through records-only 512a75a6. No correction or mandatory migration. Root record
 before branching the suitable isolated checkout for its sole Sol writer. Library
 changes remain separate engine products; all native/executable/new material stays
 deferred. Actual three-role frozen-diff review follows explicit ownership return.
+
+## Actual-source and integration receipts (2026-10-02)
+
+Sole Sol writer returns ownership with the complete +6/−3 two-product freeze at
+isolated HEAD f3a2e8046b9ac9b6f3a59be197aa713920aecb10: ToolOptionsBar +5/−3,
+copy +1/−0. All independent actual architecture/adversarial/readers/matching UX
+return CLEAR. No correction, deviation or mandatory migration. Existing intent,
+decode/import, body/labels, success/not-found and shared store/Dialog remain exact.
+
+Root commits source-only b31032df4ab9c7d4ba026605d49f8d1a96e33a20 and serially
+imports it to engine d10f3ba300fa816d6b6e8d132749dea845233573. Ordinary comparison
+of both products between those exact commits is empty. Two attached checkouts
+return to root ownership. Cost remains copy/two refs/failure Error/mount condition;
+native retry/continuity/speech/focus/exit/type/emitted/shared-gate witnesses remain
+unrun. Source completion/import is not qualification or main publication.

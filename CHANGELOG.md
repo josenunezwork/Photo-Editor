@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Brush tip deletion retry (2026-10-02)
+
+- A custom brush tip that could not be deleted from local storage keeps its confirmation open for retry or Cancel. The next deletion starts with fresh feedback.
+
 ### Project import controls (2026-10-02)
 
 - Opening a project during its card import keeps progress and Stop available once the detail view mounts, and prevents overlapping import or automation starts.

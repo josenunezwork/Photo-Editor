@@ -4877,7 +4877,7 @@ ten-product source freeze and deferred limits agree. Root's records-only closeou
 preserves source 3920ce45; no test/build/browser/qualification or main integration
 is performed. The broader owner-authorized improvement loop remains ACTIVE.
 
-### 2026-10-02 — UX200–201: Library Import Controls and Brush Tip Recovery 🔵
+### 2026-10-02 — UX200–201: Library Import Controls and Brush Tip Recovery ⚠️
 
 The resumed heartbeat retains clean source 3920ce45 through records HEAD 134317c8.
 Root indexes two independent source-backed contracts: UX200 restores same-project
@@ -4932,3 +4932,16 @@ local cleanup/aliases/status, native entry routes and lazy boundary remain bound
 root commits locally with all native/executable/emitted/shared-gate acceptance
 deferred. UX201's sole Sol writer now owns the isolated checkout at f3a2e804 on
 codex/ux201-brush-tip-retry; root retains engine ownership/records/serial integration.
+
+**UX201 status note (2026-10-02):** Source is complete by inspection: two products
++6/−3, explicit writer return and all actual architecture/adversarial/readers/UX
+CLEAR at isolated f3a2e804. No correction/deviation/migration. Root commits
+b31032df and serially imports d10f3ba30; exact two-product ordinary comparison is
+empty. UX200 local commit is 423f6088. Both checkouts are root-owned. Retry-target
+lifetime, native guard/intent/store/copy boundaries match; speech/exit/focus/typing/
+emitted/end-gate acceptance stays deferred. ⚠️ records unqualified source completion.
+
+UX202 receives final indexed architecture/adversarial/readers/matching UX GOs for
+849b1c27 through reviewed423f6088. No correction/migration; Properties count block
+remains unchanged through the distinct brush import. Root records before count-only
+implementation and frozen actual review. Qualified main/publication remain fixed.
