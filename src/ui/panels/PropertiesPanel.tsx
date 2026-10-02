@@ -801,8 +801,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const effectCount = activeLayer.effects.length;
   const supportedLookEffectCount = activeLayer.effects.filter(isSupportedOpPresetNode).length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
-  const allEffectsUnavailable = effectCount > 0 && activeLayer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled);
-  const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
+  const unavailableEffectCount = activeLayer.effects.reduce((count, effect) => (
+    count + (effect.disabledReason === 'missing-lut-asset' && !effect.enabled ? 1 : 0)
+  ), 0);
+  const allEffectsUnavailable = effectCount > 0 && unavailableEffectCount === effectCount;
+  const effectStackToggle = effectStackToggleMeta(
+    activeLayer.name,
+    allEffectsUnavailable ? effectCount : effectCount - unavailableEffectCount,
+    enabledEffectCount,
+  );
   const saveLookMeta = effectPresetSaveMeta(effectCount, supportedLookEffectCount, activeLayer.type === 'group');
   const saveLookOwner = saveLookOwnerRef.current;
   const saveLookDialogForOwner = Boolean(

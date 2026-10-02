@@ -77,3 +77,19 @@ Root records after UX200's reviewed local commit and UX201's reviewed serial
 source-only import. Properties remains at the original count-block baseline.
 Only root changes its count derivation/metadata argument next, then freezes for
 actual three-role review. All acceptance/new material remains deferred.
+
+## Actual-source receipts (2026-10-02)
+
+Root freezes the sole count-block delta +9/−2 against exact
+77aab95f2dd0cd9d18448338eddbe1799b948efa. All independent architecture,
+adversarial/readers and matching UX return CLEAR. No correction/deviation or
+mandatory migration. Exact unavailable predicate/scalar reduction/nonempty equality
+and toggle-only total projection match; enabled and actual Save Look counts,
+header markup/copy/native setter and all other consumers remain unchanged.
+
+Root commits locally, then freezes the combined source for independent composition
+review. Cost one complete O(effect count) reduction replacing short-circuit every,
+equality and conditional argument; no array/new hook/state/import/API/authority/
+resource/persistence/limit. Emitted cost is unmeasured. Native names/actions/History/
+Undo/Redo/focus/speech/fit/type/shared-gate witnesses remain unwritten/unrun;
+source completion does not qualify runtime or main integration.

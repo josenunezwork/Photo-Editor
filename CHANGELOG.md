@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Available effect stack controls (2026-10-02)
+
+- Enable and Bypass count the available effects in a mixed stack, so an unavailable LUT does not leave the header offering an action it cannot complete.
+
 ### Brush tip deletion retry (2026-10-02)
 
 - A custom brush tip that could not be deleted from local storage keeps its confirmation open for retry or Cancel. The next deletion starts with fresh feedback.
