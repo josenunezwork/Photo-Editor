@@ -197,3 +197,16 @@ UX229/UX213/UX236 reader work stay unmade end obligations. No mandatory manual/d
 migration. Combined architecture and final records follow on immutable combined
 source. Native/type/formal/emitted/executable/new-material/end qualification stays
 deferred, main fixed, broader loop ACTIVE.
+
+## Local source commit and serial import (2026-10-02)
+
+Root commits the corrected three-product isolated delta d3468eab35cf60a804d40363256148913558ac80
+only after all actual receipts are recorded at 2f69f6d8. Serial import a839a3fd31a94dc08fde3d744ce91eced19d1f48
+has an empty exact three-product comparison. Root Layers/Properties source is
+cc92ca2bd7a54aafb0d996de93deeca2d5ea0238. Immutable combined source a839a3fd3 against
+bbd0a86f contains six products +224/−30 and no manual delta. Three current specs,
+index and Unreleased align. Primary main remains clean b2ddd3c1; intake clean
+d3468eab and both checkouts root-owned. Combined architecture then final records
+remain next. Source inventories/costs and all unrun native/type/formal/emitted/
+executable/new-material/shared-gate obligations remain explicit; prior readers
+stay unmade, broader loop ACTIVE.

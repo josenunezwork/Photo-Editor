@@ -6723,3 +6723,24 @@ are explicit. Two AppShell reader adaptations plus UX236's three success expecta
 and prior UX229/UX213 work remain unmade. No mandatory manual migration. Combined
 architecture then final records follow. Main fixed, every executable/new-material/
 native/type/formal/emitted/end obligation owner-deferred, broader loop ACTIVE.
+
+### 2026-10-02 — UX226/236/237 Local Combined Freeze ⚠️
+
+Root records corrected actual navigation approvals at 2f69f6d8, commits returned
+isolated source d3468eab35cf60a804d40363256148913558ac80, then serially imports
+a839a3fd31a94dc08fde3d744ce91eced19d1f48. Exact three-product comparison is empty.
+Root Layers/Properties source cc92ca2b is already three-role SOURCE CLEAR. Immutable
+combined a839a3fd3 against bbd0a86f has six products +224/−30 and no manual delta:
+navigation +206/−26 and Layers/Properties +18/−4. No further source correction or
+reader migration beyond documented deviations. Source aggregate 45 products +983/−260
+against 9de9f76d and broader 41 products +957/−255 against 9250a7e1 are metadata only.
+Combined architecture and final independent records now cover exact immutable
+products, role receipts, index, Unreleased and historical hold/grant status. Two
+AppShell reader adaptations, three layerCss success expectations and prior UX229/
+UX213 repairs remain unmade owner-authorized end work. No mandatory current manual
+migration. Future UX235 Jobs deletion, Project Add Current and Export Stop remain
+READY unindexed/ungranted/unimplemented. Fresh primary main clean b2ddd3c1; intake
+clean d3468eab, both checkouts root-owned. Bounded process observation returns only
+its own shell/search; no owned test/build/server/install process is present. Every
+native/type/formal/emitted/executable/new-material/end-gate/landing/publication
+obligation stays deferred. Broader app improvement loop ACTIVE.
