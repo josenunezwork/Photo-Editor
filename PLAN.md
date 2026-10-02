@@ -4876,3 +4876,23 @@ eight-plus-ninth scope wording. Index, changelog, dated deviation, exact import,
 ten-product source freeze and deferred limits agree. Root's records-only closeout
 preserves source 3920ce45; no test/build/browser/qualification or main integration
 is performed. The broader owner-authorized improvement loop remains ACTIVE.
+
+### 2026-10-02 — UX200–201: Library Import Controls and Brush Tip Recovery 🔵
+
+The resumed heartbeat retains clean source 3920ce45 through records HEAD 134317c8.
+Root indexes two independent source-backed contracts: UX200 restores same-project
+parent-import presentation and live admission in mounted Detail; UX201 retains a
+failed custom-tip deletion and starts a fresh dialog after Cancel/success. Root
+is sole engine Library writer; a sole Sol writer uses the suitable isolated
+checkout for Tool Options after final indexed approvals. Root owns records and
+serial source-only integration. Final indexed three-role GOs are pending; no new
+source is approved yet.
+
+Library keeps sequential writes/file-boundary Stop and exact request identity;
+idle props retain live admission, stopping stays busy until release, and stale
+borrowed Stop cannot fall through to new local work. Back/A/B independence/local
+cleanup and existing status/Stop readers remain. Cold lazy skeleton Stop and
+other-project activity visibility are residuals. Brush deletion preserves toast/
+intent/store contracts through caught rejection and per-target mounting. Closing
+animation/focus equivalence and duplicate assertive speech remain unqualified.
+All acceptance/new material stays deferred, main fixed and local hooks bypassed.
