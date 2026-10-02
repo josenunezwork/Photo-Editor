@@ -122,3 +122,14 @@ remain exact. No extra ref/generation/phase/state/listener is added. First pre-c
 layout may conservatively decline; no retry or revived focus debt. Source stays
 frozen at the original returned +86/−5 pending renewed corrected indexed three-role
 GOs and sole-writer handoff. Prior actual CLEAR dispositions remain superseded.
+
+## Corrected pre-source receipts (2026-10-02)
+
+Renewed independent architecture, adversarial/readers and matching UX return final
+indexed GO at 4739d0b9ed78c0aebf816d7ece143bb6219806ab. No further correction or
+mandatory migration. Root records before updating the isolated approval-record base
+while preserving its original frozen dirty Layers delta. Sole writer receives only
+the scoped surviving-identity/early-return/same-error correction and explicitly
+returns before renewed actual three-role review. Original +86/−5 source remains
+uncommitted and NO-GO until corrected. Current engine includes separately cleared
+local slider Undo commit 05e54703; all acceptance/new material remains deferred.
