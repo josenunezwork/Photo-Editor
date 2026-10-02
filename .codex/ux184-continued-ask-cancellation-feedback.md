@@ -17,7 +17,10 @@ describe Continue. New submission, correction and successful Use already clear i
 The smallest goal is to retire only that exact same-session cancellation notice
 after accepted Continue. Continue neither applies the refused intention nor records
 its words. This is source-supported chronology, not a native reproduction. Separate
-Adapter inspection feedback remains governed by UX183.
+Adapter inspection feedback remains governed by UX183. The same written-intention
+producer also serves the unsaved written-choice form; the notice identifies that
+producer, not an individual saved record. Architecture/adversarial/readers/matching
+UX discovery are GO for cancelled-only ownership.
 
 ## Ownership and suggested contract
 
@@ -36,7 +39,8 @@ be recorded before assignment; actual independent review follows explicit return
    from a non-null live session creates the notice. Other refusal reasons remain
    ordinary strings. Successful Use retains its existing clear/message behavior.
 3. onInput captures the exact notice before dispatch. Only accepted Continue on
-   that same captured live session may request retirement. A functional state
+   that same captured live session, still current before enqueue, may request
+   retirement. A functional state
    update clears only current === capturedNotice; unrelated strings and newer
    notices, including newer ones on the same session, survive application.
 4. Refused Continue, other input types, context navigation, source admission,
@@ -53,7 +57,9 @@ be recorded before assignment; actual independent review follows explicit return
 Cost is a private type, one derived string, one notice object/session reference in
 the existing state slot per cancelled Use, and exact capture/application comparison.
 No additional listener, subscription, buffer, image, credential or module edge.
-Emitted cost is unmeasured. Suggested design may change only with recorded evidence
+The session closure may remain reachable until existing clear/replacement/unmount;
+its native resources remain owned by existing disposal. Emitted cost is unmeasured.
+Suggested design may change only with recorded evidence
 and renewed review.
 
 ## Deferred acceptance and report

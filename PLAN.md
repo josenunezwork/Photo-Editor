@@ -4028,3 +4028,10 @@ explicit source return and actual reviews precede serial import. No new ref/effe
 API/copy/import/schema/authority/transport/native resource/accounting/limit change.
 Mounted recovery and notice ownership, Adapter independence, speech/focus/layout,
 typing/closure/fixed fit and shared owner-authorized end gate remain unwritten/unrun.
+
+UX184 discovery architecture/adversarial/readers/matching UX are GO for the exact
+cancelled-only same-session notice. The shared producer also serves unsaved written
+choices; it is not saved-record identity. Current-session check precedes retirement
+enqueue; exact functional identity protects application. Session JavaScript closure
+can remain reachable until existing clear/unmount, while existing disposal continues
+to release native resources. No source implementation or native qualification yet.
