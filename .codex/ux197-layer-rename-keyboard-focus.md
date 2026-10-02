@@ -133,3 +133,33 @@ the scoped surviving-identity/early-return/same-error correction and explicitly
 returns before renewed actual three-role review. Original +86/−5 source remains
 uncommitted and NO-GO until corrected. Current engine includes separately cleared
 local slider Undo commit 05e54703; all acceptance/new material remains deferred.
+
+## Corrected actual-source receipts (2026-10-02)
+
+The sole isolated writer explicitly returns ownership at fixed HEAD
+5f6e9ad786cc731b59b35e2b3bcd6cb3ce8f6410 with only LayersPanel changed, full corrected
+delta +97/−7. Root reads the complete diff. Fresh independent architecture,
+adversarial/readers and matching UX reviews all return ACTUAL CLEAR for that full
+corrected source. No further correction or mandatory migration is identified.
+These receipts supersede the initial actual dispositions for the original +86/−5
+candidate; that candidate was never committed or imported.
+
+Capture installs its validated object before native rename work. Arm requires its
+surviving exact identity and consumes it before post-command guards. Ordinary blur,
+new rename/exit and pre-closure layout therefore retire it permanently. The early
+cancelled return and native-command catch clear only their matching candidate;
+the same error is rethrown without closing/resetting rename. All original document/
+epoch/DOM/focus/visibility guards and native rename, Row API, IME, selection/filter/
+History behavior remain exact. First layout consumes once, with no reconstruction,
+retry or asynchronous handoff.
+
+The full slice retains one private claim/type, visibility guard, ref/layout hook,
+capture/arm helpers and existing selector import. Two short-lived records share
+existing DOM/model references in one slot and copy no pixel bytes. Empty layouts
+read/clear the slot; eligible claims perform bounded DOM/ancestor-style checks.
+No additional state/generation/phase/listener/timer, public API, data migration,
+authority/resource/accounting/limit change is introduced. Emitted cost is unmeasured.
+Root owns both checkouts and records these actual receipts before a source-only
+isolated commit and serial import. Every native reentry/blur/throw/layout/focus/IME/
+filter/replacement/Strict/accessibility/type/fit/end-gate witness remains deferred.
+Source clearance does not qualify runtime behavior or authorize landing.

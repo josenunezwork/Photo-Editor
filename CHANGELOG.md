@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Ordinary Undo settles a held keyboard effect adjustment before reversing it. If settlement throws, that Undo event stops and preserves the error.
 
+### Layer rename keyboard focus (2026-10-02)
+
+- Finishing a layer rename with Enter or Escape can return keyboard focus to its current visible row, preserving a newer focused control.
+
 ### Close Document explanation (2026-10-02)
 
 - Close Document keeps the complete save guidance visible through its exit animation.

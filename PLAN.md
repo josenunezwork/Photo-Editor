@@ -4664,7 +4664,7 @@ minimum. No correction or migration. Prior combined ef04e471a SOURCE CLEAR is
 recorded at3747d213. Actual source review follows; all acceptance/new material
 remains deferred, with live request actions/native save authority unchanged.
 
-### 🔵 UX197 — Layer Rename Keyboard Focus (2026-10-02)
+### ⚠️ UX197 — Layer Rename Keyboard Focus (2026-10-02)
 
 Independent Layers UX/architecture discovery traces F2 input removal on Enter/Escape
 without keyboard row recovery. [UX197](.codex/ux197-layer-rename-keyboard-focus.md)
@@ -4754,3 +4754,22 @@ slider Undo commit 05e54703 is inherited; no source outside Layers may change.
 Original +86/−5 is still uncommitted/NO-GO pending correction and renewed actual
 review after explicit return. Every native/executable/new-material witness stays
 deferred; qualified main remains fixed.
+
+**Status note (2026-10-02):** Corrected UX197 source is complete by inspection.
+The sole isolated writer explicitly returns the full +97/−7 LayersPanel delta at
+fixed HEAD 5f6e9ad7. Fresh actual independent architecture/adversarial/readers/
+matching UX reviews return CLEAR, closing the recorded retirement defect in the
+corrected source. Capture installs its exact candidate before native work; arm
+requires/consumes that surviving identity, while blur/new intent/pre-closure layout
+permanently decline and cancellation/error cleanup touches only its own candidate.
+The same native error and existing rename order/History/IME/focus guards remain
+exact. No further correction or mandatory migration; one ref/layout hook and two
+short-lived reference records, with emitted cost unmeasured. Root records before
+local source-only commit and serial import. Original +86/−5 was never committed.
+All native/executable/new-material/accessibility/type/fit/shared-gate acceptance
+remains deferred, and qualified main stays fixed.
+
+Broader source-only discovery now also covers tool-options typing/recovery, Color
+controls and Hub/Library import/open recovery through distinct GPT-6.1 Sol specialist
+lanes. Document overflow navigation architecture continues separately. These are
+read-only future candidates, without source approval or new acceptance material.
