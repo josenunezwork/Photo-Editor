@@ -3,7 +3,8 @@
 Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and UX203.
 Date: 2026-10-02. Clean engine 21d6515d884c2ea46d8e6f72f14782d5108aba6e,
 source 9f1a54d07; main b2ddd3c1 stays fixed. Owner defers all executable checks
-and new acceptance material until the end. Publication remains local.
+and new acceptance material until the end. Work remains local; publication is
+deferred.
 
 ## Evidence and goal
 
