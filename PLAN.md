@@ -6194,3 +6194,14 @@ state/timing/description costs remain explicitly unmeasured. Root records before
 sole serial source, actual three-role CLEAR before coherent commits, then combined
 and records review. Every executable/native/type/formal/emitted/end obligation and
 new acceptance material remains deferred. Main fixed; broader loop ACTIVE.
+
+### 2026-10-02 — UX229 Indexed Approval
+
+Independent architecture, adversarial/readers and matching UX return final GO for
+exact UX229 at 0afc0b0f, unchanged through fe0bd6a8. Required two manual alignments
+and three unmade failure-expectation migrations are explicit. Root records before
+sole isolated GPT-6.1 Sol grant for two library products; returned ownership and
+actual frozen CLEAR precede commit/import. Root's frozen native-control source is
+disjoint and undergoing actual review. No raw arbitrary error, extra failure-list
+retention, retry/Stop authority or new schema/resource. All native/type/emitted/
+end qualification/new material deferred, main fixed; loop ACTIVE.

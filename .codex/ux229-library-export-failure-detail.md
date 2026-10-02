@@ -81,3 +81,23 @@ automation:artifacts:check/docs:check) and native acceptance. No checks/scanners
 tests/assertions/fixtures/build/browser/server/install/gate/new material now.
 Report evidence/source/cost/readers/deviations/receipts/returned ownership/commits/
 unrun obligations. No runtime/main/publication qualification; broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/save_export_discovery, adversarial/readers
+/root/handoff_actual_review and matching UX /root/hub_library_discovery each return
+final indexed GO at 0afc0b0f. Exact contract and product comparisons through later
+fe0bd6a8 are empty; root's subsequent Layers/Properties products are disjoint. No
+required design correction or dated deviation. The specified two manual passages
+must align; three existing failure-output expectations remain required, unmade end
+migration. Native culling/DT7/success/empty/tone/filename/execution boundaries stay.
+
+Known-string reason mapping is display-only; unknown arbitrary errors never enter
+new feedback. Trim may inspect the original title; 20 UTF-16 units bound displayed
+name, without grapheme/unique-name guarantee or constant-time claim. Existing
+notification wrapping/history/tones are compatible on inspection. One copy leaf,
+lookup, formatting and two comparisons; no retained arrays/state/schema/authority.
+Formal/emitted/native evidence is unknown. Root records before sole isolated
+GPT-6.1 Sol grant. Explicit return and actual frozen three-role SOURCE CLEAR are
+required before source commit/import and combined/records review. All execution/
+new material stays deferred, with reader migration condition retained; main fixed.
