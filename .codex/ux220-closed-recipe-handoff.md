@@ -1,0 +1,90 @@
+# UX220 — Closed Recipe Handoff
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, ADR 0028,
+Workspace/DecisionRegion/ApplyRunToProject and the exact addCurrentDocument path.
+Date: 2026-10-02. Clean engine baseline fac9c8f880785237fb940487ba3379320fe47359.
+Root owns records/import; a sole isolated GPT-6.1 Sol writer owns three products
+after final indexed GOs. Qualified main b2ddd3c1 fixed. Every executable check
+and new test material is owner-deferred; initial indexing grants no source approval.
+
+## Evidence and goal
+
+ApplyRunToProject.apply:864–895 saves the minted recipe, then awaits the native
+onOpenAutomateProject callback and unconditionally announces that it opened.
+Workspace.openAutomateProjectForMintedRecipe:10062–10091 creates/finds a project,
+awaits exact document captures and final admitted Library append/linkage, then
+globally opens Automate Project. Terminal shell Close remains available while
+handoffBusy. closeWorkspace publishes open:false synchronously; AppShell:474–475
+unmounts on its later render. Final append can settle in that gap, or after Close
+and reopen, and old work globally changes navigation. A mount-only or current-
+open-only test misses one route. These are source-established schedules, native unrun.
+
+Goal: retire obsolete navigation after an observed Close or unmount, retaining
+issued recipe/project/capture/append/linkage work and honest quiet caller feedback.
+Do not add cancellation or a general same-mount run/surface ownership claim.
+
+## Ownership and suggested contract
+
+1. Sole isolated Sol writer owns callback-local lifetime logic and return type
+   in src/ui/automation/agentRun/AgentRunWorkspace.tsx; forwarded callback type
+   in run/AgentRunDecisionRegion.tsx; callback type and exact quiet-result branch
+   in workspace/ApplyRunToProject.tsx. Root owns specs/index/PLAN/changelog/Git.
+   Preserve all existing source, recipe persistence, rejection feedback, rollout/
+   regional/QR1/CR9 grants and native addCurrentDocument capture contracts.
+2. Retain callback preconditions and handoffBusy ordering. Before invoking
+   createProject/addCurrentDocument or reaching the first await, initialize a
+   callback-local monotonic closed flag from !useAgentWorkspaceStore.getState().open
+   and install one temporary native full-state subscription. Mark closed when
+   state.open === false OR previous.open === false. The previous-open clause
+   retains a synchronous nested Close→reopen transition in Zustand's live listener
+   iteration. Never reset the flag on reopen. Existing imported store suffices.
+3. Keep project selection/creation, exact captures, final Library append and
+   linkage in their existing order, without added retirement branches between
+   these admitted operations. After await addCurrentDocument settles, return
+   literal false before navigation if closed, !mountedRef.current or the fresh
+   canonical store is closed. Otherwise keep the existing openProjectAutomation
+   call and void success. No dropped writes, rollback, retry or swallowed error.
+4. Unsubscribe in finally before the existing unconditional setHandoffBusy(false).
+   No effect/ref/state/session registry/AbortController/timer. Each callback owns
+   its own listener until settlement; a never-settling native operation retains
+   it. No timeout is added. An earlier arbitrary throwing Zustand observer can
+   interrupt notification delivery; this does not promise universal delivery.
+   Existing native Brief pump catches its own errors. Current-open and mount
+   guards remain necessary, and no wider tab/Hub/Zen/surface retirement is implied.
+5. Workspace and DecisionRegion callback return Promise<void | false>.
+   ApplyRunToProject prop supports Promise<void | false> | void | false. Capture
+   the awaited outcome in apply and return only for outcome === false, before
+   the existing opened-success sentence. Preserve recipe persistence, saved flag,
+   legacy void success, native rejection catch and unconditional applying cleanup.
+   Quiet retirement adds no failure/success sentence and mints no authority.
+6. No copy/markup/focus/layout/store/schema/provider/execution/Stop/budget/resource
+   changes. Comments explain only mechanism. Cost one callback-local Boolean,
+   one subscription/unsubscribe per pending handoff and bounded final guards,
+   one caller local result. No retained owner beyond pending operation. Workspace
+   closure reads two additional existing values (mountedRef/store); source
+   inventory remains below 12, with measurement deferred. Emitted bytes unknown;
+   fixed bundle limits/residency unchanged. Rollback the types/latch/quiet branch
+   together; no data migration. Pixels/math/History/Undo/consent/Cloud exact.
+7. Readers: ApplyRunToProject legacy void mint/save/refusal, UX86 bridges,
+   DecisionRegion rollout/consent, region/QR1 and addCurrentDocument exact capture,
+   ADR 0028 source readers. No mandatory migration found in author/independent
+   architecture; final reviewers confirm. No reader/assertion/fixture/config/
+   generated or new acceptance material. No editor command changes/parity promotion.
+8. Independent final indexed architecture/adversarial-readers/matching UX GOs
+   precede isolated branch/grant. Explicit sole-writer return and actual frozen
+   three-role CLEAR precede root source commit/serial import/combined review.
+   Falsified premises need dated DEVIATION in this spec and renewed GOs before
+   reliance. Root serializes Git with hooks disabled; one writer per checkout.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: held create/thumbnail/durable capture/final append, Close before
+React cleanup, Close→reopen/nested notification, mount retirement, same-open
+ordinary success, exact-false quiet result/legacy void/rejection, preserved
+issued writes/linkage, final listener release, speech/focus/type/emitted cost.
+At the authorized end run frozen AGENTS shared gate: typecheck/build/vitest/both
+Playwright suites, automation:check, automation:artifacts:check/docs:check and
+native acceptance. No quick/test/type/lint/docs/whitespace/build/browser/server/
+smoke/install/gate or new test material now. Report costs/captures/reader inventory,
+deviations/receipts/ownership/local commits/unrun limits. Source-only review grants
+no runtime/main/publication qualification; broader loop ACTIVE.

@@ -5788,3 +5788,41 @@ verdict before the clean local checkpoint. Product source remains immutable
 acceptance remain explicit. Both worktrees are root-owned; no main integration,
 publication, executable checks or new test material. The broader loop remains
 ACTIVE, with next candidate designs ready for indexing.
+
+### 2026-10-02 — UX219 Linked Batch Export Names 🔵
+
+Indexed .codex/ux219-linked-batch-export-names.md at clean fac9c8f8. Native linked
+files contribute original File bytes while the batch labels every result .png.
+Root's suggested naming-only helper preserves unique planned stems, real snapshot
+PNG names and the same original File, admitting a final safe 1–16 ASCII suffix
+with nonempty .bin fallback. Public planners/DT7, permissions/order/failures and
+request counts stay exact. One copy object in both tooltip and accessible name
+retains Rule 12; three existing manual claims align. Initial source grant awaits
+independent final indexed three-role GOs. All execution/new material/native/type/
+emitted/end qualification deferred; main fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX220 Closed Recipe Handoff 🔵
+
+Indexed .codex/ux220-closed-recipe-handoff.md at clean fac9c8f8. Final admitted
+Library append can settle after terminal Close or Close→reopen, then an old
+callback globally opens Automate Project. Author and independent architecture
+settle a callback-local monotonic Close observer, final mount/open guard and exact
+false quiet caller result across Workspace/DecisionRegion/ApplyRunToProject.
+Issued recipe/project/capture/append/linkage work stays exact; no cancellation,
+new authority or general same-mount retirement claim. A sole isolated Sol writer
+follows final indexed three-role GOs, explicit return/actual CLEAR and root serial
+import. Initial indexing grants no source approval. All checks/new material/native/
+type/emitted/end acceptance deferred; main fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX221 Inspector Search Composition 🔵
+
+Indexed .codex/ux221-inspector-search-composition.md at clean fac9c8f8. Native
+Adjustments & Filters and Layer Styles Add searches treat composing Enter as
+an explicit reversible add and composing arrows as active-choice navigation.
+Suggested earliest native composing/229 return in two sole Properties handlers
+preserves input-method defaults, ordinary keys/Shift+Enter and explicit buttons.
+No filter/Popover/store/Undo/layout/copy/authority change; Escape belongs to Radix
+and remains outside this contract. Root writes serially with219 after independent
+final indexed three-role GOs; no initial source grant. Actual frozen CLEAR precedes
+commit. All execution/new material/native/type/emitted/end qualification deferred;
+main fixed and broader loop ACTIVE.
