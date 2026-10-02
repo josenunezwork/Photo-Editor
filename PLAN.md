@@ -4737,3 +4737,11 @@ records dated spec DEVIATION before corrective reliance, holds source/commit/imp
 and requests minimum surviving-identity, pre-closure-layout and throw-cleanup design.
 Source remains frozen at returned +86/−5; renewed corrected indexed reviews precede
 writer changes. No mandatory reader migration or native qualification is claimed.
+
+Corrective UX197 architecture proposes storing the capture identity in the existing
+slot, requiring/consuming it before arm guards, and exact-identity cleanup on the
+cancelled early return and native-command throw, with the same error rethrown.
+Any reentrant retirement or pre-closure layout makes outer arm permanently decline.
+No new ref/generation/phase/state/listener; original source stays +86/−5 and frozen.
+Root indexes this corrected contract after the dated DEVIATION; renewed independent
+architecture/adversarial/readers/matching UX GOs precede writer changes.

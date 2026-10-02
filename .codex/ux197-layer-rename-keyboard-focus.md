@@ -38,12 +38,19 @@ until final independent architecture/adversarial/readers/matching UX indexed GOs
    to current native document for claim admission. Failure declines focus only;
    existing rename behavior still runs. Retire any earlier claim before attempting
    another exit, and when startRename or ordinary blur occurs.
+   Install the validated capture object in the sole slot before native rename work.
+   Its exact identity must survive retirement for the outer call to arm it.
 3. After existing synchronous rename/cancel work succeeds, arm with the exact native
    post-command document only if input ownership and replacement epoch remain current,
    immediately before clearing renamingLayerId. A thrown command arms nothing. Preserve
    renameCancelledRef's current blur suppression, trimmed/unchanged/empty handling
    and exact single reversible command. Ordinary setLayerName does not bump the
    replacement epoch; actual replacement/restoration does (editorStore:1559/:4247).
+   Arm requires slot === captured candidate and consumes it before its existing
+   post-command guards. The cancellation-suppression early return and native-command
+   catch clear only that exact surviving candidate; catch rethrows the identical
+   error without closing/resetting rename or changing native recovery. A pre-closure
+   layout consumes and declines the capture; outer arm cannot reconstruct or retry it.
 4. Consume the sole slot at the first committed layout evaluation, before every
    final check. Require rename closed, input detached, captured current/connected
    panel/list and exact originating visible layer row still present; rendered and
@@ -104,3 +111,14 @@ explicit return. All native/executable/new-material acceptance remains deferred.
 > arming. Pre-closure layout and thrown-command cleanup are independently reviewed
 > before corrected indexed GOs and renewed sole-writer handoff. No correction is
 > implemented yet; all native reentry/executable/end witnesses remain deferred.
+
+## Corrected proposed contract (2026-10-02)
+
+Independent architecture identifies the minimum surviving identity fix: capture
+installs its exact candidate, arm requires and consumes that identity before current
+post-command checks, and the early cancellation return/native-command catch clear
+only their matching candidate. Same-error propagation and all existing rename order
+remain exact. No extra ref/generation/phase/state/listener is added. First pre-closure
+layout may conservatively decline; no retry or revived focus debt. Source stays
+frozen at the original returned +86/−5 pending renewed corrected indexed three-role
+GOs and sole-writer handoff. Prior actual CLEAR dispositions remain superseded.
