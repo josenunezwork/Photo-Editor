@@ -112,3 +112,30 @@ All native pointer/key/Exit/mixed-stack/speech/fit/type/emitted/end acceptance
 remains unrun; direct APIs and stale pre-render admission retain existing limits.
 No tests/checks/new material. Combined source and records review follow local
 commit; qualified main stays fixed and broader loop ACTIVE.
+
+## Combined source closeout (2026-10-02)
+
+Solo product cf3b53a677a2ee3e54f6309211244599a5ee2d6a remains exact at immutable
+combined source 882753fcff09fcbc1b0865f19a87d0b5cfa37ddf.
+Independent combined architecture returns SOURCE CLEAR for Title/Palette/Solo
+without correction or mandatory migration. Five products +53/−7 and manual
++9/−5; aggregate twenty-nine +581/−188 versus 9de9f76d, broader twenty-five
++555/−183 versus 9250a7e1. Direct/stale dispatch limits and unknown emitted
+cost remain explicit. Final records review follows with source frozen. Every
+native/type/emitted/end acceptance and new material remain deferred, qualified
+main fixed and broader loop ACTIVE.
+
+## Documentation scope clarification (2026-10-02)
+
+Independent records review finds that the new manual and Unreleased description
+need an explicit disabled-loaded-LUT qualifier to match the exact predicate.
+Root qualifies the owned audition claim, tooltip introduction, greyed-out
+inventory and Unreleased entry; the product remains frozen. Enabled marker nodes
+and active Exit keep
+prior behavior. This is wording consistency, not a native premise failure or
+product correction; no reader migration. Independent focused architecture,
+adversarial/readers and matching UX all return final documentation CLEAR after
+the inventory qualifier is included. Final manual +11/−5 versus 6d450265 across
+the same three claims; product cost +13/−0 stays exact. Two extra manual lines
+are wrapping, with no runtime cost. Final records review follows; every native/
+type/emitted/end acceptance remains deferred.

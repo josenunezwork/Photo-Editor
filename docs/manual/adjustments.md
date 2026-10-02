@@ -493,8 +493,9 @@ transforms, opacity, or blending, and it never enters history, dirty state, expo
 output.
 
 - An available disabled node can still be auditioned — Solo enables it for the preview while its
-  eye stays visibly off, so the stored stack state remains honest. A loaded LUT with a missing or
-  corrupt asset cannot start Solo from Properties; import the LUT again to create a new effect.
+  eye stays visibly off, so the stored stack state remains honest. A disabled loaded LUT with a
+  missing or corrupt asset cannot start Solo from Properties; import the LUT again to create a new
+  effect.
 - Solo is latched: keep it on while tuning parameters and the isolated result rebases live.
 - Tap **Solo** again or press **Escape** to restore the full stack. Selecting another node or layer,
   replacing the document, resetting the workspace, or starting a look or blend-mode audition also
@@ -508,8 +509,9 @@ Solo refuses in these cases, each with its own message: *"Select an effect to pr
 rest of this layer effect stack"*, *"{Operation} is already the only active effect on {Layer}"*, and,
 for a stack loaded from a damaged project, *"This loaded stack contains duplicate effect ids · repair
 the stack before using Solo preview"* or *"This loaded effect is not supported by the current editor
-and cannot be soloed"*. For an unavailable loaded LUT, it explains *"This LUT asset is missing or
-corrupt · import the LUT again to create a new effect before using Solo preview"*.
+and cannot be soloed"*. For a disabled loaded LUT with an unavailable asset, it explains
+*"This LUT asset is missing or corrupt · import the LUT again to create a new effect before using
+Solo preview"*.
 
 ### Compare against no effects at all
 
@@ -782,9 +784,9 @@ uses an identity pass rather than guessing another grade, and the Inspector dire
 the LUT again to create a new reversible effect.
 
 **Solo is greyed out.** The button explains why: no node selected, the node is already the only active
-one, duplicate effect ids in a loaded stack, an unsupported effect type, or a loaded LUT asset that
-is missing or corrupt. For a missing or corrupt LUT asset, import the LUT again to create a new
-effect before using Solo preview.
+one, duplicate effect ids in a loaded stack, an unsupported effect type, or a disabled
+loaded LUT with a missing or corrupt asset. For a missing or corrupt LUT asset, import the LUT again
+to create a new effect before using Solo preview.
 
 **A look preset chip is greyed out.** Either the active layer is a group (*"Select a raster or
 adjustment layer to apply {Name}"*) or the preset's nodes are all unrecognized by this build.

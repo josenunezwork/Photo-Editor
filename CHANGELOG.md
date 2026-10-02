@@ -24,7 +24,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Unavailable LUT Solo preview (2026-10-02)
 
-- Properties explains why a missing or corrupt LUT cannot start Solo preview, keeping Exit and ordinary disabled-effect audition available.
+- Properties explains why a disabled loaded LUT with a missing or corrupt asset cannot start Solo preview, keeping Exit and ordinary disabled-effect audition available.
 
 ### Export preset composition (2026-10-02)
 

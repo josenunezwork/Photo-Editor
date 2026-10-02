@@ -5621,9 +5621,9 @@ deferred. No new test material. The broader improvement loop remains ACTIVE.
 
 ### 2026-10-02 — UX216 Pristine Project Title ⚠️
 
-Status note (2026-10-02): Sole isolated Sol writer returns ownership with source
-implemented and all three actual reviews CLEAR. Root commit/serial import and
-combined review follow; all native/type/emitted/end acceptance remains deferred.
+Status note (2026-10-02): Sole isolated Sol writer returns ownership; committed
+source has all three actual reviews CLEAR, serial import and combined SOURCE
+CLEAR. All native/type/emitted/end acceptance remains deferred.
 
 Indexed .codex/ux216-pristine-project-title.md at clean 6d450265. Delayed Panel
 rename can publish a same-ID name while Detail retains untouched old text, then
@@ -5637,9 +5637,9 @@ native/type/emitted/end acceptance deferred; main fixed and loop ACTIVE.
 
 ### 2026-10-02 — UX217 Active Color Save Feedback ⚠️
 
-Status note (2026-10-02): Source implemented and independently reviewed CLEAR;
-local commit/combined review follow. Every executable/native/type/emitted/end
-acceptance remains deferred, so this is an unqualified source checkpoint.
+Status note (2026-10-02): Source committed locally with actual three-role CLEAR
+and combined SOURCE CLEAR. Every executable/native/type/emitted/end acceptance
+remains deferred, so this is an unqualified source checkpoint.
 
 Indexed .codex/ux217-active-color-save-feedback.md at clean 6d450265. Two callbacks
 feed three Save controls without feedback on storage rejection. Observer throws
@@ -5653,8 +5653,8 @@ and loop ACTIVE.
 
 ### 2026-10-02 — UX218 Unavailable LUT Solo ⚠️
 
-Status note (2026-10-02): Product implemented and reviewed CLEAR; manual remedy
-clarified after matching UX feedback, with focused final reviews before commit.
+Status note (2026-10-02): Product committed with actual and combined SOURCE CLEAR;
+final manual scope/remedy clarification has three-role documentation CLEAR.
 All native/type/emitted/end acceptance remains owner-deferred.
 
 Indexed .codex/ux218-unavailable-lut-solo.md at clean 6d450265. Settled Properties
@@ -5746,3 +5746,45 @@ combined architecture and records review follow. All native/check/type/emitted/
 end qualification and new test material remain deferred. Existing Color reader
 explanation repair remains explicit end work; future discovery unimplemented,
 broader loop ACTIVE.
+
+### 2026-10-02 — UX216–218 Combined Source Closeout ⚠️
+
+Independent combined architecture returns SOURCE CLEAR at immutable
+882753fcff09fcbc1b0865f19a87d0b5cfa37ddf. Five products +53/−7 and corrected
+manual +9/−5; twenty-nine products +581/−188 versus 9de9f76d, broader twenty-five
++555/−183 versus 9250a7e1. Earlier twenty-four products remain exact; Color and
+ProjectDetail receive intended additions. Isolated Title, Palette and Solo product
+comparisons are empty, and records 1977cc7e change no source from the freeze.
+Title pristine/edit ownership, post-toast settlement and UX207 composition,
+palette native picker/pinned cancellation/Undo, active Solo Exit and UX202 stack
+counts compose intact. No required correction or reader/data migration.
+
+Final independent records review follows these exact combined receipts with
+source frozen. Every native/type/emitted/end qualification and new test material
+remains deferred; no main integration/publication. Primary remains clean
+b2ddd3c1, both worktrees root-owned, future discoveries unimplemented and broader
+loop ACTIVE. Existing Color reader explanation repair remains end work.
+
+Independent records review requests explicit disabled-loaded-LUT scope in the
+owned manual claims and Unreleased description. Root qualifies that wording
+without changing the frozen product source, enabled-marker behavior or active
+Exit. Focused documentation and final records reviews precede the records
+checkpoint. This is guidance consistency, not a native premise failure; no new
+checks, acceptance material or product rereview is implied.
+
+All three focused roles return final documentation CLEAR after the greyed-out
+inventory also receives the disabled-loaded-LUT qualifier. Final manual +11/−5
+versus 6d450265 across the same three claims; the extra two lines are wrapping.
+Immutable five-product source stays +53/−7 at 882753fcf, with combined SOURCE
+CLEAR and unknown emitted costs. No mandatory reader migration. Root freezes
+these final records/manual changes for bounded independent records review before
+the clean local checkpoint. Native/type/emitted/end acceptance and new material
+stay deferred, qualified main fixed and broader loop ACTIVE.
+
+Final independent corrected/appended records review returns CLEAR for the frozen
+six-file records/manual delta, without further correction. Root records this
+verdict before the clean local checkpoint. Product source remains immutable
+882753fcf; final manual +11/−5 and all owner-deferred native/type/emitted/end
+acceptance remain explicit. Both worktrees are root-owned; no main integration,
+publication, executable checks or new test material. The broader loop remains
+ACTIVE, with next candidate designs ready for indexing.

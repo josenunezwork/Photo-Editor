@@ -97,3 +97,14 @@ storage/observer failure, speech/fit/type/emitted/end gate remains unrun; no new
 test material. Root may commit the coherent local slice after these receipts.
 Combined source and records review follow; qualified main stays fixed and loop
 ACTIVE, without runtime/landing/publication qualification.
+
+## Combined source closeout (2026-10-02)
+
+Palette f2226f638c71cf40bf4aa3612da2daf67d8f8c34 remains exact at immutable
+combined source 882753fcff09fcbc1b0865f19a87d0b5cfa37ddf. Independent combined
+architecture returns SOURCE CLEAR for Title/Palette/Solo without correction or
+mandatory migration. Five products +53/−7 and manual +9/−5; aggregate twenty-nine
++581/−188 versus 9de9f76d, broader twenty-five +555/−183 versus 9250a7e1.
+Optional/throwing notice and interrupted observer delivery remain existing limits.
+Final records review follows with source frozen. All native/type/emitted/end
+qualification and new material remain deferred; main fixed and loop ACTIVE.

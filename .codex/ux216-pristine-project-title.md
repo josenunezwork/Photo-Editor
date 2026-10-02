@@ -115,3 +115,15 @@ caret/IME, reentry, stale settlement, missing projects, speech/fit/type/emitted/
 end acceptance remain unrun. No tests/checks/new material. Root may commit the
 returned local slice and serially import after all three actual CLEAR; combined
 source and records review follow, without main/publication qualification.
+
+## Combined source closeout (2026-10-02)
+
+Root commits returned Title 808910e6 and serially imports as
+882753fcff09fcbc1b0865f19a87d0b5cfa37ddf. Exact isolated comparison is empty.
+Independent combined architecture returns SOURCE CLEAR at that immutable tree,
+with Palette f2226f63 and Solo cf3b53a6 composed intact. Five products +53/−7
+and corrected manual +9/−5; aggregate twenty-nine +581/−188 versus 9de9f76d,
+broader twenty-five +555/−183 versus 9250a7e1. No correction or mandatory
+migration. Source remains frozen for final records review. Owner-deferred
+native/type/emitted/end qualification and new material stay unrun/unwritten;
+main b2ddd3c1 fixed, both worktrees root-owned and broader loop ACTIVE.
