@@ -98,3 +98,11 @@ Playwright suites/automation/artifact/docs and current AGENTS requirements.
 Report complete diff/cost, indexed and actual dispositions, deviations/migrations,
 exact branch/commit and writer return, unchanged data/lifetime behavior and unrun
 native witnesses. This is local source completion, never qualification/publication.
+
+## Final indexed design review
+
+Indexed 1dc3058f receives adversarial/readers and matching UX GO; architecture GO
+identifies one missing prerequisite filename. Root corrects only that reference in
+f244430d, then receives corrected final architecture GO. Mechanism is unchanged;
+no mandatory reader migration or factual implementation deviation. All three final
+confirmations are recorded before isolated writer assignment.

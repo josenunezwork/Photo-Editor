@@ -4184,3 +4184,11 @@ No state allocation hook/effect/module edge/authority/resource/budget expansion.
 Held native clipboard/GC/equivalent or different survivor/busy/speech/focus/typing/
 export bytes/cleanup/fit remain unwritten/unrun. No tests/checks/new material/main
 integration/push/deployment; all Git mutations bypass hooks.
+
+UX186/187 indexed 1dc3058f receives final independent architecture/adversarial/
+readers/matching UX GO. UX186 architecture catches one missing prerequisite filename;
+root corrects only that reference in f244430d and receives corrected final GO. No
+mechanism change, mandatory migration or implementation deviation. Root records all
+six confirmations before source/writer assignment. UX187 DATA serialization boundary
+agrees with the minimum. Indexed engine SHA after this receipt becomes the explicit
+isolated branch base; root Jobs and isolated Context ownership remain disjoint.
