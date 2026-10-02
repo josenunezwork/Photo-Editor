@@ -6038,3 +6038,15 @@ hasFilePayload Boolean before resolution and retains that value. The genuine
 file-kind admission, current owner checks, neutral outcome and exact finally
 release are unchanged. Ten component ports remain; formal/emitted proof deferred.
 Final indexed three-role GOs must cover this refinement before root source grant.
+
+### 2026-10-02 — UX225 Renewed Indexed Approval
+
+All three independent final roles return GO at corrected d29bda20, superseding
+76b30d67/70b836a8 and covering the dated hasFilePayload lifetime correction.
+No further correction or mandatory reader/data migration; the owned manual
+paragraph requires the specified distinction. One Boolean, ten component bindings,
+seven existing dependencies and eight fulfilled identifiers are source inventory;
+formal/emitted/native qualification remains deferred. UX222–223 prerequisite
+closeout is complete. Root records before sole engine source, with distinct
+isolated UX224 already returned; actual frozen three-role CLEAR precedes commits,
+serial integration and combined review. Main fixed and broader loop ACTIVE.

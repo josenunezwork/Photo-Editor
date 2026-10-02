@@ -88,3 +88,26 @@ not runtime/main/publication qualification; broader loop ACTIVE.
 > the exact genuine file-kind predicate while avoiding additional array/File
 > retention there. Ten component ports and existing dependencies remain unchanged;
 > formal measurement is deferred. Renew final indexed GOs before source reliance.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture /root/detail_drop_design, adversarial/readers
+/root/handoff_actual_review and matching UX /root/hub_library_discovery each return
+renewed final indexed GO at d29bda20ac0e65295001aecebdd6c4fc891b2025. These
+supersede earlier 76b30d67/70b836a8 receipts and include the dated payload-lifetime
+correction. No required correction or mandatory reader/data migration; the one
+manual paragraph still needs its specified card/Detail/per-file distinction.
+
+The actual genuine predicate remains identical while one Boolean replaces two
+additional captured-array reads. Ten component bindings and seven dependencies
+remain unchanged; the suggested fulfilled callback has eight external identifiers
+by source inspection. Copy is already imported; no new array/File/pixel copy or
+schema/authority/resource change. Formal closure/emitted/native proof is deferred.
+The exact-owner guard and finally release preserve Stop, stale/navigation/replaced
+owners and throwing/reentrant notifications. No guaranteed notification delivery.
+
+UX222–223 combined source and Records CLEAR close in 7d9c964f. Root records all
+renewed GOs before sole engine source; isolated UX224 owns the distinct MenuBar
+callback and has returned ownership. Actual frozen three-role CLEAR precedes
+coherent commits/serial integration/combined review. All executable/native/type/
+emitted/end qualification and new acceptance material remain owner-deferred.
