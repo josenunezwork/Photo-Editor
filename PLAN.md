@@ -4302,8 +4302,9 @@ Undo. Preliminary architecture/adversarial/matching UX review informs bounded
 [UX188](.codex/ux188-ask-sharing-continuation.md) and
 [UX189](.codex/ux189-pending-repair-decline.md). Root owns the two disjoint engine
 products sequentially; final indexed GOs precede source. Independent Jobs copy
-ownership design continues in parallel before its own indexed slice. No current
-source changes, executable acceptance, new test material or main publication.
+ownership design continues in parallel before its own indexed slice. At initial
+indexing, no source changes had occurred. Executable acceptance, new test material
+and main publication remain deferred.
 
 Final indexed UX188/189 architecture/adversarial/readers/matching UX GOs are
 received. Architecture catches UX188's wrong prerequisite name; root corrects
@@ -4335,3 +4336,12 @@ UX190 final indexed architecture/adversarial/readers/matching UX GOs received at
 a842ccc2, no correction/migration. Root records them before isolated writer handoff
 from an explicit receipt SHA; effective pending must retain the existing Cancel
 exception and every other row gate. Native/executable qualification remains deferred.
+
+Partial records review returns CLEAR after labeling the UX188/189 discovery's
+no-source sentence as its initial indexing state. Source-reviewed UX188/189 commit
+is e1306d8210ff0422f548c6b524929158ba075d96. Read-only existing-reader inventory
+for UX188–190 identifies no mandatory migration; it reads old named source/readers,
+not mounted behavior or execution results. Sharing/repair/native Clipboard regroup,
+focus/speech/typing/fit and all other deferred witnesses remain unwritten/unrun.
+UX190 isolated writer is active from receipt 3f3b46b5; root leaves that checkout's
+source untouched until explicit return. Engine remains root-owned and local.
