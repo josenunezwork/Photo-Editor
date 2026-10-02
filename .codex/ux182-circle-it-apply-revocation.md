@@ -153,3 +153,10 @@ architecture/adversarial/matching UX GO must precede that call; final actual-sou
 confirmation covers this correction and supersedes incomplete hook clearance.
 Cost is one existing stable helper call. The delayed probe/own-stage/held gate/new
 Make It witness remains unwritten/unrun with all prior acceptance.
+
+Indexed third correction 3ebae8ff receives architecture, adversarial/readers and
+matching UX GO before root's one-line edit. Visible Stream Recheck Connection
+is an additional real route to ready auto transport during captured Circle review.
+The active native-wait route supports the omitted boundary; cancelled-partial
+timing remains deferred. Other actual-source hunk clearances stand, with final
+confirmation required for the new entry call. Root remains the sole writer.

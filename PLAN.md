@@ -3860,6 +3860,11 @@ one-step correction calls the existing strong helper after final livePolicy guar
 and before the first task allocation/publication. Independent indexed three-role
 GO precedes reliance; final actual confirmation supersedes incomplete hook reviews.
 
+Third indexed correction 3ebae8ff receives architecture/adversarial/readers/matching
+UX GO before root's one-line edit. Visible Recheck Connection supplies another real
+ready-auto route; active native-wait overlap supports the omission without claiming
+native reproduction. Final actual confirmation is required for the entry call.
+
 All four contracts receive final indexed confirmations at 6d930ea9. UX179/181/182
 receive architecture/adversarial/readers/matching UX GO; UX180 receives independent
 architecture/DATA-canonical/adversarial/readers/matching UX GO plus copy review.
