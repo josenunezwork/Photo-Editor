@@ -93,7 +93,7 @@ import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
-import { savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
+import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -1509,7 +1509,18 @@ export function MenuBar() {
       return;
     }
 
-    actions?.showToast(savedPaletteReceiptMessage(state.addSavedColor(meta.color)), 'success');
+    if (!actions) {
+      return;
+    }
+
+    let receipt: ReturnType<typeof state.addSavedColor>;
+    try {
+      receipt = state.addSavedColor(meta.color);
+    } catch {
+      actions.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error');
+      return;
+    }
+    actions.showToast(savedPaletteReceiptMessage(receipt), 'success');
   }, [actions]);
   const sendLastPickedColorToOppositeSwatch = useCallback(() => {
     const state = useEditorStore.getState();

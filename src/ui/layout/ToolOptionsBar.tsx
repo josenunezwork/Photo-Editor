@@ -69,6 +69,7 @@ import {
   wandToolGuideText,
 } from '@/lib/shell/toolStatus';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
+import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
 import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
@@ -354,7 +355,12 @@ export function ToolOptionsBar() {
     }
 
     const alreadySaved = savedColors.includes(meta.color.toLowerCase());
-    addSavedColor(meta.color);
+    try {
+      addSavedColor(meta.color);
+    } catch {
+      actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error');
+      return;
+    }
     actions?.showToast(alreadySaved ? 'Moved ' + meta.color + ' to top of palette' : 'Saved ' + meta.color + ' to palette', 'success');
   };
   const sendLastPickedColorToOppositeSwatch = () => {
