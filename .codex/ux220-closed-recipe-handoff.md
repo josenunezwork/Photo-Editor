@@ -114,3 +114,13 @@ including the two added store/mount values. No measured closure/emitted qualific
 Root records these receipts before isolated source commit and serial engine import.
 Native Close timing, nested reopen, issued writes, listener disposal, speech/focus/
 type/emitted/end acceptance stay deferred. No cancellation or same-mount grant.
+
+Root commits isolated source as 3cfd0292 and imports serially as f53e4cb2e; exact
+three-product comparison is empty. Both checkouts return to root ownership with
+source frozen for combined architecture and final records review. Combined current
+batch is seven products +53/−11 and manuals +13/−11 versus fac9c8f8; main fixed.
+
+Independent combined architecture returns SOURCE CLEAR at immutable f53e4cb2e
+for exact issued captures/linkage, Close latch and literal-false caller, without
+authority/resource/import changes or reader migration. Final records review
+follows with source frozen; all native/type/emitted/end acceptance stays deferred.

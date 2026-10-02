@@ -89,3 +89,13 @@ hooks, state, listeners, resources or module edges; emitted cost remains unknown
 Escape stays outside this contract. Root records verdicts before local commit;
 serial UX220 import and combined source/records review remain. Native IME/229,
 subsequent keys, speech/fit/type/emitted/end acceptance and new material stay deferred.
+
+Local source commit e51088a0 follows naming 00fa9660; serial isolated handoff import
+f53e4cb2e freezes the seven-product +53/−11 batch and manuals +13/−11 versus fac9c8f8.
+Combined architecture/final records review remain; no main integration or runtime
+qualification. UX222/223 remain indexed future designs without implementation.
+
+Independent combined architecture returns SOURCE CLEAR at immutable f53e4cb2e.
+The four-line Properties delta preserves UX202/218 and the ordinary Add actions;
+no required correction or reader migration. Root freezes final records for review.
+Escape remains outside scope and all native/type/emitted/end proof stays deferred.
