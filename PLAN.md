@@ -4539,3 +4539,29 @@ Final UX191–193 records review returns CLEAR after historical indexing/sequenc
 wording corrections. Root's records-only closeout preserves exact source freeze
 50672e516; no executable/native/type/fit/end qualification. The broader loop remains
 active and source-only under the owner's testing deferral.
+
+### 🔵 UX194 — Cull Modifier Shortcuts (2026-10-01)
+
+Broader Project/Library UX discovery proves native modifier chords can enter bare
+Cull mappings, persist Pick/clear ratings and advance. [UX194](.codex/ux194-cull-modifier-shortcuts.md)
+adds one pre-mapping modifier exclusion, preserving Shift/native Space/modal/write
+semantics. Root owns Cull only after final indexed architecture/adversarial/readers/
+matching UX GOs. Clean broader baseline9250a7e1 inherits source freeze50672e516;
+all acceptance/new material deferred, qualified main fixed. No source at indexing.
+
+### 🔵 UX195 — Admitted Export Footer (2026-10-01)
+
+Parallel Export architecture discovery traces admitted native filenames/total while
+editable draft configuration can change the footer. [UX195](.codex/ux195-admitted-export-footer.md)
+extends the existing private progress record with one scalar, projecting admitted
+name/count only during export. Native targets/Stop/partial recovery/preview stay
+fixed. Final indexed architecture/adversarial/readers/matching UX precede isolated
+sole GPT-6.1 Sol writer handoff from explicit receipt SHA. Root separately owns Cull;
+explicit return/actual source review/serial import follow. No source at indexing;
+all native/runtime/typing/fit/end acceptance remains deferred.
+
+Other broader discovery remains read-only follow-up: Layers keyboard rename exit
+focus, tab overflow focus, effect-slider gesture before ordinary Undo and close-dialog
+exit description stability. History focus-preview product change is NO-GO: IMP62
+and current readers intentionally supersede IMP26; manual prose drift is separate.
+Tab/inert focus-loss timing remains unverified and is not a selected source correction.

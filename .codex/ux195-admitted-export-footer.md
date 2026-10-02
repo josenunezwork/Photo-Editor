@@ -1,0 +1,63 @@
+# UX195 — Admitted Export Footer
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md; ExportDialog submit,
+private exportProgress/partial recovery, MenuBar submitExport and native composite
+export targets/progress contracts. Date: 2026-10-01. Engine baseline9250a7e11ec20791d5a232b039f5164694c9ea17;
+qualified main b2ddd3c1 stays fixed. All executable acceptance/new material deferred.
+
+## Evidence and goal
+
+ExportDialog:759 captures runTargets and total before real onSubmit:784. Native
+submission retains those target filenames. File name/size configuration remains
+editable while encoding. Footer:1509–1511 instead derives name/count from current
+downloadTargets. Single export A.png → held native encode → edit name B makes footer
+say B while native still downloads A. Removing a batch target can similarly say
+1 file while existing progress/aria still describe the admitted 2-file run.
+These are source-backed native routes; native encode timing/visible delivery unrun.
+
+Goal: while exporting, footer names/counts the admitted run; idle form, preview,
+partial recovery and native export behavior remain unchanged.
+
+## Ownership and suggested contract
+
+One GPT-6.1 Sol writer solely owns src/ui/dialogs/ExportDialog.tsx in isolated
+agent-intake-clarity, branched from explicit final indexed receipt SHA. Root owns
+engine Cull/records, never edits isolated while writer owns it; writer must not
+revert others and explicitly returns before root review/commit/serial import.
+
+1. Extend the existing private exportProgress record with a nullable captured
+   single-file name. Derive from admitted runTargets only for total===1. Preserve
+   that scalar in initial and onProgress records. Retain no additional target array.
+2. Footer while exporting uses admitted total/name from that existing record;
+   preserve current draft name/count when idle. Do not substitute an edited draft
+   name for a held admitted name. Exact helper/field spelling may vary with recorded
+   evidence. No new hook/ref/effect/public prop/control/copy text or disabled behavior.
+3. Preserve onSubmit targets/scope/metadata/bit depth/signal/progress, synchronous
+   completed-ref semantics, Stop-at-file-boundary, exact outcome/partial fingerprints,
+   Remaining/Restart, catch/finally/close and preview updates. Do not change encoding,
+   transparent PNG, native save permissions, data/Undo/resources/accounting/limits.
+4. Final indexed architecture/adversarial/readers/matching UX GOs precede source;
+   actual independent three-role review follows explicit writer return, before local
+   source-only commit/serial integration. Falsified premise or mandatory migration
+   stops implementation; root records dated DEVIATION and renews review before reliance.
+5. No tests/readers/scripts/config/packages/cases/assertions/fixtures, tests/checks/
+   scanners/diff-check/type/lint/docs/build/browser/server/install/gates. Local only;
+   qualified main waits for the owner-authorized combined frozen end gate.
+
+Cost: one scalar on already allocated progress records and bounded footer projection;
+no new state hook/owner/native work/array retention/schema/authority. Emitted cost
+unmeasured. Existing progress, partial recovery and footer readers need final inventory;
+initial discovery identifies no mandatory migration. Rollback is one dialog hunk,
+without data repair/backfill. Architecture discovery completes before final approval.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: single held native A export with B draft edit; batch target edits
+while admitted count remains stable; progress callbacks, no-progress encode, Stop,
+partial failure/Remaining/Restart, close, fresh export after failure, draft preview/
+quality/scope changes, focus/speech/narrow fit/typing/emitted fit. Owner-authorized
+shared end gate includes typecheck/build/vitest/both Playwright suites/automation:check/
+automation:artifacts:check/docs:check plus AGENTS requirements. Report complete diff,
+indexed/actual receipts, native target/presentation boundary, cost/readers/migration/
+deviations/explicit return/local commit/import and every deferred witness.
+Source review does not qualify native/runtime/typing/bundle fit or publication.

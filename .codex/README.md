@@ -596,6 +596,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux191-demonstration-stop-feedback.md`](ux191-demonstration-stop-feedback.md) | UX191 — Demonstration Stop Feedback (2026-10-01) |
 | [`ux192-matching-job-command-feedback.md`](ux192-matching-job-command-feedback.md) | UX192 — Matching Job Command Feedback (2026-10-01) |
 | [`ux193-refused-keep-activity-status.md`](ux193-refused-keep-activity-status.md) | UX193 — Refused Keep Activity Status (2026-10-01) |
+| [`ux194-cull-modifier-shortcuts.md`](ux194-cull-modifier-shortcuts.md) | UX194 — Cull Modifier Shortcuts (2026-10-01) |
+| [`ux195-admitted-export-footer.md`](ux195-admitted-export-footer.md) | UX195 — Admitted Export Footer (2026-10-01) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
