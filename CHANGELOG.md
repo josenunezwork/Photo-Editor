@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Live Activity shows “Could not complete” when a reviewed Put Back is refused, while keeping each saved target's outcome visible.
 
+### Cleared Run preparation (2026-10-01)
+
+- Clearing a run while it prepares keeps its late reply from replacing newer status, receipts or photo preview. Current preparation failures retain their existing feedback.
+
 ### Returning to Ask (2026-10-01)
 
 - Ending Ask and returning from Agent Run preserves unsent words and lets the next explicit request use the current photo.

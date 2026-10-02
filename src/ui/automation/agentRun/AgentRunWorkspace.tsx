@@ -4983,6 +4983,10 @@ export function AgentRunWorkspace({
     if (!runGoal) return;
     const commonRunAdmission = { pending: true };
     commonRunAdmissionRef.current = commonRunAdmission;
+    const commonRunPreparationCurrent = () =>
+      mountedRef.current &&
+      commonRunAdmissionRef.current === commonRunAdmission &&
+      previewGenerationRef.current === reviewedPreview.generation;
     let locallyMintedBrowserGrant: object | null = null;
     let locallyResolvedBrowserTransport: AgentBrowserProviderTransportV1 | null = null;
     let browserGrantTransferred = false;
@@ -5032,6 +5036,7 @@ export function AgentRunWorkspace({
           },
           { domain: 'gimpshop/interactive-run-engine/v1' },
         );
+        if (!commonRunPreparationCurrent()) return;
         const bindings = runBindingsRef.current;
         if (
           !bindings ||
@@ -5093,6 +5098,7 @@ export function AgentRunWorkspace({
               { domain: 'gimpshop/interactive-run-engine/v1' },
             ),
           };
+          if (!commonRunPreparationCurrent()) return;
           if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) return;
           runBindingsRef.current = pendingBindings;
         }
@@ -5212,6 +5218,7 @@ export function AgentRunWorkspace({
                   runId: descriptor.runId,
                 });
           locallyResolvedBrowserTransport = transport;
+          if (!commonRunPreparationCurrent()) return;
           if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) {
             revokeAgentBrowserProviderGrantV1(grant);
             return;
@@ -5229,6 +5236,7 @@ export function AgentRunWorkspace({
           runBrowserTransportRef.current = transport;
         }
       }
+      if (!commonRunPreparationCurrent()) return;
       telemetryRef.current ??= createAgentRunTelemetry({ now });
       if (
         runDocumentRef.current !== reviewedPreview.document ||

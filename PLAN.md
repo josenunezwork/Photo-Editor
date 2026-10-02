@@ -3541,7 +3541,11 @@ Final indexed three-role GO precedes sole isolated worker; explicit return and
 actual-source reviews precede root serial integration. All held gestures/native/
 typing/closure/fit/end acceptance and new material stay deferred; main stays fixed.
 
-## UX175 — Cleared Run Preparation Presentation (2026-10-01) 🔵
+## UX175 — Cleared Run Preparation Presentation (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+adversarial/readers and matching UX actual-source review are complete. All
+owner-deferred acceptance remains unrun.
 
 Architecture, adversarial/readers and matching UX confirm reviewed Run → held real
 binding digest → mounted Clear → editable newer goal. Old completion repopulates
@@ -3558,3 +3562,13 @@ ADR 0068 extraction/feature expansion is outside scope. Final indexed three-role
 precedes sole engine builder after Activity writer return. Actual-source reviews
 precede root serial integration; all held/native/typing/closure/fit/end acceptance
 and new material remain deferred. Qualified main stays fixed and publication local.
+
+Final indexed 144245d2 receives three role confirmations. After the UX173 source
+commit e0e4339a, the sole serial engine builder explicitly returns Workspace +8/−0:
+one exact mounted/admission/preview-generation predicate and four pre-publication
+guards. Independent three-role actual-source CLEAR and root full diff/cleanup reads
+find no correction or mandatory migration. Owning try/finally cleanup, pending
+occupancy, current refusals and all native/Autopilot/region fences stay intact.
+CHANGELOG records the outcome. All held/current/native/Strict/typing/closure/fit/end
+acceptance and new material remain deferred; root resumes checkout ownership for
+serial import of separately reviewed UX174. Qualified main remains fixed.
