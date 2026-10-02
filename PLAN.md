@@ -6309,7 +6309,8 @@ future-only designs without index or implementation grants. Broader loop ACTIVE.
 
 *Status note (2026-10-02): Initial no-grant scope is historical. All indexed GOs,
 sole source ownership/return and actual source clearances are recorded below;
-implementation is source-complete, with combined review next and qualification deferred.*
+implementation, combined source review and final records clearance are recorded
+below. Qualification remains deferred.*
 
 Independent discovery supports five bounded corrections across Properties, History,
 Layered Interchange, Agent Run and Project Detail. UX230 exposes the displayed effect
@@ -6437,3 +6438,47 @@ migrations and UX213 reader repair remain unmade end work. Every executable/new-
 material/native/type/formal/emitted/shared-gate obligation stays deferred. Future
 Automation Show READY and Jobs deletion remain unindexed/ungranted/unimplemented;
 broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX230–234 Combined Source Review ⚠️
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+bbd0a86f95df94927906a7c23b1ab54421a6855b against ab94ef7a: seven products +44/−19,
+two manuals +6/−1. No required correction/deviation or additional reader migration.
+Exact isolated ed2f31fc/import 9ae5e1d78 comparison is empty. Current-effect ARIA
+composes with UX228 Tooltip/fallback/focus, the stable guarded New control with
+UX222 storage/cap/shared restore, the binding projection with writer/Park, and the
+named Versions Content with existing version identity/nonmodal focus/UX225 owners.
+Three export guards retain refused resolved void/no-document silence/healthy bytes/
+dependencies and external/confirmation/manual-only/lazy boundaries. Source costs
+match the scoped inventories; notification allocation/history/timing stays existing,
+formal/emitted/native costs unmeasured. Source metadata aggregates are 40 products
++759/−230 against 9de9f76d and broader 36 +733/−225 against 9250a7e1.
+
+UX229's three incompatible failure-output assertions and UX213 mocked-blur explanation
+repair remain unmade owner-authorized end work; no additional migration surfaced.
+Final independent records review now covers exact receipts/index/Unreleased/manual
+alignment and future-design limits. Products/manuals remain immutable bbd0a86f.
+Every executable/new-material/native/type/formal/emitted/shared-gate obligation
+stays deferred. Fresh primary main is clean b2ddd3c1; intake clean ed2f31fc and both
+checkouts root-owned. No owned test/build/server/install process is present. Future
+Automation Show READY and Jobs deletion remain unindexed/ungranted/unimplemented;
+broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX230–234 Final Records Checkpoint ⚠️
+
+Independent /root/checkpoint_records_review returns records CLEAR for exactly PLAN
+and UX230–234 at immutable product/manual freeze bbd0a86f. No required correction
+or additional migration. Indexed/actual role approvals, returned sole writer,
+root source 28c6941e, isolated ed2f31fc/import 9ae5e1d78 identity, seven-product/two-
+manual counts and aggregate source metadata match. Index/Unreleased/manuals and
+dated ⚠️/historical no-grant notes retain the qualification boundary. Three UX229
+incompatible failure assertions and UX213 mocked-blur explanation repair remain
+unmade owner-authorized end work. Future Automation Show READY includes exact
+named imports, narrow-marker/observer/capture costs, Pro-reader migration and
+surface/reentrant limits; it and Jobs deletion remain unindexed/ungranted/unimplemented.
+Fresh primary main b2ddd3c1 and intake ed2f31fc stay clean and root-owned, with the
+bounded root process observation supporting no owned test/build/server/install work.
+Root records this verdict before a coherent clean local checkpoint; source/manuals
+stay immutable bbd0a86f. Every executable/new-material/native/type/formal/emitted/
+shared-gate/landing/publication obligation remains deferred. Broader app improvement
+loop ACTIVE.

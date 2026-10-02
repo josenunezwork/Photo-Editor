@@ -80,3 +80,21 @@ historical: final indexed GOs precede root's sole source ownership. Combined
 architecture/final records follow. Native transitions/speech and every executable/
 new-material/type/formal/emitted/end obligation remain deferred, with prior UX229/
 UX213 reader work; main fixed, loop ACTIVE.
+
+## Combined source receipt (2026-10-02)
+
+Immutable bbd0a86f95df94927906a7c23b1ab54421a6855b against ab94ef7a receives SOURCE
+CLEAR from /root/combined_source_architecture. No correction/deviation/additional
+migration. Missing-binding projection +1/−0/manual +2/−1 composes with fresh writer/
+epoch/verified persistence/Park admission. Ref freshness remains render-bounded.
+Root source 28c6941e; combined seven products +44/−19 and two manuals +6/−1 stay frozen.
+Transitions/speech/native/type/formal/emitted/executable/new-material/end evidence
+and prior UX229/UX213 reader work stay deferred. Final independent records follows;
+main fixed, broader loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+/root/checkpoint_records_review returns records CLEAR for PLAN and UX230–234,
+with exact immutable bbd0a86f source/manuals, index, Unreleased and review receipts.
+No required correction or migration. Root records before clean local checkpoint;
+qualification/prior reader work stays deferred, main fixed, broader loop ACTIVE.

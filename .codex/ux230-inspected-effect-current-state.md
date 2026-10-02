@@ -73,3 +73,20 @@ Root records before coherent source commit. The introductory no-grant clause is
 historical: final indexed GOs precede root's sole source ownership. Combined
 architecture/final records follow. Every executable/new-material/native/type/end
 obligation and prior UX229/UX213 reader work remains deferred; main fixed, loop ACTIVE.
+
+## Combined source receipt (2026-10-02)
+
+Immutable bbd0a86f95df94927906a7c23b1ab54421a6855b against ab94ef7a receives SOURCE
+CLEAR from /root/combined_source_architecture. No correction/deviation/additional
+migration. The current marker composes with UX228 Tooltip and existing displayed
+fallback/delete focus; source delta remains +1/−1. Root source is 28c6941e; combined
+seven products +44/−19 and two manuals +6/−1 remain frozen. Formal/emitted/native/
+executable/new-material/end evidence and prior UX229/UX213 reader work stay deferred.
+Final independent records review follows; main fixed, broader loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+/root/checkpoint_records_review returns records CLEAR for PLAN and UX230–234,
+with exact immutable bbd0a86f source/manuals, index, Unreleased and review receipts.
+No required correction or migration. Root records before clean local checkpoint;
+qualification/prior reader work stays deferred, main fixed, broader loop ACTIVE.

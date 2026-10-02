@@ -112,3 +112,22 @@ statement. Both checkouts remain root-owned; no concurrent writer. Combined
 architecture and final records precede the next clean local checkpoint. No product
 correction/deviation or additional migration; executable/new-material/native/type/
 formal/emitted/end qualification and prior reader work remain deferred, main fixed.
+
+## Combined source receipt (2026-10-02)
+
+Immutable bbd0a86f95df94927906a7c23b1ab54421a6855b against ab94ef7a receives SOURCE
+CLEAR from /root/combined_source_architecture. No correction/deviation/additional
+migration. Exact isolated ed2f31fc/import 9ae5e1d78 comparison stays empty; two products
++23/−0 and troubleshooting +4/−0 compose with unchanged healthy export/authority/
+lazy boundaries and existing notification lifetime. Combined seven products +44/−19
+and two manuals +6/−1 remain frozen. Delivery/observer/byte/native/type/formal/emitted/
+executable/new-material/end evidence and prior UX229/UX213 reader work stay deferred.
+Final independent records follows; both checkouts root-owned, main fixed, loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+/root/checkpoint_records_review returns records CLEAR for PLAN and UX230–234,
+with exact immutable bbd0a86f source/manuals, index, Unreleased and review receipts.
+Returned sole writer, isolated ed2f31fc/import 9ae5e1d78 identity and counts match.
+No required correction or migration. Root records before clean local checkpoint;
+qualification/prior reader work stays deferred, main fixed, broader loop ACTIVE.
