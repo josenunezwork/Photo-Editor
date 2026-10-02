@@ -3642,3 +3642,37 @@ local/testing-deferred/multi-agent/Sol-6.1 instructions. No executable tests/che
 scanners/type/lint/docs/diff-check/build/browser/server/install/gates or new acceptance
 material in this heartbeat; all Git mutation hooks are bypassed. Records-only final
 checkpoint follows independent record review; source remains frozen for continuation.
+
+## UX176 — Fresh Put Back Stop Controls (2026-10-01) 🔵
+
+Own indexed runtime-only contract restores current Stop for explicit fresh Review
+Put Back after stopped Keep retained a committed target. Architecture, adversarial/
+readers and matching UX design GO: preserve entry gate; reset local current-request
+stopped and snapshot stopRequested before initial busy notification; pre/post owner
+await guards preserve Stop at notification or during preparation. No execute/finally
+reset, history/accounting/resource/authority change or reader migration. Final indexed
+GO precedes sole engine builder; actual-source reviews follow explicit return. All
+native/held/current/refusal/typing/fit/end acceptance and new material stays deferred.
+
+## UX177 — Provider Scoped Key Save Feedback (2026-10-01) 🔵
+
+Own indexed Controls-only contract retires obsolete same-provider Save failure after
+a newer Save/Forget, with two opaque source slots. Real native transaction rejection
+can leave stale update after B success; quota chronology is conditional/unrun. Global
+owner is NO-GO: Gemini must not hide a failed OpenAI replacement whose old key still
+says stored. Amended architecture/data-security/adversarial/UX GO preserves every
+write/success reread and every failed Forget warning/no-refresh/revocation guidance.
+No secret retention/API/copy/busy/transport/storage authority change or reader migration.
+Final indexed GO precedes sole isolated worker, then source review/serial import.
+All native overlap/privacy/typing/fit/end acceptance and new material stays deferred.
+
+## UX178 — Verdict Neutral Tally Failure Copy (2026-10-01) 🔵
+
+Own indexed one-copy contract removes Your Keep was applied from the shared tally
+failure constant, retaining its existing failure sentence and neutral mechanism
+comment. Mounted native Undo/divergent commit produces undone without Keep; real
+lock/storage refusal then shows the false acknowledgment. Architecture design GO;
+independent adversarial/UX and final indexed confirmations precede root's one-step
+copy edit after engine writer return/review/commit. No flow, native Undo, storage,
+authority or reader migration. Actual-source review and all owner-deferred acceptance
+remain required; the qualified primary main stays fixed and this round stays local.
