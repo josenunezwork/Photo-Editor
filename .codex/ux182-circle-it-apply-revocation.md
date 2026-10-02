@@ -28,7 +28,7 @@ actual-source reviews precede serial integration. No executor/capability/API red
    preparation, fresh AbortController and monotonic receiptRetired flag. Claim it
    synchronously before mint/callback work. Keep slot until exact owning finally.
    Declare stable retire/clear helpers beside early refs before callbacks using them.
-2. Pass existing executor signal and assertActive requiring mounted Workspace,
+2. Pass existing executor signal and assertActive requiring committed Circle It lifetime,
    exact occupied owner, unaborted controller, exact current preparation and live
    documentReplacementEpoch equal to preparation.canvasGeneration. Check live epoch
    synchronously and subscribe only to genuine epoch replacement for prompt retirement.
@@ -100,3 +100,24 @@ the sole writer's correction; actual-source reviews follow explicit return.
 Cost adds one retained unsubscribe binding/cleanup closure inside the already
 authorized subscription. Native Strict/lifetime/own-successor/partial receipt,
 typing and emitted fit remain unrun; existing broad teardown behavior stays intact.
+
+> **DEVIATION (implementation, 2026-10-01):** Independent adversarial and matching
+> UX review reject the first cleanup-only correction: broad cleanup still sets
+> shared mountedRef false when historyStore/now changes, while its reset effect
+> depends on checkCompanion and excludes those seams. Circle It currentness and
+> partial receipt eligibility still read that shared flag. Architecture's first
+> cleanup-only GO is superseded. This is a supported injected-prop lifecycle path;
+> no ordinary-shell prop change or native reproduction is claimed. Root reads the
+> reset/dependency chain and records this before corrective reliance.
+
+The revised bounded correction additionally gives Circle It one private lifetime
+ref initialized false. In the same stable epoch subscription effect, setup sets
+it true; cleanup sets it false BEFORE strong retirement and unsubscribe. Use only
+this committed-lifetime ref in Circle It's execution and cancelled partial-receipt
+predicates. Leave every shared mountedRef read/write, including UX179, exact.
+Keep exact Apply occupancy, preparation, signal and live epoch fences; setup cannot
+revive an aborted owner or retired receipt. No new effect/public API/native inputs/
+resource lifetime widens. Additional cost is one boolean ref and its bounded
+setup/cleanup/predicate accesses. Final indexed three-role GO must cover this full
+revision before correction; actual-source reviews follow writer return. The injected
+seam change/Strict lifetime witness remains unwritten/unrun alongside prior acceptance.

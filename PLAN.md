@@ -3828,6 +3828,14 @@ in the already added stable replacement-epoch subscription cleanup. Independent
 indexed three-role clearance precedes corrective reliance; no acceptance/new
 material or scope widening. UX179's disjoint flush change stays frozen with it.
 
+Independent adversarial/UX NO-GO supersedes the initial cleanup-only correction:
+shared mountedRef still becomes false on injected seam cleanup without a matching
+reset. Revised dated DEVIATION adds one Circle-only committed-lifetime ref in the
+same stable epoch effect; false-before-retirement cleanup and true setup feed only
+Circle execution/receipt predicates. Legacy shared mounted behavior and UX179 stay
+exact. Full revised indexed three-role GO is required before corrective reliance;
+native seam/Strict timing and all prior owner-deferred acceptance remain unrun.
+
 All four contracts receive final indexed confirmations at 6d930ea9. UX179/181/182
 receive architecture/adversarial/readers/matching UX GO; UX180 receives independent
 architecture/DATA-canonical/adversarial/readers/matching UX GO plus copy review.
