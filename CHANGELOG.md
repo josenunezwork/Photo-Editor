@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Refused Keep activity (2026-10-01)
+
+- Activity shows “Could not complete” after a refused Keep, preserving current work, stopped work and unconfirmed outcomes.
+
 ### Demonstration Stop feedback (2026-10-01)
 
 - Stopping Ask while it prepares a manual edit direction shows the existing stopped message when that edit and History remain current.

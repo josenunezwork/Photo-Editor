@@ -4438,7 +4438,7 @@ picker, permission/receipt/MCP/native authority stay fixed. Root branches isolat
 checkout from final indexed receipt SHA, then one GPT-6.1 Sol writer owns the two
 products until explicit return. No source yet; all acceptance/new material deferred.
 
-### 🔵 UX193 — Refused Keep Activity Status (2026-10-01)
+### ⚠️ UX193 — Refused Keep Activity Status (2026-10-01)
 
 Independent matching UX/architecture/adversarial/readers discovery proves refused
 native Keep clears review and retains draft, while Activity wrongly calls it in
@@ -4462,3 +4462,11 @@ ticket environment proof allows existing stopped feedback. Unaborted adoption an
 finally cleanup remain exact. No copy/API/native resource/accounting/budget change;
 emitted cost unmeasured. Native interrupted proof, drift/recovery/new intent/lifetime,
 focus/speech/typing/fit and shared end gate remain unwritten/unrun. Main unchanged.
+
+**Status note (2026-10-01):** UX193 local source complete, all acceptance deferred.
+Actual independent architecture/adversarial/readers/matching UX return CLEAR for
+the complete +1/−0 projection delta against c5835fd0. No correction/deviation/
+migration. Existing uncertain/busy/committed/stopped and all later fallbacks/data/
+controls remain exact. One equality branch, no copy/import/allocation/API/native
+authority/resource/accounting/budget change; emitted cost unmeasured. Native refusal/
+Stop/uncertainty chronology, focus/speech/typing/fit and shared end gate remain unrun.

@@ -43,6 +43,7 @@ export function projectAssignmentActivity(view: CreativeAssignmentViewV1, identi
     section: attention ? 'attention' : busy ? 'current' : view.publication === 'committed' ? 'completed' : 'parked',
     origin: 'live', status: uncertain ? COPY.unknown : busy ? COPY.working : view.publication === 'committed' ? COPY.kept
       : view.execution === 'stopped' ? COPY.stopped
+      : view.publication === 'refused' ? COPY.failed
       : view.execution === 'awaiting-choice' && view.decision !== null && view.publicationReview === null
         && view.decision.kind !== 'partial' && view.decision.kind !== 'keep-review' ? COPY.needsDecision
       : view.currentDraft ? (view.publicationReview ? COPY.draft : COPY.developingDraft)

@@ -76,3 +76,13 @@ migration. All three confirm exact uncertain/busy/committed/stopped precedence,
 neutral failure copy and no automatic recreation of consumed Keep review authority.
 Root now implements only the one projection operand; actual independent review
 precedes local source commit. Native/runtime/typing/fit/end gate remain deferred.
+
+## Actual source receipt (2026-10-01)
+
+Root's complete projection delta is +1/−0. Independent actual architecture,
+adversarial/readers and matching UX return CLEAR against c5835fd0: exact existing
+COPY.failed branch after uncertain/busy/committed/stopped, every other field and
+fallback unchanged. No correction, implementation deviation or mandatory migration.
+No copy/import/state/allocation/API/native authority/resource/accounting/budget change;
+emitted cost unmeasured. Source complete locally, all native refusal chronology,
+rendered focus/speech/typing/fit and end qualification remain unwritten/unrun.
