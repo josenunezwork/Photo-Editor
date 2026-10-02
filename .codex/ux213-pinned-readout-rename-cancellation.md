@@ -68,3 +68,11 @@ Playwright suites, automation:check, automation:artifacts:check and docs:check.
 Report exact indexed/actual/combined receipts, diff/cost/readers/deviations,
 local commit and unrun limits. Source review never implies native/runtime/type/
 emitted/landing or publication qualification.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at 27f03034. No design correction or behavioral migration. The stale existing
+mocked-blur explanation remains an explicit deferred end repair. Root records
+approval before its sole private-row edit; frozen actual three-role review
+precedes local commit. Every native/type/emitted/end acceptance remains deferred.
