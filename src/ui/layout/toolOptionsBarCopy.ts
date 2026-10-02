@@ -20,6 +20,7 @@ export const toolOptionsBarCopy = {
    */
   brushTipTrigger: (tipName: string) => `Brush tip: ${tipName}`,
   brushTipLibraryFull: (limit: number) => `${limit} custom brush tips saved. Delete one above to free a slot for another import.`,
+  brushTipDeleteFailed: 'Could not delete the brush tip from local storage.',
 
   /** The arming toggle: its label is the name the refusals quote. */
   cloneSourceArm: 'Set source',

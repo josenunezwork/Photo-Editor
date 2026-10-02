@@ -1986,8 +1986,8 @@ function BrushTipPicker({
     tipSelectionIntentRef.current += 1;
     const result = deleteCustomBrushTip(pendingDeleteId);
     if (result === 'storage-error') {
-      actions?.showToast('Could not delete the brush tip from local storage.', 'error');
-      return;
+      actions?.showToast(toolOptionsBarCopy.brushTipDeleteFailed, 'error');
+      throw new Error(toolOptionsBarCopy.brushTipDeleteFailed);
     }
     if (options.brushTipId === pendingDeleteId) updateToolOptions({ brushTipId: null });
     if (options.eraserTipId === pendingDeleteId) updateToolOptions({ eraserTipId: null });
@@ -2045,7 +2045,9 @@ function BrushTipPicker({
           <ToggleGroup items={[{ value: 'fixed', label: 'Fixed', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follow', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
         </>
       ) : null}
-      <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'} confirmLabel="Delete Tip" onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open={pendingDeleteId !== null} title="Delete Custom Brush Tip" />
+      {pendingDeleteId !== null ? (
+        <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'} confirmLabel="Delete Tip" onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open title="Delete Custom Brush Tip" />
+      ) : null}
     </>
   );
 }
