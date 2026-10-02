@@ -910,23 +910,23 @@ function MissionScopeDetails({
 const AUTOMATION_JOB_CONTROL_SAVE_FAILED =
   'This local change could not be saved. Retry after refreshing Jobs.';
 
-type ModelActivityCopyResult = { readonly text: string };
+type JobSummaryCopyKind = 'copy-report' | 'copy-model-activity';
+type JobSummaryCopyResult = { readonly text: string };
 
 function JobRow({
   cancelNotice,
   clipboardBusy,
   isClipboardBusy,
   job,
-  modelActivityPending,
-  modelActivityResult,
+  copyPending,
+  copyResult,
   artifactPage,
   narrationState,
   onArtifactPageChange,
   onArtifactPagerFocus,
   onNarrationStateChange,
-  onClipboardBusyChange,
-  onCopyModelActivity,
-  onRetireModelActivityResult,
+  onCopyJobSummary,
+  onRetireCopyResult,
   onOpenProject,
   onBeginReview,
   onContinueInteractiveAgentRun,
@@ -947,18 +947,17 @@ function JobRow({
   clipboardBusy: boolean;
   isClipboardBusy: () => boolean;
   job: AutomationJobRecord;
-  modelActivityPending: boolean;
-  modelActivityResult: ModelActivityCopyResult | null;
+  copyPending: JobSummaryCopyKind | null;
+  copyResult: JobSummaryCopyResult | null;
   artifactPage: number;
   narrationState: AutomationJobNarrationStateV1;
   onArtifactPageChange: (page: number) => void;
   onArtifactPagerFocus: (element: HTMLElement, action: 'next' | 'previous') => void;
   onNarrationStateChange: (state: AutomationJobNarrationStateV1) => void;
-  onClipboardBusyChange: (busy: boolean) => void;
-  onCopyModelActivity: (jobId: string, handoff: string) => Promise<void>;
-  onRetireModelActivityResult: (
+  onCopyJobSummary: (jobId: string, kind: JobSummaryCopyKind, text: string) => Promise<void>;
+  onRetireCopyResult: (
     jobId: string,
-    expected: ModelActivityCopyResult | null,
+    expected: JobSummaryCopyResult | null,
   ) => void;
   onOpenProject?: (projectId: string) => void;
   onBeginReview: (trigger: HTMLElement) => JobPresentationRequest | null;
@@ -1013,10 +1012,10 @@ function JobRow({
     useAutomationJobCoordinator();
   const [localFeedback, setLocalFeedback] = useState<string | null>(null);
   const setFeedback = (text: string | null) => {
-    onRetireModelActivityResult(job.id, modelActivityResult);
+    onRetireCopyResult(job.id, copyResult);
     setLocalFeedback(text);
   };
-  const feedback = localFeedback ?? modelActivityResult?.text ?? null;
+  const feedback = localFeedback ?? copyResult?.text ?? null;
   const [rowPending, setPending] = useState<
     // No `cancel`: R107 leaves the cancel request un-`pending` on purpose, so
     // the runner's own transactions can never disable this row's controls.
@@ -1031,7 +1030,7 @@ function JobRow({
     | 'planning-receipt'
     | null
   >(null);
-  const pending = modelActivityPending ? 'copy-model-activity' : rowPending;
+  const pending = copyPending ?? rowPending;
   const progress = automationJobProgress(job);
   const batchProgress = automationJobBatchProgress(job);
   const throughput = batchProgress
@@ -1161,27 +1160,17 @@ function JobRow({
   };
   const copyReport = async () => {
     if (!report || isClipboardBusy()) return;
-    onClipboardBusyChange(true);
-    setPending('copy-report');
+    const jobId = job.id;
+    const text = reportSummary ?? '';
     setFeedback(null);
-    try {
-      await navigator.clipboard.writeText(reportSummary ?? '');
-      setFeedback('Report summary copied.');
-    } catch {
-      setFeedback(
-        'Could not copy the report summary. Select and copy it from the artifact instead.',
-      );
-    } finally {
-      setPending(null);
-      onClipboardBusyChange(false);
-    }
+    await onCopyJobSummary(jobId, 'copy-report', text);
   };
   const copyModelActivity = async () => {
     const jobId = job.id;
     const handoff = automationJobModelActivityHandoffText(job);
     if (!handoff || isClipboardBusy()) return;
     setFeedback(null);
-    await onCopyModelActivity(jobId, handoff);
+    await onCopyJobSummary(jobId, 'copy-model-activity', handoff);
   };
   const downloadReport = () => {
     if (!report) return;
@@ -2093,10 +2082,10 @@ export function AutomationJobsDialog({
   const healthIssueCountRef = useRef(health.issues.length);
   healthIssueCountRef.current = health.issues.length;
   const [clipboardBusy, setClipboardBusy] = useState(false);
-  const [modelActivityPendingJobId, setModelActivityPendingJobId] =
-    useState<string | null>(null);
-  const [modelActivityResults, setModelActivityResults] = useState<
-    ReadonlyMap<string, ModelActivityCopyResult>
+  const [summaryCopyPending, setSummaryCopyPending] =
+    useState<{ readonly jobId: string; readonly kind: JobSummaryCopyKind } | null>(null);
+  const [summaryCopyResults, setSummaryCopyResults] = useState<
+    ReadonlyMap<string, JobSummaryCopyResult>
   >(() => new Map());
   const artifactPagesByJob = useRef(new Map<string, number>());
   const artifactPagerFocus = useRef<{
@@ -2141,10 +2130,10 @@ export function AutomationJobsDialog({
     clipboardBusyRef.current = busy;
     setClipboardBusy(busy);
   }, []);
-  const retireModelActivityResult = useCallback(
-    (jobId: string, expected: ModelActivityCopyResult | null) => {
+  const retireCopyResult = useCallback(
+    (jobId: string, expected: JobSummaryCopyResult | null) => {
       if (expected === null) return;
-      setModelActivityResults((current) => {
+      setSummaryCopyResults((current) => {
         if (current.get(jobId) !== expected) return current;
         const next = new Map(current);
         next.delete(jobId);
@@ -2153,31 +2142,35 @@ export function AutomationJobsDialog({
     },
     [],
   );
-  const copyModelActivity = useCallback(
-    async (jobId: string, handoff: string) => {
+  const copyJobSummary = useCallback(
+    async (jobId: string, kind: JobSummaryCopyKind, text: string) => {
       if (clipboardBusyRef.current) return;
       setClipboardLock(true);
-      setModelActivityPendingJobId(jobId);
-      setModelActivityResults((current) => {
+      setSummaryCopyPending({ jobId, kind });
+      setSummaryCopyResults((current) => {
         const next = new Map(current);
         next.delete(jobId);
         return next;
       });
       try {
-        await navigator.clipboard.writeText(handoff);
-        setModelActivityResults((current) =>
+        await navigator.clipboard.writeText(text);
+        setSummaryCopyResults((current) =>
           new Map(current).set(jobId, {
-            text: 'Model activity copied locally. No job authority changed.',
+            text: kind === 'copy-report'
+              ? 'Report summary copied.'
+              : 'Model activity copied locally. No job authority changed.',
           }),
         );
       } catch {
-        setModelActivityResults((current) =>
+        setSummaryCopyResults((current) =>
           new Map(current).set(jobId, {
-            text: 'Could not copy model activity. Open Model Activity and select the safe summary instead.',
+            text: kind === 'copy-report'
+              ? 'Could not copy the report summary. Select and copy it from the artifact instead.'
+              : 'Could not copy model activity. Open Model Activity and select the safe summary instead.',
           }),
         );
       } finally {
-        setModelActivityPendingJobId(null);
+        setSummaryCopyPending(null);
         setClipboardLock(false);
       }
     },
@@ -3262,11 +3255,10 @@ export function AutomationJobsDialog({
                                 isClipboardBusy={() => clipboardBusyRef.current}
                                 job={job}
                                 key={job.id}
-                                modelActivityPending={modelActivityPendingJobId === job.id}
-                                modelActivityResult={modelActivityResults.get(job.id) ?? null}
-                                onClipboardBusyChange={setClipboardLock}
-                                onCopyModelActivity={copyModelActivity}
-                                onRetireModelActivityResult={retireModelActivityResult}
+                                copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
+                                copyResult={summaryCopyResults.get(job.id) ?? null}
+                                onCopyJobSummary={copyJobSummary}
+                                onRetireCopyResult={retireCopyResult}
                                 onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
                                 onArtifactPagerFocus={(element, action) => {
                                   artifactPagerFocus.current = { action, element, jobId: job.id };
@@ -3509,11 +3501,10 @@ export function AutomationJobsDialog({
                                 isClipboardBusy={() => clipboardBusyRef.current}
                                 job={job}
                                 key={job.id}
-                                modelActivityPending={modelActivityPendingJobId === job.id}
-                                modelActivityResult={modelActivityResults.get(job.id) ?? null}
-                                onClipboardBusyChange={setClipboardLock}
-                                onCopyModelActivity={copyModelActivity}
-                                onRetireModelActivityResult={retireModelActivityResult}
+                                copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
+                                copyResult={summaryCopyResults.get(job.id) ?? null}
+                                onCopyJobSummary={copyJobSummary}
+                                onRetireCopyResult={retireCopyResult}
                                 onArtifactPageChange={(page) => setArtifactPageForJob(job.id, page)}
                                 onArtifactPagerFocus={(element, action) => {
                                   artifactPagerFocus.current = { action, element, jobId: job.id };
