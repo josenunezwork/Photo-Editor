@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Admitted export summary (2026-10-02)
+
+- While exporting, the footer keeps the submitted filename and batch count when the export draft changes.
+
 ### Cull modifier shortcuts (2026-10-02)
 
 - Modified rating and navigation shortcuts leave Cull metadata unchanged. Escape keeps its existing close handling.

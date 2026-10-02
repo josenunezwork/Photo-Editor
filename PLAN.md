@@ -4623,3 +4623,11 @@ limit. Native timing/delivery, focus/speech/narrow fit, typing/emitted fit and t
 shared end gate remain deferred. UX194 local commit is 69616923; qualified main
 stays fixed. Layers rename-focus and Close Document exit-description architecture
 lanes continue independently by source inspection, with no broader source edits.
+
+UX195 actual clearance is recorded at118964d5 before root's isolated source-only
+commit2e5641ac and serial engine import ef04e471a. Exact Export source comparison is
+empty; both checkouts are clean/root-owned. Combined UX191–195 freeze ef04e471a has
+six products +38/−11 versus9de9f76d; broader Cull/Export is +12/−6 versus9250a7e1.
+Independent combined architecture reviews this fixed source while further design
+lanes stay read-only. Local source completion does not qualify native/runtime/type/
+fit/end-gate behavior, and no main integration or publication occurs.

@@ -104,3 +104,14 @@ Emitted cost is unmeasured. Root owns both checkouts before local source-only co
 and serial import. All native/visible-delivery/focus/speech/narrow-fit/type/emitted-
 fit/end-gate acceptance remains unwritten/unrun and unqualified. No tests, checks,
 builds, browser/server work, installs or new acceptance material are run or added.
+
+## Local integration (2026-10-02)
+
+Root records actual clearance at118964d5 before source-only isolated commit
+2e5641ac644ff35097eadcfd118057dee99c116d. Serial engine import is
+ef04e471a7043f97c8cbf0a4044b22d0fab499a6; exact Export source comparison is empty.
+Both checkouts are clean and root-owned at integration. Combined UX191–195 source
+is frozen at ef04e471a across six products (+38/−11 versus9de9f76d); the broader
+Cull/Export pair is +12/−6 versus9250a7e1. Independent combined source review follows
+on that exact commit. All acceptance, emitted measurement, landing and publication
+remain deferred; the primary qualified main stays fixed.
