@@ -71,3 +71,14 @@ emitted cost unknown. Reviewed History commits first at ed6c4c20; title source
 remains exact through that records/source commit. Root commits title locally.
 Combined source/records review follows isolated Export return/import. Every
 native/title/refusal/type/emitted/end witness remains deferred.
+
+## Combined closeout receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR for source freeze
+9f1a54d07: the title guard composes with reviewed History and corrected Export,
+preserving UX200/203 and the ordinary title lifecycle. No correction or mandatory
+reader migration. Independent records review returns CLEAR at 9a47d91d. UX205's
+combined receipt records exact aggregate counts, source identity and deferred
+acceptance; final appended-records review follows. Root keeps source frozen,
+both checkouts root-owned and main fixed. All native/title/refusal/type/emitted/
+end-gate qualification remains deferred.

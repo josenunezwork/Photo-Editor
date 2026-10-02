@@ -188,3 +188,33 @@ comparison is empty. Both checkouts are root-owned; source freeze is 9f1a54d07.
 Reviewed keyboard slices are already separate commits ed6c4c20 and 80537c22.
 Combined source/records review follows. All native/type/emitted/end witnesses
 remain unwritten/unrun; ordinary scoped-loading feedback after true is unchanged.
+
+## Combined source and records receipts (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR for immutable source
+freeze 9f1a54d07d9ede29560ae0d404d8f35e8246c1cd. The four-product update is
++132/−60 versus 57199654; twenty-one total products are +393/−110 versus
+9de9f76d, and seventeen broader products are +367/−105 versus 9250a7e1.
+Earlier seventeen products remain unchanged; Export UX195 and ProjectDetail
+UX200/203 contain their intended additions. Isolated ec6305c7 matches the two
+imported Export products exactly. No correction or mandatory reader migration.
+The bounded copy/tooltip/filename projections, History focus and title
+composition guards compose without new native resources, dependencies, pixel
+algorithms, data/Undo authority, consent/provider/Stop or fixed-limit expansion.
+Emitted cost and native behavior remain unmeasured.
+
+Independent records review returns CLEAR at 9a47d91d for all three indexed specs,
+README, PLAN and Unreleased entries. It confirms both dated UX205 deviations,
+withdrawn initial architecture CLEAR, renewed GOs, corrected actual three-role
+CLEAR, explicit writer return, serial import and source freeze. History/title
+receipts and exact totals are accurate. Future Jobs/Save/Gradient remain
+discovery/design only; Layers stays NO-GO. Source remains frozen while root
+records this combined closeout; final appended-records review follows.
+No tests/checks/type/lint/docs/whitespace/build/browser/server/install/gate or new
+acceptance material ran or was created. Both checkouts are root-owned, main
+b2ddd3c1 remains fixed, and the improvement loop remains ACTIVE.
+
+Final independent appended-records review returns CLEAR with only the four
+closeout records modified and the source comparison against 9f1a54d07 empty.
+Root commits this records-only local checkpoint. All qualification remains
+deferred; the active loop continues from this frozen source.

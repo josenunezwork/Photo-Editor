@@ -78,3 +78,13 @@ and one focus-options object per eligible attempt; emitted cost unknown.
 Root commits this coherent source/records slice locally while the distinct title
 delta remains frozen and approved. Combined source/records review follows the
 isolated Export return/import. Every native/type/emitted/end witness is deferred.
+
+## Combined closeout receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR for source freeze
+9f1a54d07: the History slice composes with corrected Export and the title guard
+without further correction or mandatory reader migration. Independent records
+review returns CLEAR at 9a47d91d. UX205's combined receipt records exact aggregate
+counts, source identity and deferred acceptance; final appended-records review
+follows. Root keeps source frozen and both checkouts root-owned. Main and all
+native/type/emitted/end-gate qualification remain unchanged/deferred.

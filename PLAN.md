@@ -4711,6 +4711,33 @@ only after final indexed three-role GOs, while isolated UX197 owns LayersPanel.
 No source at indexing; all native/executable/new-material acceptance deferred.
 Qualified main remains fixed.
 
+### 2026-10-02 — UX205–207 Combined Source Closeout ⚠️
+
+Independent combined architecture returns SOURCE CLEAR at immutable source
+freeze 9f1a54d07d9ede29560ae0d404d8f35e8246c1cd. Four-product update +132/−60
+versus 57199654; twenty-one total products +393/−110 versus 9de9f76d and
+seventeen broader products +367/−105 versus 9250a7e1. Earlier seventeen products
+remain unchanged. Intended Export UX195 and ProjectDetail UX200/203 additions
+compose; isolated ec6305c7 exactly matches imported Export products. No correction
+or mandatory reader migration; native/data/Undo/consent/provider/Stop/resource/
+accounting/fixed-limit boundaries are preserved by source inspection.
+
+Independent indexed/spec/PLAN/changelog records review returns CLEAR at 9a47d91d,
+including UX205's two dated deviations, withdrawn first-pass architecture CLEAR,
+renewed GOs and corrected actual three-role CLEAR. Root appends these receipts
+with source frozen; final appended-records review follows before records-only
+local commit. Both worktrees are root-owned and main b2ddd3c1 stays fixed.
+No tests/checks/type/lint/docs/whitespace/build/browser/server/install/gate or new
+acceptance material ran or was created. Native behavior, emitted cost and the
+owner-authorized shared end gate remain deferred. Jobs, Save and Gradient remain
+future discovery/design; Layers remains NO-GO deeper work. The broader loop
+remains ACTIVE.
+
+Final independent appended UX205–207 records review returns CLEAR. Root's
+records-only local checkpoint preserves source freeze 9f1a54d07 exactly; both
+worktrees remain root-owned and main stays clean at b2ddd3c1. No qualification
+or publication claim. The improvement loop remains ACTIVE under owner deferral.
+
 UX205's first isolated source pass returns ownership, exactly two products
 +85/−50 against 1a037d40. Architecture clears its original contract; actual
 adversarial/readers and matching UX return NO-GO: conditional Format guidance
