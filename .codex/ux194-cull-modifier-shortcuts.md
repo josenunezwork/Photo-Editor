@@ -16,8 +16,9 @@ libraryDb:781 before advancing. Cmd/Ctrl+0 can clear a rating through setter:756
 Canonical IndexedDB completion precedes acknowledgment. This is source reachability,
 not observed native Print/zoom timing. Shift uppercase aliases are deliberate.
 
-Goal: modifier chords do not enter Cull's bare-key action/persistence path, without
-altering mappings, bare/Shift behavior, native controls, modal boundaries or writes.
+Goal: modifier chords do not enter Cull's bare-key metadata/navigation path, while
+Escape retains its existing close boundary. Preserve mappings, bare/Shift behavior,
+native controls, modal boundaries and writes.
 
 ## Ownership and suggested contract
 
@@ -25,8 +26,10 @@ Root solely owns src/ui/projects/CullMode.tsx, one early guard in onKeyDown, in
 engine. Separate isolated UX195 Export writer owns only ExportDialog. Root owns
 records/serial integration; no overlapping checkout writers. Preserve prior slices.
 
-1. Return when event.metaKey || event.ctrlKey || event.altKey before mapping or
-   event consumption, retaining existing text-entry guard. Do not reject Shift.
+1. After the existing text-entry guard, return for event.metaKey || event.ctrlKey ||
+   event.altKey only when event.key !== 'Escape', before mapping/consumption. Do not
+   reject Shift. Modified Escape retains the original Cull close/pending/failure/
+   higher-modal handling and never leaks into the underlying Hub handler.
 2. Leave key mapper, native Space control exception, higher modal guard, completion,
    navigation, flag/rating admission/receipt/advance and mounted listener lifetime
    unchanged. Global keymap already rejects normal Print/zoom chords while Hub is
@@ -41,7 +44,7 @@ records/serial integration; no overlapping checkout writers. Preserve prior slic
    tests/checks/scanners/diff-check/type/lint/docs/build/browser/server/install/gates
    remain owner-deferred. Local only; qualified main waits for the shared end gate.
 
-Cost: one boolean guard, existing modifier reads. Emitted cost unmeasured. Matching
+Cost: one boolean guard, existing modifier/key reads. Emitted cost unmeasured. Matching
 UX discovery GO; no mandatory migration in Cull persistence/preview/key mapping and
 home-library browser readers. Bare keys/native Space/modal positives remain valid.
 
@@ -54,3 +57,11 @@ gate includes typecheck/build/vitest/both Playwright suites/automation:check/
 automation:artifacts:check/docs:check plus AGENTS requirements. Report full diff,
 indexed/actual receipts, cost/readers/migration/deviations/local commit, all deferred
 witnesses. Source clearance is not native/runtime/typing/fit/landing qualification.
+
+> **DEVIATION (implementation, 2026-10-02):** Pre-source indexed adversarial review
+> falsifies the blanket modifier return's preservation premise. ProjectHub:434
+> accepts unprevented modified Escape, clears only hubProjectId (libraryStore:1018),
+> and can move focus behind Cull (ProjectsSection:450); a later Escape closes Hub
+> and unmounts Cull without its pending/failure-aware close. No source was edited.
+> The corrected suggested guard excludes Escape from the modifier return, retaining
+> its exact existing mapped close path. Renewed indexed three-role GOs precede source.

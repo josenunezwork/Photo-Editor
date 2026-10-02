@@ -4565,3 +4565,11 @@ focus, tab overflow focus, effect-slider gesture before ordinary Undo and close-
 exit description stability. History focus-preview product change is NO-GO: IMP62
 and current readers intentionally supersede IMP26; manual prose drift is separate.
 Tab/inert focus-loss timing remains unverified and is not a selected source correction.
+
+UX194 initial indexed matching UX/architecture GO is superseded by independent
+adversarial NO-GO: blanket modifier return leaks modified Escape to the underlying
+Hub, changing project/focus and bypassing Cull close/pending/failure handling.
+Root records dated spec DEVIATION before any source. Corrected one-guard design
+returns on modifiers only when key is not Escape; modified Escape retains its old
+Cull-owned close/modal boundary. Renewed indexed three-role review precedes source;
+native delivery/metadata/focus and all acceptance remain deferred.
