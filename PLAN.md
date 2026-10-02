@@ -3846,6 +3846,12 @@ Circle execution/receipt predicates. Legacy shared mounted behavior and UX179 st
 exact. Full revised indexed three-role GO is required before corrective reliance;
 native seam/Strict timing and all prior owner-deferred acceptance remain unrun.
 
+Full revised indexed fe92a44d receives architecture/adversarial/readers/matching
+UX GO, superseding cleanup-only dispositions. Root records before reassigning the
+same sole GPT-6.1 Sol writer for this correction only. Separately reviewed UX180
+source commit be8a3204 leaves the frozen Workspace first pass exact. UX179 actual
+flush hunk receives independent three-role CLEAR; its captures/guard stay unchanged.
+
 All four contracts receive final indexed confirmations at 6d930ea9. UX179/181/182
 receive architecture/adversarial/readers/matching UX GO; UX180 receives independent
 architecture/DATA-canonical/adversarial/readers/matching UX GO plus copy review.

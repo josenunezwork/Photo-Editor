@@ -121,3 +121,10 @@ resource lifetime widens. Additional cost is one boolean ref and its bounded
 setup/cleanup/predicate accesses. Final indexed three-role GO must cover this full
 revision before correction; actual-source reviews follow writer return. The injected
 seam change/Strict lifetime witness remains unwritten/unrun alongside prior acceptance.
+
+Final revised indexed fe92a44d receives architecture, adversarial/readers and
+matching UX GO for the full committed-lifetime correction. These supersede the
+cleanup-only architecture GO and two NO-GOs. No further correction or mandatory
+migration is identified. Root's subsequent UX180 commit changes only its separately
+cleared Jobs source/records; Workspace first pass remains frozen. The same sole
+GPT-6.1 Sol writer may now apply only the revised correction and return ownership.
