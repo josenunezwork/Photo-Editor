@@ -6493,10 +6493,36 @@ private same-surface reservation waits for actual dock consumption and narrow
 visibility handoff. Fresh canonical eligibility, exact retirement, three pending-
 only observers, native setter ordering and preserved legacy Focus are binding.
 Existing-edge named imports and manual capture/subscription/listener costs are
-explicit; formal/emitted/native evidence remains deferred. One existing Pro-reader
-migration stays unmade end work; no mandatory manual change is established.
+explicit; formal/emitted/native evidence remains deferred. Pro setup and the exact
+prop-free dock-seat reader need end migration; no mandatory manual change is established.
 Root owns all records/Git and one writer per checkout, explicit return, actual
 frozen CLEAR, serial import, combined architecture/final records remain required.
 Main b2ddd3c1 fixed; all executable/new-material/end gates remain owner-deferred,
 including prior UX229/UX213 reader work. Broader independent Jobs/data-boundary,
 Layers/Properties/Project/save discovery continues without other source grants.
+
+### 2026-10-02 — UX236–237 Indexed Layers and LUT Scope 🔵
+
+Fresh independent discovery supports two minimal root slices: three layer handoff
+success templates retain the supplied shortened name; the empty LUT asset option
+says No imported asset while its value and clear/import behavior stay exact.
+Root indexes the two contracts before final architecture/readers/UX GOs and sole
+serial source. No source grant yet. Three existing layerCss success expectations
+require end migration; payload content assertions stay unchanged. No mandatory LUT
+reader/manual migration identified. Source inventories and unmeasured fit/formal/
+emitted costs are explicit. UX226 reviews and Jobs boundary/design work continue.
+ProjectPanel Add Current pre-await reservation and Export for Web pending Stop
+posture are fresh READY future discoveries, unindexed/ungranted/unimplemented.
+Export Stop would require its existing manual wording to distinguish requested
+downloads from saved files. Main fixed; all executable/new-material/end work and
+prior UX229/UX213/UX226 reader obligations stay deferred. Broader loop ACTIVE.
+
+### 2026-10-02 — UX226 Indexed Reader Deviation 🔵
+
+Independent adversarial review falsifies the initial one-reader premise: the existing
+AppShell CHROME_SEATS source assertion requires prop-free PanelDock JSX. Root records
+the dated UX226 deviation and a second existing end migration that preserves the
+dock skeleton/seat assertion while accepting intended managed props. No reader was
+run or edited. Earlier architecture/UX GOs are historical pending renewed final
+indexed GOs; no source grant. Products/manuals remain bbd0a86f, main fixed, all
+executable/new-material/end acceptance deferred, broader loop ACTIVE.

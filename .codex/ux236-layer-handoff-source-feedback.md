@@ -1,0 +1,59 @@
+# UX236 — Layer Handoff Source Feedback
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, layerCss and its
+Layers/MenuBar/Properties clipboard callers, copyFormat, existing layerCss readers.
+Date 2026-10-02. Engine baseline cc6e1470/products bbd0a86f. Root owns two products
+and all records serially; no initial source grant. Main b2ddd3c1 stays fixed.
+Every executable check and new test material is owner-deferred.
+
+## Evidence and goal
+
+layerCss.ts constructs clipboard payloads before callers await clipboard transport.
+Its three success strings identify only CSS/HTML format. A Layers handoff can finish
+after another layer is selected, leaving global notification history without the
+source name. This is source evidence, not an observed native reproduction. Goal:
+retain the supplied layer's name in the existing success payload without changing
+clipboard content, timing, history or selection.
+
+## Ownership and suggested contract
+
+1. Root owns only src/lib/layer/layerCss.ts and new sibling layerCssCopy.ts.
+   The copy leaf exports layerCssCopySuccess(name), layerHtmlCopySuccess(name),
+   layerHtmlCssCopySuccess(name). They return respectively:
+   `Copied layer CSS for “<name>”.`, `Copied layer HTML for “<name>”.`, and
+   `Copied layer HTML and CSS for “<name>”.` Each uses existing
+   shortenName(name.trim() || 'Layer') from @/lib/shell/copyFormat, default 20
+   UTF-16 units and middle ellipsis. Layer payload imports the three sibling
+   functions and supplies captured layer.name synchronously before async work.
+2. Preserve LayerClipboardFormat, payload type/exports, error messages, CSS
+   selectors/HTML escaping/content, transport and caller timing/tone/history,
+   selection/Undo. No caller edit, current-layer lookup, copy-to-payload import
+   cycle, new state, request owner, cancellation or clipboard sequencing.
+3. Source cost: one leaf, three pure functions, existing formatter edge and bounded
+   display strings. Original trim reads the input string; only display is bounded.
+   Duplicate/shortened names can collide; this supplies context, not unique identity
+   or a clipboard-completion-order/current-clipboard guarantee. Existing notification
+   allocations/history remain. Formal/emitted/native cost is unmeasured.
+4. Required owner-authorized end reader migration: layerCss.test.ts success
+   expectations at 114/119/123 import the corresponding copy functions with the
+   fixture name. Keep payload text assertions. No new assertions/fixtures/tests now.
+   Layers manual's formats entry and the distinct text handoff remain accurate;
+   no mandatory manual migration is identified. Final actual readers review confirms.
+5. Final indexed architecture, adversarial/readers and matching UX GOs precede
+   root source. Actual frozen three-role SOURCE CLEAR precedes commit; combined
+   architecture then final records follow. False premise requires dated DEVIATION
+   and renewed GOs. Root owns records/Git; one writer per checkout, explicit return,
+   serial integration, hooks-disabled Git and fixed published main stay binding.
+6. No command/pin/parity/schema/authority/provider/resource/budget/pixel/math/data
+   change. Rollback two products together; no migration/backfill.
+
+## Deferred acceptance and report
+
+At owner-authorized end: preserve all three payload formats/content/error paths,
+captured-name feedback across selection changes, empty/long/duplicate names,
+notification speech/history, native clipboard and fit. Typing/formal/emitted and
+the shared frozen npm run gate plus required native acceptance remain unrun.
+No checks/scanners/tests/type/lint/docs/whitespace/build/browser/server/install/
+new test material now. UX229/UX213 and UX226 reader obligations remain unmade.
+Report exact source/readers/cost/ownership/receipts/deviations/limits; no runtime,
+main or publication qualification. Broader loop ACTIVE.

@@ -70,10 +70,13 @@ can reveal Automation, with explicit retirement and no focus or execution grant.
     only subscriptions, two shell event listeners, three stable shell callbacks
     and two dock callbacks. Formal/emitted measurements remain unknown. AppShell
     is outside ADR 0068's seven-file section; MenuBar reuses existing catalog seam.
-11. Required end reader migration: existing AppShell stale-Automation-context
+11. Required end reader migrations: existing AppShell stale-Automation-context
     reader explicitly seeds Pro; earlier Essentials setup/reset omits mode, and
     mock cannot prove consumption. Preserve bare Show/Focus/menu/catalog/aliases/
-    persistence/reset readers. No mandatory manual migration established. Roll
+    persistence/reset readers. AppShell.test.tsx's CHROME_SEATS reader at 1518–1527
+    requires exact prop-free PanelDock JSX; at authorized end adapt that existing
+    assertion to the intended managed consumer/surface props while retaining its
+    dock skeleton/seat requirement. No mandatory manual migration established. Roll
     back all three products together, no data migration/backfill.
 12. Admission/consumption snapshots do not detect intermediate wide→narrow→wide
     history. Blocked-storage remount can initialize collapsed. Reentrant older
@@ -89,9 +92,16 @@ can reveal Automation, with explicit retirement and no focus or execution grant.
 Unwritten/unrun: native menu/palette Show, hidden/delayed/wide/narrow/storage paths,
 marker order/Ask override/surface retirement/transient canonical exits/Strict cleanup,
 Focus replay/reset/close/newer request/isolation, speech/focus/touch/fit, typing,
-formal/emitted limits. At owner-authorized end migrate the existing Pro reader and
+formal/emitted limits. At owner-authorized end migrate the existing Pro and dock-seat readers and
 run one shared frozen npm run gate per AGENTS plus native acceptance. Prior UX229
 three failure assertions and UX213 reader repair remain unmade. No tests/checks/
 scanners/type/lint/docs/whitespace/build/browser/server/install/gates/new material
 now. Report source inventory/readers/ports/cost/receipts/ownership/commits/deviations/
 unrun limits. No main/landing/publication qualification; broader loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02): The initial single-reader premise is
+> false. Independent adversarial source review found AppShell.test.tsx's CHROME_SEATS
+> assertion at 1518–1527 requires prop-free PanelDock JSX, whereas the intended
+> managed host passes two props. The contract now records this second existing
+> reader adaptation for owner-authorized end, preserving the skeleton requirement.
+> No reader was executed or edited. Renewed indexed GOs precede source grant.**
