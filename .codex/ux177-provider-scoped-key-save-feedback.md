@@ -67,3 +67,10 @@ Save→Forget retirement, cross-provider replacement failure preservation, curre
 failure, every failed Forget warning/no-refresh, confirmed-success reread/unreadable
 inventory, native focus/speech, typing and fixed emitted fit remain unwritten/unrun.
 No secrets enter acceptance artifacts. Source clearance is local, without qualification.
+
+## Final indexed design review
+
+Indexed 47780fa6 receives architecture, data/security, adversarial/readers and
+matching UX GO for the provider-scoped shape. No correction or mandatory reader
+migration/backfill is required. All executable acceptance and new material remain
+deferred; the native quota witness remains conditional.

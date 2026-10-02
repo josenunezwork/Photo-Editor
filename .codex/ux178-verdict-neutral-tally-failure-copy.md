@@ -40,3 +40,11 @@ readers, appropriate quick checks, typing/fixed fit, one shared frozen-tree gate
 boot acceptance. New witnesses remain unwritten; all execution remains unrun.
 Delayed tally feedback after Clear and broader Instant rewind eligibility remain
 separate limits. This local copy correction does not qualify runtime or landing.
+
+## Final indexed design review
+
+Independent adversarial/readers and matching UX source design are GO. Indexed
+47780fa6 receives architecture, adversarial/readers and matching UX GO before
+source edit. The actual copy constant, direct plain-string
+checkpoint consumer and unchanged status surface are confirmed. No mandatory
+reader migration is identified; all execution and new material remain deferred.

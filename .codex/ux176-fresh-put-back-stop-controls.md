@@ -56,6 +56,15 @@ At owner-authorized end, review appropriate existing runtime/Workspace/controlle
 owner readers, repository quick checks, one shared frozen combined-tree gate and
 boot acceptance. Missing witnesses remain unwritten/unrun: stopped Keep retaining a
 commit → held fresh review and restore; working Stop in Review/Activity; synchronous
-initial-notification Stop and held prepare Stop/disposal preventing late token/refusal;
+initial-notification Stop and fulfilled held prepare Stop/disposal preventing late
+token/stale-source refusal;
 current successful/refused/uncertain outcomes, execution cancellation, accounting,
 native focus/speech, typing and fixed emitted fit. Source clearance is local only.
+
+## Final indexed design review
+
+Indexed 47780fa6 receives architecture, adversarial/readers and matching UX GO.
+No product correction or mandatory reader migration is required. The held prepare
+witness above means fulfilled preparation: dependency rejection still reaches the
+unchanged recovery-required catch. Retiring that exception feedback is outside
+this bounded contract. No executable acceptance or new material is produced.
