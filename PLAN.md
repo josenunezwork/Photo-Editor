@@ -4737,6 +4737,31 @@ No further correction or migration. Root records before reassigning the same
 sole isolated Sol writer; first-pass source remains frozen NO-GO until correction
 and fresh full actual reviews. All acceptance/new material remains deferred.
 
+**UX205 status note (2026-10-02):** Source is complete by inspection: corrected
+two products +105/−58 against 1a037d40, explicit sole writer return and all fresh
+full actual independent architecture/adversarial/readers/matching UX CLEAR against
+65dfe47e. Both recorded presentation corrections and native filename projection
+match; no further correction/migration. Root commits isolated ec6305c7 and serially
+imports 9f1a54d07; exact two-product comparison is empty. Both checkouts are
+root-owned. All native/type/emitted/end acceptance remains deferred.
+
+Immutable combined source freeze is 9f1a54d07d9ede29560ae0d404d8f35e8246c1cd.
+This update is four products +132/−60 versus 57199654: Export/copy, History and
+ProjectDetail. Total pending source is twenty-one products +393/−110 versus
+9de9f76d; broader pending source is seventeen +367/−105 versus 9250a7e1. Earlier
+seventeen products remain unchanged; existing Export UX195 and ProjectDetail
+UX200/203 receive the intended reviewed updates. Combined composition/records
+review follows; this is source inspection, without a test, browser, type, emitted
+or landing gate. Primary main freshly remains clean at b2ddd3c1; no publication.
+
+Independent discovery retains two additional native follow-ups, without source
+approval: Save Project As terminal cleanup errors bypass modal refusal delivery
+and need exact observer-exception/retirement design; Properties Gradient Map
+Remove buttons need stop identity in their accessible names while preserving
+stable-ID mutations and current numeric/Undo contracts. Jobs Report Copy remains
+ready for future indexing; Layers anchor remains NO-GO deeper design. No future
+candidate is implemented here. Broader loop stays ACTIVE under owner deferral.
+
 UX198 receives all final indexed independent architecture/adversarial/readers/
 matching UX GOs at af0b6d71. Root records before its one-file engine implementation;
 the exact native success scope, void-return limit and same-error propagation guard

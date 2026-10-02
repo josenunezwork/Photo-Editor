@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### AVIF preset readiness (2026-10-02)
+
+- Saved AVIF presets retain their format while browser support is checked. Preview and export wait for the result, with checking feedback that keeps the controls steady and preserves filename collision warnings.
+
 ### Project title composition (2026-10-02)
 
 - Project titles keep input-method Enter and Escape available while text is being composed, before applying keyboard save or cancel actions.

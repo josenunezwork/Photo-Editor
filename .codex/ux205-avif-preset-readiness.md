@@ -168,3 +168,23 @@ same sole two-product Sol writer. Nullable dimensions are visibly narrowed for
 the temporary native-name helper; canonical validation and resource/run state
 remain separate from displayed feedback. Explicit return and fresh full actual
 three-role review precede source commit/import. No acceptance qualification.
+
+## Corrected actual source receipts (2026-10-02)
+
+Sole writer explicitly returns ownership with complete corrected two-product
++105/−58 against intake base 1a037d40. Fresh full independent architecture,
+adversarial/readers and matching UX return CLEAR against corrected contract/GOs
+recorded at 65dfe47e. Both presentation findings and the filename gap are resolved
+by inspection; no further correction or mandatory migration. Stable one-line
+Format/Select composition and narrow displayed queue projection preserve genuine
+refusals and canonical guards. Temporary helper results become lowercase names
+only; no geometry/target/persistence/run leakage. Probe/mask/admission/pins/UX195
+remain exact. Cost bounded predicates/projections, existing tooltip compositions
+and fixed-queue arrays including helper normalization; emitted cost unknown.
+
+Root commits isolated ec6305c74637859123493daf76fea125bd4158ad, then serially
+imports 9f1a54d07d9ede29560ae0d404d8f35e8246c1cd on engine. Exact two-product
+comparison is empty. Both checkouts are root-owned; source freeze is 9f1a54d07.
+Reviewed keyboard slices are already separate commits ed6c4c20 and 80537c22.
+Combined source/records review follows. All native/type/emitted/end witnesses
+remain unwritten/unrun; ordinary scoped-loading feedback after true is unchanged.
