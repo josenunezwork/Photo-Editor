@@ -4223,7 +4223,7 @@ Forget/deletion/recreation defect: exact revisions/lifecycle/provenance and stag
 save fences remain in source. No canonical/schema/storage edits; native witnesses
 remain unrun. Both NO-GOs avoid speculative new authority/lifetime machinery.
 
-UX186 isolated sole Sol-6.1 writer explicitly returns at indexed09ca0126 with three
+UX186 isolated sole Sol-6.1 writer explicitly returns at indexed 09ca0126 with three
 products +107/−6. Root full diff read and independent architecture/adversarial/
 readers/matching UX first actual review require only removing original-trigger
 focusin exemption and resulting unused local. Initiating focus occurs before claim;
@@ -4242,3 +4242,51 @@ private optional activation/fallback preserve drafts/canonical data/consent/Undo
 Stop/resources/limits. Native focus/scroll/held outcomes/hidden→shown/replacement/
 Strict/typing/speech/fit and authorized end gate remain unwritten/unrun. Root commits
 returned isolated slice before serial source integration, with no main publication.
+
+### Local source checkpoint — UX186/187
+
+UX187 source 458216fe85fe0f202eddf1f1581137990bd3325e; UX186 isolated returned/
+corrected-source-clear 14bb823a4ec6727d10ab2bef96d640976ebcd21c imports serially as
+92a76567640909a1049883389aab20d3a31e4e13. Only CHANGELOG/PLAN append conflicts
+occur; root preserves both factual entries. Imported three-Context-product comparison
+against isolated source is empty. Root remains sole writer after explicit return;
+Sol implementation/design/review use GPT-6.1 Sol. No main integration/publication.
+
+Frozen combined 92a76567640909a1049883389aab20d3a31e4e13 changes four products
++123/−19 versus 92ca0c88, plus five record files (nine total). One private optional UI
+callback shape, three new refs, one tick, two layouts/six bindings and a visibility
+predicate implement Context focus. Jobs reuses bounded serialized text in existing
+pending/feedback, matching key and current membership. No new test/readers/scripts/
+config/package/dependencies, public execution API, durable schema/data repair,
+authority/provider transport/native resource owner/accounting/fixed-limit change.
+Existing draft lifetime dependencies/cleanup remain exact. Emitted cost is unmeasured.
+
+Each indexed and actual independent three-role review is recorded, including the
+Context listener implementation correction before source reliance and sufficient
+id/kind refinement. No indexed premise falsified, mandatory migration or authority
+deviation. Independent combined architecture inspection returns SOURCE CLEAR at
+exact frozen 92a76567640909a1049883389aab20d3a31e4e13, including corrected Context
+focus/canonical preview cleanup, Jobs byte ownership and cross-slice interaction.
+No correction or mandatory migration. Final records review is CLEAR; these receipts
+provide no native/runtime/type/fit/landing qualification.
+Every deferred Context focus/gesture/visibility/Strict and Jobs clipboard/GC/membership/
+speech/bytes/cleanup witness above, prior backlog and authorized shared end gate remain
+unwritten/unrun. No executable checks/tests/scanners/diff-check/type/lint/docs/build/
+browser/server/install/gate or new acceptance material occurs in this heartbeat.
+
+Fresh primary HEAD/main/local origin refs remain clean b2ddd3c18cad99ff3353c9f11f2af382e8aff411;
+isolated source is clean 14bb823a and engine source remains frozen 92a76567. No live
+remote verification, main integration, push or deployment. Closeout process metadata
+shows app tool runtimes plus Next/Playwright processes whose cwd reads place them in
+the separate resume-app project; root leaves those unowned processes alone. No owned
+Photo Editor acceptance/preview process was started. Saved heartbeat remains ACTIVE
+every 20 minutes with owner-deferred/local/multi-agent/Sol-6.1 instructions. Git mutations
+bypass hooks. Independent initial final-record review returns CLEAR while combined
+architecture is pending; root then records the received SOURCE CLEAR and fresh
+process/reference receipt. Incremental records rereview precedes the final records-only
+commit, preserving the frozen four-product source and all qualification limits.
+
+Incremental final-records review returns CLEAR for the received combined SOURCE
+CLEAR, fresh local references and unrelated-process receipt. Prior records CLEAR
+stands. Root's final records-only commit preserves source freeze 92a76567; all native/
+executable acceptance remains owner-deferred and the improvement loop stays active.
