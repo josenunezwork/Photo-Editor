@@ -6150,3 +6150,15 @@ precede source, actual CLEAR precedes commits, then combined/records review.
 All executable/native/type/formal/emitted acceptance and new test material remain
 owner-deferred; main clean b2ddd3c1 fixed. Separate Automation Show refinement and
 Jobs capacity design continue without source grants; broader loop ACTIVE.
+
+### 2026-10-02 — UX229 Indexed Library Export Feedback ⚠️
+
+Source discovery traces lost first-failure title/reason between Library batch export
+and its count-only notification. Indexed UX229 suggests one bounded title and closed
+fixed reason display, preserving all aggregate prefixes, bytes/names/permissions/
+download sequencing and tone. One isolated Sol writer may own two library products
+after final indexed GOs; root owns two existing manuals and records. No source grant
+yet. Three existing failure-summary reader expectations are explicit unmade end work;
+new tests/material and every executable/native/type/emitted gate stay deferred.
+No raw arbitrary Error text, retry/cancel authority, new state/schema/resource or
+budget change. Root's Layers/Properties scope is distinct; main fixed, loop ACTIVE.

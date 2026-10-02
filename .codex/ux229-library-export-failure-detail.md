@@ -1,0 +1,83 @@
+# UX229 — Library Export Failure Detail
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX209/214/219,
+batchExport summaries/orchestrator, ProjectPanel and ProjectDetail resolvers and
+native callers, copyFormat.shortenName, existing summary readers. Date: 2026-10-02.
+Engine indexing baseline ae9f3a37, products/manual 387e74e5. Root owns records/Git/
+two existing manual passages. One isolated GPT-6.1 Sol writer owns two products
+after final indexed GOs; no initial source grant. Main b2ddd3c1 fixed; all checks
+and new test material remain owner-deferred. Layers/Properties use distinct files.
+
+## Evidence and goal
+
+Native ProjectPanel Export all or Project Detail Export picks/shown requests linked
+file read permission. Refusal throws the exact local sentence Permission to read
+the file was denied. runProjectExport retains each failed id/title/reason and
+continues the batch. Null resolution records The document’s pixels could not be
+read. Other caught Error.message may be arbitrary. Both callers notify only
+summarizeProjectExport's count summary and discard that failure detail. A denied
+linked source among readable files therefore loses its identity/reason in the
+retained notification. This is source chronology, not observed owner data or a
+native permission failure. Goal: show one bounded first failure for recovery while
+keeping the existing aggregate, execution and download semantics exact.
+
+## Ownership and suggested contract
+
+1. Sole isolated writer owns src/lib/library/batchExport.ts presentation function
+   and new sibling batchExportCopy.ts. Root owns spec/index/PLAN/Unreleased and
+   existing batch-summary passages in docs/manual/saving-and-export.md and
+   docs/manual/project-hub.md. One writer per checkout; explicit returned ownership
+   and serial integration. Do not edit tests, fixtures, generated files or callers.
+2. Append one detail only to current partial and total failure outputs. Keep the
+   existing count prefix byte-identical, successful/empty outputs exact and
+   projectExportTone unchanged. Suggested new pure copy template:
+   First failure: “<bounded title>”. <fixed detail>
+   Name only the recorded first failure, without suggesting its cause applies to
+   every failed document. No full failure list, UI state, focus or retry control.
+3. Title uses existing shortenName's default 20 UTF-16-unit convention after trim,
+   with fixed Untitled fallback for empty/whitespace-only titles. Full original
+   title/records stay exact in the owning document. This is display truncation,
+   not filename mutation or unique identity proof; duplicate titles can remain.
+4. New copy leaf owns fixed sentences/template and closed reason display mapping.
+   Exact known denied sentence maps to fixed Permission to read the file was denied.
+   Exact known null-resolution sentence maps to fixed The document’s pixels could
+   not be read. Every other reason maps to fixed The export request could not be
+   confirmed. Check this document and browser downloads before trying again.
+   Never interpolate arbitrary reason/Error.message, stack/paths/handle metadata,
+   pixels/provider/key material. Exact-string matching is display classification,
+   not proof of origin or typed cause. A changed producer string falls back safely.
+5. Preserve runProjectExport, failure records/types, filenames/UX219 suffixes,
+   sequential permission/read/download handling, tally, callbacks and planner.
+   Native denial/cancel exceptions stay per-document failures; the batch has no
+   Abort/Stop API and gains no cancellation promise, rerun, retry, consent grant,
+   external authority, provider/Cloud path, resource policy or schema change.
+   Summaries describe download requests; they do not confirm arrival on disk.
+6. Existing batchExport.test.ts has three failure-summary expectations that must
+   migrate to copy-derived new output at the owner-authorized end. Do not change
+   them now. Success/empty/tone readers stay exact. Native culling readers require
+   their download/name route; DT7 imports the shared type but owns separate delivery
+   summary prose and stays unchanged. Track this known deferred reader work honestly;
+   actual source CLEAR is conditional on the declared end migration and qualification.
+7. Cost one small UI-neutral sibling copy leaf, existing copyFormat dependency,
+   first-entry lookup, title formatting and two closed string comparisons. No new
+   retained failure array/state/hooks/timers/listeners/resources or module residency
+   change. Existing lazy graphs/fixed budgets binding; emitted/formal costs unknown.
+   Rollback source/copy/manual statements together; no data backfill or migration.
+8. Independent final indexed architecture, adversarial/readers and matching UX GOs
+   precede isolated grant. Falsified premises require dated DEVIATION and renewed
+   GOs before reliance. Actual frozen three-role SOURCE CLEAR precedes local commit/
+   import, then combined architecture and final records review. Git hooks disabled.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: native refused linked permission, unreadable snapshot, mixed/total
+failure, unknown/cancelled/thrown resolver or downloader, success/empty/one/many
+counts, duplicate/empty/long/non-ASCII titles, exact byte/name/tone retention,
+bounded neutral output and absence of raw errors, notification speech/wrapping/
+history/fit, type/emitted cost. The three existing summary reader migrations remain
+unmade until owner authorization. At end use frozen shared npm run gate per AGENTS
+(typecheck/build/vitest/both Playwright suites, automation:check,
+automation:artifacts:check/docs:check) and native acceptance. No checks/scanners/
+tests/assertions/fixtures/build/browser/server/install/gate/new material now.
+Report evidence/source/cost/readers/deviations/receipts/returned ownership/commits/
+unrun obligations. No runtime/main/publication qualification; broader loop ACTIVE.
