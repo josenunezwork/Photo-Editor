@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Matching job command feedback (2026-10-01)
+
+- Repeating a matching project automation command identifies the saved job and points to Jobs for its current status and results.
+
 ### Refused Keep activity (2026-10-01)
 
 - Activity shows “Could not complete” after a refused Keep, preserving current work, stopped work and unconfirmed outcomes.

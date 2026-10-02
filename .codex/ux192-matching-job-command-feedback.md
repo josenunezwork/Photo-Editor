@@ -102,3 +102,15 @@ authority/schema/resource/accounting/budget change. Emitted cost unmeasured.
 Root owns both checkouts after explicit return and records before source-only isolated
 commit and serial engine import. Every native/runtime/typing/fit/end witness remains
 unwritten/unrun; source clearance does not authorize main landing or publication.
+
+Source-only isolated 1bb3b8cc80a5b45e60046cffa35b869ac883713c serially imports
+as clean engine 50672e51640eb26460744ccad14935dc23883fab. Exact Panel/new-copy
+comparison is empty, no conflict. Combined source freeze with UX191/193 changes
+four products +26/−5 against baseline 9de9f76d. Independent combined architecture
+follows at that exact SHA; every executable/native/end witness remains deferred.
+
+Independent final combined architecture returns SOURCE CLEAR at frozen
+50672e51640eb26460744ccad14935dc23883fab, including all four products, empty
+import comparison, native Stop/refusal precedence and import-free copy leaf.
+No product correction or mandatory migration. This is source inspection only;
+native/runtime/type/build/emitted-fit/end gate qualification remains deferred.
