@@ -5580,11 +5580,11 @@ Main stays fixed and broader loop ACTIVE.
 
 ### 2026-10-02 — UX214–215 Local Source Checkpoint ⚠️
 
-Root commits Recovery ac255f83 and Export review/discovery records73557b52.
-Returned isolated Export03be97a8 commits only after all actual three-role CLEAR;
-serial import101e2252d freezes the combined source. Exact ExportDialog comparison
-is empty. Two-product delta +15/−8 versus4dd89bd4, manual +9/−4; aggregate twenty-six
-products +528/−181 versus9de9f76d, broader twenty-two +502/−176 versus9250a7e1.
+Root commits Recovery ac255f83 and Export review/discovery records 73557b52.
+Returned isolated Export 03be97a8 commits only after all actual three-role CLEAR;
+serial import 101e2252d freezes the combined source. Exact ExportDialog comparison
+is empty. Two-product delta +15/−8 versus 4dd89bd4, manual +9/−4; aggregate twenty-six
+products +528/−181 versus 9de9f76d, broader twenty-two +502/−176 versus 9250a7e1.
 Prior twenty-four products unchanged; prior Export receives its intended additive
 fix. Both worktrees are clean/root-owned; main remains clean b2ddd3c1, with no live
 remote publication claim. Combined architecture and records review follow.
