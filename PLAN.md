@@ -4585,3 +4585,12 @@ GPT-6.1 Sol capacity errors. Subsequent renewed UX194 architecture/adversarial/U
 turns also receive capacity errors. No broader source or test material is written;
 root keeps both indexed slices pending and qualified main fixed. Temporary review
 availability does not imply product failure or native qualification.
+
+**Status note (2026-10-02):** Review capacity recovers for bounded retries. Corrected
+UX194 and narrowed UX195 receive all final indexed architecture/adversarial/readers/
+matching UX GOs at783b4b5d, superseding obsolete dispositions. Root records before
+source/handoff. Root owns one Cull guard; separate sole GPT-6.1 Sol writer receives
+only ExportDialog from this explicit receipt SHA until return. Modified Escape close
+and admitted export name/total/normalization/Remaining boundaries are fixed. Actual
+independent reviews/serial integration follow. All acceptance/new material remains
+deferred; qualified main stays unchanged.

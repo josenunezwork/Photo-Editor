@@ -71,3 +71,15 @@ before native download. Footer captures the submitted target name; this slice do
 not promise byte-identical download names for unusual repeated extensions or alter
 normalization. Plain A.png→B draft chronology remains supported. No source changed;
 final indexed architecture and renewed matching/adversarial confirmation remain open.
+
+## Narrowed pre-source receipts (2026-10-02)
+
+Independent replacement architecture and renewed adversarial/readers/matching UX
+return final indexed GO at783b4b5def8d63d31b6111aacd7fb7ea5ac42876 after transient
+capacity errors. Nullable admitted single-file name is captured only for original
+total1, carried in initial/every progress record; pending unknown name is omitted
+with existing count wording, never replaced by edited draft name. Original batch
+Remaining count and all lifecycle/native normalization boundaries stay exact. No
+further correction or mandatory migration. Root records before an explicit isolated
+receipt branch/sole GPT-6.1 Sol writer handoff; actual review follows explicit return.
+Every native/executable/end witness remains deferred.

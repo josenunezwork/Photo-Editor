@@ -65,3 +65,13 @@ witnesses. Source clearance is not native/runtime/typing/fit/landing qualificati
 > and unmounts Cull without its pending/failure-aware close. No source was edited.
 > The corrected suggested guard excludes Escape from the modifier return, retaining
 > its exact existing mapped close path. Renewed indexed three-role GOs precede source.
+
+## Corrected pre-source receipts (2026-10-02)
+
+After transient model capacity errors, independent renewed architecture, adversarial/
+readers and matching UX return final indexed GO at783b4b5def8d63d31b6111aacd7fb7ea5ac42876.
+These supersede the earlier blanket-return GOs/NO-GO. Exact corrected key/modifier
+predicate preserves Cull-owned Escape and queued/failure-aware close, rejecting other
+modified mapped actions before consumption. No further correction/migration. Root
+records before one engine guard; actual independent review follows. All acceptance
+and new material stay deferred; no native/runtime/type/fit qualification.
