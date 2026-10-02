@@ -105,3 +105,17 @@ settled and no direction is adopted; assignment cleanup may still be outstanding
 No required migration or further correction. Root now owns the one Adapter hunk;
 actual independent review precedes source commit. All native/executable witnesses
 remain deferred. This is pre-source design correction, not implementation deviation.
+
+## Actual source receipt (2026-10-01)
+
+Root's complete Adapter diff is +12/−2: one private typed helper and two conditional
+calls after existing hard guards. Independent actual architecture, adversarial/
+readers and matching UX return CLEAR against indexed 01bc24b1; no correction,
+implementation deviation or mandatory migration. Final captured field identity,
+cancelled/stopped-or-stopping, recovery then positive ticket proof retain the exact
+specified order. Stopped returns before reconciliation/notification/dispatch; original
+finally cleanup and unaborted handling remain exact. No new import/copy/state/API/
+native work/resource owner/accounting/limit change. Emitted cost unmeasured.
+Source complete locally, not native/runtime/type/fit/landing qualified. Every deferred
+witness and owner-authorized end gate remains unwritten/unrun. Root commits only
+this source plus its records; qualified main remains fixed.

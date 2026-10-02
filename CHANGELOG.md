@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Demonstration Stop feedback (2026-10-01)
+
+- Stopping Ask while it prepares a manual edit direction shows the existing stopped message when that edit and History remain current.
+
 ### Model Activity copy progress (2026-10-01)
 
 - Copy Model Activity keeps its progress and completion message when a finished job moves to History.

@@ -115,16 +115,26 @@ export function createCreativePartnerDemonstrationAdapterV1(ports: CreativePartn
       const unsubscribeAcceptance = ports.assignment.client.subscribe(() => {
         if (ports.assignment.client.getView().viewRevision !== previous.viewRevision) acceptance.abort();
       });
+      const stoppedAcceptanceOutcome = (): Awaited<ReturnType<DemonstrationWorkspacePortV1['prepare']>> => {
+        const view = ports.assignment.client.getView();
+        if (!previous.inputContext || view.inputContext !== previous.inputContext || view.source !== previous.source
+          || view.currentDraft !== previous.currentDraft || view.sourceStatus !== previous.sourceStatus
+          || view.refusal !== 'cancelled' || (view.execution !== 'stopped' && view.execution !== 'stopping')) return demonstrationRefusal('stale-source');
+        if (recovery(held.native)) return assignmentRefusal('recovery-required');
+        return ticketCurrent(held.prepared) === true ? { code: 'stopped' } : demonstrationRefusal('stale-source');
+      };
       let result: Awaited<ReturnType<Native['acceptManualDemonstration']>>;
       try { result = await held.native.acceptManualDemonstration(held.prepared, acceptance.signal); }
       catch {
         const live = read();
-        if (signal.aborted || acceptance.signal.aborted || selected !== held || !live || !listCurrent() || ports.native() !== held.native) return demonstrationRefusal('stale-source');
+        if (signal.aborted || selected !== held || !live || !listCurrent() || ports.native() !== held.native) return demonstrationRefusal('stale-source');
+        if (acceptance.signal.aborted) return stoppedAcceptanceOutcome();
         return recovery(held.native) ? assignmentRefusal('recovery-required') : assignmentRefusal('proof-unavailable');
       }
       finally { unsubscribeAcceptance(); signal.removeEventListener('abort', abortAcceptance); }
       const live = read();
-      if (signal.aborted || acceptance.signal.aborted || selected !== held || !live || !listCurrent() || ports.native() !== held.native) return demonstrationRefusal('stale-source');
+      if (signal.aborted || selected !== held || !live || !listCurrent() || ports.native() !== held.native) return demonstrationRefusal('stale-source');
+      if (acceptance.signal.aborted) return stoppedAcceptanceOutcome();
       if (recovery(held.native)) return assignmentRefusal('recovery-required');
       if (result.code !== 'reconciled') return assignmentRefusal(result.reason);
       let reconciled = false;

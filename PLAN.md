@@ -4397,7 +4397,7 @@ classification limits and process-origin uncertainty. Root's final records-only
 commit preserves source freeze 7614be80. All native/executable qualification remains
 owner-deferred; the local improvement loop stays active.
 
-### 🔵 UX191 — Demonstration Stop Feedback (2026-10-01)
+### ⚠️ UX191 — Demonstration Stop Feedback (2026-10-01)
 
 Owner continues tasteful local improvements with more independent agents and all
 acceptance/new test material deferred. Clean baseline engine9de9f76d42e8d7e316f82e1d541024941a70d2d5;
@@ -4453,3 +4453,12 @@ UX193 final indexed architecture/adversarial/readers/matching UX return GO at
 01bc24b1, without correction/migration. Root records before the single projection
 operand; uncertain/busy/committed/stopped ordering and fresh authority remain fixed.
 Actual source review follows; every native/executable witness stays deferred.
+
+**Status note (2026-10-01):** UX191 local source complete, all acceptance deferred.
+Root's sole Adapter +12/−2 receives actual independent architecture/adversarial/
+readers/matching UX CLEAR, no correction/deviation/migration. Hard stale guards precede
+the same-operation cancelled Stop classifier; recovery wins, only positive consumed-
+ticket environment proof allows existing stopped feedback. Unaborted adoption and
+finally cleanup remain exact. No copy/API/native resource/accounting/budget change;
+emitted cost unmeasured. Native interrupted proof, drift/recovery/new intent/lifetime,
+focus/speech/typing/fit and shared end gate remain unwritten/unrun. Main unchanged.
