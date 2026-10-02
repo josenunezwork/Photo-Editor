@@ -5827,3 +5827,15 @@ and remains outside this contract. Root writes serially with219 after independen
 final indexed three-role GOs; no initial source grant. Actual frozen CLEAR precedes
 commit. All execution/new material/native/type/emitted/end qualification deferred;
 main fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX219–221 Indexed Approval
+
+All three independent final roles return GO per exact contract. UX219 renewed
+at 5b98392e after a dated deviation adds the omitted Hub filtered-batch PNG claim;
+its four manual passages are now owned. UX220/221 remain unchanged from90854b62
+and their final GOs remain valid at corrected5b98392e. No further correction or
+mandatory reader migration. Root records before granting sole isolated GPT-6.1
+Sol writer220 and writing engine219 then221 serially. Explicit return/actual
+frozen three-role CLEAR precede coherent commits/serial import/combined review.
+All native/type/emitted/end qualification and new material remain deferred;
+qualified main fixed and broader loop ACTIVE.

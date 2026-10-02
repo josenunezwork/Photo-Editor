@@ -88,3 +88,14 @@ native acceptance. No quick/test/type/lint/docs/whitespace/build/browser/server/
 smoke/install/gate or new test material now. Report costs/captures/reader inventory,
 deviations/receipts/ownership/local commits/unrun limits. Source-only review grants
 no runtime/main/publication qualification; broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+for the unchanged contract at index 90854b62, retained at corrected 5b98392e.
+No correction or mandatory migration. Root records before isolated sole GPT-6.1
+Sol branch/grant. The previous-open latch, final mount/fresh-open guard, admitted
+write order, exact-false quiet result, legacy void and finally unsubscribe remain
+binding. Source-inspected closure dependency inventory stays below 12; measurement
+and native listener/Close schedules/type/emitted/end acceptance stay deferred.
+Explicit writer return and actual frozen three-role CLEAR precede root commit/import.

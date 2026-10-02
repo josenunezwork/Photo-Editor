@@ -98,3 +98,14 @@ limits. Source review does not qualify runtime, main or publication; loop ACTIVE
 > source grant. It must describe original linked suffixes and real PNG snapshots;
 > product ownership and admission remain unchanged. Renewed final indexed GOs
 > must cover all four passages before implementation.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return renewed
+final GO at 5b98392ec522a46732cffde63ffe1a7d99c9fff2. All four manual claims
+are covered after the dated inventory deviation; no further correction or
+mandatory reader migration. Root records before sole engine naming/copy/manual
+implementation. Same File, exact public planners/stems, suffix full-admission,
+Rule 12 copy signals and request-only accounting remain binding. Actual frozen
+three-role CLEAR precedes local source commit. Native/type/emitted/end acceptance
+and new material remain deferred; main fixed and loop ACTIVE.

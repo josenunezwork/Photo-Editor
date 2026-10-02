@@ -67,3 +67,13 @@ native acceptance. No quick/test/type/lint/docs/whitespace/build/browser/server/
 smoke/install/gate or new material now. Report exact diff/cost/readers/deviations,
 approval/actual/combined receipts/local commits and unrun limits. Source-only
 review does not qualify runtime, main or publication; broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+for the unchanged contract at index 90854b62, retained at corrected 5b98392e.
+No correction or mandatory migration. Root records before sole engine edit,
+serial with UX219. Earliest tagged composing/229 returns in both handlers keep
+ordinary keys/buttons and filtering exact; Escape remains outside this contract.
+Actual frozen three-role CLEAR precedes source commit. All native/type/emitted/
+end acceptance and new material remain deferred; main fixed and loop ACTIVE.
