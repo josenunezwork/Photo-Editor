@@ -1497,12 +1497,15 @@ export function ExportDialog({
                     </TooltipIconButton>
                   </div>
                   <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+                    {/* This input has no form owner, so composition cannot submit Export. */}
                     <input
                       aria-label="Export preset name"
                       className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted"
+                      form=""
                       maxLength={40}
                       onChange={(event) => setPresetName(event.currentTarget.value)}
                       onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                         if (event.key === 'Enter') {
                           event.preventDefault();
                           savePreset();
