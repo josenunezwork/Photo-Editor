@@ -5821,7 +5821,7 @@ follows final indexed three-role GOs, explicit return/actual CLEAR and root seri
 import. Initial indexing grants no source approval. All checks/new material/native/
 type/emitted/end acceptance deferred; main fixed and broader loop ACTIVE.
 
-### 2026-10-02 — UX221 Inspector Search Composition 🔵
+### 2026-10-02 — UX221 Inspector Search Composition ⚠️
 
 Indexed .codex/ux221-inspector-search-composition.md at clean fac9c8f8. Native
 Adjustments & Filters and Layer Styles Add searches treat composing Enter as
@@ -5833,6 +5833,12 @@ and remains outside this contract. Root writes serially with219 after independen
 final indexed three-role GOs; no initial source grant. Actual frozen CLEAR precedes
 commit. All execution/new material/native/type/emitted/end qualification deferred;
 main fixed and broader loop ACTIVE.
+
+*Status note (2026-10-02):* Both earliest native composing/229 returns are source-
+complete in PropertiesPanel (+4/−0), with all three actual independent SOURCE CLEAR
+verdicts at approval c5904a3b. Initial grant language above is historical. Ordinary
+keys/buttons/focus/Undo remain exact; Escape is outside scope. End qualification
+remains owner-deferred; local commit and serial combined review follow.
 
 ### 2026-10-02 — UX219–221 Indexed Approval
 

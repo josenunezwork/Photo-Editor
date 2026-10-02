@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Inspector search composition (2026-10-02)
+
+- The Adjustments & Filters and Layer Styles searches leave composition keystrokes available to the input method before navigating or adding an item. Ordinary keyboard and button actions retain their behavior.
+
 ### Linked batch export filenames (2026-10-02)
 
 - Library batch exports keep linked files’ original bytes and use their safe filename suffixes. Stored snapshots remain PNG, and the export control describes the mixed formats accurately.

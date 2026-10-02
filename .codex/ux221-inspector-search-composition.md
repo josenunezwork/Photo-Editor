@@ -5,7 +5,7 @@ PropertiesPanel/AddPopover native producers and existing Add picker readers.
 Date: 2026-10-02. Clean engine baseline fac9c8f880785237fb940487ba3379320fe47359.
 Root alone owns this engine product serially with UX219; isolated Sol writer owns
 distinct UX220. Qualified main b2ddd3c1 fixed. Every executable check/new test
-material owner-deferred; at initial indexing no source grant is issued.
+material owner-deferred; historical initial indexing issued no source grant.
 
 ## Evidence and goal
 
@@ -77,3 +77,15 @@ serial with UX219. Earliest tagged composing/229 returns in both handlers keep
 ordinary keys/buttons and filtering exact; Escape remains outside this contract.
 Actual frozen three-role CLEAR precedes source commit. All native/type/emitted/
 end acceptance and new material remain deferred; main fixed and loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX each return SOURCE
+CLEAR for the frozen sole PropertiesPanel delta against approval c5904a3b: +4/−0.
+Both guards are the first statements and preserve ordinary keys, filtering, active
+choice, buttons, reversible mutations and shared Popover/focus behavior. No correction,
+premise deviation or mandatory reader migration. Two Boolean guards add no imports,
+hooks, state, listeners, resources or module edges; emitted cost remains unknown.
+Escape stays outside this contract. Root records verdicts before local commit;
+serial UX220 import and combined source/records review remain. Native IME/229,
+subsequent keys, speech/fit/type/emitted/end acceptance and new material stay deferred.

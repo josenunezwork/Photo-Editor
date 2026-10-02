@@ -1040,6 +1040,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
                       onChange={(event) => setOpSearch(event.currentTarget.value)}
                       onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+
                         if (event.key === 'ArrowDown') {
                           event.preventDefault();
                           moveActiveOp(1);
@@ -3502,6 +3504,8 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
                     onChange={(event) => setStyleSearch(event.currentTarget.value)}
                     onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+
                       if (event.key === 'ArrowDown') {
                         event.preventDefault();
                         moveActiveStyle(1);
