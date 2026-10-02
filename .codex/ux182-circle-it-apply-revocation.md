@@ -72,3 +72,10 @@ preservation, GPU cleanup, three ordinary Undos, phone focus/speech, Stop/Clear,
 replacement/same-object replacement, Strict teardown/replay, current success/refusal,
 typing/closure/fixed emitted fit and one shared frozen owner-authorized end gate remain
 unwritten/unrun. Source review is local and cannot qualify cancellation behavior.
+
+## Final indexed design review
+
+Indexed 6d930ea9 receives architecture, adversarial/readers and matching UX GO.
+No required correction or mandatory reader migration identified. Exact admission
+hooks and truthful partial receipt allowance must be inspected before implementation
+relies on them. All executable acceptance/new material remains deferred.

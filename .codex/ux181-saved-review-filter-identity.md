@@ -40,3 +40,9 @@ removes it without data repair. Native persisted A/Unchanged/header Activity/Bâ†
 same-ID filter retention, explicit Back, missing entry, focus/speech/zoom/layout,
 no native/runtime/resource calls, typing/closure/fixed fit and shared frozen end gate
 remain unwritten/unrun. Source review grants no runtime or landing qualification.
+
+## Final indexed design review
+
+Indexed 6d930ea9 receives architecture, adversarial/readers and matching UX GO.
+No correction or mandatory reader migration required. Actual-source reviews follow
+isolated writer return; all executable acceptance/new material remains deferred.

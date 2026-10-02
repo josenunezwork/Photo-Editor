@@ -43,3 +43,9 @@ repair. Native Clear/new admission/settled Start Over, current kept/undone refus
 late successful persistence, status/focus/speech, Strict replay, typing, closure,
 fixed emitted fit and one shared owner-authorized frozen-tree end gate remain
 unwritten/unrun. Canonical writes continue after presentation retirement.
+
+## Final indexed design review
+
+Indexed 6d930ea9 receives architecture, adversarial/readers and matching UX GO.
+No correction or mandatory reader migration required. Actual-source reviews follow
+writer return; all executable acceptance and new material remain deferred.

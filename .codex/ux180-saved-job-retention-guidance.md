@@ -48,3 +48,12 @@ edge. Rollback restores presentation without data repair. Native Pin/acknowledgm
 default cleanup ordering, current pinned/unpinned help, health precedence, wrapping,
 speech/focus, typing/closure/fixed fit and one shared frozen end gate remain unrun.
 No promise of post-cleanup recovery or preservation outside local storage is added.
+
+## Final indexed design review
+
+Indexed 6d930ea9 receives DATA/canonical, adversarial/readers and matching UX GO
+for the exact retained-first-sentence shape. Documentation/copy design also agrees.
+The replacement-only reader migration is withdrawn; no reader edit/new material.
+Actual-source review follows root edit; all executable acceptance remains deferred.
+Independent indexed architecture GO confirms the same two-product scope and
+canonical cleanup/Pin ordering without a policy or lifecycle change.
