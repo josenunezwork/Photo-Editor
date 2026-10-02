@@ -13,6 +13,7 @@
  */
 
 import type { LibraryDocumentRef } from './types';
+import { batchExportFirstFailureDetail } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 const PNG_EXTENSION = '.png';
@@ -139,14 +140,20 @@ export function summarizeProjectExport(summary: BatchExportSummary): string {
       : `Exported all ${countNoun(summary.total, 'document')}.`;
   }
 
+  const firstFailure = summary.failed[0];
+  const failureDetail = firstFailure
+    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason)
+    : '';
+
   if (summary.succeeded === 0) {
-    return summary.total === 1
+    const message = summary.total === 1
       ? 'Could not export the document.'
       : `Could not export any of the ${countNoun(summary.total, 'document')}.`;
+    return message + failureDetail;
   }
 
   return `Exported ${summary.succeeded.toString()} of ${countNoun(summary.total, 'document')}. `
-    + `${summary.failed.length.toString()} could not be exported.`;
+    + `${summary.failed.length.toString()} could not be exported.` + failureDetail;
 }
 
 /** Tone the panel should use for a completed export, derived from the summary. */
