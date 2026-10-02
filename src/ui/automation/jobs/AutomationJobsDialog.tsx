@@ -61,11 +61,13 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
+  AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
+  AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY,
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
@@ -512,7 +514,7 @@ export function automationJobsDialogFooter(
   if (health.issues.length > 0)
     return 'Jobs are degraded. Review the notices above before relying on the current view or runner.';
   return runnerAvailable
-    ? 'The local job runner is available. Pin terminal jobs to retain them beyond normal local cleanup.'
+    ? AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY
     : 'Runner unavailable. Queued Jobs are saved locally and will not run until Web Locks are available.';
 }
 
@@ -1596,8 +1598,7 @@ function JobRow({
         ) : null}
         {automationJobNeedsAttention(job) ? (
           <p className="basis-full text-[11px] leading-4 text-muted">
-            Clears this warning only; status, results, and artifacts do not
-            change.
+            {AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY}
           </p>
         ) : null}
         {(job.status === 'succeeded' ||

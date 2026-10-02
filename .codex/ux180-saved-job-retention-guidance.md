@@ -57,3 +57,19 @@ The replacement-only reader migration is withdrawn; no reader edit/new material.
 Actual-source review follows root edit; all executable acceptance remains deferred.
 Independent indexed architecture GO confirms the same two-product scope and
 canonical cleanup/Pin ordering without a policy or lifecycle change.
+
+## Actual source checkpoint
+
+After the Workspace writer explicitly returns, root adds the two approved static
+constants and imports/substitutes only the existing help and healthy available
+footer. Full Jobs delta is +10/−3 across the two owned product files. Root reads
+the complete scoped diff; independent architecture, DATA/canonical, adversarial/
+readers and matching UX actual-source reviews return CLEAR without correction.
+The original help sentence stays verbatim; other health branches, control gates,
+canonical writes/transactions and all data policy remain exact. No mandatory
+reader migration, implementation deviation, data repair or new acceptance material.
+
+Local source completion only. Native ordering, current pinned/unpinned help,
+wrapping/speech/focus, typing/closure/fixed emitted fit and shared end gate above
+remain unwritten/unrun. Root commits this coherent slice with mutation hooks
+bypassed; qualified main stays b2ddd3c1 and publication stays local.

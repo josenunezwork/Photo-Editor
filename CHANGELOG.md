@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved job retention guidance (2026-10-01)
+
+- Jobs explains that unpinned acknowledged work is eligible for normal local cleanup and advises keeping a job pinned before acknowledging its warning.
+
 ### Provider key save feedback (2026-10-01)
 
 - A newer Save or Forget retires obsolete save errors for that provider. Failed Forget requests retain their stored-key and revocation guidance.

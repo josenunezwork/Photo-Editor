@@ -5,6 +5,12 @@ export const AUTOMATION_JOBS_EMPTY_COPY =
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Jobs';
 
+export const AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY =
+  'Clears this warning only; status, results, and artifacts do not change. Unpinned acknowledged jobs are eligible for normal local cleanup. Keep this job pinned before acknowledging to retain it beyond normal cleanup.';
+
+export const AUTOMATION_JOBS_RUNNER_AVAILABLE_FOOTER_COPY =
+  'The local job runner is available. Keep jobs pinned to retain them beyond normal local cleanup.';
+
 export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
   'Resume cannot be confirmed for this saved batch. Review the project to start a new batch.';
 

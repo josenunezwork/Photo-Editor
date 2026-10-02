@@ -3789,7 +3789,10 @@ writes remain unconditional, existing displayed text/same-owner diagnostics rema
 outside scope. Three-role source design GO; indexed GO precedes engine builder,
 actual-source reviews follow return. All acceptance/new material remains deferred.
 
-## UX180 — Saved Job Retention Guidance (2026-10-01) 🔵
+## UX180 — Saved Job Retention Guidance (2026-10-01) ⚠️
+
+> Status (2026-10-01): local source complete and independently reviewed; testing
+> remains owner-deferred. Main integration and publication remain pending.
 
 Own two-copy/two-consumer contract explains normal cleanup of unpinned acknowledged
 work before Acknowledge and removes terminal-only Pin advice. DATA/canonical,
@@ -3798,6 +3801,13 @@ Keep original help sentence for existing contained-text reader; no test edits.
 Pin/GC ordering grants no grace/resurrection; policy and fixed limits stay intact.
 Indexed confirmations precede root source edit after engine writer return; all
 native/typing/closure/fit/end acceptance and new material remain deferred.
+
+Root edits the two owned Jobs files only after Workspace writer returns, preserving
+its separate frozen source. Exact constants/imports/two consumer substitutions are
++10/−3. Independent architecture/DATA-canonical/adversarial/readers/matching UX
+actual-source reviews are CLEAR; no correction or mandatory migration. Original
+help sentence and every canonical operation/control/health branch remain exact.
+Root records/commits locally with all native/typing/closure/fit/end acceptance unrun.
 
 ## UX181 — Saved Review Filter Identity (2026-10-01) 🔵
 
