@@ -3669,7 +3669,11 @@ execution, exception catch, history/accounting/resource limits intact. No correc
 or mandatory migration. Root records/commits after return; source remains local.
 All native/held/current/refusal/typing/fit/end acceptance remains deferred.
 
-## UX177 — Provider Scoped Key Save Feedback (2026-10-01) 🔵
+## UX177 — Provider Scoped Key Save Feedback (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+data/security, adversarial/readers and matching UX actual-source review are complete.
+All owner-deferred acceptance remains unrun.
 
 Own indexed Controls-only contract retires obsolete same-provider Save failure after
 a newer Save/Forget, with two opaque source slots. Real native transaction rejection
@@ -3684,6 +3688,14 @@ All native overlap/privacy/typing/fit/end acceptance and new material stays defe
 Final indexed 47780fa6 receives architecture/data-security/adversarial/readers/
 matching UX GO for the provider-scoped owner. No correction or mandatory migration
 or backfill is required. Canonical operations and failed Forget remain unconditional.
+
+The sole GPT-6.1 Sol worker explicitly returns Controls +5/−1 on fresh isolated
+branch from combined indexed 282a7588. Independent four-role actual-source CLEAR
+and root full diff read confirm exact provider-scoped Save-catch ownership while
+canonical actions, all success rereads and failed Forget warning/no-refresh stay
+intact. No correction or mandatory migration/backfill. Root records/commits after
+return, then imports serially after engine source work finishes. All acceptance and
+new material remain deferred; secrets never enter the owner ref or records.
 
 ## UX178 — Verdict Neutral Tally Failure Copy (2026-10-01) ⚠️
 

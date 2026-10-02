@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Provider key save feedback (2026-10-01)
+
+- A newer Save or Forget retires obsolete save errors for that provider. Failed Forget requests retain their stored-key and revocation guidance.
+
 ### Edit preference feedback (2026-10-01)
 
 - Edit-preference save failures use a factual message for both kept and undone edits.

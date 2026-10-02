@@ -51,6 +51,7 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
   const [listingStatus, setListingStatus] = useState<ProviderKeyListingStatus>('checking');
   const [keyFailure, setKeyFailure] = useState<ProviderKeyFailureV1 | null>(null);
   const listingRevision = useRef(0);
+  const keyActionOwners = useRef<Partial<Record<AgentBrowserProviderSourceV1, object>>>({});
   useEffect(() => {
     if (mode !== 'setup' || !view.available) return;
     let active = true;
@@ -87,16 +88,19 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
     setKeyFailure(current => current === 'unreadable' ? null : current);
   };
   const saveKey = async (source: AgentBrowserProviderSourceV1, value: string) => {
+    const owner = {};
+    keyActionOwners.current[source] = owner;
     setKeyFailure(null);
     try {
       await setProviderKey(source === 'openai-browser' ? 'openai' : 'gemini', value);
     } catch {
-      setKeyFailure('update');
+      if (keyActionOwners.current[source] === owner) setKeyFailure('update');
       return;
     }
     await refreshStored();
   };
   const forgetKey = async (source: AgentBrowserProviderSourceV1) => {
+    keyActionOwners.current[source] = {};
     setKeyFailure(null);
     // The boolean is the whole contract: `false` means the row may still be
     // there. Only a known-successful delete earns a re-read.

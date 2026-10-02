@@ -74,3 +74,15 @@ Indexed 47780fa6 receives architecture, data/security, adversarial/readers and
 matching UX GO for the provider-scoped shape. No correction or mandatory reader
 migration/backfill is required. All executable acceptance and new material remain
 deferred; the native quota witness remains conditional.
+
+## Local implementation and source review
+
+The sole GPT-6.1 Sol worker starts isolated codex/ux177-provider-scoped-key-save-
+feedback from combined indexed 282a7588 after final indexed 47780fa6 GO. It
+explicitly returns Controls +5/−1: private source owners, Save capture/guard and
+Forget source replacement. Independent architecture, data/security, adversarial/
+readers and matching UX actual-source CLEAR and root full diff read find no
+correction or mandatory migration/backfill. Every canonical action, confirmed-
+success reread and failed Forget warning/no-refresh stays intact. No executable
+acceptance or new material is produced. Root resumes ownership, records and commits
+locally before serial engine import; all recorded acceptance remains deferred.
