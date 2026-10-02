@@ -423,9 +423,11 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
     },
     async preparePutBack(documentRefId) {
       if (disposed || state.busy || !state.journal) return refuse('busy');
-      putBackToken = null; emit({ busy: true, putBackReview: null, refusal: null });
+      stopped = false; putBackToken = null; emit({ busy: true, putBackReview: null, refusal: null, stopRequested: false });
       try {
+        if (stopped || disposed) return false;
         const prepared = await putBackOwner.prepare(state.journal.jobId, documentRefId);
+        if (stopped || disposed) return false;
         if (!prepared) return refuse('stale-source');
         putBackToken = prepared.token; emit({ putBackReview: prepared.review }); return true;
       } catch { return refuse('recovery-required'); }

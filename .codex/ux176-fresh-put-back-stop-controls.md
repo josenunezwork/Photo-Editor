@@ -68,3 +68,14 @@ No product correction or mandatory reader migration is required. The held prepar
 witness above means fulfilled preparation: dependency rejection still reaches the
 unchanged recovery-required catch. Retiring that exception feedback is outside
 this bounded contract. No executable acceptance or new material is produced.
+
+## Local implementation and source review
+
+After indexed 47780fa6 GO and records-only 282a7588, the sole engine builder
+explicitly returns runtime +3/−1. The exact admitted request clears local/snapshot
+Stop before its initial notification, then guards before/after fulfilled owner
+preparation. Independent architecture, adversarial/readers and matching UX
+actual-source CLEAR and root full diff/owner reads find no correction or mandatory
+migration. Execution, exception catch, durable outcomes and accounting stay intact.
+No tests/checks/build/browser/install/gate or new acceptance material is produced.
+Root resumes checkout ownership and commits this local slice; main remains fixed.

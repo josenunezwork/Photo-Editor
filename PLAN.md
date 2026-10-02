@@ -3643,7 +3643,11 @@ scanners/type/lint/docs/diff-check/build/browser/server/install/gates or new acc
 material in this heartbeat; all Git mutation hooks are bypassed. Records-only final
 checkpoint follows independent record review; source remains frozen for continuation.
 
-## UX176 — Fresh Put Back Stop Controls (2026-10-01) 🔵
+## UX176 — Fresh Put Back Stop Controls (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local implementation and independent architecture,
+adversarial/readers and matching UX actual-source review are complete. All
+owner-deferred acceptance remains unrun.
 
 Own indexed runtime-only contract restores current Stop for explicit fresh Review
 Put Back after stopped Keep retained a committed target. Architecture, adversarial/
@@ -3657,6 +3661,13 @@ native/held/current/refusal/typing/fit/end acceptance and new material stays def
 Final indexed 47780fa6 receives architecture/adversarial/readers/matching UX GO.
 The fulfilled prepare boundary is explicit: dependency rejection retains the existing
 recovery-required catch. No product correction or mandatory migration is required.
+
+The sole engine builder explicitly returns runtime +3/−1 from records-only
+282a7588. Independent three-role actual-source CLEAR and root complete diff/owner
+reads confirm exact fresh Stop reset and pre/post fulfilled-prepare guards, with
+execution, exception catch, history/accounting/resource limits intact. No correction
+or mandatory migration. Root records/commits after return; source remains local.
+All native/held/current/refusal/typing/fit/end acceptance remains deferred.
 
 ## UX177 — Provider Scoped Key Save Feedback (2026-10-01) 🔵
 

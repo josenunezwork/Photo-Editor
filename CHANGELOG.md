@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Fresh restoration controls (2026-10-01)
+
+- Reviewing Put Back after a stopped Series restores the current Stop control. Stopping the new review still prevents its prepared review from appearing.
+
 ### Live Activity restoration outcomes (2026-10-01)
 
 - Live Activity shows “Could not complete” when a reviewed Put Back is refused, while keeping each saved target's outcome visible.
