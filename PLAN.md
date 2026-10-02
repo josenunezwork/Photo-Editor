@@ -3820,6 +3820,14 @@ One sole engine writer owns both this and disjoint UX179 flush. Indexed GO prece
 writer; source review after return. Native/partial/resource/typing/fit/end acceptance
 and new material remain deferred; fixed main and local publication stay unchanged.
 
+UX182 first-pass writer returns ownership before correction: the broad teardown
+depends on settleAutopilot's injected historyStore/now and is not lifetime-stable.
+Own dated implementation DEVIATION records +80/−14 frozen Workspace inspection.
+Correction removes the new broad-teardown retirement and puts lifetime retirement
+in the already added stable replacement-epoch subscription cleanup. Independent
+indexed three-role clearance precedes corrective reliance; no acceptance/new
+material or scope widening. UX179's disjoint flush change stays frozen with it.
+
 All four contracts receive final indexed confirmations at 6d930ea9. UX179/181/182
 receive architecture/adversarial/readers/matching UX GO; UX180 receives independent
 architecture/DATA-canonical/adversarial/readers/matching UX GO plus copy review.

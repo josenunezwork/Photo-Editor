@@ -79,3 +79,24 @@ Indexed 6d930ea9 receives architecture, adversarial/readers and matching UX GO.
 No required correction or mandatory reader migration identified. Exact admission
 hooks and truthful partial receipt allowance must be inspected before implementation
 relies on them. All executable acceptance/new material remains deferred.
+
+> **DEVIATION (implementation, 2026-10-01):** The sole writer's final inspection
+> falsifies the assumed lifetime stability of the existing broad teardown effect:
+> it depends on settleAutopilot, whose identity depends on injected historyStore
+> and now. The frozen first pass adds retirement there and could abort a live Apply
+> during dependency cleanup. Writer stops and explicitly returns ownership before
+> correction. Root reads the complete +80/−14 Workspace diff and the dependency
+> chain; no corrective reliance, acceptance or new test material occurs.
+
+The bounded correction removes only the new retirement call/dependency from that
+existing broad teardown. Extend the newly added replacement-epoch subscription
+effect instead: retain its unsubscribe, then return cleanup that strongly retires
+Circle It and unsubscribes. That effect depends only on retireCircleItReview,
+whose two helpers have empty dependencies. This supplies actual lifetime/Strict
+cleanup without a new effect or an injected-seam dependency; replacement notification
+and synchronous native currentness remain exact. No other source behavior widens.
+Independent indexed architecture/adversarial/matching UX clearance must precede
+the sole writer's correction; actual-source reviews follow explicit return.
+Cost adds one retained unsubscribe binding/cleanup closure inside the already
+authorized subscription. Native Strict/lifetime/own-successor/partial receipt,
+typing and emitted fit remain unrun; existing broad teardown behavior stays intact.
