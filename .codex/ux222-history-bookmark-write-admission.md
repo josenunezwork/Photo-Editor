@@ -1,0 +1,81 @@
+# UX222 — History Bookmark Write Admission
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, historyBookmarks,
+HistoryPanel and historyPanelCopy, existing snapshot readers and manual.
+Date: 2026-10-02. Indexed product baseline e51088a0. UX219–221 integration and
+combined review precede this implementation. Root owns engine products/manual/records; isolated
+UX223 owns distinct layout handlers. Main b2ddd3c1 stays fixed. All executable
+acceptance and new test material are owner-deferred. Indexing grants no source approval.
+
+## Evidence and goal
+
+parseEnvelope in src/lib/history/historyBookmarks.ts rejects raw.length above
+256 * 1024. persistHistoryBookmarks serializes the normalized, sorted, 24-document
+envelope without that admission, then clears the current fallback and reports
+persistent. A later HistoryPanel remount/document entry can silently load no names.
+The constant's BYTES name does not change the actual JavaScript code-unit measure.
+
+Independent source analysis refines the native chronology: 24 tiny documents;
+one reversible command followed by Undo in each; 24 snapshots per document with
+80-backslash names. Redo retains the baseline first-command token; names may repeat.
+Native UUID paths yield bookmark ID 53, session ID 52, document ID 40, timestamp
+13 digits and token at least 17 characters. A normalized record is at least 451
+serialized code units. Manual arithmetic: 576 × 451 + 24 × 98 + 552 bookmark
+commas + 23 document commas + 28 envelope characters = 262,731 > 262,144.
+This is an analytical source trace, not an executed witness or acceptance result.
+
+Goal: never newly write a name envelope this reader refuses. Preserve earlier
+stored metadata and current names through the existing bounded runtime fallback.
+
+## Ownership and suggested contract
+
+1. Root alone owns src/lib/history/historyBookmarks.ts persistence serialization/
+   admission, src/ui/panels/historyPanelCopy.ts existing notice, and two existing
+   passages in docs/manual/history-and-undo.md (snapshot retention and storage
+   troubleshooting). No HistoryPanel/store/command/anchor/schema changes.
+2. Serialize the exact existing version/sorted/sliced envelope once into a local
+   string. Before setItem, compare serialized.length > MAX_STORAGE_BYTES. On
+   excess return the existing cacheRuntimeOnlyBookmarks(documentId,
+   normalizedBookmarks, storage).storageState in the existing result shape.
+   Do not write, delete success-cache state, enlarge admission, or evict additional
+   stored documents to make this write fit. Preserve the prior stored envelope.
+3. Keep normalization, timestamp, order, 24-document slicing, ordinary setItem,
+   success-only fallback deletion, exception fallback, empty-list removal, current
+   24-snapshot cap and existing 24-document runtime LRU exact. Fallback wins on
+   same-runtime loads; a later fitting successful write clears it as before.
+4. Widen only HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE to:
+   'Snapshots are available for this editor runtime only because saving their names to browser storage could not be confirmed.'
+   Existing HistoryPanel status consumption remains. This describes confirmation,
+   including observer/storage failures, without claiming pixels are archived.
+5. Align the two manual passages: exact 262,144-code-unit admission and oversized
+   names use the existing bounded runtime fallback; names/anchors differ from
+   pixels and reload still retires anchors. Shortening/deleting names may allow a
+   later fitting write. Save Project preserves document work, not these anchors.
+   Do not promise retention beyond existing LRU or salvage old oversized envelopes.
+6. Cost one local serialized string and constant-time length comparison after
+   serialization already performed; existing bounded cache on refusal. No import,
+   hook/listener/timer/native pixel operation/authority or budget increase. Emitted
+   cost unmeasured, limits unchanged. Schema-compatible rollback restores unsafe
+   writer behavior; no migration/backfill. Pixels/math/Undo/consent/Stop/provider/
+   resources/accounting remain exact.
+7. Readers: historyBookmarks normal/corrupt/blocked/empty/LRU readers,
+   HistoryPanel's imported notice/remount paths, historyPanelCopy.policy snapshot
+   vocabulary. No mandatory code migration identified in discovery; final roles
+   confirm. Two manual passages require alignment. No test/assertion/fixture,
+   config/generated or new acceptance material. No editor-command parity change.
+8. Independent final indexed data-boundary architecture, adversarial/readers and
+   matching UX GOs precede root implementation. Frozen actual three-role CLEAR
+   precedes coherent source commit; serial isolated import and combined review
+   follow. False premises require dated DEVIATION and renewed GOs before reliance.
+   One writer per checkout; root owns Git with hooks disabled and all records.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: native population/remount, exact boundary, prior envelope retained,
+current fallback load, later fitting write, deletion/ordinary/blocked/LRU behavior,
+speech/type/emitted costs. At the owner-authorized end use frozen AGENTS shared
+gate (typecheck/build/vitest/both Playwright suites, automation:check,
+automation:artifacts:check/docs:check) and native acceptance. No quick/check/test/
+type/lint/docs/whitespace/build/browser/server/smoke/install/gate or new material
+now. Report scope/cost/readers/deviations/receipts/ownership/commits and unrun limits.
+Source review grants no runtime/main/publication qualification; loop ACTIVE.

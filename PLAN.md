@@ -5851,3 +5851,38 @@ Sol writer220 and writing engine219 then221 serially. Explicit return/actual
 frozen three-role CLEAR precede coherent commits/serial import/combined review.
 All native/type/emitted/end qualification and new material remain deferred;
 qualified main fixed and broader loop ACTIVE.
+
+### 2026-10-02 — UX222 History Bookmark Write Admission 🔵
+
+Indexed .codex/ux222-history-bookmark-write-admission.md at product e51088a0.
+The writer can persist names beyond its own reader's 262,144-code-unit cap and
+then report persistent. Independent source analysis traces a valid 24-document,
+24-snapshot-per-document Undo baseline with escaped names beyond that cap; this
+is analytical, not an executed witness. Suggested same-limit prewrite admission
+preserves the prior envelope and current names through the existing runtime
+fallback, with neutral confirmation notice and two manual claims. Root owns two
+products/manual; final indexed three-role GOs and UX219–221 combined closeout
+precede source. Every check/new material/native/type/emitted/end gate deferred;
+main fixed, no source grant yet and broader loop ACTIVE.
+
+### 2026-10-02 — UX223 Last Picked Color Save Feedback 🔵
+
+Indexed .codex/ux223-last-picked-color-save-feedback.md at product e51088a0.
+Real ToolOptions/Menu/Command Palette sampled-color Save producers lack mutation
+failure feedback. Suggested two-handler mutation-only catches reuse UX217's
+neutral confirmation copy, preserve ordinary success outside catch and the
+existing nullable-actions distinction: Menu skips the write without actions;
+ToolOptions still writes. Sole isolated Sol writer follows final indexed GOs,
+UX219–221 combined closeout, explicit return/actual CLEAR and serial root import.
+No command/pin/store/Undo/authority change. Every check/new material/native/type/
+emitted/end gate remains deferred; no source grant, main fixed and loop ACTIVE.
+
+### 2026-10-02 — Layers Discovery Held
+
+Independent source discovery returns NO-GO for a new Layers change: native Save
+makes the containing app chrome inert; the mutation fence refuses before an eye
+success claim. Current mask policy admits locked layers, and native group/context
+activation and structural selection normalization are coherent. No new mask
+confirmation defect or product edit is established. Prior anchor/focus NO-GOs
+remain held; native focus/speech/touch/fit stays unrun. Navigation discovery is
+separate and ongoing; future candidates are not shipped fixes.

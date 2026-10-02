@@ -624,6 +624,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux219-linked-batch-export-names.md`](ux219-linked-batch-export-names.md) | UX219 — Linked Batch Export Names (2026-10-02) |
 | [`ux220-closed-recipe-handoff.md`](ux220-closed-recipe-handoff.md) | UX220 — Closed Recipe Handoff (2026-10-02) |
 | [`ux221-inspector-search-composition.md`](ux221-inspector-search-composition.md) | UX221 — Inspector Search Composition (2026-10-02) |
+| [`ux222-history-bookmark-write-admission.md`](ux222-history-bookmark-write-admission.md) | UX222 — History Bookmark Write Admission (2026-10-02) |
+| [`ux223-last-picked-color-save-feedback.md`](ux223-last-picked-color-save-feedback.md) | UX223 — Last Picked Color Save Feedback (2026-10-02) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
