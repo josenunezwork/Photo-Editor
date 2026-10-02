@@ -4711,6 +4711,33 @@ only after final indexed three-role GOs, while isolated UX197 owns LayersPanel.
 No source at indexing; all native/executable/new-material acceptance deferred.
 Qualified main remains fixed.
 
+### 2026-10-02 — UX208: Report Copy Presentation ⚠️
+
+Root indexes one Jobs product to generalize UX190's parent summary-copy owner
+across Report/Model. Native held Report copy can survive a History filter remount
+while row-local progress/result disappear. Exact job/kind pending, result-object
+retirement and both row compositions preserve lock/bytes/controls and empty
+Report admission. Isolated sole Sol writer follows final indexed independent
+GOs; no source approval yet. All acceptance/new material is deferred; main fixed.
+
+### 2026-10-02 — UX209: Save Cleanup Feedback ⚠️
+
+Root indexes sole useDocumentIO terminal cleanup notices: deliver their existing
+reason to Save Project As after the unchanged toast, catching only optional
+observer exceptions. Nested cleanup/in-flight deletion, first terminal report
+latch, ordinary refusal behavior, Boolean result and save publication stay exact.
+Final indexed GOs precede root source, serial with distinct Properties work.
+No runtime/native qualification or authority change; all testing stays deferred.
+
+### 2026-10-02 — UX210: Gradient Stop Action Names ⚠️
+
+Root indexes GradientRampWidget and a small sibling copy leaf for ordinal Remove
+aria labels. Visible layout and stable-ID mutation/min-max/numeric/Undo remain
+exact. Final indexed GOs precede root source; isolated Jobs owns a distinct file.
+Independent Hub/navigation discovery continues without source assignments.
+Every executable/end-gate and new acceptance material stays deferred and qualified
+main b2ddd3c1 remains unchanged. The broader loop stays ACTIVE.
+
 ### 2026-10-02 — UX205–207 Combined Source Closeout ⚠️
 
 Independent combined architecture returns SOURCE CLEAR at immutable source
