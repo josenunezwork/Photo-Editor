@@ -5881,7 +5881,7 @@ writes and History controls remain exact. No required correction or migration;
 dated analytical/incremental clarification remains. Every native/type/emitted/end
 qualification and new material remains owner-deferred; main unchanged.
 
-### 2026-10-02 — UX223 Last Picked Color Save Feedback 🔵
+### 2026-10-02 — UX223 Last Picked Color Save Feedback ⚠️
 
 Indexed .codex/ux223-last-picked-color-save-feedback.md at product e51088a0.
 Real ToolOptions/Menu/Command Palette sampled-color Save producers lack mutation
@@ -5892,6 +5892,14 @@ ToolOptions still writes. Sole isolated Sol writer follows final indexed GOs,
 UX219–221 combined closeout, explicit return/actual CLEAR and serial root import.
 No command/pin/store/Undo/authority change. Every check/new material/native/type/
 emitted/end gate remains deferred; no source grant, main fixed and loop ACTIVE.
+
+*Status note (2026-10-02):* Initial indexing-only grant language above is historical.
+The isolated GPT-6.1 Sol writer explicitly returns the frozen two-product +20/−3
+source at approval fed09bffd. Architecture, adversarial/readers and matching UX
+each return actual SOURCE CLEAR before coherent source commit and root serial
+import. No deviation or required migration; success and absent-actions distinctions
+remain exact. Six outer values per handler are source inventory, with formal/type/
+native/emitted/end acceptance and new material deferred. Main remains fixed.
 
 ### 2026-10-02 — Layers Discovery Held
 

@@ -6,7 +6,8 @@ Date: 2026-10-02. Indexed product baseline e51088a0. UX219–221 integration and
 combined review precede this implementation. Root owns records/Git; one isolated GPT-6.1 Sol
 production writer owns two layout products after indexed GOs. Root owns distinct
 engine UX222. Main b2ddd3c1 fixed. All checks/new test material owner-deferred;
-indexing grants no source approval.
+the initial indexing-only clause is historical; dated final and actual receipts
+below govern source approval.
 
 ## Evidence and goal
 
@@ -89,3 +90,31 @@ deferred. Missing/throwing notifications cannot guarantee delivery, and observer
 exceptions can follow completed publication. UX219–221 combined source and records
 CLEAR close the prerequisite. Root records before sole isolated Sol branch/grant;
 explicit writer return/actual three-role CLEAR precedes commit/serial import.
+
+## Actual source receipts (2026-10-02)
+
+The sole isolated GPT-6.1 Sol production worker /root/sample_save_implementation
+returns ownership to root at approval fed09bffd51c9cb84c1bca86c7ca41d6b8d235e0,
+branch codex/ux223-last-picked-save. The exact frozen diff is ToolOptionsBar +7/−1,
+MenuBar +13/−2, total two products +20/−3. Independent architecture
+/root/sample_save_design, adversarial/readers /root/handoff_actual_review and
+matching UX /root/handoff_actual_ux each return actual SOURCE CLEAR before root
+commit/import. No deviation, required correction or mandatory reader/data migration.
+
+Both actual catches protect only palette mutation, reuse the existing neutral copy
+and return after failure. Success formatting/toasts remain outside protection.
+ToolOptions still writes with absent actions; Menu explicitly preserves its skipped
+write in that case. Fresh metadata, precise receipt, [actions], native picker/menu/
+Command Palette routing, labels, gates, palette persistence/dedup/order/cap and Undo
+remain exact. Existing alert presentation wraps the message without control/focus
+changes. Notification delivery can be absent or throw; observer errors can follow
+successful publication. No rollback/retry or outcome guarantee is introduced.
+
+Each handler reads six outer runtime values by source inspection. Cost is two
+synchronous catch paths, one Menu receipt/guard, one ToolOptions static edge to the
+existing copy leaf and one Menu import name; no state, hook, timer, listener,
+resource, schema or authority change. Formal closure/emitted measurements remain
+unknown. Root alone owns both returned checkouts and serial Git with hooks disabled.
+History source commits first; exact isolated commit/import and combined review
+follow. All native/type/fit/speech/emitted/end qualification and new acceptance
+material remain owner-deferred. Main stays unchanged.

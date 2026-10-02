@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Picked color save feedback (2026-10-02)
+
+- Saving a sampled color from Tool Options, Edit → Color Palette or Search Commands explains an unconfirmed result and asks you to check the Saved palette before trying again.
+
 ### Snapshot name storage confirmation (2026-10-02)
 
 - History retains current snapshot names in its bounded editor-runtime fallback when their metadata exceeds the browser-storage read limit. Earlier stored metadata stays intact, and the notice explains that saving the names could not be confirmed.
