@@ -4318,3 +4318,15 @@ matching UX reviews return CLEAR for each with no correction or mandatory migrat
 No new state/hook/import/copy/control, revived checkpoint, authority, native resource,
 data/schema/accounting/fixed-limit change. Root records and commits this coherent
 review-control slice locally. No tests/checks/new material or main integration.
+
+### 🔵 UX190 — Model Activity Copy Presentation (2026-10-01)
+
+Source e1306d8210ff0422f548c6b524929158ba075d96 contains local source-reviewed
+UX188/189; Jobs baseline remains 970829dc. Native held Model Copy can outlive
+Running-to-History remount while its row-local busy/result disappears. Independent
+architecture/adversarial/readers/matching UX discovery GO supports
+[UX190](.codex/ux190-model-activity-copy-presentation.md). One isolated GPT-6.1 Sol
+writer owns Jobs only, after final indexed GOs are recorded; root owns engine/docs
+and serial import. Per-job settled result ownership preserves A/B independence;
+effective pending keeps all existing gates. All executable/new-material acceptance
+and main publication remain deferred; no current UX190 source changes.
