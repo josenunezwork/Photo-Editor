@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Pro panel reveal (2026-10-02)
+
+- In Pro, a panel's Show command restores a globally hidden dock before opening that panel. Existing Hide and Focus commands retain their behavior.
+
 ### Picked color save feedback (2026-10-02)
 
 - Saving a sampled color from Tool Options, Edit → Color Palette or Search Commands explains an unconfirmed result and asks you to check the Saved palette before trying again.

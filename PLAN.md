@@ -5983,7 +5983,7 @@ UX219–221 products are unchanged. Ordinary metadata gives aggregate 37 product
 source counts only; every executable/native/type/emitted/end qualification remains
 deferred. Final records review follows while products/manual remain frozen.
 
-### 2026-10-02 — UX224 Pro Panel Show Navigation 🔵
+### 2026-10-02 — UX224 Pro Panel Show Navigation ⚠️
 
 Indexed .codex/ux224-pro-panel-show-navigation.md at product 9a1656fa5. Native
 generic Pro Show changes collapse while leaving a globally hidden dock absent.
@@ -5994,6 +5994,14 @@ final indexed three-role GOs and UX222–223 combined source/records closeout,
 explicit return/actual CLEAR and serial import. No source grant yet. Every check/
 new material/native/type/emitted/end qualification remains owner-deferred; main
 fixed and broader loop ACTIVE. Library and durable Jobs discovery remain separate.
+
+*Status note (2026-10-02):* Initial indexing-only grant language above is historical.
+Sole isolated Sol writer explicitly returns the frozen MenuBar +1/−1 at approval
+70b836a8; all three independent actual roles return SOURCE CLEAR before source
+commit/import. No correction or required reader/data/manual migration. Four callback
+and eleven factory values are source inventory; narrow/stale/presentation limits
+and dated global-hidden goal remain. Root owns both checkouts and integrates
+serially before distinct Project Detail source. All qualification remains deferred.
 
 ### 2026-10-02 — UX222–223 Final Records Checkpoint ⚠️
 

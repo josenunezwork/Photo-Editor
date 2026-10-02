@@ -8,6 +8,9 @@ after final indexed GOs and UX222–223 combined source/records closeout. No sou
 grant at indexing. Main b2ddd3c1 stays fixed; all executable acceptance and new test
 material remain owner-deferred. Separate Automation Show is excluded.
 
+*Status note (2026-10-02):* The initial indexing-only grant clause is historical;
+final indexed GOs and actual source receipts below govern the completed source.
+
 ## Evidence and goal
 
 Native Pro editor path: collapse Color, View → Hide Panels, then Window → Panels →
@@ -100,3 +103,23 @@ UX222–223 combined source CLEAR and Records CLEAR close the prerequisite in
 receipts before sole isolated GPT-6.1 Sol branch/grant. Explicit ownership return,
 actual frozen three-role CLEAR and serial commit/import/combined review follow;
 every executable/native/type/emitted/end qualification remains deferred.
+
+## Actual source receipts (2026-10-02)
+
+Sole isolated GPT-6.1 Sol worker /root/sample_save_implementation returns ownership
+at approval 70b836a84f86677d9ca36b068c164cebf1834d74 on codex/ux224-pro-panel-show.
+The full frozen source delta is MenuBar +1/−1 only. Architecture
+/root/sample_save_design, adversarial/readers /root/handoff_actual_review and
+matching UX /root/handoff_actual_ux each return actual SOURCE CLEAR before
+commit/import. No required correction or mandatory reader/data/manual migration.
+
+The label's captured collapse condition selects the existing helper for Show and
+the original toggle for Hide. The helper, memo dependencies, labels/aliases/ids,
+Essentials/Focus/Automation/Ask/Hub/Zen paths and UX223 remain exact. Four callback
+and eleven factory outer values are manually inventoried; no new import, hook,
+state, listener, timer, resource, schema or authority. Formal/emitted proof remains
+unknown. Global visibility/collapse use existing layout persistence; observer,
+preference and toast exceptions retain existing semantics. The dated global-hidden
+goal and narrow/stale/focus limits remain binding. Root commits/imports serially
+before distinct Project Detail source, then combines frozen review. Every native/
+type/speech/fit/emitted/end qualification and new acceptance material is deferred.
