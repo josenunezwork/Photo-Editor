@@ -78,3 +78,15 @@ remain the indexed treatment. Root records these receipts with the coherent loca
 source commit. Native focus/activation/return/forced-colors/arbitrary-fill/overlap/
 speech/zoom/fit/typing and the shared end gate remain unrun; no qualification or
 main integration/publication is claimed.
+
+## Combined source closeout (2026-10-02)
+
+The coherent local Color source/records commit is
+3920ce45704d8bd1a8215457af3250797d4c21a0. Independent combined architecture returns
+SOURCE CLEAR at that exact immutable freeze for ten products +155/−24 versus
+9de9f76d. The complete update from nine-product freeze 8e701bf4 changes only the
+two Color tokens; shared CSS/theme comparison is empty. Prior nine-source clearance
+therefore carries forward, with no required correction or mandatory migration.
+Root freezes source while closing records. Every native/executable/accessibility/
+type/emitted-fit/shared-gate witness remains deferred. Main and publication stay
+untouched by this work; the broader improvement loop remains active under owner instructions.

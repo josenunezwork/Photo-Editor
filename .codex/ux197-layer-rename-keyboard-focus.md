@@ -172,6 +172,7 @@ cb449172075f7fc286da81512c0aef87548d66de and serial engine import
 empty. Both checkouts return clean to root; no original +86/−5 commit exists.
 Final independent combined architecture returns SOURCE CLEAR on immutable
 8e701bf43816e40f376572e3cb6d35d06c58759d: nine products +153/−22 versus 9de9f76d,
-with the prior eight unchanged except Layers and the previous six equal ef04e471a.
+with the prior eight product deltas unchanged and Layers added as the ninth.
+The previous six remain equal to ef04e471a.
 No correction or mandatory migration. All native/executable/accessibility/type/
 fit/end-gate acceptance remains deferred; no main integration/publication occurs.
