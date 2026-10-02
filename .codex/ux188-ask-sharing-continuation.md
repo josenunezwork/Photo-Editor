@@ -67,3 +67,11 @@ intake contract; CP1 is the exact Ask sharing contract. Root corrects only the
 header in ceb47adf; incremental architecture returns final GO. All three support
 the one-operand design, no mandatory migration and recorded deferred limits.
 No production premise or contract changes. Root records these receipts before source.
+
+## Actual source checkpoint
+
+Root implements exactly AskExperience +1/−1 over indexed receipt 009edd9d.
+Independent actual architecture, adversarial/readers and matching UX return CLEAR.
+No correction, deviation or mandatory migration. The callback, copy, position,
+runtime availability and approved internal Continue stay unchanged. All native/
+executable acceptance above remains unwritten/unrun; local source completion only.

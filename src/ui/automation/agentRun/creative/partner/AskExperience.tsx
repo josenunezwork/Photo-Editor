@@ -162,7 +162,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!simplifiedEmpty ? slots?.sourceActions : null}
         <div className="flex flex-wrap gap-3">
           {stopVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
-          {view.actions.continue.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
+          {view.actions.continue.enabled && view.decision?.kind !== 'permission' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
           {showMarkArea ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!markedEligible}
             aria-describedby={!markedEligible ? `${id}-mark-reason` : undefined} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
         </div>

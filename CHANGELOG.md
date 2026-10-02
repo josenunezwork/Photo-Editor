@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Agent review controls (2026-10-01)
+
+- Ask uses the reviewed Send action while model sharing awaits approval, keeping ordinary Continue available after a pause or Stop.
+- Keep Reviewing preserves result review when a repair Undo is still waiting to begin.
+
 ### Planning receipt presentation (2026-10-01)
 
 - Equivalent saved planning receipts retain Copy progress when an older contributing job is cleaned up. Copy and Download feedback appears only while the matching export remains available.

@@ -75,3 +75,12 @@ Architecture, adversarial/readers and matching UX return final indexed GO at
 or mandatory reader migration. Synchronous native-store subscriber reentry retains
 UX131's existing limits; no new general concurrency guarantee is claimed. Root
 records all three confirmations before its sole Workspace source edit.
+
+## Actual source checkpoint
+
+Root implements exactly Workspace +14/−0 over indexed receipt 009edd9d, only in
+declineRepairOffer. All five proof witnesses guard the fresh object before offer
+clear; old object/checkpoint/ref/dependencies remain unchanged. Independent actual
+architecture, adversarial/readers and matching UX return CLEAR with no correction,
+deviation or mandatory migration. Real held-lock/settlement/focus/speech/typing/fit
+and every deferred witness remain unwritten/unrun; local source completion only.

@@ -11047,6 +11047,20 @@ export function AgentRunWorkspace({
 
   /** Declines the offer. Nothing is undone; the ordinary review card stays. */
   const declineRepairOffer = useCallback(() => {
+    const eligibility = resultEligibilityRef.current;
+    if (repairOfferRef.current && eligibility?.used) {
+      const live = useEditorStore.getState();
+      const latest = live.history.undoStack[live.history.undoStack.length - 1];
+      if (
+        live.document === eligibility.document &&
+        live.document.revision === eligibility.revision &&
+        agentRunDocumentGeneration(live.document) === eligibility.generation &&
+        latest === eligibility.command &&
+        runDocumentRef.current === eligibility.document
+      ) {
+        resultEligibilityRef.current = { ...eligibility, used: false };
+      }
+    }
     commitRepairOffer(null);
   }, [commitRepairOffer]);
 
