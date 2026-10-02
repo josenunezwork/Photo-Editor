@@ -5618,3 +5618,37 @@ Root commits this records-only checkpoint with immutable source 101e2252d
 preserved. Both worktrees remain root-owned; qualified main stays clean b2ddd3c1.
 All executable/native/type/emitted/end-gate qualification and publication remain
 deferred. No new test material. The broader improvement loop remains ACTIVE.
+
+### 2026-10-02 — UX216 Pristine Project Title 🔵
+
+Indexed .codex/ux216-pristine-project-title.md at clean 6d450265. Delayed Panel
+rename can publish a same-ID name while Detail retains untouched old text, then
+blur writes it back. Suggested private edited ownership, title-only layout sync,
+pristine refusal and exact current success/refusal release preserve real drafts
+and UX207 input composition. Sole isolated Sol writer follows independent final
+indexed three-role GOs; actual frozen CLEAR precedes commit/serial import.
+At initial indexing no source grant is issued. All executable/new material/
+native/type/emitted/end acceptance deferred; main fixed and loop ACTIVE.
+
+### 2026-10-02 — UX217 Active Color Save Feedback 🔵
+
+Indexed .codex/ux217-active-color-save-feedback.md at clean 6d450265. Two callbacks
+feed three Save controls without feedback on storage rejection. Observer throws
+can follow successful publication, so root's shared UI handler uses exact neutral
+unconfirmed-save copy and check-before-retry guidance. Only the mutation is
+protected; notice delivery stays separate. No store/Undo/persistence/order/cap or
+other palette operation changes. Initial source grant awaits independent indexed
+three-role GOs; actual CLEAR precedes local commit. Testing/new material/end
+qualification/publication remain deferred; main fixed and loop ACTIVE.
+
+### 2026-10-02 — UX218 Unavailable LUT Solo 🔵
+
+Indexed .codex/ux218-unavailable-lut-solo.md at clean 6d450265. Settled Properties
+Solo currently enables an unavailable LUT identity pass and bypasses working
+siblings. Root's metadata-only guard follows active Exit and exact missing-asset/
+disabled predicate, with import-free copy leaf and three existing manual claims.
+Ordinary disabled audition/direct APIs/preview math/store/Undo remain exact.
+Independent indexed three-role GOs precede source; actual frozen CLEAR precedes
+commit. Root writes engine serially, isolated title owns its distinct checkout.
+All executable/new material/native/type/emitted/end acceptance remain deferred;
+no initial source grant, main fixed and broader loop ACTIVE.
