@@ -94,3 +94,23 @@ a842ccc2 with no correction or mandatory reader migration. Both private composit
 every effective pending gate (including the Cancel exception), exact result-object
 retirement and independent per-job historical results are required. Root records
 all three confirmations before assigning the sole isolated GPT-6.1 Sol writer.
+
+## Actual source checkpoint
+
+Writer returns the isolated checkout explicitly with only Jobs +78/−15 over
+3f3b46b573328a15ed6365c73efb6e5501c39de3. Root reads the complete frozen diff.
+Independent actual architecture, adversarial/readers and matching UX return CLEAR
+with no correction, premise deviation or mandatory migration. Equivalent private
+names use ModelActivityCopyResult/modelActivityPending/modelActivityResults;
+all seven indexed constraints hold. Every gate reads effective pending and both
+compositions receive the four props. Exact functional retirement preserves newer
+results; other-job entries/local priority, safe text/native attempt/shared lock and
+finally remain unchanged. No imports, effects, refs or public/durable contracts.
+
+Cost: two Dialog state hooks, two stable callbacks, four private props, local
+feedback wrapper and small per-job map copies. No additional native resource,
+authority/schema/provider/accounting/fixed-limit change; emitted cost unmeasured.
+After return and actual reviews, root commits only the isolated Jobs product as
+611a0a3108c3f3ba817044e90ec142f8563d4abc. Root records these receipts in engine
+before serial source import. All native/executable acceptance remains unwritten/
+unrun, including held-copy regroup/late closures/disclosure/Strict/speech/typing/fit.

@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Model Activity copy progress (2026-10-01)
+
+- Copy Model Activity keeps its progress and completion message when a finished job moves to History.
+
 ### Agent review controls (2026-10-01)
 
 - Ask uses the reviewed Send action while model sharing awaits approval, keeping ordinary Continue available after a pause or Stop.

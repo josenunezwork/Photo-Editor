@@ -4320,7 +4320,7 @@ No new state/hook/import/copy/control, revived checkpoint, authority, native res
 data/schema/accounting/fixed-limit change. Root records and commits this coherent
 review-control slice locally. No tests/checks/new material or main integration.
 
-### 🔵 UX190 — Model Activity Copy Presentation (2026-10-01)
+### ⚠️ UX190 — Model Activity Copy Presentation (2026-10-01)
 
 Source e1306d8210ff0422f548c6b524929158ba075d96 contains local source-reviewed
 UX188/189; Jobs baseline remains 970829dc. Native held Model Copy can outlive
@@ -4330,7 +4330,7 @@ architecture/adversarial/readers/matching UX discovery GO supports
 writer owns Jobs only, after final indexed GOs are recorded; root owns engine/docs
 and serial import. Per-job settled result ownership preserves A/B independence;
 effective pending keeps all existing gates. All executable/new-material acceptance
-and main publication remain deferred; no current UX190 source changes.
+and main publication remain deferred; UX190 had no source changes at initial indexing.
 
 UX190 final indexed architecture/adversarial/readers/matching UX GOs received at
 a842ccc2, no correction/migration. Root records them before isolated writer handoff
@@ -4343,5 +4343,29 @@ is e1306d8210ff0422f548c6b524929158ba075d96. Read-only existing-reader inventory
 for UX188–190 identifies no mandatory migration; it reads old named source/readers,
 not mounted behavior or execution results. Sharing/repair/native Clipboard regroup,
 focus/speech/typing/fit and all other deferred witnesses remain unwritten/unrun.
-UX190 isolated writer is active from receipt 3f3b46b5; root leaves that checkout's
-source untouched until explicit return. Engine remains root-owned and local.
+During implementation, the isolated writer worked from receipt 3f3b46b5; root left
+that checkout's source untouched until explicit return. Engine remains root-owned
+and local.
+
+Source-discovered next follow-up (unimplemented/unindexed): global Ask Stop during
+Use This Direction's native SHA proof safely rejects adoption but Demonstration
+Adapter labels acceptance abortion stale-source, yielding false photo/History-change
+advice. Independent DATA and architecture source discovery GO confines a future
+correction to Adapter.prepare, retaining native owner/selection/environment/source/
+History/ticket/recovery proof and using the final same-operation cancelled/stopped
+view for the existing stopped outcome. The tentative exposed-workEpoch premise was
+withdrawn before reliance: Stop preserves inputContext. Do not latch the first view
+notification: synchronous coverage revoke notifies before cancelled/stopped state.
+No source correction is implemented here; exact indexed adversarial/matching UX
+review and native interrupted-proof/current-drift/new-intent witnesses remain open.
+
+**Status note (2026-10-01):** UX190 local source complete, shared end acceptance
+owner-deferred. Sole writer explicitly returns Jobs +78/−15; root reads full diff,
+then actual independent architecture/adversarial/readers/matching UX return CLEAR,
+no correction/deviation/migration. Two state hooks, two callbacks/four private props
+and exact-result/local-feedback projection retain current control gates and native
+clipboard locking. No new import/ref/effect/public API/data/schema/native resource/
+authority/provider/accounting/fixed-limit change; emitted cost unmeasured. Root's
+isolated source commit 611a0a3108c3f3ba817044e90ec142f8563d4abc follows actual
+reviews. Root records before serial engine import; held-copy/speech/typing/fit and
+all native/executable witnesses remain unwritten/unrun. Main stays unchanged.
