@@ -399,7 +399,7 @@ export function ApplyRunToProject({
    */
   readonly onOpenAutomateProject: (
     projectId: string | null,
-  ) => Promise<void> | void;
+  ) => Promise<void | false> | void | false;
   readonly projects: readonly { readonly id: string; readonly name: string }[];
   /** AX16 — optional until the deferred Project Library entry point is wired. */
   readonly scope?: AgentBriefScopeV1 | null;
@@ -880,7 +880,8 @@ export function ApplyRunToProject({
       ]);
       persistCustomAutomationRecipes([...existing, unique]);
       saved = true;
-      await onOpenAutomateProject(selectedProjectId);
+      const outcome = await onOpenAutomateProject(selectedProjectId);
+      if (outcome === false) return;
       setFeedback(
         'Recipe saved to this device and Automate Project opened. Nothing is queued until you review targets, test one photo, and queue it there.',
       );

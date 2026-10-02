@@ -10061,10 +10061,15 @@ export function AgentRunWorkspace({
    */
   const openAutomateProjectForMintedRecipe = async (
     projectId: string | null,
-  ): Promise<void> => {
+  ): Promise<void | false> => {
     if (!currentDocument || !actions || handoffBusy)
       throw new Error('jobs-bridge-unavailable');
     setHandoffBusy(true);
+    let closed = !useAgentWorkspaceStore.getState().open;
+    const unsubscribe = useAgentWorkspaceStore.subscribe((state, previous) => {
+      // Previous state retains Close through a synchronous nested reopen.
+      if (state.open === false || previous.open === false) closed = true;
+    });
     try {
       const library = useLibraryStore.getState();
       const project = projectId
@@ -10080,8 +10085,15 @@ export function AgentRunWorkspace({
         document: currentDocument,
         projectId: project.id,
       });
+      if (
+        closed ||
+        !mountedRef.current ||
+        !useAgentWorkspaceStore.getState().open
+      )
+        return false;
       useLibraryStore.getState().openProjectAutomation(project.id);
     } finally {
+      unsubscribe();
       setHandoffBusy(false);
     }
   };

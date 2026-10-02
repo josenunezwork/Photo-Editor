@@ -393,7 +393,7 @@ export interface AgentRunDecisionRegionProps {
   ) => Promise<AgentRunRollbackOutcomeV1>;
   readonly openAutomateProjectForMintedRecipe: (
     projectId: string | null,
-  ) => Promise<void>;
+  ) => Promise<void | false>;
   readonly openProcedureSetup: () => void;
   readonly pendingPlanSharePreviewsRef: MutableRefObject<boolean>;
   readonly planUnservedClausesRef: MutableRefObject<
