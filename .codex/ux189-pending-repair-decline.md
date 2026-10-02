@@ -67,3 +67,11 @@ check/docs:check and current AGENTS requirements.
 Report complete diff, indexed/actual independent dispositions, proof and already-
 applied boundary, cost/deviations/migration, local commit and unrun witnesses.
 Source clearance is not native/runtime/type/fit/landing qualification or publication.
+
+## Final indexed design review
+
+Architecture, adversarial/readers and matching UX return final indexed GO at
+77a0fff1, including the exact runDocumentRef publication witness. No correction
+or mandatory reader migration. Synchronous native-store subscriber reentry retains
+UX131's existing limits; no new general concurrency guarantee is claimed. Root
+records all three confirmations before its sole Workspace source edit.
