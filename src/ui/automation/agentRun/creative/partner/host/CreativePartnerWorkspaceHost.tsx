@@ -39,6 +39,12 @@ import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
 
+type CancelledWrittenIntentionNotice = Readonly<{
+  kind: 'cancelled-written-intention';
+  session: CreativePartnerCanvasSessionV1;
+  message: string;
+}>;
+
 /**
  * Inverts the installed context manifest exactly. It names only records the person
  * actually included, at the revisions they were included at; the Series controller
@@ -166,7 +172,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
   const [peekRequested, setPeekRequested] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failureState, setFailure] = useState<string | CancelledWrittenIntentionNotice | null>(null);
+  const failure = typeof failureState === 'string' || failureState === null ? failureState : failureState.message;
   const [retry, setRetry] = useState(0);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const retryFocusPending = useRef(false);
@@ -288,8 +295,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setDraft(current => current.text === input.text ? { text: '', context: null } : current);
   };
   const useWrittenIntentionForEdit = (text: string): boolean => {
-    const outcome = dispatchWrittenIntentionV1(sessionRef.current, text);
-    if (outcome.refusal) setFailure(ASK_REFUSAL_COPY[outcome.refusal]);
+    const live = sessionRef.current;
+    const outcome = dispatchWrittenIntentionV1(live, text);
+    if (outcome.refusal) setFailure(outcome.refusal === 'cancelled' && live
+      ? { kind: 'cancelled-written-intention', session: live, message: ASK_REFUSAL_COPY[outcome.refusal] }
+      : ASK_REFUSAL_COPY[outcome.refusal]);
     if (outcome.used) { setFailure(null); recordMessage(text.trim()); }
     return outcome.used;
   };
@@ -312,6 +322,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   };
   const onInput = (input: CreativeAssignmentInputV1) => {
     const live = sessionRef.current;
+    const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (input.type === 'submit' && !live.client.getView().source) {
       void admitSource().then(admitted => {
@@ -324,6 +335,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       return;
     }
     const result = live.client.dispatch(input);
+    if (result.code === 'accepted' && input.type === 'continue' && notice?.session === live && sessionRef.current === live) {
+      setFailure(current => current === notice ? null : current);
+    }
     if ((result.code === 'accepted' || result.code === 'queued') && (input.type === 'submit' || input.type === 'steer')) {
       setFailure(null);
       recordSubmission(input);

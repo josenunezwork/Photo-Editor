@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Continued Ask cancellation feedback (2026-10-01)
+
+- Successful Continue retires the earlier written-intention cancellation warning. Other errors and newer warnings remain visible.
+
 ### Saved intention inspection feedback (2026-10-01)
 
 - Inspecting saved Context starts fresh feedback for that inspection. A refused Use for This Edit still shows its warning when attempted again.

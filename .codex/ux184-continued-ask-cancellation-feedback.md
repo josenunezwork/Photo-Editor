@@ -85,3 +85,16 @@ architecture review requests one acceptance wording correction: existing Continu
 may retry unfinished prior work; it creates no work or message from the refused
 intention. Root records that clarification before assignment, with no product
 design change or mandatory migration. Actual source review remains pending.
+
+Architecture confirms the corrected wording at e28cc586 before isolated assignment.
+
+## Actual source checkpoint
+
+The sole GPT-6.1 Sol isolated writer explicitly returns Host +17/−3 at e28cc586.
+Root reads the complete ordinary diff. Independent architecture, adversarial/readers
+and matching UX actual-source reviews are CLEAR without correction, deviation or
+mandatory migration. Private cancelled-only carrier/string derivation and exact
+same-current-session/application retirement match the indexed contract. Other
+producers, exported helper, Adapter feedback, canonical work and resource disposal
+remain unchanged. Root records/commits locally; serial import follows. Native and
+all executable acceptance above remain unrun, with no new test material.
