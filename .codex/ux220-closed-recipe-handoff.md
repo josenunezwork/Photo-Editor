@@ -5,7 +5,7 @@ Workspace/DecisionRegion/ApplyRunToProject and the exact addCurrentDocument path
 Date: 2026-10-02. Clean engine baseline fac9c8f880785237fb940487ba3379320fe47359.
 Root owns records/import; a sole isolated GPT-6.1 Sol writer owns three products
 after final indexed GOs. Qualified main b2ddd3c1 fixed. Every executable check
-and new test material is owner-deferred; initial indexing grants no source approval.
+and new test material is owner-deferred; historical initial indexing granted no source approval.
 
 ## Evidence and goal
 
@@ -99,3 +99,18 @@ write order, exact-false quiet result, legacy void and finally unsubscribe remai
 binding. Source-inspected closure dependency inventory stays below 12; measurement
 and native listener/Close schedules/type/emitted/end acceptance stay deferred.
 Explicit writer return and actual frozen three-role CLEAR precede root commit/import.
+
+## Actual source receipts (2026-10-02)
+
+The sole isolated GPT-6.1 Sol writer explicitly returns intake ownership with
+exactly three products +17/−4 frozen against c5904a3b. Architecture, adversarial/
+readers and matching UX each return SOURCE CLEAR. No correction, premise deviation
+or mandatory migration. Local latch/current+previous-open observer precedes issued
+work; project/capture/append/linkage order remains exact. Final latch/mount/fresh-open
+returns literal false before navigation; finally unsubscribes before busy cleanup.
+Caller retains recipe/saved flag, exact-false quiet handling, legacy void and errors.
+One Boolean, pending listener/disposer and result local; eight outer source bindings,
+including the two added store/mount values. No measured closure/emitted qualification.
+Root records these receipts before isolated source commit and serial engine import.
+Native Close timing, nested reopen, issued writes, listener disposal, speech/focus/
+type/emitted/end acceptance stay deferred. No cancellation or same-mount grant.

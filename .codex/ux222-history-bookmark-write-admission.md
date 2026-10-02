@@ -79,3 +79,13 @@ automation:artifacts:check/docs:check) and native acceptance. No quick/check/tes
 type/lint/docs/whitespace/build/browser/server/smoke/install/gate or new material
 now. Report scope/cost/readers/deviations/receipts/ownership/commits and unrun limits.
 Source review grants no runtime/main/publication qualification; loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02):** The initial chronology uses a
+> valid 576-record envelope to show the budget mismatch, but must not be read as
+> a final native stored payload. Independent persistence review confirms incremental
+> writes can cross the existing cap by 575 records (minimum 262,279 code units).
+> A subsequent current writer call may parse that oversized value as empty and
+> lose earlier stored names. The analytical 576-record bound remains valid; this
+> clarification makes the production schedule precise before source approval.
+> The same prewrite admission/fallback design applies. Final indexed GOs must
+> cover this clarification; no runtime witness or new acceptance material exists.

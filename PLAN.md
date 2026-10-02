@@ -5808,7 +5808,7 @@ c5904a3b. Three products +32/−7 and manuals +13/−11. Initial grant language 
 is historical. Native/type/emitted/end qualification remains owner-deferred; local
 commit and serial combined review follow without main integration.
 
-### 2026-10-02 — UX220 Closed Recipe Handoff 🔵
+### 2026-10-02 — UX220 Closed Recipe Handoff ⚠️
 
 Indexed .codex/ux220-closed-recipe-handoff.md at clean fac9c8f8. Final admitted
 Library append can settle after terminal Close or Close→reopen, then an old
@@ -5820,6 +5820,13 @@ new authority or general same-mount retirement claim. A sole isolated Sol writer
 follows final indexed three-role GOs, explicit return/actual CLEAR and root serial
 import. Initial indexing grants no source approval. All checks/new material/native/
 type/emitted/end acceptance deferred; main fixed and broader loop ACTIVE.
+
+*Status note (2026-10-02):* Sole isolated Sol writer returns ownership with three
+products +17/−4 frozen against c5904a3b. Architecture, adversarial/readers and
+matching UX actual SOURCE CLEAR precede source commit and root serial import.
+Initial grant language above is historical. No premise deviation or required
+migration; eight outer source bindings and pending listener cost remain unmeasured.
+Native/type/emitted/end qualification remains owner-deferred; main unchanged.
 
 ### 2026-10-02 — UX221 Inspector Search Composition ⚠️
 

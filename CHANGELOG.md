@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Closed Agent Run handoff (2026-10-02)
+
+- Closing Agent Run while a recipe handoff is pending retires its later navigation and opened-success feedback. Already issued recipe and Library work keeps its existing completion path.
+
 ### Inspector search composition (2026-10-02)
 
 - The Adjustments & Filters and Layer Styles searches leave composition keystrokes available to the input method before navigating or adding an item. Ordinary keyboard and button actions retain their behavior.
