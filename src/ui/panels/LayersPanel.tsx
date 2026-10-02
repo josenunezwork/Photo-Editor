@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import { clsx } from 'clsx';
@@ -81,6 +81,7 @@ import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, S
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -105,6 +106,28 @@ interface LayerConfirmationOwner {
   activeLayerId: string;
   activeEditTarget: ActiveEditTarget | null;
   selectedLayerIds: readonly string[];
+}
+
+interface RenameExitFocusClaim {
+  readonly input: HTMLInputElement;
+  readonly row: HTMLElement;
+  readonly panel: HTMLDivElement;
+  readonly list: HTMLDivElement;
+  readonly layerId: string;
+  readonly domDocument: HTMLInputElement['ownerDocument'];
+  readonly document: Document;
+  readonly documentReplacementEpoch: number;
+}
+
+function renameExitFocusVisible(element: HTMLElement): boolean {
+  const view = element.ownerDocument.defaultView;
+  if (!view || !element.isConnected || element.getClientRects().length === 0) return false;
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    if (ancestor.hidden || ancestor.hasAttribute('inert') || ancestor.getAttribute('aria-hidden') === 'true') return false;
+    const style = view.getComputedStyle(ancestor);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+  }
+  return true;
 }
 
 function layerConfirmationOwnerFor(layerId: string): LayerConfirmationOwner | null {
@@ -935,6 +958,7 @@ export function LayersPanel() {
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameCancelledRef = useRef(false);
+  const renameExitFocusRef = useRef<RenameExitFocusClaim | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const deleteConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
@@ -1056,6 +1080,28 @@ export function LayersPanel() {
   // together made panel render O(n²) in the layer count.
   const layerTreeIndex = useMemo(() => layerTreeRowIndex(document), [document]);
   const visibleLayerIds = layers.map((layer) => layer.id);
+  useLayoutEffect(() => {
+    const claim = renameExitFocusRef.current;
+    renameExitFocusRef.current = null;
+    if (!claim) return;
+    const state = useEditorStore.getState();
+    const domDocument = claim.domDocument;
+    if (renamingLayerId !== null || claim.input.isConnected
+      || panelRef.current !== claim.panel || layerListRef.current !== claim.list
+      || document !== claim.document || state.document !== claim.document
+      || state.documentReplacementEpoch !== claim.documentReplacementEpoch
+      || domDocument !== globalThis.document || claim.input.ownerDocument !== domDocument
+      || claim.panel.ownerDocument !== domDocument || claim.list.ownerDocument !== domDocument
+      || claim.row.ownerDocument !== domDocument || !claim.panel.contains(claim.list)
+      || !claim.list.contains(claim.row) || claim.row.dataset.layerId !== claim.layerId
+      || !visibleLayerIds.includes(claim.layerId)
+      || domDocument.visibilityState !== 'visible' || !domDocument.hasFocus()
+      || !renameExitFocusVisible(claim.panel) || !renameExitFocusVisible(claim.row)
+      || domDocument.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
+    const focused = domDocument.activeElement;
+    if (focused !== null && focused !== domDocument.body) return;
+    claim.row.focus();
+  });
   const selectedLayerIdSet = useMemo(() => new Set(selectedLayerIds), [selectedLayerIds]);
   const focusableLayerId = activeLayerId && visibleLayerIds.includes(activeLayerId)
     ? activeLayerId
@@ -1498,29 +1544,73 @@ export function LayersPanel() {
       });
   };
 
+  const captureRenameExitFocus = (layerId: string | null, input?: HTMLInputElement): RenameExitFocusClaim | null => {
+    renameExitFocusRef.current = null;
+    if (!input || !layerId || renamingLayerId !== layerId || !document) return null;
+    const state = useEditorStore.getState();
+    const domDocument = input.ownerDocument;
+    const panel = panelRef.current;
+    const list = layerListRef.current;
+    const row = input.closest<HTMLElement>('[data-layer-id]');
+    if (state.document !== document || domDocument.activeElement !== input
+      || !input.isConnected || !panel || !list || !row
+      || !panel.isConnected || !list.isConnected || !row.isConnected
+      || panel.ownerDocument !== domDocument || list.ownerDocument !== domDocument
+      || row.ownerDocument !== domDocument || !panel.contains(list) || !list.contains(row)
+      || row.dataset.layerId !== layerId) return null;
+    const claim: RenameExitFocusClaim = {
+      input, row, panel, list, layerId, domDocument, document,
+      documentReplacementEpoch: state.documentReplacementEpoch,
+    };
+    renameExitFocusRef.current = claim;
+    return claim;
+  };
+  const armRenameExitFocus = (claim: RenameExitFocusClaim | null) => {
+    if (!claim || renameExitFocusRef.current !== claim) return;
+    renameExitFocusRef.current = null;
+    const state = useEditorStore.getState();
+    if (!state.document || state.documentReplacementEpoch !== claim.documentReplacementEpoch
+      || claim.input.ownerDocument !== claim.domDocument
+      || claim.domDocument.activeElement !== claim.input || !claim.input.isConnected
+      || panelRef.current !== claim.panel || layerListRef.current !== claim.list
+      || !claim.panel.contains(claim.list) || !claim.list.contains(claim.row)
+      || !claim.row.contains(claim.input) || claim.row.dataset.layerId !== claim.layerId) return;
+    renameExitFocusRef.current = { ...claim, document: state.document };
+  };
   const startRename = (layer: Layer) => {
+    renameExitFocusRef.current = null;
     renameCancelledRef.current = false;
     setRenamingLayerId(layer.id);
     setRenameValue(layer.name);
   };
-  const cancelRename = () => {
+  const cancelRename = (input?: HTMLInputElement) => {
+    const claim = captureRenameExitFocus(renamingLayerId, input);
     renameCancelledRef.current = true;
+    armRenameExitFocus(claim);
     setRenamingLayerId(null);
     setRenameValue('');
   };
-  const commitRename = (layerId: string) => {
+  const commitRename = (layerId: string, input?: HTMLInputElement) => {
+    const claim = captureRenameExitFocus(layerId, input);
     if (renameCancelledRef.current) {
       renameCancelledRef.current = false;
+      if (renameExitFocusRef.current === claim) renameExitFocusRef.current = null;
       return;
     }
 
     const layer = findLayerById(document?.layers, layerId);
     const trimmed = renameValue.trim();
 
-    if (trimmed && trimmed !== layer?.name) {
-      setLayerName(layerId, trimmed);
+    try {
+      if (trimmed && trimmed !== layer?.name) {
+        setLayerName(layerId, trimmed);
+      }
+    } catch (error) {
+      if (renameExitFocusRef.current === claim) renameExitFocusRef.current = null;
+      throw error;
     }
 
+    armRenameExitFocus(claim);
     setRenamingLayerId(null);
     setRenameValue('');
   };
@@ -2232,13 +2322,13 @@ export function LayersPanel() {
                   if (event.key === 'Enter') {
                     event.preventDefault();
                     event.stopPropagation();
-                    commitRename(layer.id);
+                    commitRename(layer.id, event.currentTarget);
                   }
 
                   if (event.key === 'Escape') {
                     event.preventDefault();
                     event.stopPropagation();
-                    cancelRename();
+                    cancelRename(event.currentTarget);
                   }
                 }}
                 onRenameStart={() => startRename(layer)}
