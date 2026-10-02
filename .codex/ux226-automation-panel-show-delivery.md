@@ -189,7 +189,7 @@ and PanelDock +19/−7 total +206/−26. Original +189/−22 HOLD is historical;
 generation/pre-dispatch/identity cleanup closes that scheduled replay chronology.
 No further correction or migration. All inventories match the clarified contract;
 the ref initializer also allocates per render and cleanup creates bounded updater
-functions. These source costs add no new hook/ref/effect/timer/module/authority.
+functions. The replay refinement adds no additional hook/ref/effect/timer/module/authority.
 Root records before sole source commit and serial import. Original writer explicitly
 returned both the original delta and checkout; root alone applied the indexed
 AppShell correction and retains both checkouts. Two AppShell migrations and prior
@@ -210,3 +210,24 @@ d3468eab and both checkouts root-owned. Combined architecture then final records
 remain next. Source inventories/costs and all unrun native/type/formal/emitted/
 executable/new-material/shared-gate obligations remain explicit; prior readers
 stay unmade, broader loop ACTIVE.
+
+## Combined source receipt (2026-10-02)
+
+/root/combined_source_architecture returns SOURCE CLEAR for immutable
+a839a3fd31a94dc08fde3d744ce91eced19d1f48 against bbd0a86f: six products +224/−30,
+no manual delta. No additional correction/deviation/migration. Corrected generation/pre-dispatch/identity cleanup composes with prior UX224
+generic panel reveal and UX223 handlers. Two AppShell reader adaptations remain.
+Exact isolated d3468eab/import a839a3fd3 navigation comparison is empty. Source
+inventories and retained lifecycle/formatter/metadata costs match; formal/emitted
+measurements remain unknown. Root records before independent final records review.
+Every native/type/executable/new-material/end-gate/landing/publication obligation
+and prior UX229/UX213 repairs remain deferred, main fixed, broader loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+/root/checkpoint_records_review returns records CLEAR for the four final records
++58/−1 over 5d19e9b4. No record correction or additional migration. The immutable
+source freeze remains a839a3fd3: six products +224/−30, no manual delta. Historical
+holds/grants, returned ownership, source costs, index and Unreleased align. Root
+retains both checkouts; the two AppShell adaptations and all current/prior end
+qualification remain owner-deferred. Broader loop ACTIVE.

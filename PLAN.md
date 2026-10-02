@@ -6744,3 +6744,38 @@ clean d3468eab, both checkouts root-owned. Bounded process observation returns o
 its own shell/search; no owned test/build/server/install process is present. Every
 native/type/formal/emitted/executable/new-material/end-gate/landing/publication
 obligation stays deferred. Broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX226/236/237 Combined Source Review ⚠️
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+a839a3fd31a94dc08fde3d744ce91eced19d1f48 against bbd0a86f: exactly six products
++224/−30 and no manual delta. No additional correction/deviation/reader migration.
+The generation-tagged Focus frame/pre-dispatch fence/identity cleanup composes with
+current Show delivery, native helpers, narrow marker, prior generic panel and color
+handlers. Supplied layer-name payload templates compose with unchanged capture/
+clipboard content, and LUT empty metadata preserves import/clear/prune/identity/
+Undo. Exact isolated d3468eab/import a839a3fd3 comparison is empty. Captures match;
+per-render initializer, request/subscription/listener/callback costs and bounded
+Focus/updater/name-string allocation remain explicit, formal/emitted unknown.
+Metadata aggregates remain 45 +983/−260 against 9de9f76d, broader 41 +957/−255 against
+9250a7e1. Final independent records now covers PLAN/three specs/index/Unreleased,
+historical holds/grants and unrun end work. Two AppShell reader adaptations, three
+layerCss expectations, prior UX229/UX213 repairs remain unmade; no mandatory manual
+change. Jobs/Project/Export Stop remain future READY only. Main fixed, both checkouts
+root-owned, all native/type/formal/emitted/executable/new-material/end/landing/
+publication qualification deferred, broader loop ACTIVE.
+
+### 2026-10-02 — UX226/236/237 Final Records Checkpoint ⚠️
+
+Independent /root/checkpoint_records_review returns records CLEAR for the four
+final records +58/−1 over 5d19e9b4. No record correction or additional migration.
+Immutable a839a3fd3 remains six products +224/−30 with no manual delta; exact
+isolated/import comparison and both source aggregates align. Historical HOLD,
+rejected draft, renewed indexed approvals, corrected actual CLEAR, returned writer
+ownership, index and Unreleased are consistent. Source costs and unknown formal/
+emitted measurements remain explicit. Root records the final receipts for a coherent
+records-only local commit. Two AppShell adaptations, three layerCss success
+expectations and prior UX229/UX213 repairs remain unmade. Jobs/Project/Export Stop
+remain READY designs only. Both checkouts are root-owned and main remains fixed;
+native/type/formal/emitted/executable/new-material/end-gate/landing/publication
+qualification remains owner-deferred. Broader app improvement loop ACTIVE.

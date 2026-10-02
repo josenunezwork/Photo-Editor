@@ -82,3 +82,25 @@ input formatting and existing notification cost stay explicit. Formal/emitted/
 native/executable/new-material/end acceptance and prior reader obligations remain
 deferred. Initial no-grant clause is historical; root retains source/record/Git
 ownership, main fixed, broader loop ACTIVE.
+
+## Combined source receipt (2026-10-02)
+
+/root/combined_source_architecture returns SOURCE CLEAR for immutable
+a839a3fd31a94dc08fde3d744ce91eced19d1f48 against bbd0a86f: six products +224/−30,
+no manual delta. No additional correction/deviation/migration. Captured supplied-name templates compose with unchanged MenuBar/Properties/
+Layers payload capture and the navigation callback change. Three success expectations
+remain unmade end migrations; payload content remains exact.
+Exact isolated d3468eab/import a839a3fd3 navigation comparison is empty. Source
+inventories and retained lifecycle/formatter/metadata costs match; formal/emitted
+measurements remain unknown. Root records before independent final records review.
+Every native/type/executable/new-material/end-gate/landing/publication obligation
+and prior UX229/UX213 repairs remain deferred, main fixed, broader loop ACTIVE.
+
+## Final records receipt (2026-10-02)
+
+/root/checkpoint_records_review returns records CLEAR for the four final records
++58/−1 over 5d19e9b4. No record correction or additional migration. The immutable
+source freeze remains a839a3fd3: six products +224/−30, no manual delta. Source
+costs, index and Unreleased align. Root retains both checkouts; the three existing
+success expectations and all current/prior end qualification remain owner-deferred.
+Broader loop ACTIVE.
