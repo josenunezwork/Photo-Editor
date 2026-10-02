@@ -1929,6 +1929,7 @@ export function LayersPanel() {
         <div className="flex min-h-9 items-center gap-1.5 border-t border-border bg-input px-2 py-1">
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
+            aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}
             disabled={!activeLayer}
             label={lockControlLabel}
             onClick={() => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked)}

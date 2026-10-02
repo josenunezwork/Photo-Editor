@@ -7,6 +7,9 @@ products/manual frozen at 387e74e5. Root owns the sole product and records/Git.
 No source grant at indexing. Main b2ddd3c1 stays fixed. All execution and new test
 material remain owner-deferred; independent source review is the present gate.
 
+*Status note (2026-10-02):* Initial indexing-only grant language is historical.
+The exact source is complete with actual clearances below; qualification is deferred.
+
 ## Evidence and goal
 
 Native Properties path: select a layer with a long-name effect, such as
@@ -83,3 +86,17 @@ Escape/Solo/other handler ordering, tooltip speech/fit/touch, formal/emitted cos
 and all execution remain unqualified. Root records GOs before sole source; actual
 frozen three-role CLEAR precedes coherent commit/combined/records review. Main
 fixed, no new acceptance material and broader loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Root completes and freezes Properties +6/−4 at approval c5e429f4. Architecture
+/root/sample_save_design, adversarial/readers /root/native_controls_review and
+matching UX /root/properties_discovery each return actual SOURCE CLEAR before
+commit. No required correction/deviation or reader/manual/data/ADR migration.
+The four existing button/span lines return with indentation only inside the exact
+shared Tooltip wrapper. Name/selector/grid item/click bubbling/drag/key/Solo source
+and the fourteen existing imports remain exact; zero new enclosing ports/callbacks.
+Per-row standard Radix lifecycle cost remains unmeasured, native Escape ordering
+unrun. Root's distinct Layers source is also cleared. Coherent local commit then
+immutable combined/records review follow. No executable/new-material/type/formal/
+emitted/native/end qualification; main fixed and broader loop ACTIVE.

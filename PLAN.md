@@ -6139,6 +6139,10 @@ Broader improvement loop ACTIVE.
 
 ### 2026-10-02 — UX227–228 Indexed Native Controls ⚠️
 
+*Status note (2026-10-02):* The initial no-grant clauses below are historical.
+Root completes the exact two-product delta after recorded GOs; all three actual
+roles clear each frozen source before commit. Qualification remains deferred.
+
 Independent Layers and Properties discovery supports two bounded presentation
 corrections: enabled batch lock state currently reflects only the active member
 of a mixed selection; EffectRow truncates full names without its siblings' hover/
@@ -6205,3 +6209,17 @@ actual frozen CLEAR precede commit/import. Root's frozen native-control source i
 disjoint and undergoing actual review. No raw arbitrary error, extra failure-list
 retention, retry/Stop authority or new schema/resource. All native/type/emitted/
 end qualification/new material deferred, main fixed; loop ACTIVE.
+
+### 2026-10-02 — UX227–228 Actual Source Checkpoint ⚠️
+
+All actual independent architecture, adversarial/readers and matching UX roles
+return SOURCE CLEAR per exact scope at approval c5e429f4. Root's frozen delta is
+Layers +1/−0 and Properties +6/−4, two products +7/−4. No correction/deviation or
+mandatory reader/manual/data/ADR migration. Mixed ARIA precedence and exact shared
+Select Tooltip compose without mutation/Undo/selection/algorithm/authority changes.
+Source inventories remain two existing locals and zero new enclosing ports; extra
+per-row Radix lifecycle/emitted cost unmeasured. Root records actual verdicts before
+coherent source commit. Distinct UX229 sole isolated Sol source proceeds separately,
+with returned ownership/actual CLEAR required before serial import and combined/
+records review. All executable/new-material/native/type/formal/emitted/end evidence
+deferred, main fixed, broader loop ACTIVE.

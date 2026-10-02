@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Mixed layer lock state (2026-10-02)
+
+- Layers reports a mixed lock state for selections containing both locked and unlocked layers.
+
+### Effect name hints (2026-10-02)
+
+- Effect rows provide the full Select label in the existing hover and keyboard-focus tooltip.
+
 ### Empty project drop feedback (2026-10-02)
 
 - Project Detail explains when a file or folder drop adds no files and suggests a practical retry, while keeping stopped or replaced preparation quiet.

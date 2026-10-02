@@ -7,6 +7,9 @@ products/manual frozen at 387e74e5. Root owns the sole product and records/Git.
 No source grant at indexing. Main b2ddd3c1 stays fixed. Owner defers all executable
 checks and new test material until the round ends; source review is the present gate.
 
+*Status note (2026-10-02):* Initial indexing-only grant language is historical.
+The exact source is complete with actual clearances below; qualification is deferred.
+
 ## Evidence and goal
 
 Native Layers path: select a locked layer, then Cmd/Ctrl-click an unlocked layer.
@@ -75,3 +78,16 @@ aria types admit mixed; this does not establish typecheck. Two existing local
 reads, no new retained value/callback/hook/import. Root records receipts before
 sole source. Actual frozen three-role CLEAR precedes commit. All native/type/
 formal/emitted/end qualification and new material stay deferred; main fixed.
+
+## Actual source receipts (2026-10-02)
+
+Root completes and freezes the sole Layers +1/−0 at approval c5e429f4. Architecture
+/root/sample_save_design, adversarial/readers /root/native_controls_review and
+matching UX /root/layers_discovery each return actual SOURCE CLEAR before commit.
+No required correction/deviation or reader/manual/data migration. Exact mixed
+attribute, prop precedence, normalized selection, homogeneous/no-active behavior
+and unchanged inverse-active-member action match the approved source. Two existing
+local reads; no new retained value, callback/hook/import or authority. Root owns
+both checkouts, with distinct isolated UX229 source pending. Coherent commit then
+immutable combined review/records follow; all native/type/formal/emitted/end
+qualification and new material remain deferred. Main fixed, broader loop ACTIVE.
