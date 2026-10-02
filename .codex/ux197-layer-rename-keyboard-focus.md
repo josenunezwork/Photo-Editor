@@ -80,3 +80,15 @@ build/vitest/both Playwright suites/automation:check/automation:artifacts:check/
 docs:check plus AGENTS requirements. Report full diff, native source/owner/lifetime
 proof, indexed/actual receipts, costs/readers/migrations/deviations/explicit return,
 local commit/import and every unrun witness. Source clearance is not qualification.
+
+## Pre-source receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final indexed
+GO at cefcc94128098b3a323618949df8113a5e29c6ed. No correction or mandatory migration.
+Post-command document capture, unchanged replacement epoch, exact originating DOM
+ownership, first-layout consumption and fresh focus/visibility guards are approved;
+native focus loss remains inferred. Root records before isolated branch/handoff.
+CloseDocumentDialog source is independently CLEAR and locally committed at a3ac3bf3;
+the isolated writer receives that inherited source through the explicit approval
+record base. Root owns engine records, writer owns only isolated LayersPanel until
+explicit return. All native/executable/new-material acceptance remains deferred.

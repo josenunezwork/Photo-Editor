@@ -4687,3 +4687,12 @@ authority/accounting/limit. Root's local source commit retains all native exit/r
 decision/focus/speech/typing/fit/end-gate witnesses deferred. UX194/195 corrected
 records independently return CLEAR at3747d213; later UX196/197 were outside that
 records verdict. Qualified main stays fixed.
+
+UX197 receives all final indexed independent architecture/adversarial/readers/
+matching UX GOs at cefcc941, with no correction or mandatory migration. Root records
+before explicit isolated branch/sole writer handoff. Close Document source commit
+a3ac3bf3 is inherited at the approval-record base. Exact post-command document/epoch,
+originating DOM, immediate one-shot layout and fresh focus/visibility guards govern
+the focus claim; no rename authority or selection changes. Root retains engine
+records and serial integration. Actual review follows explicit writer return;
+native focus remains inferred, and all acceptance/new material remains deferred.
