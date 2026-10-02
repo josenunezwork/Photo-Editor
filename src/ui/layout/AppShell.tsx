@@ -43,7 +43,10 @@ import {
   clampPanelDockWidth,
   dispatchAutomationPanelCommand,
   AUTOMATION_PANEL_COMMAND_EVENT,
+  AUTOMATION_PANEL_VISIBILITY_EVENT,
+  PANEL_DOCK_AUXILIARY_RESET_EVENT,
   isAutomationPanelCommandEventDetail,
+  isAutomationPanelVisibilityEventDetail,
   isNarrowPanelDockWorkspace,
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
@@ -423,6 +426,37 @@ export function shouldRestoreRecoveryReloadFocus(
   return !confirmReloadOpen && restoreRequested && recoveryOpen;
 }
 
+type AutomationShowSurface = 'wide' | 'narrow';
+interface AutomationShowRequest {
+  generation: number;
+  surface: AutomationShowSurface;
+  consumed: boolean;
+  awaitingVisibility: boolean;
+  unsubscribe: (() => void)[];
+}
+interface AutomationShowLifecycle {
+  generation: number;
+  current: AutomationShowRequest | null;
+}
+type PendingNarrowAutomationFocus = Readonly<{
+  command: Extract<AutomationPanelCommand, 'focus'>;
+  showGeneration: number;
+}>;
+
+function isAutomationShowEligible(
+  editor: Pick<ReturnType<typeof useEditorStore.getState>, 'experienceMode' | 'hubOpen' | 'zenMode' | 'showPanels'>,
+  agent: Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible'>,
+  studio: Pick<ReturnType<typeof useCreativeStudioLayoutStore.getState>, 'open'>,
+): boolean {
+  const agentMounted = __AGENT_RUNS__ && agent.open;
+  return editor.experienceMode === 'pro'
+    && !editor.hubOpen
+    && !editor.zenMode
+    && !studio.open
+    && (!agentMounted || agent.editorPanelsVisible)
+    && (editor.showPanels || (agentMounted && agent.editorPanelsVisible));
+}
+
 export function AppShell() {
   const automationDocumentIsolationActive = useEditorStore(
     (state) => state.automationDocumentIsolationActive,
@@ -553,7 +587,7 @@ export function AppShell() {
     'automation' | 'inspector'
   >('inspector');
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
-    useState<Extract<AutomationPanelCommand, 'focus' | 'show'> | null>(null);
+    useState<PendingNarrowAutomationFocus | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
@@ -567,6 +601,92 @@ export function AppShell() {
   const previousShowPanelsRef = useRef(showPanels);
   const previousEssentialPanelRef = useRef(activeEssentialPanel);
   const previousCollapsedPanelsRef = useRef(collapsedPanels);
+  const automationShowLifecycleRef = useRef<AutomationShowLifecycle>({ generation: 0, current: null });
+
+  const retireAutomationShow = useCallback((request: AutomationShowRequest | null = automationShowLifecycleRef.current.current): void => {
+    if (!request) return;
+    if (automationShowLifecycleRef.current.current === request) {
+      automationShowLifecycleRef.current.current = null;
+    }
+    while (request.unsubscribe.length) {
+      request.unsubscribe.pop()?.();
+    }
+  }, []);
+
+  const reserveAutomationShow = useCallback((): void => {
+    const generation = ++automationShowLifecycleRef.current.generation;
+    retireAutomationShow();
+    const editor = useEditorStore.getState();
+    const agent = useAgentWorkspaceStore.getState();
+    const studio = useCreativeStudioLayoutStore.getState();
+    if (!isAutomationShowEligible(editor, agent, studio)) return;
+
+    const surface: AutomationShowSurface = isNarrowPanelDockWorkspace(window.innerWidth) ? 'narrow' : 'wide';
+    const request: AutomationShowRequest = {
+      generation,
+      surface,
+      consumed: false,
+      awaitingVisibility: surface === 'narrow'
+        && (!previousNarrowWorkspaceRef.current || previousShowPanelsRef.current !== editor.showPanels),
+      unsubscribe: [],
+    };
+    automationShowLifecycleRef.current.current = request;
+    request.unsubscribe.push(
+      useEditorStore.subscribe((next, previous) => {
+        if (next.experienceMode === previous.experienceMode
+          && next.hubOpen === previous.hubOpen
+          && next.zenMode === previous.zenMode
+          && next.showPanels === previous.showPanels) return;
+        const agent = useAgentWorkspaceStore.getState();
+        const studio = useCreativeStudioLayoutStore.getState();
+        if (!isAutomationShowEligible(previous, agent, studio)
+          || !isAutomationShowEligible(next, agent, studio)
+          || (next.showPanels !== previous.showPanels && !next.showPanels)) {
+          retireAutomationShow(request);
+        }
+      }),
+      useAgentWorkspaceStore.subscribe((next, previous) => {
+        if (next.open === previous.open && next.editorPanelsVisible === previous.editorPanelsVisible) return;
+        const editor = useEditorStore.getState();
+        const studio = useCreativeStudioLayoutStore.getState();
+        if (!isAutomationShowEligible(editor, previous, studio)
+          || !isAutomationShowEligible(editor, next, studio)) {
+          retireAutomationShow(request);
+        }
+      }),
+      useCreativeStudioLayoutStore.subscribe((next, previous) => {
+        if (next.open === previous.open) return;
+        const editor = useEditorStore.getState();
+        const agent = useAgentWorkspaceStore.getState();
+        if (!isAutomationShowEligible(editor, agent, previous)
+          || !isAutomationShowEligible(editor, agent, next)) {
+          retireAutomationShow(request);
+        }
+      }),
+    );
+    if (surface === 'narrow' && automationShowLifecycleRef.current.current === request) {
+      setNarrowPanelSheetContext('automation');
+      setNarrowPanelSheetOpen(true);
+    }
+  }, [retireAutomationShow]);
+
+  const consumeAutomationShow = useCallback((hostSurface: AutomationShowSurface): boolean => {
+    const request = automationShowLifecycleRef.current.current;
+    if (!request) return false;
+    const editor = useEditorStore.getState();
+    const agent = useAgentWorkspaceStore.getState();
+    const studio = useCreativeStudioLayoutStore.getState();
+    const surface: AutomationShowSurface = isNarrowPanelDockWorkspace(window.innerWidth) ? 'narrow' : 'wide';
+    if (!isAutomationShowEligible(editor, agent, studio) || surface !== request.surface) {
+      retireAutomationShow(request);
+      return false;
+    }
+    if (hostSurface !== request.surface || request.consumed
+      || automationShowLifecycleRef.current.current !== request) return false;
+    request.consumed = true;
+    if (!request.awaitingVisibility) retireAutomationShow(request);
+    return true;
+  }, [retireAutomationShow]);
 
   // Warm the editor-chrome chunk as soon as boot settles so leaving the hub
   // never waits on a fetch/parse. Suspense would fetch it on demand anyway;
@@ -641,6 +761,26 @@ export function AppShell() {
     const previous = previousShowPanelsRef.current;
     previousShowPanelsRef.current = showPanels;
 
+    const request = automationShowLifecycleRef.current.current;
+    if (request?.awaitingVisibility) {
+      const editor = useEditorStore.getState();
+      const agent = useAgentWorkspaceStore.getState();
+      const studio = useCreativeStudioLayoutStore.getState();
+      if (!isAutomationShowEligible(editor, agent, studio)
+        || !isNarrowPanelDockWorkspace(window.innerWidth)) {
+        retireAutomationShow(request);
+      } else {
+        if (automationShowLifecycleRef.current.current === request
+          && request.surface === 'narrow' && narrowWorkspace && showPanels === editor.showPanels) {
+          request.awaitingVisibility = false;
+          setNarrowPanelSheetContext('automation');
+          setNarrowPanelSheetOpen(true);
+          if (request.consumed) retireAutomationShow(request);
+        }
+        return;
+      }
+    }
+
     if (!narrowWorkspace) {
       return;
     }
@@ -655,7 +795,7 @@ export function AppShell() {
       setNarrowPanelSheetContext('inspector');
       setNarrowPanelSheetOpen(true);
     }
-  }, [narrowWorkspace, showPanels]);
+  }, [narrowWorkspace, retireAutomationShow, showPanels]);
 
   useEffect(() => {
     const changed = previousEssentialPanelRef.current !== activeEssentialPanel;
@@ -694,19 +834,21 @@ export function AppShell() {
   // command listener can stay subscribed and the panels retain their state
   // while the user temporarily returns to the canvas.
   //
-  // Both automation commands name the *Automation panel*: Agent Run has its own
-  // workspace, so a drawer carrying that title would be showing recipes under
-  // the agent's name.
+  // Show reserves exact ownership before the dock's bubble listener publishes.
+  // Legacy Focus retains its separate frame replay into the mounted drawer.
   useEffect(() => {
     const receiveAutomationPanelCommand = (event: Event) => {
-      if (!narrowWorkspace || deliveringNarrowAutomationCommandRef.current) {
+      const detail = event instanceof CustomEvent ? event.detail : null;
+      if (!isAutomationPanelCommandEventDetail(detail)) return;
+      if (detail.command === 'show') {
+        setPendingNarrowAutomationCommand(null);
+        reserveAutomationShow();
         return;
       }
-
-      const detail = event instanceof CustomEvent ? event.detail : null;
+      retireAutomationShow();
       if (
-        !isAutomationPanelCommandEventDetail(detail) ||
-        (detail.command !== 'focus' && detail.command !== 'show') ||
+        detail.command !== 'focus' ||
+        !previousNarrowWorkspaceRef.current || deliveringNarrowAutomationCommandRef.current ||
         // In agent builds "focus" opens the dedicated Agent workspace (its
         // narrow presentation is a sheet of its own), so the Inspector drawer
         // must not race it; the drawer only serves "focus" where there is no
@@ -716,21 +858,39 @@ export function AppShell() {
         return;
       }
 
-      setPendingNarrowAutomationCommand(detail.command);
+      setPendingNarrowAutomationCommand({
+        command: detail.command,
+        showGeneration: automationShowLifecycleRef.current.generation,
+      });
       setNarrowPanelSheetContext('automation');
       setNarrowPanelSheetOpen(true);
     };
+    const receiveAutomationPanelVisibility = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail : null;
+      if (isAutomationPanelVisibilityEventDetail(detail) && detail.collapsed) {
+        retireAutomationShow();
+      }
+    };
+    const resetAutomationShow = () => retireAutomationShow();
 
     window.addEventListener(
       AUTOMATION_PANEL_COMMAND_EVENT,
       receiveAutomationPanelCommand,
+      true,
     );
-    return () =>
+    window.addEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, receiveAutomationPanelVisibility, true);
+    window.addEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAutomationShow, true);
+    return () => {
       window.removeEventListener(
         AUTOMATION_PANEL_COMMAND_EVENT,
         receiveAutomationPanelCommand,
+        true,
       );
-  }, [narrowWorkspace]);
+      window.removeEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, receiveAutomationPanelVisibility, true);
+      window.removeEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAutomationShow, true);
+      retireAutomationShow();
+    };
+  }, [reserveAutomationShow, retireAutomationShow]);
 
   useEffect(() => {
     if (
@@ -741,14 +901,18 @@ export function AppShell() {
       return;
     }
 
-    const command = pendingNarrowAutomationCommand;
+    const captured = pendingNarrowAutomationCommand;
     const frame = window.requestAnimationFrame(() => {
+      if (captured.showGeneration !== automationShowLifecycleRef.current.generation) {
+        setPendingNarrowAutomationCommand((current) => current === captured ? null : current);
+        return;
+      }
       deliveringNarrowAutomationCommandRef.current = true;
       try {
-        dispatchAutomationPanelCommand(command);
+        dispatchAutomationPanelCommand(captured.command);
       } finally {
         deliveringNarrowAutomationCommandRef.current = false;
-        setPendingNarrowAutomationCommand(null);
+        setPendingNarrowAutomationCommand((current) => current === captured ? null : current);
       }
     });
 
@@ -864,6 +1028,7 @@ export function AppShell() {
     (showPanels || agentManualPanelsActive);
 
   const closeNarrowPanelSheet = () => {
+    retireAutomationShow();
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
     setNarrowPanelSheetContext('inspector');
@@ -1055,6 +1220,7 @@ export function AppShell() {
                         open={narrowPanelSheetOpen}
                       />
                       <NarrowPanelDockSheet
+                        consumeAutomationShow={consumeAutomationShow}
                         context={narrowPanelSheetContext}
                         onClose={closeNarrowPanelSheet}
                         open={narrowPanelSheetOpen}
@@ -1071,7 +1237,7 @@ export function AppShell() {
                       panelWidth={panelWidth}
                     />
                     <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
-                      <PanelDock />
+                      <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
                 ) : (
@@ -1587,11 +1753,13 @@ function useNarrowPanelDockWorkspace(): boolean {
 }
 
 function NarrowPanelDockSheet({
+  consumeAutomationShow,
   context,
   onClose,
   open,
   triggerRef,
 }: {
+  consumeAutomationShow: (surface: AutomationShowSurface) => boolean;
   context: 'automation' | 'inspector';
   onClose: () => void;
   open: boolean;
@@ -1783,7 +1951,7 @@ function NarrowPanelDockSheet({
         </header>
         <div className="flex min-h-0 flex-1">
           <Suspense fallback={null}>
-            <PanelDock />
+            <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="narrow" />
           </Suspense>
         </div>
       </div>

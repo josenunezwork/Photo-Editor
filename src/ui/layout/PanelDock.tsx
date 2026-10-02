@@ -12,6 +12,7 @@ import {
 import {
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -161,7 +162,13 @@ function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): 
   );
 }
 
-export function PanelDock() {
+export function PanelDock({
+  consumeAutomationShow,
+  automationShowSurface,
+}: {
+  consumeAutomationShow?: (surface: 'wide' | 'narrow') => boolean;
+  automationShowSurface?: 'wide' | 'narrow';
+}) {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   // The dock renders badges out of a handful of scalars, so it subscribes to those
   // scalars and nothing else. Subscribing to whole `document` / `history` / `viewport` /
@@ -271,10 +278,10 @@ export function PanelDock() {
     styleCount: activeLayerStyleCount,
     visibleLayerCount,
   };
-  const setAutomationPanelCollapsed = (collapsed: boolean) => {
+  const setAutomationPanelCollapsed = useCallback((collapsed: boolean) => {
     setAutomationCollapsed(collapsed);
     persistAutomationPanelCollapsed(collapsed);
-  };
+  }, [setAutomationCollapsed]);
   const togglePanelHeader =
     (panel: keyof typeof collapsedPanels) =>
     (event: MouseEvent<HTMLButtonElement>) => {
@@ -286,12 +293,12 @@ export function PanelDock() {
 
       togglePanel(panel);
     };
-  const toggleAutomationPanel = () =>
+  const toggleAutomationPanel = useCallback(() =>
     setAutomationCollapsed((collapsed) => {
       const next = !collapsed;
       persistAutomationPanelCollapsed(next);
       return next;
-    });
+    }), [setAutomationCollapsed]);
   const toggleAutomationPanelHeader = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.altKey) {
       // Automation is not a PanelDockPanelId, so `focusPanel` cannot reach it
@@ -501,7 +508,9 @@ export function PanelDock() {
       }
 
       if (detail.command === 'show') {
-        setAutomationPanelCollapsed(false);
+        if (!consumeAutomationShow || (automationShowSurface && consumeAutomationShow(automationShowSurface))) {
+          setAutomationPanelCollapsed(false);
+        }
         return;
       }
 
@@ -517,12 +526,15 @@ export function PanelDock() {
       AUTOMATION_PANEL_COMMAND_EVENT,
       handleAutomationPanelCommand,
     );
+    if (consumeAutomationShow && automationShowSurface && consumeAutomationShow(automationShowSurface)) {
+      setAutomationPanelCollapsed(false);
+    }
     return () =>
       window.removeEventListener(
         AUTOMATION_PANEL_COMMAND_EVENT,
         handleAutomationPanelCommand,
       );
-  }, []);
+  }, [automationShowSurface, consumeAutomationShow, setAutomationPanelCollapsed, toggleAutomationPanel]);
 
   if (experienceMode === 'essentials') {
     return (

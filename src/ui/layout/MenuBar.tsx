@@ -2189,7 +2189,7 @@ export function MenuBar() {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
         label: (automationPanelCollapsed ? 'Show ' : 'Hide ') + 'Automation Panel',
-        onSelect: () => dispatchAutomationPanelCommand(automationPanelCollapsed ? 'show' : 'hide'),
+        onSelect: () => automationPanelCollapsed ? openAutomationPanel(false) : dispatchAutomationPanelCommand('hide'),
       };
     };
 
