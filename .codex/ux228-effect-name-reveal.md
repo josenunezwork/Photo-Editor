@@ -65,3 +65,21 @@ automation:artifacts:check/docs:check) and native acceptance. No checks/scanners
 tests/assertions/fixtures/build/browser/server/install/gate/new material now.
 Report source/readers/cost/receipts/deviations and unrun limits. SOURCE CLEAR does
 not qualify runtime, main or publication. Broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/sample_save_design returns final GO at clean fe0bd6a8;
+adversarial/readers /root/native_controls_review and matching UX
+/root/properties_discovery return GO at ae9f3a37. Exact indexed contract/product
+comparisons through fe0bd6a8 are empty. No required correction/deviation, reader/
+manual/data migration or ADR seam addendum. The existing module-level row gains
+one standard asChild Tooltip around its exact Select button; no enclosing closure
+port or callback/import edge. Its fourteen existing runtime imports remain exact.
+
+One additional per-row Radix instance owns its normal state/refs, hover timer,
+handlers, portal/positioning/description and dismissal listeners. The direct source
+adds no custom lifetime machinery; this is not a zero-runtime-cost claim. Native
+Escape/Solo/other handler ordering, tooltip speech/fit/touch, formal/emitted costs
+and all execution remain unqualified. Root records GOs before sole source; actual
+frozen three-role CLEAR precedes coherent commit/combined/records review. Main
+fixed, no new acceptance material and broader loop ACTIVE.

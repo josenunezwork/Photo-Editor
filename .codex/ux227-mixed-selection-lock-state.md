@@ -61,3 +61,17 @@ automation:check, automation:artifacts:check/docs:check) and native acceptance.
 No checks/scanners/tests/assertions/fixtures/build/browser/server/install/gate or
 new material now. Report actual source/readers/cost/deviations/receipts and unrun
 limits. Source CLEAR does not qualify runtime, main or publication. Loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/sample_save_design returns final GO at clean fe0bd6a8;
+adversarial/readers /root/native_controls_review and matching UX
+/root/layers_discovery return GO at ae9f3a37. Ordinary scoped comparisons show
+both indexed contract and product remained exact through fe0bd6a8. No required
+correction/deviation, reader/manual/data migration or ADR seam change. Enabled
+prop precedence, normalized property targets, homogeneous/no-active branches and
+unchanged inverse-active-member action are confirmed by source. Installed React
+aria types admit mixed; this does not establish typecheck. Two existing local
+reads, no new retained value/callback/hook/import. Root records receipts before
+sole source. Actual frozen three-role CLEAR precedes commit. All native/type/
+formal/emitted/end qualification and new material stay deferred; main fixed.

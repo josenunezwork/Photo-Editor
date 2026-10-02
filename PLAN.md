@@ -6182,3 +6182,15 @@ nested Radix scope would require matching review; no DB/store changes. This rema
 unindexed/unimplemented, without source grant or actual owner occupancy evidence.
 Every native/type/formal/emitted/end acceptance and new material stays deferred.
 Broader app loop ACTIVE; current independent Layers/Properties/Library GOs pending.
+
+### 2026-10-02 — UX227–228 Indexed Approval
+
+Independent architecture /root/sample_save_design GO at fe0bd6a8 and independent
+adversarial/readers plus matching Layers/Properties UX GOs at ae9f3a37 approve
+the exact indexed scopes, unchanged through ordinary scoped comparison. No required
+correction or reader/manual/data migration. Two existing Layers locals and zero
+new EffectRow enclosing ports are source inventory; standard extra per-row Radix
+state/timing/description costs remain explicitly unmeasured. Root records before
+sole serial source, actual three-role CLEAR before coherent commits, then combined
+and records review. Every executable/native/type/formal/emitted/end obligation and
+new acceptance material remains deferred. Main fixed; broader loop ACTIVE.
