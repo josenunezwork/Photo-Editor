@@ -4573,3 +4573,15 @@ Root records dated spec DEVIATION before any source. Corrected one-guard design
 returns on modifiers only when key is not Escape; modified Escape retains its old
 Cull-owned close/modal boundary. Renewed indexed three-role review precedes source;
 native delivery/metadata/focus and all acceptance remain deferred.
+
+UX195 initial indexed matching UX/adversarial GO confirms the existing-record scalar
+and original batch total for Remaining; a pending unknown filename must omit the
+name rather than borrow edited draft text. Replacement architecture traces existing
+native filename normalization: footer retains submitted target names, without a
+blanket byte-identical download-name claim. Root records this pre-source precision;
+final architecture and renewed scoped confirmations remain open. Two review turns
+lose transport during compaction; fresh matching-role replacements then receive
+GPT-6.1 Sol capacity errors. Subsequent renewed UX194 architecture/adversarial/UX
+turns also receive capacity errors. No broader source or test material is written;
+root keeps both indexed slices pending and qualified main fixed. Temporary review
+availability does not imply product failure or native qualification.

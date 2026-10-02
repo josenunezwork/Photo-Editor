@@ -7,8 +7,9 @@ qualified main b2ddd3c1 stays fixed. All executable acceptance/new material defe
 
 ## Evidence and goal
 
-ExportDialog:759 captures runTargets and total before real onSubmit:784. Native
-submission retains those target filenames. File name/size configuration remains
+ExportDialog:759 captures runTargets and total before real onSubmit:784. MenuBar
+passes those admitted target names into native encoding; native filename normalization
+remains in place. Plain A.png retains that name. File name/size configuration remains
 editable while encoding. Footer:1509–1511 instead derives name/count from current
 downloadTargets. Single export A.png → held native encode → edit name B makes footer
 say B while native still downloads A. Removing a batch target can similarly say
@@ -61,3 +62,12 @@ automation:artifacts:check/docs:check plus AGENTS requirements. Report complete 
 indexed/actual receipts, native target/presentation boundary, cost/readers/migration/
 deviations/explicit return/local commit/import and every deferred witness.
 Source review does not qualify native/runtime/typing/bundle fit or publication.
+
+## Pre-source filename precision (2026-10-02)
+
+Replacement architecture source trace confirms MenuBar passes admitted target.fileName,
+while runCompositeExport retains normalizeExportFileName/canonicalExportFileName
+before native download. Footer captures the submitted target name; this slice does
+not promise byte-identical download names for unusual repeated extensions or alter
+normalization. Plain A.png→B draft chronology remains supported. No source changed;
+final indexed architecture and renewed matching/adversarial confirmation remain open.
