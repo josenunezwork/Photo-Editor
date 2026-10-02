@@ -54,3 +54,11 @@ and emitted cost. End gate includes typecheck/build/vitest/both Playwright suite
 automation:check/automation:artifacts:check/docs:check and AGENTS requirements.
 Report indexed/actual receipts, full diff/cost/readers/migrations, local commit and
 all unrun witnesses. Source clearance is not rendered or landing qualification.
+
+## Pre-source receipts (2026-10-02)
+
+Independent final indexed architecture, adversarial/readers and matching UX return
+GO at 96a7a67c945f0927547b4ec04958bc8b0632a642. No correction, deviation or mandatory
+reader migration. The exact two-token native-frame correction, existing CSS and
+pointer/programmatic/shadow/overlap limits match the approved scope. Root records
+before implementing only ColorPanel; all acceptance/new material remains deferred.

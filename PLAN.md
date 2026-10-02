@@ -4787,7 +4787,7 @@ Fresh saved-automation metadata observes ACTIVE with a 10-minute cadence; earlie
 20-minute observations remain historical. Root changes no cadence in this pass.
 Qualified primary main/HEAD/tracking ref remain b2ddd3c1 with clean status. The
 bounded process-name receipt identifies unrelated VS Code runtime and resume-app
-Next processes; their cwd is confirmed separately and they remain untouched.
+Next processes; the Next processes' cwd is confirmed separately. All remain untouched.
 No owned test/preview process is launched; this is not an exhaustive process audit.
 
 ### 🔵 UX199 — Color Native Picker Focus (2026-10-02)
@@ -4800,3 +4800,49 @@ input/target/HSV/Recent/Tooltip/copy/geometry/CSS stay exact. Pointer/programmat
 focus also paints the frame, matching the existing treatment. Baseline8e701bf4 is
 independently combined SOURCE CLEAR; no source at indexing. All acceptance/new
 material remains deferred, and qualified main stays fixed.
+
+Broader independent discovery records the following future candidates, without
+source approval or implementation:
+
+- Hub/Library: opening the importing project replaces its card while the parent
+  ProjectsSection owner continues. Mounted ProjectDetail sees only its own local
+  import state, losing progress/Stop and offering overlapping import/automation.
+  Architecture and matching UX recommend an exact-project borrowed phase/progress/
+  Stop projection plus live admission checks across existing ingestBusy consumers.
+  Keep parent ownership, sequential writes and file-boundary Stop exact; preserve
+  existing status/Stop reader anchors through effective aliases. First-open lazy
+  skeleton Stop continuity and visibility of another project's batch are separate.
+- Tool options: CompactNumber clamps finite typed prefixes before completion
+  (Text size's minimum of 6 can rewrite the first digit of 12). Existing DraftNumberInput is a
+  possible direction; immediate-clamp reader expectations require deliberate
+  migration when acceptance material is authorized. No source is selected.
+- Brush-tip deletion: storage-error currently toasts then resolves ConfirmDialog,
+  closing its exact retry target. Architecture recommends preserving IMP16's toast,
+  rejecting through the existing caught-error contract, and mounting per pending
+  deletion so an older error cannot enter a newer request. Keep UX15 intent guards;
+  conditional mounting removes retained exit animation and uses existing unmount
+  focus restoration, whose native fit remains unqualified. Matching UX/source
+  approval and a bounded indexed contract are still required.
+- Color: achromatic RGB cannot retain explicitly chosen hue between separate HSV
+  edits. Any later intent treatment must bind FG/BG separately and retire external
+  replacements while retaining rgbToHsv's intentional achromatic-zero contract,
+  pointer cancellation and final Recent publication. This is outside UX199.
+- Document navigation: architecture returns NO-GO for source readiness. A pending
+  smooth-scroll arrow-focus claim lacks an existing deterministic completion/
+  retirement boundary. Native scrollend compatibility or retained aria-disabled
+  arrow residency are separate unapproved options; active-tab scrollIntoView can
+  reverse the requested scroll. No tab-strip source or reader change is approved.
+
+Separate snapshot-open discovery finds detailed native failure toasts followed by
+generic caller feedback on some false results, while early false results remain
+unreported. Do not remove caller reporting wholesale. An explicit reported-failure
+fact requires its own serial scope and complete native false-return inventory.
+No pixels-loss or completed incorrect-automation outcome is established by these
+source findings; native timing, accessibility, typing and emitted fit stay deferred.
+
+UX199 receives all final indexed independent architecture/adversarial/readers/
+matching UX GOs at 96a7a67c. Root records before changing only two ColorPanel frame
+class tokens. No correction, deviation or mandatory migration; existing CSS and
+native input/target/Tooltip/HSV/Recent/geometry stay exact. Actual three-role source
+review follows the frozen diff. Every native/executable/new-material witness stays
+deferred, and qualified main remains fixed.
