@@ -6623,3 +6623,17 @@ any source grant. Unindexed/ungranted/unimplemented, no new acceptance material;
 source captures/native/storage/concurrency/fit/formal/emitted/end evidence remains
 deferred. ProjectPanel, Jobs deletion and Export Stop remain future candidates;
 current source/manuals remain frozen and main fixed, broader loop ACTIVE.
+
+### 2026-10-02 — UX226 Actual Replay Ordering Hold ⚠️
+
+Returned isolated writer freezes exactly three products +189/−22 over 2760ef76.
+Architecture/readers initially return actual CLEAR, but matching UX identifies an
+older internal legacy Focus frame retiring a newer pending Show before replay guard
+under delayed mounting. Root records the dated premise deviation before reliance;
+no navigation commit/import. Earlier candidate CLEAR verdicts are historical while
+all three roles refine exact generation-aware replay fencing and review the amended
+indexed contract. No new hook/ref/effect/timer or native authority is authorized.
+Root owns both checkouts; navigation products stay frozen until renewed GOs, then
+correction and all actual reviews. Two AppShell reader adaptations and all prior
+end work remain deferred. Layers/Properties cc92ca2b remain source-cleared and
+unchanged, main fixed, no executable/new material; broader loop ACTIVE.

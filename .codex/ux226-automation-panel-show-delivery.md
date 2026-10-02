@@ -118,3 +118,13 @@ records/Git; returned ownership and frozen actual three-role CLEAR precede commi
 and serial import. All five skeleton seats and null-fallback boundaries remain.
 Formal/emitted/native/executable/new-material/end evidence stays deferred, main
 fixed, broader loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02): The indexed step 4's retirement-before-
+> replay-guard premise is false for internal legacy Focus. In the frozen isolated
+> source over 2760ef76, AppShell's older Focus frame at 895–899 dispatches after a
+> newer Show; capture retires that newer Show at 842 before checking the internal
+> replay flag at 845. With the lazy dock absent, retained Show is lost. Matching UX
+> returns SOURCE HOLD; earlier actual architecture/readers CLEAR receipts are
+> historical for this uncorrected candidate. No navigation commit/import occurs.
+> An exact generation-aware replay amendment and renewed indexed GOs must precede
+> source correction, then all three actual reviews repeat. No runtime check ran.**
