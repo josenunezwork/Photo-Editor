@@ -1,0 +1,97 @@
+# UX226 — Automation Panel Show Delivery
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX224, shell
+panelDock signals and current MenuBar/AppShell/PanelDock producers, mounting,
+visibility, Focus and readers. Date 2026-10-02. Clean engine baseline 8032a816,
+products/manuals bbd0a86f. Root owns records/Git/manuals; one isolated GPT-6.1 Sol
+writer may own exactly three products after final indexed GOs. No initial source
+grant. Main b2ddd3c1 fixed; all execution and new test material owner-deferred.
+
+## Evidence and goal
+
+Pro Automation Show dispatches while a globally hidden dock has no listener.
+AppShell mounts the dock conditionally; PanelDock registers its own command effect
+only after mount. Narrow Show replays on one frame, which cannot await delayed
+chrome loading. Existing openAutomationPanel restores global visibility before
+dispatching Show. Source establishes lost delivery, without native reproduction.
+Goal: retain one eligible private Show request until its actual same-surface dock
+can reveal Automation, with explicit retirement and no focus or execution grant.
+
+## Ownership and suggested contract
+
+1. Sole isolated writer owns src/ui/layout/MenuBar.tsx, AppShell.tsx and
+   PanelDock.tsx. Root owns this spec/index/PLAN/Unreleased/Git. Preserve UX224
+   generic panel behavior, IDs/labels/aliases/metadata/memo dependencies and Focus.
+   Pro Show uses existing openAutomationPanel(false); Hide dispatch stays exact.
+   Existing editor.window.toggle-automation-panel tier/authority remains unchanged.
+2. Private unexported AppShell surface/request/lifecycle types; one new ref cell
+   retains generation/current request. Request fields are generation, surface,
+   consumed, awaitingVisibility and exact unsubscribe array. Retirement clears
+   only matching identity and drains that request; new Show retires prior first.
+3. Fresh editor/Agent/Studio snapshots admit Pro, outside Hub/Zen/Studio, with no
+   mounted Ask hiding manual panels, and showPanels or mounted manual-panel override.
+   agentMounted means __AGENT_RUNS__ and Agent open. Keep isolation/quarantine/inert/
+   disabled ownership exact. Pick/ReturnType types reuse existing store edges.
+4. Extend existing shell command effect to capture phase before dock publication.
+   Stable helper dependencies replace narrowWorkspace registration dependency.
+   Show reserves; valid Focus/Hide/Toggle retire before Focus delivery/feature guard.
+   Preserve legacy Focus pending state/frame using previousNarrowWorkspaceRef;
+   narrow pending command type to Focus only. Show leaves frame replay.
+5. While pending delivery or visibility, three scoped editor/Agent/Studio observers
+   filter relevant keys and compare supplied previous/next eligibility against fresh
+   other stores. Either ineligible side or changed hidden global visibility retires.
+   Capture validated collapsed visibility and auxiliary reset in the same effect;
+   cleanup removes listeners and retires pending ownership. Close drawer retires.
+6. Optional PanelDock consumeAutomationShow and automationShowSurface props.
+   AppShell wide host supplies wide; existing NarrowPanelDockSheet forwards narrow.
+   Managed consumer without surface declines; bare mounts keep direct Show. Read
+   exact current request/current viewport/fresh eligibility at consumption. Viewport/
+   reserved mismatch retires; old caller/reserved mismatch declines without consuming
+   the replacement host's matching request. Mark consumed before native setter/
+   persistence, retire unless marker pending. No post-publication acknowledgement.
+7. Existing dock command effect handles Show and drains once after registration;
+   no new effect/timer. Stabilize existing collapse/toggle helpers with useCallback
+   and give exact effect/helper dependencies. Preserve setter/persistence ordering.
+8. Narrow awaitingVisibility is reservationSurface narrow AND either previous
+   narrow presentation false or previousShowPanels differs from fresh showPanels.
+   Existing visibility effect completes only live exact marker, fresh eligibility,
+   current viewport narrow, captured narrow true and captured/fresh visibility equal.
+   Stale render keeps pending. Marker precedes generic hidden handling, including
+   Ask override. Clear marker; retire if consumed, otherwise retain for delayed mount.
+   Generic reopen stays Inspector; unrelated panel focus behavior stays exact.
+9. Named imports use existing edges only: AppShell visibility event/validator and
+   auxiliary-reset event from panelDock; PanelDock useCallback from React. Keep
+   lazy EditorChrome residency and source-reader/SECTION MAP comments exact.
+   No new React request state, effect, timer, store/schema, resource, pixel/file
+   retention, provider/Cloud/Stop/Undo/authority or bundle-budget change.
+10. Manual read-name inventories: menu factory/Pro callback 4/3; reserve/consume/
+    retire 11/7/1; visibility/listener 12/13; each observer 5; native helpers 2/2;
+    dock effect 7. Costs include one ref/request/cleanup allocation, three pending-
+    only subscriptions, two shell event listeners, three stable shell callbacks
+    and two dock callbacks. Formal/emitted measurements remain unknown. AppShell
+    is outside ADR 0068's seven-file section; MenuBar reuses existing catalog seam.
+11. Required end reader migration: existing AppShell stale-Automation-context
+    reader explicitly seeds Pro; earlier Essentials setup/reset omits mode, and
+    mock cannot prove consumption. Preserve bare Show/Focus/menu/catalog/aliases/
+    persistence/reset readers. No mandatory manual migration established. Roll
+    back all three products together, no data migration/backfill.
+12. Admission/consumption snapshots do not detect intermediate wide→narrow→wide
+    history. Blocked-storage remount can initialize collapsed. Reentrant older
+    ineligible notification can refuse fail-closed; no retry/delivery guarantee.
+13. Final indexed architecture, adversarial/readers and matching UX GOs precede
+    sole grant. Explicit returned ownership and actual frozen three-role SOURCE
+    CLEAR precede commit/import; serial integration, combined architecture and
+    final records follow. Falsified premise requires dated DEVIATION and renewed
+    GOs before reliance. Every Git mutation disables hooks during testing deferral.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: native menu/palette Show, hidden/delayed/wide/narrow/storage paths,
+marker order/Ask override/surface retirement/transient canonical exits/Strict cleanup,
+Focus replay/reset/close/newer request/isolation, speech/focus/touch/fit, typing,
+formal/emitted limits. At owner-authorized end migrate the existing Pro reader and
+run one shared frozen npm run gate per AGENTS plus native acceptance. Prior UX229
+three failure assertions and UX213 reader repair remain unmade. No tests/checks/
+scanners/type/lint/docs/whitespace/build/browser/server/install/gates/new material
+now. Report source inventory/readers/ports/cost/receipts/ownership/commits/deviations/
+unrun limits. No main/landing/publication qualification; broader loop ACTIVE.

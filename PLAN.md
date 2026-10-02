@@ -6482,3 +6482,21 @@ Root records this verdict before a coherent clean local checkpoint; source/manua
 stay immutable bbd0a86f. Every executable/new-material/native/type/formal/emitted/
 shared-gate/landing/publication obligation remains deferred. Broader app improvement
 loop ACTIVE.
+
+### 2026-10-02 — UX226 Indexed Automation Show Scope 🔵
+
+Fresh architecture revalidation supports the consolidated future design at clean
+8032a816/products bbd0a86f. Root indexes UX226 before final architecture/readers/UX
+GOs and sole isolated GPT-6.1 Sol three-product grant. No source grant yet.
+MenuBar Show restores global visibility through the existing helper; AppShell's
+private same-surface reservation waits for actual dock consumption and narrow
+visibility handoff. Fresh canonical eligibility, exact retirement, three pending-
+only observers, native setter ordering and preserved legacy Focus are binding.
+Existing-edge named imports and manual capture/subscription/listener costs are
+explicit; formal/emitted/native evidence remains deferred. One existing Pro-reader
+migration stays unmade end work; no mandatory manual change is established.
+Root owns all records/Git and one writer per checkout, explicit return, actual
+frozen CLEAR, serial import, combined architecture/final records remain required.
+Main b2ddd3c1 fixed; all executable/new-material/end gates remain owner-deferred,
+including prior UX229/UX213 reader work. Broader independent Jobs/data-boundary,
+Layers/Properties/Project/save discovery continues without other source grants.

@@ -628,6 +628,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux223-last-picked-color-save-feedback.md`](ux223-last-picked-color-save-feedback.md) | UX223 — Last Picked Color Save Feedback (2026-10-02) |
 | [`ux224-pro-panel-show-navigation.md`](ux224-pro-panel-show-navigation.md) | UX224 — Pro Panel Show Navigation (2026-10-02) |
 | [`ux225-empty-project-detail-drop.md`](ux225-empty-project-detail-drop.md) | UX225 — Empty Project Detail Drop (2026-10-02) |
+| [`ux226-automation-panel-show-delivery.md`](ux226-automation-panel-show-delivery.md) | UX226 — Automation Panel Show Delivery (2026-10-02) |
 | [`ux227-mixed-selection-lock-state.md`](ux227-mixed-selection-lock-state.md) | UX227 — Mixed Selection Lock State (2026-10-02) |
 | [`ux228-effect-name-reveal.md`](ux228-effect-name-reveal.md) | UX228 — Effect Name Reveal (2026-10-02) |
 | [`ux229-library-export-failure-detail.md`](ux229-library-export-failure-detail.md) | UX229 — Library Export Failure Detail (2026-10-02) |
