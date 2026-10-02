@@ -61,3 +61,22 @@ gate per AGENTS/native acceptance; no checks/scanners/tests/type/lint/docs/
 whitespace/build/browser/server/install/gates/new material now. Prior UX229/UX213
 reader work remains unmade. Report actual source/readers/cost/receipts/returned
 ownership/commits/deviations/unrun limits. Main/publication unqualified; loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/save_export_discovery, adversarial/readers
+/root/handoff_actual_review and matching UX /root/layered_export_ux each return
+final indexed GO for exact 0b699552. No correction/deviation or additional migration.
+One root troubleshooting alignment remains required; existing direct/menu/catalog/
+parity/native healthy readers retain their contracts by inspection. Root records
+before the sole two-product isolated GPT-6.1 Sol grant. Actual frozen clearances and
+explicit returned ownership precede commit/import and combined/records review.
+
+The fixed info sentence describes unavailable canvas without timed recovery/retry/
+reload/completion promise. Only the new observer is caught; refused resolved void,
+no-document silence, healthy catches/bytes and manual-only/external/confirmation
+records stay binding. Existing notification history/timers/queue are reused: info
+may dismiss or remain history-only behind retained errors. Delivery/speech/fit are
+unqualified. Cost one import-free leaf/sibling edge, three guards and existing
+dependency lists; formal/emitted costs unknown. Every executable/new-material/native/
+type/end qualification and prior UX229/UX213 reader work remains deferred; main fixed.

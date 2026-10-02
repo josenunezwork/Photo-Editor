@@ -6324,3 +6324,17 @@ Main b2ddd3c1 stays fixed. Every executable/native/type/formal/emitted/shared-ga
 obligation and new test material remains owner-deferred; prior UX229/UX213 reader
 work stays unmade. Broader loop ACTIVE, with future Automation Show/Jobs deletion
 still ungranted. Layers discovery establishes no new bounded correction this pass.
+
+### 2026-10-02 — UX232 Indexed Export Approval
+
+Independent architecture /root/save_export_discovery, adversarial/readers
+/root/handoff_actual_review and matching UX /root/layered_export_ux return GO for
+exact indexed UX232 at 0b699552. No correction/deviation or additional migration;
+root's existing interchange troubleshooting alignment is required. Root records
+before sole isolated GPT-6.1 Sol two-product grant, then explicit return/actual
+three-role CLEAR precede commit/import and combined/records review. Fixed notice
+and narrow observer catch preserve refused resolved void, no-document silence,
+healthy bytes/codec boundaries/external-confirmation/manual-only parity. Existing
+notification queue/history/timer delivery limitations and all formal/emitted/native/
+executable evidence remain deferred. The distinct four-spec root cohort still awaits
+final GOs; main fixed, prior UX229/UX213 end work unmade, broader loop ACTIVE.
