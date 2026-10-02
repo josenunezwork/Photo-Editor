@@ -114,3 +114,21 @@ After return and actual reviews, root commits only the isolated Jobs product as
 611a0a3108c3f3ba817044e90ec142f8563d4abc. Root records these receipts in engine
 before serial source import. All native/executable acceptance remains unwritten/
 unrun, including held-copy regroup/late closures/disclosure/Strict/speech/typing/fit.
+
+## Serial combined checkpoint
+
+Root imports isolated source 611a0a3108c3f3ba817044e90ec142f8563d4abc into
+engine cleanly as 7614be80f27e7ef74b4c75390b109d5cc9fcdef7. Exact Jobs source
+comparison against the isolated commit is empty. Frozen combined source versus
+970829dcdfe963f257f815f1bd7b32fe161f3e50 is three products +93/−16: Ask +1/−1,
+Workspace +14/−0, Jobs +78/−15. Six record files accompany them (nine total).
+Two state hooks, two stable callbacks, four private row props, a local feedback
+wrapper/result type, one render operand and one proof-guarded shallow eligibility
+copy add no imports, refs, effects, public execution API, durable schema/data repair,
+authority/provider transport/native resource owner/accounting/fixed-limit change.
+Emitted fit is unmeasured. All indexed/actual three-role dispositions are recorded;
+no source premise fails or mandatory reader migration occurs. Independent combined
+architecture returns SOURCE CLEAR at exact frozen 7614be80f27e7ef74b4c75390b109d5cc9fcdef7,
+including separate execution/clipboard locks, repair successor/receipt ownership and
+approved internal continuation/Stop. No correction or mandatory migration. This
+supplies no executable landing gate; all native/timing/typing/fit remains deferred.
