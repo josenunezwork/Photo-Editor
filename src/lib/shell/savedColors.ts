@@ -2,6 +2,7 @@ import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
 import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
+export const SAVED_PALETTE_SAVE_UNCONFIRMED_COPY = 'Could not confirm the color was saved. Check the Saved palette before trying again.';
 export const SAVED_PALETTE_UNDO_COPY = {
   action: 'Undo Palette Change',
   label: 'Undo last saved palette change',

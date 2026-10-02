@@ -4,8 +4,9 @@ Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX199/213,
 ColorPanel/savedColors/workspaceSlice and native notification/readers.
 Date: 2026-10-02. Clean engine baseline 6d450265a07d9d45fd156eb4e19af979d2b04d8c.
 Root alone owns engine product/records; isolated UX216 owns ProjectDetail.
-Qualified main b2ddd3c1 stays fixed. Owner defers execution/new test material;
-initial indexing grants no source approval.
+Qualified main b2ddd3c1 stays fixed. Owner defers execution/new test material.
+At initial indexing, no source approval had been granted; final indexed GOs and
+the actual source-review receipts below record the later grants.
 
 ## Evidence and goal
 
@@ -78,3 +79,21 @@ call and shared callback bindings preserve completed writes and ordinary success
 Optional/throwing notification delivery and interrupted observer delivery remain
 existing limits; no outcome guarantee. Actual frozen three-role CLEAR precedes
 commit. Every native/type/emitted/end acceptance remains deferred.
+
+## Actual source review (2026-10-02)
+
+Root implements against approval 25cb362ca716bce3df56ed256929a78a4911ef26,
+then freezes the two products. Independent architecture, adversarial/readers and
+matching UX return CLEAR without correction or mandatory migration. Complete
+ordinary diff confirms ColorPanel +11/−2 and savedColors +1/−0, total +12/−2.
+The mutation-only try, exact neutral copy and one shared handler reach all three
+Save controls. Native picker/pinned cancellation and prior palette operations,
+store/Undo/persistence/cap remain unchanged.
+
+No new hooks/state/subscriptions/resources or module edge. One synchronous
+handler replaces two callbacks; emitted cost unknown. Optional/throwing toast
+and interrupted observer delivery remain existing limits. Every native entry,
+storage/observer failure, speech/fit/type/emitted/end gate remains unrun; no new
+test material. Root may commit the coherent local slice after these receipts.
+Combined source and records review follow; qualified main stays fixed and loop
+ACTIVE, without runtime/landing/publication qualification.

@@ -43,6 +43,7 @@ import {
   savedPaletteCssTokensText,
   savedPaletteEmptyState,
   savedPaletteReceiptMessage,
+  SAVED_PALETTE_SAVE_UNCONFIRMED_COPY,
   SAVED_PALETTE_UNDO_COPY,
 } from '@/lib/shell/savedColors';
 import {
@@ -375,6 +376,14 @@ function ColorPanelBody() {
     const nextValue = (channel === 'v' ? clampedInteger(value, 0, 100) : hsvValues.v) / 100;
 
     updateHsvColor({ h: nextHue, s: nextSaturation, v: nextValue });
+  };
+
+  const saveActiveColor = () => {
+    try {
+      addSavedColor(activeColor);
+    } catch {
+      actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error');
+    }
   };
 
   const clearSavedPalette = () => {
@@ -740,7 +749,7 @@ function ColorPanelBody() {
         activeColor={activeColor}
         canExtract={hasDocument}
         colors={savedColors}
-        onAdd={() => addSavedColor(activeColor)}
+        onAdd={saveActiveColor}
         onClear={() => setClearSavedColorsOpen(true)}
         onCopy={() => void copySavedPalette()}
         onCopyCssTokens={() => void copySavedPaletteCssTokens()}
@@ -780,7 +789,7 @@ function ColorPanelBody() {
         onClear={() => clearRecentPalette()}
         onCopy={() => void copyRecentPalette()}
         onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
-        onSaveActive={() => addSavedColor(activeColor)}
+        onSaveActive={saveActiveColor}
         onSaveAll={saveRecentPalette}
         onSelect={setActiveColor}
         target={activeColorTarget}
