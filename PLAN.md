@@ -4773,3 +4773,30 @@ Broader source-only discovery now also covers tool-options typing/recovery, Colo
 controls and Hub/Library import/open recovery through distinct GPT-6.1 Sol specialist
 lanes. Document overflow navigation architecture continues separately. These are
 read-only future candidates, without source approval or new acceptance material.
+
+UX197 actual receipts are recorded at f0adc01a before isolated source-only commit
+cb449172 and serial engine import8e701bf4. Exact Layers source comparison is empty;
+both checkouts return clean/root-owned. Independent combined architecture returns
+SOURCE CLEAR at immutable8e701bf43816e40f376572e3cb6d35d06c58759d for nine products
++153/−22 versus9de9f76d. Prior eight source changes only Layers; the six reviewed at
+ef04e471a remain exact. The broader Cull/Export/Close/Layers/slider scope is five
+products +127/−17 versus9250a7e1. No source correction or mandatory migration;
+native/runtime/type/fit/shared-gate acceptance remains deferred.
+
+Fresh saved-automation metadata observes ACTIVE with a 10-minute cadence; earlier
+20-minute observations remain historical. Root changes no cadence in this pass.
+Qualified primary main/HEAD/tracking ref remain b2ddd3c1 with clean status. The
+bounded process-name receipt identifies unrelated VS Code runtime and resume-app
+Next processes; their cwd is confirmed separately and they remain untouched.
+No owned test/preview process is launched; this is not an exhaustive process audit.
+
+### 🔵 UX199 — Color Native Picker Focus (2026-10-02)
+
+Independent Color UX/architecture source discovery traces native picker focus on
+transparent inputs while the visible labels use focus-ring. [UX199](.codex/ux199-color-native-picker-focus.md)
+reuses Toolbar's existing focus-ring-within on only these two frames, including its
+forced-colors treatment. Root owns ColorPanel after final indexed three-role GOs;
+input/target/HSV/Recent/Tooltip/copy/geometry/CSS stay exact. Pointer/programmatic
+focus also paints the frame, matching the existing treatment. Baseline8e701bf4 is
+independently combined SOURCE CLEAR; no source at indexing. All acceptance/new
+material remains deferred, and qualified main stays fixed.

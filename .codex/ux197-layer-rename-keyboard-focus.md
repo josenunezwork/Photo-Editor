@@ -163,3 +163,15 @@ Root owns both checkouts and records these actual receipts before a source-only
 isolated commit and serial import. Every native reentry/blur/throw/layout/focus/IME/
 filter/replacement/Strict/accessibility/type/fit/end-gate witness remains deferred.
 Source clearance does not qualify runtime behavior or authorize landing.
+
+## Local integration (2026-10-02)
+
+Actual receipts are recorded at f0adc01a before isolated source-only commit
+cb449172075f7fc286da81512c0aef87548d66de and serial engine import
+8e701bf43816e40f376572e3cb6d35d06c58759d. Exact isolated/engine Layers comparison is
+empty. Both checkouts return clean to root; no original +86/−5 commit exists.
+Final independent combined architecture returns SOURCE CLEAR on immutable
+8e701bf43816e40f376572e3cb6d35d06c58759d: nine products +153/−22 versus 9de9f76d,
+with the prior eight unchanged except Layers and the previous six equal ef04e471a.
+No correction or mandatory migration. All native/executable/accessibility/type/
+fit/end-gate acceptance remains deferred; no main integration/publication occurs.
