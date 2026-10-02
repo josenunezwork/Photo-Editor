@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Project title composition (2026-10-02)
+
+- Project titles keep input-method Enter and Escape available while text is being composed, before applying keyboard save or cancel actions.
+
 ### History filter keyboard focus (2026-10-02)
 
 - Clearing History filters with the keyboard returns focus to Search, or to the existing History action when Search is unavailable. Pointer scrolling behavior stays unchanged.

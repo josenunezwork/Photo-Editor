@@ -58,3 +58,16 @@ mandatory migration. Root records before sole title guard, serial with UX206;
 isolated UX205 owns distinct Export. Tagged/229 input and bubbling Hub Escape
 boundary match the native precedents. Frozen actual review precedes local commit.
 All native/title/refusal/type/emitted/end acceptance remains deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes the sole ProjectDetail +4/0 delta against approval record
+1a037d400a80a623bce70f4797cf3d0978fe2b11. Independent architecture,
+adversarial/readers and matching UX return CLEAR; no correction or migration.
+Early tagged/229 guard and composing-Escape propagation stop match exactly;
+ordinary settlement/cancel/blur/generation/refusal/persistence and prior UX200/
+203 remain unchanged. Cost one event-time conditional, no new hook/ref/allocation;
+emitted cost unknown. Reviewed History commits first at ed6c4c20; title source
+remains exact through that records/source commit. Root commits title locally.
+Combined source/records review follows isolated Export return/import. Every
+native/title/refusal/type/emitted/end witness remains deferred.

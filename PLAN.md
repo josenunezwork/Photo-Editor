@@ -5130,3 +5130,12 @@ baseline inspectable refusal; exact resets/Timeline/commands remain. Root commit
 locally; source remains unqualified under owner deferral. UX207 is also actual
 CLEAR and remains frozen for its coherent source/records commit. Isolated UX205
 still owns Export. Main remains unchanged.
+
+**UX207 status note (2026-10-02):** Source is complete by inspection: sole title
++4/0, actual independent architecture/adversarial/readers/matching UX CLEAR
+against 1a037d40. No correction/migration. One early tagged/229 key guard seals
+composing Escape from Hub while preserving ordinary title lifecycle and UX200/
+203. History commits first at ed6c4c20; the approved title delta remains exact.
+Root commits this independent slice locally. All native/IME/refusal/type/emitted/
+end acceptance remains deferred; isolated Export and combined reviews continue.
+Qualified main remains fixed.

@@ -1247,6 +1247,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
             suppressTitleBlurRef.current = false;
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              if (event.key === 'Escape') event.stopPropagation();
+              return;
+            }
             if (event.key === 'Enter') {
               event.preventDefault();
               event.currentTarget.blur();
