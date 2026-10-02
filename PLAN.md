@@ -6162,3 +6162,23 @@ yet. Three existing failure-summary reader expectations are explicit unmade end 
 new tests/material and every executable/native/type/emitted gate stay deferred.
 No raw arbitrary Error text, retry/cancel authority, new state/schema/resource or
 budget change. Root's Layers/Properties scope is distinct; main fixed, loop ACTIVE.
+
+### 2026-10-02 — Broader Parallel Design Checkpoint
+
+Independent Automation Show refinement avoids new request React state by retaining
+one private exact owner and consuming through the mounted dock's existing listener/
+mount effect. Capture ordering, previous/next canonical-state retirement, header/
+reset signals and a short narrow visibility-context marker are required. UX226
+remains unindexed/unimplemented: final later-Focus, host-breakpoint replacement and
+reentrant reservation limits need resolution before final GOs. No source grant.
+
+Independent Jobs architecture now resolves a future three-product deletion UI:
+Jobs-root visit/trigger owner, immediately opened read/confirmation satellite,
+exact verified digest, explicit pinned deletion, safe Cancel, separate committed
+outcome versus list refresh, and guarded Jobs-root focus fallback. Already-loaded
+workspace saves can refuse after deletion; retained data is not revoked, one freed
+slot does not promise later Park, and orphan/corrupt rows are not repaired. Raw
+nested Radix scope would require matching review; no DB/store changes. This remains
+unindexed/unimplemented, without source grant or actual owner occupancy evidence.
+Every native/type/formal/emitted/end acceptance and new material stays deferred.
+Broader app loop ACTIVE; current independent Layers/Properties/Library GOs pending.
