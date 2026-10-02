@@ -77,3 +77,14 @@ automation:artifacts:check/docs:check plus AGENTS requirements.
 Report exact diff, indexed/actual receipts, copy/created parity, readers/migration,
 cost/deviations, explicit writer return/local commit/serial import and every unrun
 witness. Source clearance is not executable qualification or publication.
+
+## Pre-source indexed receipts (2026-10-01)
+
+Independent architecture, adversarial/readers and matching UX return final indexed
+GO at 01bc24b1f2c2dd3746d1b4d5b1302adde51c88fa; no correction or mandatory
+migration. Adversarial incremental review also accepts the new sibling seam and
+selected exact UX wording. Root records these before creating the isolated branch
+from this receipt commit. Root's previously reviewed UX191/193 source is inherited;
+the sole GPT-6.1 Sol writer receives only Panel command branch and new sibling copy
+until explicit return. Actual independent review precedes source commit/import.
+Every native/executable witness remains deferred.
