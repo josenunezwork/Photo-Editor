@@ -500,7 +500,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.seriesFromKept}</button>
             <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
         series: savedSeriesId !== null
-          ? <SavedSeriesReviewBody entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
+          ? <SavedSeriesReviewBody key={savedSeriesId} entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
             onReturn={() => { setSavedSeriesId(null); setBody('activity'); }} />
           : seriesRuntime ? <SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => setBody('conversation')}
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,

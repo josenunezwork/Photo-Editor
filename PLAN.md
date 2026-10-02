@@ -3818,7 +3818,10 @@ actual-source reviews are CLEAR; no correction or mandatory migration. Original
 help sentence and every canonical operation/control/health branch remain exact.
 Root records/commits locally with all native/typing/closure/fit/end acceptance unrun.
 
-## UX181 — Saved Review Filter Identity (2026-10-01) 🔵
+## UX181 — Saved Review Filter Identity (2026-10-01) ⚠️
+
+> Status (2026-10-01): local source complete and independently reviewed; testing
+> remains owner-deferred. Main integration and publication remain pending.
 
 Own Host-only key scopes private saved-review filter to selected savedSeriesId.
 Native persisted A Unchanged → header Activity → ready B currently retains A filter
@@ -3826,6 +3829,14 @@ and hides B targets. Different ID defaults All; same ID/tab/metadata/missing ent
 retains filter. Three-role source design GO; inert subtree creates no runtime/read/
 resource/authority. Indexed GO precedes isolated writer, source reviews after return
 precede serial import. No mandatory migration; all owner-deferred acceptance remains.
+
+Sole GPT-6.1 Sol isolated writer returns the Host-only +1/−1 key change at ec6d88cf.
+Root reads its full product diff; independent architecture/adversarial/readers/
+matching UX actual-source reviews are CLEAR without correction or migration.
+Only the inert saved body remounts on a different ID; same-ID navigation/metadata/
+missing entries retain its filter, with unchanged parent focus and live runtime.
+Root records/commits the isolated slice before serial engine import. Native two-row
+navigation, focus/speech/layout, typing/closure/fit/end gate remain unwritten/unrun.
 
 ## UX182 — Circle It Apply Revocation (2026-10-01) ⚠️
 

@@ -26,6 +26,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Jobs explains that unpinned acknowledged work is eligible for normal local cleanup and advises keeping a job pinned before acknowledging its warning.
 
+### Saved review filters (2026-10-01)
+
+- Opening a different saved Series starts its review on All. Returning to the same saved review keeps its chosen filter.
+
 ### Provider key save feedback (2026-10-01)
 
 - A newer Save or Forget retires obsolete save errors for that provider. Failed Forget requests retain their stored-key and revocation guidance.

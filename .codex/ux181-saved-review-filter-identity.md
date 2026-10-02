@@ -46,3 +46,19 @@ remain unwritten/unrun. Source review grants no runtime or landing qualification
 Indexed 6d930ea9 receives architecture, adversarial/readers and matching UX GO.
 No correction or mandatory reader migration required. Actual-source reviews follow
 isolated writer return; all executable acceptance/new material remains deferred.
+
+## Actual source checkpoint
+
+The sole GPT-6.1 Sol worker returns isolated ownership at ec6d88cf with exactly
+Host +1/−1: key={savedSeriesId} on SavedSeriesReviewBody, every other prop exact.
+Root reads the full product diff. Independent architecture, adversarial/readers
+and matching UX reviews return CLEAR without correction or mandatory migration.
+Different IDs recreate the inert body and its All filter; same-ID header navigation,
+metadata and missing-entry intervals retain identity. Parent heading focus and the
+live Series runtime stay outside the key; no reads, subscriptions or resources
+are added. No implementation deviation, reader edits or new test material.
+
+Local source completion only. All native navigation/focus/speech/layout, typing,
+closure, emitted fit and shared frozen end acceptance above remain unrun. Root
+records and commits this isolated slice before serial import into the engine;
+qualified main remains b2ddd3c1. Git mutation hooks are bypassed for the deferral.
