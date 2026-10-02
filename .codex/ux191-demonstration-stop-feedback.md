@@ -50,8 +50,8 @@ three-role review precedes coherent local commit. Preserve every prior local sli
    fields. A newer intent/context/draft/source rejects this classification.
 3. Under the matching Stop view, recovery(native) wins as existing recovery-required.
    Require ticketCurrent(prepared) === true for existing `{ code: 'stopped' }`.
-   False remains stale-source. Null/throwing accessor follows existing earlier
-   currentPrepared-null recovery-required/proof-unavailable fallback. No stopped
+   False or null/throwing currentness retains the existing aborted-acceptance
+   stale-source fallback. No stopped
    result is returned without positive current native/environment proof.
 4. For unaborted completion retain existing catch recovery/proof refusal and normal
    native-result/recovery/reconciliation/registration handling. Stopped returns
