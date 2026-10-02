@@ -3852,6 +3852,14 @@ same sole GPT-6.1 Sol writer for this correction only. Separately reviewed UX180
 source commit be8a3204 leaves the frozen Workspace first pass exact. UX179 actual
 flush hunk receives independent three-role CLEAR; its captures/guard stay unchanged.
 
+Final adversarial hook audit identifies missing accepted startAutopilot entry
+retirement before preparing-output publication/await. Own third dated DEVIATION
+records the real delayed companion/auto route, captured-source exclusion, own-stage
+run clearing and existing intake guards; native timing remains unrun. Root's
+one-step correction calls the existing strong helper after final livePolicy guard
+and before the first task allocation/publication. Independent indexed three-role
+GO precedes reliance; final actual confirmation supersedes incomplete hook reviews.
+
 All four contracts receive final indexed confirmations at 6d930ea9. UX179/181/182
 receive architecture/adversarial/readers/matching UX GO; UX180 receives independent
 architecture/DATA-canonical/adversarial/readers/matching UX GO plus copy review.

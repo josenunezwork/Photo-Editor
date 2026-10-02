@@ -128,3 +128,28 @@ cleanup-only architecture GO and two NO-GOs. No further correction or mandatory
 migration is identified. Root's subsequent UX180 commit changes only its separately
 cleared Jobs source/records; Workspace first pass remains frozen. The same sole
 GPT-6.1 Sol writer may now apply only the revised correction and return ownership.
+
+> **DEVIATION (implementation, 2026-10-01):** Final adversarial source audit finds
+> the first pass omits accepted startAutopilot entry retirement. It passes its
+> production/source/policy guards, claims admission, publishes preparing-output
+> and awaits before later output replacement/exact-preview retirement. A real
+> delayed companion probe can make auto route ready during captured local Circle
+> review; source invalidation records that key but respects the live-run return.
+> Own stage 1 can subsequently clear the run's identity without changing native
+> replacement epoch. Existing pace/intake guards do not include Circle occupancy.
+> This supports a newer Make It admission during old native wait or cancelled
+> partial settlement, before output publication retires the old owner/receipt.
+> Native chronology remains unrun. Root reads admission/Make It/intake guards and
+> records the omission before corrective reliance; first actual architecture/UX
+> CLEARs do not qualify this missing Autopilot boundary.
+
+The bounded correction is one retireCircleItReview() call in startAutopilot
+immediately AFTER its final livePolicy ready guard and BEFORE startedAt/run ID,
+controller claim, state publication or first await. Refused entries remain exact.
+This supplies the already-indexed accepted-new-task boundary, with no guard,
+policy, authority, output preparation, API, resource or budget change. Root owns
+the one-step correction after the writer's explicit return. Independent indexed
+architecture/adversarial/matching UX GO must precede that call; final actual-source
+confirmation covers this correction and supersedes incomplete hook clearance.
+Cost is one existing stable helper call. The delayed probe/own-stage/held gate/new
+Make It witness remains unwritten/unrun with all prior acceptance.
