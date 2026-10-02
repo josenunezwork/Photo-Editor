@@ -67,7 +67,8 @@ and renewed review.
 Unwritten/unrun: mounted Stop → refused Use → accepted Continue; refused Continue;
 other Use reasons and unrelated/newer failure preservation; same-text distinct
 notices, reentrant notification/application order and replaced session; no new
-message/work from Continue; Adapter independence; speech/focus/layout/Strict,
+message or work derived from the refused intention, with existing Continue behavior
+unchanged; Adapter independence; speech/focus/layout/Strict,
 typing/closure/fixed fit and shared frozen owner-authorized end gate. Existing Host
 dispatch helper and Adapter immediate-refusal readers remain compatible by source;
 they do not prove mounted recovery or concurrent notice ownership.
@@ -76,3 +77,11 @@ End qualification includes typecheck/build/vitest/both Playwright suites/automat
 and artifact/docs checks and current AGENTS requirements once authorized. Report
 exact diff/commits, indexed/actual dispositions, deviations/migration, cost, unchanged
 authority/data boundaries and outstanding acceptance. Source completion stays local.
+
+## Final indexed design review
+
+Indexed b783c3d0 receives architecture/adversarial/readers/matching UX GO. The
+architecture review requests one acceptance wording correction: existing Continue
+may retry unfinished prior work; it creates no work or message from the refused
+intention. Root records that clarification before assignment, with no product
+design change or mandatory migration. Actual source review remains pending.

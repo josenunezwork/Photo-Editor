@@ -4035,3 +4035,8 @@ choices; it is not saved-record identity. Current-session check precedes retirem
 enqueue; exact functional identity protects application. Session JavaScript closure
 can remain reachable until existing clear/unmount, while existing disposal continues
 to release native resources. No source implementation or native qualification yet.
+
+UX184 final indexed b783c3d0 receives three-role GO. Root corrects only the deferred
+witness wording before assignment: Continue may resume existing unfinished work;
+it creates no work/message from the refused intention. Product contract unchanged,
+no mandatory reader migration. All executable acceptance stays deferred.
