@@ -64,3 +64,14 @@ Playwright suites/automation:check/automation:artifacts:check/docs:check and AGE
 requirements. Report full diff, indexed/actual receipts, source-native boundaries,
 cost/readers/migration/deviations/ownership/local commits and all unrun witnesses.
 Source review is not native/runtime/type/fit/landing or publication qualification.
+
+## Pre-source receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final indexed
+GO at42aea1b7851d26bab0ea2e9cce658bbd664f77a2 for the exact existing-title/calculation
+plus one live-only updated string-ref design. No correction or mandatory migration.
+The prior combined six-product freeze ef04e471a independently receives SOURCE CLEAR
+and is recorded at3747d213 before this implementation. Root remains sole engine
+writer; only CloseDocumentDialog source may change, followed by actual three-role
+review before local commit. Every native/executable/new-material witness stays
+deferred; no runtime/type/fit/landing qualification is implied.
