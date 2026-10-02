@@ -20,7 +20,7 @@ evidence, not an executed native witness.
 
 The existing openProPanel(panel,false) reads fresh store state, restores global
 visibility and opens a collapsed panel. Goal: make the displayed generic Pro Show
-action reveal its destination through that existing route in an ordinary editor.
+action restore a globally hidden dock through that existing route in an ordinary editor.
 Hub, Zen and active Ask presentation remain governed by existing mount policy.
 
 ## Ownership and suggested contract
@@ -37,6 +37,9 @@ Hub, Zen and active Ask presentation remain governed by existing mount policy.
 3. Keep Essentials pro-only/open and Focus Dock branches, explicit Focus commands,
    visible global layout, ordinary menu focus restoration and memo dependencies.
    Registered commands and Search Commands retain their native onSelect route.
+   An already visible narrow dock with its sheet closed retains its existing
+   behavior; this slice does not promise drawer reopening or target focus. A stale
+   Pro Show reaching Essentials retains the helper's existing Pro promotion/toast.
 4. Existing eight toggle-panel ids (layers, properties, history, color, scopes,
    navigator, channels, project) remain reviewed-local workspace chrome in
    agentCommandParityDecisions.ts. No command addition/re-key/pin/parity migration
@@ -69,3 +72,13 @@ No quick/check/test/type/lint/docs/whitespace/build/browser/server/smoke/install
 or new acceptance material now. Report chronology/scope/cost/readers/deviations/
 receipts/ownership/commits/unrun limits. Source CLEAR does not qualify runtime,
 main or publication. Broader loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02):** The initial goal wording could
+> imply every Show command opens a narrow drawer. Independent architecture confirms
+> openProPanel restores global visibility, while AppShell's false→true visibility
+> effect opens the narrow Inspector sheet. When global visibility is already true
+> and the sheet is closed, that transition does not occur. The bounded goal is
+> therefore global-hidden Pro Show; drawer reopening and target focus remain
+> outside this slice. A stale Pro Show reaching Essentials uses the existing
+> helper's promotion/toast. No helper or presentation change is substituted.
+> Final indexed GOs must include this clarification; native acceptance is unrun.
