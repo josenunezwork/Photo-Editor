@@ -5331,3 +5331,17 @@ a records-only local checkpoint preserving immutable source bdabfea7. Both
 worktrees remain root-owned, main stays clean at b2ddd3c1, and every native/type/
 emitted/end-gate qualification and publication remains deferred. The broader
 improvement loop remains ACTIVE.
+
+### 2026-10-02 — UX212 Filtered Project Return Focus 🔵
+
+Root indexes a bounded ProjectsSection missing-card return focus lane from clean
+engine 53a26b88. Search can open a project outside the retained color filter;
+returning has no exact card and leaves the pending focus claim unconsumed.
+Suggested local fallback consumes that attempt before guards, preserves every
+connected focus owner and the filter, and chooses a visible card, Show All or
+Create. Existing exact-card and explicit deletion-empty Create routes and late
+frame claim reads remain binding. Final indexed independent architecture,
+adversarial/readers and matching UX review precede isolated source ownership.
+Parallel Color, Properties, navigation and Agent Run discovery is read-only.
+All executable acceptance and new test material stay deferred; qualified main
+b2ddd3c1 and publication stay fixed. The broader loop remains ACTIVE.
