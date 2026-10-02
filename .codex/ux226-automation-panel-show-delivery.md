@@ -34,9 +34,18 @@ can reveal Automation, with explicit retirement and no focus or execution grant.
    disabled ownership exact. Pick/ReturnType types reuse existing store edges.
 4. Extend existing shell command effect to capture phase before dock publication.
    Stable helper dependencies replace narrowWorkspace registration dependency.
-   Show reserves; valid Focus/Hide/Toggle retire before Focus delivery/feature guard.
-   Preserve legacy Focus pending state/frame using previousNarrowWorkspaceRef;
-   narrow pending command type to Focus only. Show leaves frame replay.
+   Every validated Show synchronously clears pending legacy Focus. Reservation
+   advances the existing lifecycle generation before retirement and fresh eligibility,
+   even when admission refuses; an admitted Show stores that local generation.
+   Internal delivered Focus returns before retirement. External valid Focus/Hide/
+   Toggle still retire before the legacy Focus feature/presentation guards.
+   Preserve the existing Focus hook/frame using previousNarrowWorkspaceRef; its
+   immutable payload is { command: Focus, showGeneration: number }. Focus captures
+   the current Show generation when queued. Before delivery flag or dispatch, its
+   frame compares captured/live generation. A stale frame only cleans up its own
+   exact payload. Finally also uses identity-conditional functional pending cleanup
+   so reentrant newer Focus is preserved. Show leaves frame replay; no new hook,
+   ref, effect or timer. A consumed Show still invalidates older Focus via generation.
 5. While pending delivery or visibility, three scoped editor/Agent/Studio observers
    filter relevant keys and compare supplied previous/next eligibility against fresh
    other stores. Either ineligible side or changed hidden global visibility retires.
@@ -65,8 +74,9 @@ can reveal Automation, with explicit retirement and no focus or execution grant.
    No new React request state, effect, timer, store/schema, resource, pixel/file
    retention, provider/Cloud/Stop/Undo/authority or bundle-budget change.
 10. Manual read-name inventories: menu factory/Pro callback 4/3; reserve/consume/
-    retire 11/7/1; visibility/listener 12/13; each observer 5; native helpers 2/2;
-    dock effect 7. Costs include one ref/request/cleanup allocation, three pending-
+    retire 11/7/1; visibility/listener 12/14; replay effect 7; each observer 5;
+    native helpers 2/2; dock effect 7. Costs include one ref/request/cleanup allocation,
+    one two-scalar pending payload per queued legacy Focus, three pending-
     only subscriptions, two shell event listeners, three stable shell callbacks
     and two dock callbacks. Formal/emitted measurements remain unknown. AppShell
     is outside ADR 0068's seven-file section; MenuBar reuses existing catalog seam.
@@ -128,3 +138,20 @@ fixed, broader loop ACTIVE.
 > historical for this uncorrected candidate. No navigation commit/import occurs.
 > An exact generation-aware replay amendment and renewed indexed GOs must precede
 > source correction, then all three actual reviews repeat. No runtime check ran.**
+
+## Suggested generation-aware replay refinement (2026-10-02)
+
+Fresh architecture synthesis scopes the correction to AppShell only. The existing
+generation persists after Show consumption; comparing the live request alone would
+miss that chronology. Clearing React pending state alone would miss pre-flush
+delivery. Keep the existing Focus pending hook, with readonly command/showGeneration
+fields. Move Show's generation increment before request retirement/eligibility.
+The command listener clears pending Focus on Show, returns on internal delivered
+Focus before retirement, and otherwise preserves external retirement and legacy
+queueing. The frame refuses generation mismatch before delivery and clears only
+its captured payload on stale/finally paths. Existing setter/frame cancellation,
+native Focus, other helpers/observers/props/imports/persistence/skeletons remain exact.
+Listener inventory is 14 and replay effect 7; all other declared inventories stay.
+One bounded pending Focus payload replaces the earlier primitive; no extra state
+hook/ref/effect/timer/module or data/authority is introduced. Actual source and all
+reader/formal/emitted/native costs require renewed review. No correction grant yet.

@@ -6637,3 +6637,19 @@ Root owns both checkouts; navigation products stay frozen until renewed GOs, the
 correction and all actual reviews. Two AppShell reader adaptations and all prior
 end work remain deferred. Layers/Properties cc92ca2b remain source-cleared and
 unchanged, main fixed, no executable/new material; broader loop ACTIVE.
+
+### 2026-10-02 — UX226 Indexed Legacy Replay Refinement 🔵
+
+Fresh architecture proposes one-file correction using the existing Show generation
+and Focus hook/frame. Every validated Show clears pending Focus and advances generation
+before retirement/eligibility; immutable Focus payload captures command/current Show
+generation. Frame rejects stale generation before delivery/dispatch and stale/finally
+cleanup clears only its exact payload. Internal delivered Focus returns before Show
+retirement; external Focus/Hide/Toggle preserve retirement and native guards. This
+covers a new Show before React flush and after its request is already consumed.
+Listener inventory becomes 14 and replay effect 7; other inventories unchanged. One
+bounded two-scalar Focus payload replaces the earlier primitive, no new hook/ref/
+effect/timer/module/authority. Root amends the indexed contract before all renewed
+GOs and sole correction grant. Original +189/−22 candidate remains frozen/uncommitted;
+all actual reviews repeat after correction. Main fixed, all executable/new-material/
+end obligations including two AppShell migrations remain deferred, loop ACTIVE.
