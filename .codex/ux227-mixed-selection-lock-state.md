@@ -1,0 +1,63 @@
+# UX227 — Mixed Selection Lock State
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX197 and current
+Layers exclusions, LayersPanel selection/header, TooltipIconButton and IconButton.
+Date: 2026-10-02. Clean engine baseline 98170e71561df046043db93a5a498a08515aba4f;
+products/manual frozen at 387e74e5. Root owns the sole product and records/Git.
+No source grant at indexing. Main b2ddd3c1 stays fixed. Owner defers all executable
+checks and new test material until the round ends; source review is the present gate.
+
+## Evidence and goal
+
+Native Layers path: select a locked layer, then Cmd/Ctrl-click an unlocked layer.
+Both remain selected, with the unlocked member active. The header labels its Lock
+action for the selection, but active={activeLayer?.locked ?? false} reaches
+IconButton's aria-pressed=false. Activating the locked member without changing the
+mixed selection makes that attribute true. setLayerLocked publishes over the whole
+normalized property selection; selectedLockMixed already describes that same set.
+This is a source-supported state discrepancy. Native speech has not been observed.
+Goal: expose the existing mixed state on the enabled batch control while preserving
+its action, name, tooltip, active-member glyph and visual style.
+
+## Ownership and suggested contract
+
+1. Root is the sole writer for src/ui/panels/LayersPanel.tsx. Add only the header
+   TooltipIconButton attribute
+   aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}.
+   Keep its active, disabled, label, onClick, side, size, tooltip and children exact.
+2. Enabled TooltipIconButton forwards remaining props; IconButton spreads them
+   after its default aria-pressed. The explicit mixed state therefore wins without
+   changing either shared primitive. Homogeneous selections keep their Boolean.
+3. With no active layer the normalized target list is empty and mixed is false.
+   The disabled TooltipIconButton wrapper retains its current false pressed state,
+   disabled label/reason and focusable-wrapper contract; it does not forward rest
+   props. Do not expand this slice into a primitive or disabled-control change.
+4. Preserve selection normalization, activation, lock mutation/history/Undo, row
+   controls, data/pixels, filtering, rename/mask/solo and held anchor/focus work.
+   No new copy, commands, ids, parity, imports, callbacks, state, refs, effects,
+   listeners, resources, schemas, providers, consent or budgets. Rollback removes
+   this one attribute; no data migration or backfill.
+5. Readers: existing LayersPanel selected-layer header lock cases and selection
+   activation/normalization, TooltipIconButton and IconButton toggle contracts.
+   The layers manual's batch-lock description remains accurate. No reader or
+   manual migration is established; final independent review must confirm.
+6. Cost one attribute/conditional using existing in-scope selectedLockMixed and
+   activeLayer, already read by the component. No additional retained values or
+   copied data. Formal typing, closure and emitted costs remain unmeasured.
+7. Independent indexed architecture, adversarial/readers and matching UX GO
+   precede root source. Actual frozen three-role SOURCE CLEAR precedes the coherent
+   commit; combined source architecture and final records review follow. Record
+   falsified premises as dated DEVIATION before reliance and obtain renewed GOs.
+   One writer per checkout and serial integration; Git hooks stay disabled.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: native pointer and keyboard mixed selection in Pro/Essentials,
+active-member switch, homogeneous/single/empty/filtered/group targets, accessible
+mixed speech, exact Lock/Unlock mutation and Undo, disabled wrapper/focus/tooltips,
+viewport fit, type/formal closure/emitted cost. At the owner-authorized end use the
+frozen shared npm run gate per AGENTS (typecheck/build/vitest/both Playwright suites,
+automation:check, automation:artifacts:check/docs:check) and native acceptance.
+No checks/scanners/tests/assertions/fixtures/build/browser/server/install/gate or
+new material now. Report actual source/readers/cost/deviations/receipts and unrun
+limits. Source CLEAR does not qualify runtime, main or publication. Loop ACTIVE.

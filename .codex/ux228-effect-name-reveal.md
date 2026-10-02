@@ -1,0 +1,67 @@
+# UX228 — Effect Name Reveal
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX218/221 and held
+Properties exclusions, PropertiesPanel EffectRow, Tooltip and its installed Radix
+asChild implementation. Date: 2026-10-02. Clean engine baseline 98170e71561df046043db93a5a498a08515aba4f;
+products/manual frozen at 387e74e5. Root owns the sole product and records/Git.
+No source grant at indexing. Main b2ddd3c1 stays fixed. All execution and new test
+material remain owner-deferred; independent source review is the present gate.
+
+## Evidence and goal
+
+Native Properties path: select a layer with a long-name effect, such as
+Brightness-Contrast, then inspect its stack at the default 288 px or admitted
+240 px dock width. EffectRow reserves 22 px plus five 28 px action columns, gaps
+and padding, then truncates its name and metadata in the remaining column. Its
+Select button has the full selectLabel accessible name but no title/Tooltip.
+Sibling action controls already reveal their full effect names through Tooltip.
+This establishes constrained source layout and a missing reveal route; actual
+rendered clipping and native tooltip behavior remain unrun. Goal: let pointer
+hover and keyboard focus reveal the existing Select label, using the shared UI.
+
+## Ownership and suggested contract
+
+1. Root is the sole writer for src/ui/panels/PropertiesPanel.tsx. Wrap only
+   EffectRow's existing Select button in <Tooltip content={selectLabel} side="left">.
+   Keep the exact button, spans, accessible name, data-effect-select-id, type,
+   classes and row callbacks. Reuse existing selectLabel and Tooltip import;
+   introduce no copy sentence, new helper or metadata treatment.
+2. Shared Tooltip uses Trigger asChild. Installed Radix Primitive/Slot returns
+   the same single button element, so there is no extra grid item or tab stop.
+   Trigger click closes its tooltip without stopping propagation or preventing
+   default; the parent row keeps selection ownership. Preserve native bubbling,
+   drag/reorder, enabled/unavailable/unknown-op rows and keyboard/button behavior.
+3. Match existing left-side action hints. Non-touch hover and keyboard focus have
+   a reveal route; touch pointer movement intentionally does not open the shared
+   tooltip. No promise of touch reveal, expanded visual name space, metadata
+   revelation, new selection focus, or changed Solo Escape behavior. Native
+   tooltip/Solo/key ordering remains an end acceptance obligation.
+4. Scope is existing module-level EffectRow markup: one local selectLabel read
+   and existing Tooltip, no new callback or enclosing-function closure port.
+   No source move/new module/import/state/ref/effect/controller/timer/resource/
+   authority/schema/pin/command/parity/budget change. Existing lazy graph and fixed
+   emitted fences stay binding; per-row Radix costs and formal measures unmeasured.
+5. Preserve exact effect algorithms/parameters, pixels/Undo, mutation selection,
+   styles/presets, UX218/221 composition, Solo and held focus/anchor corrections,
+   provider/consent/Stop boundaries. Rollback removes only this wrapper; no data
+   migration/backfill. Read existing EffectRow/PropertiesPanel selector, ordering,
+   duplication/deletion and Solo readers, primitive Tooltip and source readers.
+   No mandatory reader/manual migration established; final review must confirm.
+6. Final indexed architecture, adversarial/readers and matching UX GOs precede
+   root source; actual frozen three-role SOURCE CLEAR precedes coherent commit.
+   Combined architecture and final records review follow. Falsified premises need
+   dated DEVIATION and renewed GOs before reliance. One writer per checkout,
+   serial integration and hooks-disabled Git remain mandatory.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: full long-name Select hint on native pointer hover/keyboard focus
+at min/default/wide docks, accessible naming/speech, shared tooltip touch behavior,
+grid shape/tab order, click/Enter/Space and drag selection/reorder, tooltip Escape
+versus Solo handling, unknown/unavailable rows, fit/type/formal closure/emitted
+cost. At the owner-authorized end run the shared frozen npm run gate per AGENTS
+(typecheck/build/vitest/both Playwright suites, automation:check,
+automation:artifacts:check/docs:check) and native acceptance. No checks/scanners/
+tests/assertions/fixtures/build/browser/server/install/gate/new material now.
+Report source/readers/cost/receipts/deviations and unrun limits. SOURCE CLEAR does
+not qualify runtime, main or publication. Broader loop ACTIVE.

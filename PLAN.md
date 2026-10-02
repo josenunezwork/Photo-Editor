@@ -6136,3 +6136,17 @@ no executable acceptance or new material ran. Automation Show and Jobs deletion
 remain future designs, with no source grant. All native/type/speech/fit/formal/
 emitted/landing/publication evidence is deferred until owner authorization.
 Broader improvement loop ACTIVE.
+
+### 2026-10-02 — UX227–228 Indexed Native Controls ⚠️
+
+Independent Layers and Properties discovery supports two bounded presentation
+corrections: enabled batch lock state currently reflects only the active member
+of a mixed selection; EffectRow truncates full names without its siblings' hover/
+focus reveal route. Indexed UX227 owns one Layers aria attribute using the existing
+mixed calculation. UX228 owns one Select-button Tooltip wrapper using existing
+selectLabel and asChild semantics. Root owns both products serially and records;
+no source grant yet. Architecture, adversarial/readers and matching UX final GOs
+precede source, actual CLEAR precedes commits, then combined/records review.
+All executable/native/type/formal/emitted acceptance and new test material remain
+owner-deferred; main clean b2ddd3c1 fixed. Separate Automation Show refinement and
+Jobs capacity design continue without source grants; broader loop ACTIVE.
