@@ -64,3 +64,19 @@ Root records before sole serial source. Actual frozen three-role SOURCE CLEAR
 precedes commit, then combined architecture/final records. Source inventories and
 bounded existing-control costs match; native/type/formal/emitted/end qualification
 and prior UX229/UX213 reader work remain owner-deferred. Main fixed; loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return SOURCE CLEAR for frozen Workspace
++1/−0 and checkpoint manual +2/−1 at approval HEAD 3b6424ce. No correction/deviation
+or additional migration. Only the missing-binding condition joins the three existing
+checks. Canonical writer/Park/admission/reset/hydration/ref lifetime stay exact;
+render-time ref presentation does not promise instant freshness. Manual says current/
+restored run context is needed and preview alone insufficient, preserving safe
+conditions/no authority. One existing ref read, no new callback/ports/state/lifetime.
+Root records before coherent source commit. The introductory no-grant clause is
+historical: final indexed GOs precede root's sole source ownership. Combined
+architecture/final records follow. Native transitions/speech and every executable/
+new-material/type/formal/emitted/end obligation remain deferred, with prior UX229/
+UX213 reader work; main fixed, loop ACTIVE.

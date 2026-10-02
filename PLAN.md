@@ -6305,7 +6305,11 @@ acceptance or new material ran; native/type/formal/emitted/landing/publication
 qualification remains deferred. Automation Show READY and Jobs deletion remain
 future-only designs without index or implementation grants. Broader loop ACTIVE.
 
-### 2026-10-02 — UX230–234 Indexed Parallel Scope 🔵
+### 2026-10-02 — UX230–234 Indexed Parallel Scope ⚠️
+
+*Status note (2026-10-02): Initial no-grant scope is historical. All indexed GOs,
+sole source ownership/return and actual source clearances are recorded below;
+implementation is source-complete, with combined review next and qualification deferred.*
 
 Independent discovery supports five bounded corrections across Properties, History,
 Layered Interchange, Agent Run and Project Detail. UX230 exposes the displayed effect
@@ -6352,3 +6356,67 @@ formal/emitted/native evidence remains deferred. Isolated UX232 Sol writer retur
 ownership with two products +23/−0 frozen at 2471d657; root manual alignment and actual
 three-role CLEAR precede its commit/import. Prior UX229/UX213 reader work stays unmade,
 main fixed; broader app loop ACTIVE.
+
+### 2026-10-02 — Automation Show Future Design Ready
+
+Independent /root/automation_panel_reveal_design returns consolidated READY for
+future UX226 indexing. One future writer would own MenuBar/AppShell/PanelDock only.
+The existing AppShell listener stays stable across viewport renders and reserves
+Show in capture phase before dock listeners. One private request records identity,
+reservation surface, consumption, awaiting visibility and exact subscription cleanup.
+Fresh Pro/Hub/Zen/Studio/Agent/global visibility eligibility remains mandatory.
+Current viewport mismatch retires the request; an old caller host declines without
+consuming its replacement's matching request. Consumption precedes existing setter/
+persistence, and only a pending visibility marker retains the consumed request.
+
+The narrow marker is required when either previous narrow presentation is absent
+or previous showPanels differs from fresh state. Existing visibility handling
+requires current narrow surface and matching captured/fresh visibility; stale
+renders leave it pending. Exact marker handling precedes generic hidden-panel
+handling, including Ask's manual-panel override; generic reopening stays Inspector.
+Later Focus retires Show before the delivery guard, with existing Focus frame
+replay retained. Hide/Toggle/collapse/reset/close/presentation exits also retire.
+Three pending-only editor/Agent/Studio subscriptions compare previous/next state.
+
+Named import additions from existing panelDock and React edges are required; no
+new module edge. Manual capture inventories are reservation 11, consumer 7,
+retirement 1, visibility handoff 12, listener effect 13 and native helpers 2 each.
+Formal/emitted costs remain unmeasured. One existing AppShell stale-Automation
+context reader needs explicit Pro setup at authorized end; its mock cannot prove
+consumption. No mandatory manual migration is established. Surface snapshots do
+not detect intermediate wide→narrow→wide history; blocked-storage remount may
+collapse, and reentrant older ineligible state may refuse without retry or delivery
+guarantee. This design remains unindexed/ungranted/unimplemented. Final indexed
+architecture/readers/UX GOs still precede any source. Jobs deletion stays distinct
+and ungranted. No new material or qualification occurred; broader loop ACTIVE.
+
+### 2026-10-02 — UX230/231/233/234 Actual Source Approval ⚠️
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return SOURCE CLEAR per four-spec root cohort
+at frozen approval HEAD 3b6424ce. Exactly five products +21/−19: Properties +1/−1,
+History +13/−17, Workspace +1/−0, Detail +2/−1 and existing copy +4/−0. Checkpoint
+manual +2/−1 completes the required alignment. No correction/deviation or additional
+migration. Current-state markers, one stable guarded snapshot opener, missing-binding
+projection and existing named Versions Content match the indexed contracts.
+Writer/native focus/consent/Stop/data/Undo/authority source stays exact. Root records
+before coherent source commit. Actual source conforms; native/type/formal/emitted/
+executable/shared-gate qualification and new material remain deferred. UX229's three
+failure expectations and UX213 reader repair remain unmade end work. UX232 actual
+architecture receipt is pending separately; both checkouts root-owned, main fixed,
+broader loop ACTIVE.
+
+### 2026-10-02 — UX232 Actual Source Approval ⚠️
+
+Architecture /root/save_export_discovery, adversarial/readers /root/handoff_actual_review
+and matching UX /root/layered_export_ux return SOURCE CLEAR for the returned isolated
+two-product slice +23/−0 at 2471d657 and root troubleshooting addition +4/−0 at
+3b6424ce. No correction/deviation or additional migration. Refused resolved void,
+silent no-document and healthy codecs/bytes/catches/dependencies/command parity
+remain exact; only the fixed info observer is caught. Existing notification history/
+timer/priority and non-guaranteed visibility remain explicit. Root records all
+actual clearances before coherent source commits and serial import. The four-spec
+root cohort is also SOURCE CLEAR, with all products/manuals frozen. Combined
+architecture/final records follow; every executable/new-material/native/type/formal/
+emitted/end obligation and prior UX229/UX213 reader work remains deferred. Main
+b2ddd3c1 fixed, both checkouts root-owned, broader loop ACTIVE.

@@ -86,7 +86,7 @@ import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDi
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   discardProjectNotesDraft,
   editProjectNotesDraft,
@@ -1850,6 +1850,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                         <Popover.Portal>
                           <Popover.Content
                             align="end"
+                            aria-label={versionHistoryLabel(ref.title)}
                             className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
                             data-doc-versions-popover={ref.id}
                             onPointerDown={(event) => event.stopPropagation()}

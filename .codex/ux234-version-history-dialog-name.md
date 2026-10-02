@@ -59,3 +59,18 @@ Root records before sole serial source. Actual frozen three-role SOURCE CLEAR
 precedes commit, then combined architecture/final records. Source inventories and
 bounded existing-control costs match; native/type/formal/emitted/end qualification
 and prior UX229/UX213 reader work remain owner-deferred. Main fixed; loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return SOURCE CLEAR for frozen Detail
++2/−1 and copy +4/−0 at approval HEAD 3b6424ce. No correction/deviation or migration.
+Existing Content reads the exact current tile title through the pure typed copy
+template, curly quotes/no terminal period. One named import reuses the sibling
+edge. Trigger/header/version identity/markers/empty remedy/restore/nonmodal focus
+stay exact; no new state/ref/lifecycle/resource/authority. Formal/emitted unknown.
+Root records before coherent source commit. The introductory no-grant clause is
+historical: final indexed GOs precede root's sole source ownership. Combined
+architecture/final records follow. Native speech/title transitions/focus/fit and
+every executable/new-material/type/end obligation remain deferred, alongside prior
+UX229/UX213 reader work; main fixed, loop ACTIVE.

@@ -13239,6 +13239,7 @@ export function AgentRunWorkspace({
       budget={activeRunBudget}
       checkpointDisabled={
         !renderedPreview ||
+        !runBindingsRef.current ||
         Boolean(controllerRef.current) ||
         Boolean(pendingProposalReview)
       }

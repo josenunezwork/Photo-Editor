@@ -59,3 +59,17 @@ Root records before sole serial source. Actual frozen three-role SOURCE CLEAR
 precedes commit, then combined architecture/final records. Source inventories and
 bounded existing-control costs match; native/type/formal/emitted/end qualification
 and prior UX229/UX213 reader work remain owner-deferred. Main fixed; loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return SOURCE CLEAR for the frozen
+Properties delta +1/−1 at approval HEAD 3b6424ce, products previously ab94ef7a.
+No correction/deviation or mandatory migration. The exact current attribute reads
+existing active; Tooltip/name/selector/type/spans/classes/callbacks and displayed
+fallback remain unchanged. Duplicate IDs retain existing ambiguity. No new ports,
+imports/state/lifecycle; formal/emitted/native costs remain unmeasured.
+Root records before coherent source commit. The introductory no-grant clause is
+historical: final indexed GOs precede root's sole source ownership. Combined
+architecture/final records follow. Every executable/new-material/native/type/end
+obligation and prior UX229/UX213 reader work remains deferred; main fixed, loop ACTIVE.

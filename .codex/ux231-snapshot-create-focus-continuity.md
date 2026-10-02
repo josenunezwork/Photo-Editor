@@ -61,3 +61,18 @@ Root records before sole serial source. Actual frozen three-role SOURCE CLEAR
 precedes commit, then combined architecture/final records. Source inventories and
 bounded existing-control costs match; native/type/formal/emitted/end qualification
 and prior UX229/UX213 reader work remain owner-deferred. Main fixed; loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux each return SOURCE CLEAR for frozen History
++13/−17 at approval HEAD 3b6424ce, products previously ab94ef7a. No required correction,
+deviation or migration. One native New button stays focusable with existing label/
+Tooltip/classes/icon/type/selector, aria-disabled and guarded activation. The two
+callback captures are createDisabled/onCreate; writer cap and shared connected-opener/
+newer-focus-claimant policy stay exact. No new focus owner/state/ref/listener/retry.
+Root records before coherent source commit. The introductory no-grant clause is
+historical: final indexed GOs precede root's sole source ownership. Combined
+architecture/final records follow. Cap-transition focus/speech/keyboard and every
+executable/new-material/native/type/formal/emitted/end obligation remain deferred,
+alongside prior UX229/UX213 reader work; main fixed, loop ACTIVE.

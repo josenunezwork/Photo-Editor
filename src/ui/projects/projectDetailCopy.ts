@@ -25,6 +25,10 @@ export const PROJECT_DETAIL_COPY = {
     `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
 } as const;
 
+export function versionHistoryLabel(title: string): string {
+  return `Version history for “${title}”`;
+}
+
 const versionSavedAtFormatter = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
   month: 'short',

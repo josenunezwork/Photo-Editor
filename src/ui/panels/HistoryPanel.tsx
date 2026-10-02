@@ -1021,23 +1021,19 @@ function HistoryBookmarks({
           <span className="numeric text-[9px] text-muted">{bookmarks.length.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}</span>
         </div>
         <Tooltip content={createLabel} side="left">
-          {createDisabled ? (
-            <span
-              aria-disabled="true"
-              aria-label={createLabel}
-              className={createButtonClass}
-              role="button"
-              tabIndex={0}
-            >
-              <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
-              New
-            </span>
-          ) : (
-            <button aria-label={createLabel} className={createButtonClass} data-history-snapshot-create onClick={onCreate} type="button">
-              <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
-              New
-            </button>
-          )}
+          <button
+            aria-disabled={createDisabled || undefined}
+            aria-label={createLabel}
+            className={createButtonClass}
+            data-history-snapshot-create
+            onClick={() => {
+              if (!createDisabled) onCreate();
+            }}
+            type="button"
+          >
+            <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
+            New
+          </button>
         </Tooltip>
       </div>
       <p className="px-2 pb-1.5 pt-1 text-[10px] leading-4 text-muted">

@@ -80,3 +80,24 @@ may dismiss or remain history-only behind retained errors. Delivery/speech/fit a
 unqualified. Cost one import-free leaf/sibling edge, three guards and existing
 dependency lists; formal/emitted costs unknown. Every executable/new-material/native/
 type/end qualification and prior UX229/UX213 reader work remains deferred; main fixed.
+
+## Actual source receipts (2026-10-02)
+
+The sole isolated GPT-6.1 Sol writer explicitly returns ownership at approval HEAD
+2471d657 on codex/ux232-layered-export-feedback. Frozen products are useDocumentIO
++22/−0 and new import-free copy +1/−0; root troubleshooting manual +4/−0 freezes
+at engine approval HEAD 3b6424ce. Architecture /root/save_export_discovery,
+adversarial/readers /root/handoff_actual_review and matching UX /root/layered_export_ux
+each return SOURCE CLEAR, with no correction/deviation or additional migration.
+Each exact absence guard gives fixed info only with current document, catches only
+the new synchronous observer and keeps resolved void/no-document silence. Healthy
+imports/bytes/names/warnings/downloads/recents/catches/dependency lists and three
+external/confirmation/manual-only records stay exact. Manual completes alignment.
+One sibling edge/leaf and three guards, zero new callback/local/ref/state/listener/
+resource owner/authority; existing notification allocations/history/timers remain.
+History-only/missing delivery and later asynchronous notification exceptions remain
+outside the guard's guarantee. Formal/emitted/native evidence stays unmeasured.
+Root records before source commit/serial import, then combined architecture/final
+records. The introductory no-grant clause is historical: indexed GOs precede the
+sole grant and explicit return. All executable/new-material/native/type/end evidence
+and prior UX229/UX213 reader work remain deferred; main fixed, broader loop ACTIVE.

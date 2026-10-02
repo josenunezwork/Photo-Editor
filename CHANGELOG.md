@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Current effect and version context (2026-10-02)
+
+- Properties exposes the currently inspected effect to assistive technology. Each document's Versions dialog identifies its current title.
+
+### Snapshot creation focus continuity (2026-10-02)
+
+- History keeps the same keyboard-accessible New control when creating a snapshot reaches the storage cap, with unavailable activation still guarded.
+
+### Manual checkpoint availability (2026-10-02)
+
+- Save Checkpoint to Jobs stays unavailable when a prepared preview has no current or restored run context.
+
 ### Library export failure detail (2026-10-02)
 
 - Library batch exports identify the first failed document with a shortened title and a known read-refusal reason. Other failures give neutral guidance to check that document and browser downloads before trying again.

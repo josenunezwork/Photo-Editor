@@ -819,7 +819,8 @@ before you were ever asked to approve it. Nothing was changed and no budget was 
 
 ### Save Checkpoint to Jobs
 
-A button that stores a safe-boundary checkpoint. It is disabled without a prepared preview, during a
+A button that stores a safe-boundary checkpoint for a current or restored run. A newly prepared
+preview alone does not make it available. It stays disabled without a prepared preview, during a
 run, and while a proposal is under review. A restored checkpoint carries **no** execution authority.
 
 This manual save is optional: at every eligible safe boundary Agent Run already writes a

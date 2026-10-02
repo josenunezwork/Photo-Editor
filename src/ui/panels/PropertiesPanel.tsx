@@ -3996,7 +3996,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
       ) : null}
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
       <Tooltip content={selectLabel} side="left">
-        <button aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" data-effect-select-id={node.id} type="button">
+        <button aria-current={active ? 'true' : undefined} aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" data-effect-select-id={node.id} type="button">
           <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
           <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
         </button>
