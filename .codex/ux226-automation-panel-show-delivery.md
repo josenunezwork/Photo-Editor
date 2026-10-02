@@ -37,8 +37,8 @@ can reveal Automation, with explicit retirement and no focus or execution grant.
    Every validated Show synchronously clears pending legacy Focus. Reservation
    advances the existing lifecycle generation before retirement and fresh eligibility,
    even when admission refuses; an admitted Show stores that local generation.
-   Internal delivered Focus returns before retirement. External valid Focus/Hide/
-   Toggle still retire before the legacy Focus feature/presentation guards.
+   Valid Focus/Hide/Toggle retain retirement before the existing legacy Focus
+   delivery/feature/presentation guards, including fresh in-flight reentrant Focus.
    Preserve the existing Focus hook/frame using previousNarrowWorkspaceRef; its
    immutable payload is { command: Focus, showGeneration: number }. Focus captures
    the current Show generation when queued. Before delivery flag or dispatch, its
@@ -146,12 +146,22 @@ generation persists after Show consumption; comparing the live request alone wou
 miss that chronology. Clearing React pending state alone would miss pre-flush
 delivery. Keep the existing Focus pending hook, with readonly command/showGeneration
 fields. Move Show's generation increment before request retirement/eligibility.
-The command listener clears pending Focus on Show, returns on internal delivered
-Focus before retirement, and otherwise preserves external retirement and legacy
-queueing. The frame refuses generation mismatch before delivery and clears only
+The command listener clears pending Focus on Show and preserves existing valid
+Focus/Hide/Toggle retirement-before-delivery-guard ordering and legacy queueing.
+The frame refuses generation mismatch before delivery and clears only
 its captured payload on stale/finally paths. Existing setter/frame cancellation,
 native Focus, other helpers/observers/props/imports/persistence/skeletons remain exact.
 Listener inventory is 14 and replay effect 7; all other declared inventories stay.
 One bounded pending Focus payload replaces the earlier primitive; no extra state
 hook/ref/effect/timer/module or data/authority is introduced. Actual source and all
 reader/formal/emitted/native costs require renewed review. No correction grant yet.
+
+### Pre-source design clarification (2026-10-02)
+
+Root's e553f6b4 draft moved the internal delivery guard before retirement. Fresh
+architecture/native synthesis rejects that relocation because the global delivery
+flag cannot distinguish fresh in-flight reentrant Focus. The final suggested
+correction fences stale scheduled Focus in its frame and keeps retirement ordering
+exact. The original deferred-before-newer-Show chronology is blocked before dispatch;
+already admitted synchronous/reentrant dispatch retains the indexed fail-closed
+limits. No source relied on the rejected draft; renewed indexed GOs remain pending.

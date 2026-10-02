@@ -6653,3 +6653,17 @@ effect/timer/module/authority. Root amends the indexed contract before all renew
 GOs and sole correction grant. Original +189/−22 candidate remains frozen/uncommitted;
 all actual reviews repeat after correction. Main fixed, all executable/new-material/
 end obligations including two AppShell migrations remain deferred, loop ACTIVE.
+
+### 2026-10-02 — UX226 Replay Design Clarification 🔵
+
+Before any correction source grant, root aligns the indexed refinement with exact
+architecture/native synthesis. The e553f6b4 draft's internal delivery guard relocation
+is rejected: that Boolean cannot distinguish fresh in-flight reentrant Focus. Keep
+existing retirement-before-delivery-guard ordering; generation-tagged pending Focus,
+Show-entry retained increment/clear, frame pre-dispatch comparison and exact payload
+cleanup block stale scheduled delivery. Already admitted reentrant dispatch retains
+existing fail-closed limits. No source relied on the rejected draft. Listener 14/
+replay 7 and other costs/readers stay exact. Renewed final indexed GOs now cover this
+clarified contract before one-file correction and all actual reviews. Original
+candidate frozen/uncommitted, main fixed, all executable/new-material/end work
+owner-deferred, broader loop ACTIVE.
