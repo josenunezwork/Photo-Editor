@@ -118,3 +118,20 @@ digest/transport cleanup/current refusals/native/Strict/typing/closure/fit/end
 qualification remains unrun. Root records/commits after explicit return, then imports
 the separately reviewed isolated UX174 slice serially. Main remains fixed and local
 source clearance does not qualify runtime or landing.
+
+## Local combined checkpoint — 2026-10-01
+
+Source 210defe4 is included in frozen combined
+e19a8f53cc91dde49168f1c56873f8c357e99658. One independent combined architecture/
+source review is CLEAR: three products +23/−3 versus 8355b0fab, including this
++8/−0; six records and no reader/test/script/config/package changes. Existing exact
+cleanup, pending release, positive transfer/native/Autopilot/region/refusal contracts
+remain intact. This Workspace slice adds no import, API, ref or render state; the
+combined tree preserves provider, native resource and budget authority.
+
+The read-only existing acceptance inventory distinguishes execution/terminal Clear,
+recovery and transport identity readers from the missing held digest/transport
+prelude witnesses. Current positives/refusals, cleanup/subsequent admission, native/
+Strict/typing/closure/fit and one shared owner-authorized frozen end gate remain
+unwritten/unrun. Thrown promises and changes without recorded preview retirement
+remain outside this bounded slice; source clearance stays local with main fixed.

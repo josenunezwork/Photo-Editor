@@ -3585,3 +3585,60 @@ occupancy, current refusals and all native/Autopilot/region fences stay intact.
 CHANGELOG records the outcome. All held/current/native/Strict/typing/closure/fit/end
 acceptance and new material remain deferred; root resumes checkout ownership for
 serial import of separately reviewed UX174. Qualified main remains fixed.
+
+### Local source checkpoint — UX173/174/175
+
+- UX173: indexed f93dd321 → source e0e4339a; activityProjection.ts +1/−1. Exact
+  correlated put-back-refused joins live failure priority after unknown, with target
+  facts, counts, section, exact review and every action unchanged.
+- UX174: indexed 2823e389 → combined pre-edit 144245d2 → isolated
+  0e5c0dd02c6dac68408fcb2162c5dc74a96910de → engine
+  e19a8f53cc91dde49168f1c56873f8c357e99658; Host +14/−2. A new mark replaces
+  private presentation ownership before native abort; both current settlements
+  consume exact ownership, and current false/cancellation still returns to review.
+  PLAN-only integration conflict preserves all receipts/closed notes. No product
+  correction; scoped Host comparison is empty.
+- UX175: indexed 144245d2 → serial engine source 210defe4; Workspace +8/−0.
+  Existing mounted/common-admission/preview generation fences four late preparation
+  publication boundaries, preserving newer Clear presentation and exact owning
+  grant cleanup/pending release, with genuine current refusals intact.
+
+Each slice receives independent architecture/adversarial/readers/matching UX final
+indexed GO before assignment and actual-source CLEAR after explicit writer return.
+Root reads complete product diffs and cleanup, commits coherent slices and imports
+serially. One writer per checkout throughout. Sol specialists and the Host worker
+use GPT-6.1 Sol; fixed builder/verifier routes remain their profiles.
+
+Frozen combined source e19a8f53cc91dde49168f1c56873f8c357e99658 receives one
+independent combined architecture/source CLEAR: three products +23/−3 versus
+8355b0fab, plus six record files. No reader/test/script/config/package, import edge,
+schema/public API, provider/consent/Stop/Undo/native resource/accounting/budget
+authority changes. Cost is one existing traversal comparison, a private latest-mark
+ref with object/predicate per gesture, and one run-local predicate/four guards.
+This is source clearance, without runtime, fit or landing qualification.
+
+The separate read-only verifier inventories existing reader assertions and missing
+witnesses; none is executed or added. Real peer-rename restoration conflict and
+mixed/unknown live headline, native overlapping marks/current false/retirement,
+fresh/hydrated digest and browser preparation after Clear, exact cleanup/admission
+release/current genuine refusals, native focus/speech, Strict replay, typing, closure,
+fixed emitted fit and one shared frozen owner-authorized end gate remain unrun.
+The earlier deferred-round acceptance backlog remains in scope for that end gate.
+
+Two independent additional discoveries are NO-GO for new slices: nonordinary
+interrupted Series continuation rechecks exact evidence and uses a fresh explicitly
+reviewed intent with created-only registration; its generic latent Resume API has
+no mounted caller. Initial direction capture remains controller-local with native
+currentness, atomic storage and release on switching; an old save cannot take over
+a new controller's capture. No generic cap broadening, resource-draft retention,
+cosmetic patch or new authority follows. UX175's thrown promises and foreground
+changes without recorded preview retirement remain outside its bounded contract.
+
+Fresh primary HEAD/main/local origin reference remains clean b2ddd3c1, and both
+attached checkouts are clean at source freeze. No live remote verification, push,
+deployment or main integration. Fresh process reads show no owned acceptance or
+preview processes. Saved heartbeat remains ACTIVE at 20 minutes with current
+local/testing-deferred/multi-agent/Sol-6.1 instructions. No executable tests/checks/
+scanners/type/lint/docs/diff-check/build/browser/server/install/gates or new acceptance
+material in this heartbeat; all Git mutation hooks are bypassed. Records-only final
+checkpoint follows independent record review; source remains frozen for continuation.

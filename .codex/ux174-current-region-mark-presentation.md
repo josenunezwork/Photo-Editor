@@ -95,3 +95,18 @@ CHANGELOG records the behavior. Root records/commits after return, then awaits
 engine writer return before serial import. No tests/checks/hooks or new acceptance
 material run; held timing/current/retired/native/typing/closure/fit/end acceptance
 remains unrun. Source clearance stays local; main remains fixed.
+
+## Local combined checkpoint — 2026-10-01
+
+Isolated source 0e5c0dd02c6dac68408fcb2162c5dc74a96910de imports serially as
+e19a8f53cc91dde49168f1c56873f8c357e99658 after both writers return and their
+actual-source reviews. Root resolves a PLAN-only conflict, preserving all receipts
+and dated closed markers. No product correction; scoped Host comparison is empty.
+
+One independent combined architecture/source review is CLEAR: three products
++23/−3 versus 8355b0fab, including this +14/−2; six records and no reader/test/
+script/config/package changes. No new import/schema/public/native authority or
+resource/budget change. The separate read-only inventory confirms Host fixtures
+have no region review and panel readers omit onMark: overlapping A/B/current false/
+retirement/native focus/speech/typing/closure/fit/end qualification remains unwritten/
+unrun. Source clearance is local; qualified main stays fixed.

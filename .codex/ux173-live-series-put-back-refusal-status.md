@@ -87,3 +87,14 @@ find no correction or mandatory migration. Cost and rollback match the spec.
 CHANGELOG records the factual headline correction. No new acceptance material,
 executable check or hook runs. Held conflicts/mixed/unknown/native/typing/closure/
 fit/end acceptance remains unrun; source clearance is local, with main fixed.
+
+## Local combined checkpoint — 2026-10-01
+
+Source e0e4339a is included in frozen combined
+e19a8f53cc91dde49168f1c56873f8c357e99658. One independent combined architecture/
+source review is CLEAR: three products +23/−3 versus 8355b0fab, including this
++1/−1; six record files and no readers/tests/scripts/config/package changes. No new
+import, schema, public API, provider/consent/Stop/Undo/resource or budget authority.
+The separate read-only acceptance inventory finds existing projection/correlation/
+review readers, but no held peer-rename refusal or mixed live-headline witness. All
+native/current/typing/closure/fit/shared end qualification remains unrun.
