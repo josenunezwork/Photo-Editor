@@ -23,7 +23,7 @@ export const HISTORY_SNAPSHOT_EMPTY_BODY =
 
 /** This runtime-only warning appears when browser storage cannot retain the snapshot names. */
 export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
-  'Snapshots are available for this editor runtime only because browser storage is unavailable.';
+  'Snapshots are available for this editor runtime only because saving their names to browser storage could not be confirmed.';
 
 export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
   'This snapshot is no longer available. Select another snapshot or create a new one.';

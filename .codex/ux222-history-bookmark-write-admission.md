@@ -5,7 +5,8 @@ HistoryPanel and historyPanelCopy, existing snapshot readers and manual.
 Date: 2026-10-02. Indexed product baseline e51088a0. UX219–221 integration and
 combined review precede this implementation. Root owns engine products/manual/records; isolated
 UX223 owns distinct layout handlers. Main b2ddd3c1 stays fixed. All executable
-acceptance and new test material are owner-deferred. Indexing grants no source approval.
+acceptance and new test material are owner-deferred. The initial indexing-only
+approval clause is historical; dated final and actual receipts below govern source work.
 
 ## Evidence and goal
 
@@ -101,3 +102,28 @@ notice/manual remain binding. Formal closure/emitted/native/end proof is deferre
 UX219–221 combined architecture and records CLEAR close the prerequisite checkpoint.
 Root records all GOs before sole engine implementation; actual frozen three-role
 CLEAR precedes local commit. Isolated UX223 is distinct and imports serially.
+
+## Actual source receipts (2026-10-02)
+
+At approval fed09bffd51c9cb84c1bca86c7ca41d6b8d235e0, root freezes the exact
+two products +9/−3 and the two existing manual passages +16/−10. Independent
+persistence architecture /root/history_admission_design, adversarial/readers
+/root/handoff_actual_review and matching UX /root/handoff_actual_ux each return
+actual SOURCE CLEAR before commit. No required correction or mandatory reader/data
+migration. The dated analytical/incremental chronology clarification remains binding.
+
+The actual string is serialized once; its reader-matching length refusal precedes
+setItem and uses the existing bounded runtime fallback. Prior stored bytes survive;
+fitting writes, success-only cache deletion, empty removal, exceptions, order and
+24-document LRU remain exact. The existing status region wraps the approved notice
+without changing History controls, keyboard flow or focus. Both manual passages
+name the aggregate UTF-16 code-unit measure and distinguish names/anchors from pixels.
+
+Cost is one local reference to the already serialized string, constant-time length
+comparison and existing bounded fallback. No imports, hooks, timers, listeners,
+schema, authority or resource change. Old oversized-envelope salvage and existing
+cross-tab/LRU limits remain outside scope; rollback requires no migration and
+restores the previous writer. Native boundary/remount, blocked storage, later
+fitting writes, speech/fit/type/emitted/end qualification and new acceptance
+material remain unrun. Root retains sole ownership and commits this coherent local
+slice before serial UX223 import and frozen combined review. Main remains fixed.

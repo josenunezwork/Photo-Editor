@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Snapshot name storage confirmation (2026-10-02)
+
+- History retains current snapshot names in its bounded editor-runtime fallback when their metadata exceeds the browser-storage read limit. Earlier stored metadata stays intact, and the notice explains that saving the names could not be confirmed.
+
 ### Closed Agent Run handoff (2026-10-02)
 
 - Closing Agent Run while a recipe handoff is pending retires its later navigation and opened-success feedback. Already issued recipe and Library work keeps its existing completion path.

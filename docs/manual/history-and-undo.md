@@ -291,12 +291,15 @@ it is removed and a status line appears in the Snapshots section:
 This happens when the marked command was trimmed away, when its branch was discarded by a new
 edit from an earlier state, when history was cleared, and — importantly — **after a page reload**.
 Snapshot records are written to browser local storage under `gimpshop.historyBookmarks.v1`, keeping
-the 24 most recently updated documents and ignoring any stored payload larger than 256 KB. Each
-anchor is nevertheless bound to the in-memory history session. Commands cannot
+the 24 most recently updated documents. Serialized names and anchors have a limit of 262,144
+UTF-16 code units across those documents: a larger write is refused, and a larger stored payload
+is ignored. Each anchor is nevertheless bound to the in-memory history session. Commands cannot
 survive a reload, so stored snapshots from a previous session are pruned rather than resolved to the
-wrong state. If local storage is unavailable, full, or blocked, a bounded 24-document runtime
-fallback keeps the latest snapshot names across panel remounts in the current browser runtime. The
-panel identifies that state as runtime-only: it does not survive a reload and does not archive pixels.
+wrong state. If local storage is unavailable, full, blocked, or the new metadata exceeds that limit,
+the app preserves earlier stored metadata and uses a bounded 24-document runtime fallback for the
+latest names. The panel identifies that state as runtime-only: it can survive panel remounts within
+that bound, but does not survive a reload or archive pixels. Shortening names or deleting unneeded
+snapshots may allow a later write to fit. Save Project preserves document work, not these anchors.
 
 ---
 
@@ -489,11 +492,14 @@ The timeline is capped at 120 commands and at its memory budget; the oldest stat
 first. Watch the Memory tile — its bar turns the danger color at 90% — and use **Save version** or
 Save Project before long snapshot-heavy sessions.
 
-**Storage is unavailable and snapshot names are not sticking.**
-Snapshot records normally need browser local storage. If it is unavailable, full, or blocked, the
-bounded runtime fallback keeps the latest snapshot names across panel remounts in this browser
-runtime. Reloading still removes them because their command anchors are in memory, and browser
-storage can be cleared outside the app; its survival is not guaranteed.
+**Snapshot names could not be saved to browser storage.**
+Snapshot names normally use browser local storage. If it is unavailable, full, blocked, or the
+serialized names and anchors exceed the 262,144 UTF-16 code-unit limit, the app preserves earlier
+stored metadata and keeps the latest names in the existing bounded runtime fallback. Shortening
+names or deleting unneeded snapshots may allow a later write to fit. The fallback can retain up to
+24 documents across panel remounts in this runtime. Reloading still removes their in-memory anchors,
+and browser storage can be cleared outside the app. Save Project preserves document work, not these
+snapshot anchors; neither path promises indefinite retention of names.
 
 ---
 

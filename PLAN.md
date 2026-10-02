@@ -5859,7 +5859,7 @@ frozen three-role CLEAR precede coherent commits/serial import/combined review.
 All native/type/emitted/end qualification and new material remain deferred;
 qualified main fixed and broader loop ACTIVE.
 
-### 2026-10-02 — UX222 History Bookmark Write Admission 🔵
+### 2026-10-02 — UX222 History Bookmark Write Admission ⚠️
 
 Indexed .codex/ux222-history-bookmark-write-admission.md at product e51088a0.
 The writer can persist names beyond its own reader's 262,144-code-unit cap and
@@ -5871,6 +5871,15 @@ fallback, with neutral confirmation notice and two manual claims. Root owns two
 products/manual; final indexed three-role GOs and UX219–221 combined closeout
 precede source. Every check/new material/native/type/emitted/end gate deferred;
 main fixed, no source grant yet and broader loop ACTIVE.
+
+*Status note (2026-10-02):* The initial indexing-only grant clause above is
+historical. Two products +9/−3 and the two existing manual passages +16/−10 are
+source-complete and frozen at approval fed09bffd. All three actual independent
+roles return SOURCE CLEAR before coherent local commit. The same-limit refusal
+preserves prior stored metadata and current bounded fallback; ordinary fitting
+writes and History controls remain exact. No required correction or migration;
+dated analytical/incremental clarification remains. Every native/type/emitted/end
+qualification and new material remains owner-deferred; main unchanged.
 
 ### 2026-10-02 — UX223 Last Picked Color Save Feedback 🔵
 

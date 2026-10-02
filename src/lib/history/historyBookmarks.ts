@@ -387,12 +387,18 @@ export function persistHistoryBookmarks(
       });
     }
 
-    storage.setItem(HISTORY_BOOKMARKS_STORAGE_KEY, JSON.stringify({
+    const serialized = JSON.stringify({
       version: HISTORY_BOOKMARKS_STORAGE_VERSION,
       documents: retainedDocuments
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, MAX_STORED_DOCUMENTS),
-      } satisfies HistoryBookmarkEnvelope));
+    } satisfies HistoryBookmarkEnvelope);
+
+    if (serialized.length > MAX_STORAGE_BYTES) {
+      return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };
+    }
+
+    storage.setItem(HISTORY_BOOKMARKS_STORAGE_KEY, serialized);
     runtimeBookmarksFor(storage).delete(documentId);
     return { storageState: 'persistent' };
   } catch {
