@@ -4330,3 +4330,8 @@ writer owns Jobs only, after final indexed GOs are recorded; root owns engine/do
 and serial import. Per-job settled result ownership preserves A/B independence;
 effective pending keeps all existing gates. All executable/new-material acceptance
 and main publication remain deferred; no current UX190 source changes.
+
+UX190 final indexed architecture/adversarial/readers/matching UX GOs received at
+a842ccc2, no correction/migration. Root records them before isolated writer handoff
+from an explicit receipt SHA; effective pending must retain the existing Cancel
+exception and every other row gate. Native/executable qualification remains deferred.

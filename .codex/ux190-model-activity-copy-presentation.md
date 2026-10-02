@@ -86,3 +86,11 @@ suites/automation:check/automation:artifacts:check/docs:check and current AGENTS
 Report complete scoped diff/cost, ownership return, indexed/actual dispositions,
 deviations/migration, local commit/import parity and all unrun limits. Source review
 is not native/runtime/typing/bundle/landing qualification or main publication.
+
+## Final indexed design review
+
+Architecture, adversarial/readers and matching UX return final indexed GO at
+a842ccc2 with no correction or mandatory reader migration. Both private compositions,
+every effective pending gate (including the Cancel exception), exact result-object
+retirement and independent per-job historical results are required. Root records
+all three confirmations before assigning the sole isolated GPT-6.1 Sol writer.
