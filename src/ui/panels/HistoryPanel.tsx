@@ -31,6 +31,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type MouseEvent,
   type RefObject,
 } from 'react';
 import { clsx } from 'clsx';
@@ -261,6 +262,7 @@ export function HistoryPanel() {
   const historyTimelineFocusKeyRef = useRef<string | null>(null);
   const historyTimelineBlurPendingRef = useRef(false);
   const clearHistoryActionRef = useRef<HTMLButtonElement | null>(null);
+  const historySearchInputRef = useRef<HTMLInputElement | null>(null);
   const clearHistoryFocusPendingRef = useRef(false);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
     documentId: null,
@@ -325,7 +327,25 @@ export function HistoryPanel() {
     : history.redoStack.length > 0
       ? 'Redo an edit before recording a recipe'
       : 'Make an edit before recording a recipe';
-  const clearHistoryFilters = () => {
+  const clearHistoryFilters = (event: MouseEvent<HTMLButtonElement>) => {
+    const origin = event.currentTarget;
+    const ownerDocument = origin.ownerDocument;
+    if (
+      event.detail === 0 && origin.isConnected && ownerDocument.hasFocus() &&
+      ownerDocument.activeElement === origin
+    ) {
+      const target = historySearchDisabled ? clearHistoryActionRef.current : historySearchInputRef.current;
+      if (
+        target?.isConnected && target.ownerDocument === ownerDocument &&
+        !target.disabled && !target.closest('[hidden], [inert]')
+      ) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          // Clearing filters does not depend on the browser accepting the focus handoff.
+        }
+      }
+    }
     setHistorySearch('');
     setHistoryKindFilter(null);
   };
@@ -722,6 +742,7 @@ export function HistoryPanel() {
         disabled={historySearchDisabled}
         disabledLabel={historySearchMeta.ariaLabel}
         disabledTooltip={historySearchMeta.tooltip}
+        inputRef={historySearchInputRef}
         label={historySearchMeta.ariaLabel}
         onChange={setHistorySearch}
         onClear={() => setHistorySearch('')}
@@ -1188,7 +1209,7 @@ function HistoryEmptyState({
   onClearSearch,
   state,
 }: {
-  onClearSearch: () => void;
+  onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
 }) {
   const Icon = state.kind === 'clear-search' ? Search : FileText;

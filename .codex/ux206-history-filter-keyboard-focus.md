@@ -65,3 +65,16 @@ mandatory migration. Root records before sole panel implementation, serial with
 UX207; isolated UX205 owns distinct Export. Focusable aria-disabled baseline
 fallback remains inspectable. Frozen actual review precedes local commit.
 Native focus/Timeline/type/emitted/end acceptance remains deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes the sole History +23/−2 delta against approval record
+1a037d400a80a623bce70f4797cf3d0978fe2b11. Independent architecture,
+adversarial/readers and matching UX return CLEAR; no correction or mandatory
+migration. The exact event guards/ref/private callback plumbing and one caught
+synchronous focus attempt precede unchanged resets. Pointer/Timeline/annotation/
+commands stay exact. Cost one input ref, erased event type, bounded DOM checks
+and one focus-options object per eligible attempt; emitted cost unknown.
+Root commits this coherent source/records slice locally while the distinct title
+delta remains frozen and approved. Combined source/records review follows the
+isolated Export return/import. Every native/type/emitted/end witness is deferred.

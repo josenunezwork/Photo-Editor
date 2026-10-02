@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### History filter keyboard focus (2026-10-02)
+
+- Clearing History filters with the keyboard returns focus to Search, or to the existing History action when Search is unavailable. Pointer scrolling behavior stays unchanged.
+
 ### Command result visibility (2026-10-02)
 
 - Search Commands scrolls to the selected row when its command or Ask goal changes. Unchanged selections retain manual scrolling.

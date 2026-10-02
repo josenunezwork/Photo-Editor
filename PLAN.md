@@ -5121,3 +5121,12 @@ remain valid; no source assignment yet. Layers anchor stays NO-GO for indexing:
 simple resets/mirrors miss local range semantics and synchronous selection ABA.
 Native publication acknowledgment and all local selection routes require a
 complete deeper contract. No source, authority or acceptance change for either.
+
+**UX206 status note (2026-10-02):** Source is complete by inspection: sole History
++23/−2, all actual independent architecture/adversarial/readers/matching UX CLEAR
+against approval record 1a037d40. No correction/migration. One input ref and one
+caught synchronous eligible keyboard-focus attempt preserve pointer-follow and
+baseline inspectable refusal; exact resets/Timeline/commands remain. Root commits
+locally; source remains unqualified under owner deferral. UX207 is also actual
+CLEAR and remains frozen for its coherent source/records commit. Isolated UX205
+still owns Export. Main remains unchanged.
