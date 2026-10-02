@@ -93,3 +93,18 @@ exact job/kind/result ownership, empty Report admission, lock and native bytes.
 Result-map copies scale with existing retained entries; no report bytes are
 added to a retained collection. Actual frozen review follows explicit return.
 No executable/native/type/emitted/end or publication qualification.
+
+## Actual frozen source receipts (2026-10-02)
+
+Sole isolated Sol writer explicitly returns ownership at approval HEAD 1b9e4a22
+with exactly one Jobs product +47/−56. Root reads the complete ordinary diff.
+Fresh actual independent architecture, adversarial/readers and matching UX
+return CLEAR; no correction, deviation or mandatory migration. Private owner
+names are summaryCopyPending/summaryCopyResults/copyJobSummary/retireCopyResult;
+all exact job/kind, result-object, captured-text, empty Report, Model admission,
+shared lock/finally and effective pending/Cancel contracts hold. Both hosts use
+four generalized props; existing status/local priority and other operations stay
+exact. Cost reuses two hooks/callbacks, with existing map-copy scaling and one
+small pending record, retaining outcome sentences rather than Report bytes.
+Root owns both checkouts before local commit/import; source remains frozen.
+Native/remount/clipboard/close/speech/type/emitted/end qualification is deferred.

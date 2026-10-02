@@ -2238,7 +2238,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
     /**
-     * Every unsuccessful save leaves by this door. The toast is for the canvas;
+     * Ordinary save refusals leave by this door. The toast is for the canvas;
      * `onRefusal` is for a modal surface sitting above the toast stack (the
      * dialog overlay is z-50 and the toasts are z-30), so a caller that owns a
      * dialog can show the reason this code already computed instead of a
@@ -2422,7 +2422,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         cleanupFailed = true;
         if (!cleanupFailureReported) {
           cleanupFailureReported = true;
-          showToast(errorMessage(error, 'The save finished, but the document transition could not be released. Review the document before saving again.'), 'error');
+          const reason = errorMessage(error, 'The save finished, but the document transition could not be released. Review the document before saving again.');
+          showToast(reason, 'error');
+          try {
+            onRefusal?.(reason);
+          } catch {
+            // Modal reporting cannot interrupt the remaining terminal cleanup.
+          }
         }
       } finally {
         try {
@@ -2431,7 +2437,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           cleanupFailed = true;
           if (!cleanupFailureReported) {
             cleanupFailureReported = true;
-            showToast(errorMessage(error, 'The save finished, but the editor save fence could not be released. Review the document before saving again.'), 'error');
+            const reason = errorMessage(error, 'The save finished, but the editor save fence could not be released. Review the document before saving again.');
+            showToast(reason, 'error');
+            try {
+              onRefusal?.(reason);
+            } catch {
+              // Keep onRefusal within the terminal cleanup boundary above.
+            }
           }
         } finally {
           // This is intentionally the outermost local cleanup: an observable

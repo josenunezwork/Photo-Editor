@@ -78,3 +78,16 @@ is local and publication deferred. Root records before serial source work.
 Two observer-only guards retain toast behavior, reporting latch, every release
 and terminal Boolean result; ordinary refusal behavior stays exact. All native/
 cleanup/typing/emitted/end-gate acceptance remains deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes sole hook +15/−3 against approval record 1b9e4a22. Independent actual
+architecture, adversarial/readers and matching UX return CLEAR; no correction,
+deviation or mandatory migration. Both existing guarded notices compute the
+same reason once, preserve toast outside the new observer-only catch and deliver
+to the modal. Latch, nested releases, outermost in-flight deletion, Boolean
+result, ordinary refusal and save publication remain exact. Comment scope is
+narrowed as indexed. Cost matches two strings/deliveries/catches; no new hook/
+import/resource/dependency. Root commits locally with distinct Gradient/Toolbar
+products also frozen and actual CLEAR. All native/type/emitted/end acceptance
+remains deferred; combined review follows serial Jobs import.

@@ -66,3 +66,14 @@ migration; records readiness is CLEAR. Root records before sole Toolbar guard,
 serial with Save/Gradient. Existing closed-trigger helper semantics and explicit
 activation remain exact. All native portal/focus/reveal/type/emitted/end-gate
 acceptance remains deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes sole Toolbar +1/−1 against approval 1b9e4a22. Actual independent
+architecture, adversarial/readers and matching UX return CLEAR; no correction,
+deviation or mandatory migration. Existing early guard gains defaultPrevented;
+helper/action/default/propagation/publication/focus and null-document behavior
+remain exact. Cost one condition; no import/hook/layout/resource/residency
+change, emitted unknown. Root commits locally with distinct Save/Gradient also
+frozen and actual CLEAR; combined review follows serial Jobs import. All native
+portal/menu/focus/overflow/type/emitted/end acceptance stays deferred.

@@ -14,6 +14,22 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Report copy feedback (2026-10-02)
+
+- Jobs keeps Report Copy progress and its result with the job while History filtering removes and restores its row.
+
+### Save cleanup feedback (2026-10-02)
+
+- Save Project As shows the existing detailed cleanup reason when a completed save cannot release its document or editor fence.
+
+### Gradient stop action names (2026-10-02)
+
+- Gradient Map removal controls identify their stop number to assistive technology while keeping the visible controls unchanged.
+
+### Toolbar menu keyboard ownership (2026-10-02)
+
+- Home and End inside More tools stay with menu navigation after the menu handles them, preserving the active tool until a tool is selected.
+
 ### AVIF preset readiness (2026-10-02)
 
 - Saved AVIF presets retain their format while browser support is checked. Preview and export wait for the result, with checking feedback that keeps the controls steady and preserves filename collision warnings.

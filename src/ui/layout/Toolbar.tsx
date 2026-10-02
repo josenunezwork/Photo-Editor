@@ -274,7 +274,7 @@ export function Toolbar() {
   };
 
   const handleToolbarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (document === null) {
+    if (event.defaultPrevented || document === null) {
       return;
     }
 

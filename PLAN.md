@@ -4711,51 +4711,6 @@ only after final indexed three-role GOs, while isolated UX197 owns LayersPanel.
 No source at indexing; all native/executable/new-material acceptance deferred.
 Qualified main remains fixed.
 
-### 2026-10-02 — UX208: Report Copy Presentation ⚠️
-
-Root indexes one Jobs product to generalize UX190's parent summary-copy owner
-across Report/Model. Native held Report copy can survive a History filter remount
-while row-local progress/result disappear. Exact job/kind pending, result-object
-retirement and both row compositions preserve lock/bytes/controls and empty
-Report admission. Isolated sole Sol writer follows final indexed independent
-GOs; no source approval yet. All acceptance/new material is deferred; main fixed.
-
-### 2026-10-02 — UX209: Save Cleanup Feedback ⚠️
-
-Root indexes sole useDocumentIO terminal cleanup notices: deliver their existing
-reason to Save Project As after the unchanged toast, catching only optional
-observer exceptions. Nested cleanup/in-flight deletion, first terminal report
-latch, ordinary refusal behavior, Boolean result and save publication stay exact.
-Final indexed GOs precede root source, serial with distinct Properties work.
-No runtime/native qualification or authority change; all testing stays deferred.
-
-### 2026-10-02 — UX210: Gradient Stop Action Names ⚠️
-
-Root indexes GradientRampWidget and a small sibling copy leaf for ordinal Remove
-aria labels. Visible layout and stable-ID mutation/min-max/numeric/Undo remain
-exact. Final indexed GOs precede root source; isolated Jobs owns a distinct file.
-Independent Hub/navigation discovery continues without source assignments.
-Every executable/end-gate and new acceptance material stays deferred and qualified
-main b2ddd3c1 remains unchanged. The broader loop stays ACTIVE.
-
-### 2026-10-02 — UX211: Toolbar Menu Keyboard Ownership ⚠️
-
-Independent navigation discovery finds More menu Home/End can bubble as an
-already prevented event into Toolbar and trigger its own roving tool selection.
-Root indexes sole Toolbar early defaultPrevented refusal, preserving intentional
-closed-trigger and direct-tool navigation. Indexed GOs precede source; native
-portal/menu/focus/speech/type/emitted/end acceptance stays deferred. Distinct Hub
-return-focus discovery remains future architecture, without source approval.
-No authority/pixels/data/Undo/bundle-limit change. Main remains fixed.
-
-UX208–211 receive final indexed independent architecture/adversarial-readers/
-matching UX GOs at exact d9892fee. No correction or mandatory reader migration.
-Independent records readiness is CLEAR after sole UX209 publication-wording
-correction. Root records before assigning the isolated sole Sol Jobs writer;
-root owns engine Save/Gradient/Toolbar serially. Explicit return/frozen actual
-reviews precede coherent local commits and serial Jobs integration. All native/
-typing/emitted/end-gate and new acceptance material remain deferred. Main fixed.
-
 ### 2026-10-02 — UX205–207 Combined Source Closeout ⚠️
 
 Independent combined architecture returns SOURCE CLEAR at immutable source
@@ -5262,3 +5217,69 @@ composing Escape from Hub while preserving ordinary title lifecycle and UX200/
 Root commits this independent slice locally. All native/IME/refusal/type/emitted/
 end acceptance remains deferred; isolated Export and combined reviews continue.
 Qualified main remains fixed.
+
+### 2026-10-02 — UX208: Report Copy Presentation ⚠️
+
+Root indexes one Jobs product to generalize UX190's parent summary-copy owner
+across Report/Model. Native held Report copy can survive a History filter remount
+while row-local progress/result disappear. Exact job/kind pending, result-object
+retirement and both row compositions preserve lock/bytes/controls and empty
+Report admission. Isolated sole Sol writer follows final indexed independent
+GOs; no source approval yet. All acceptance/new material is deferred; main fixed.
+
+### 2026-10-02 — UX209: Save Cleanup Feedback ⚠️
+
+Root indexes sole useDocumentIO terminal cleanup notices: deliver their existing
+reason to Save Project As after the unchanged toast, catching only optional
+observer exceptions. Nested cleanup/in-flight deletion, first terminal report
+latch, ordinary refusal behavior, Boolean result and save publication stay exact.
+Final indexed GOs precede root source, serial with distinct Properties work.
+No runtime/native qualification or authority change; all testing stays deferred.
+
+### 2026-10-02 — UX210: Gradient Stop Action Names ⚠️
+
+Root indexes GradientRampWidget and a small sibling copy leaf for ordinal Remove
+aria labels. Visible layout and stable-ID mutation/min-max/numeric/Undo remain
+exact. Final indexed GOs precede root source; isolated Jobs owns a distinct file.
+Independent Hub/navigation discovery continues without source assignments.
+Every executable/end-gate and new acceptance material stays deferred and qualified
+main b2ddd3c1 remains unchanged. The broader loop stays ACTIVE.
+
+### 2026-10-02 — UX211: Toolbar Menu Keyboard Ownership ⚠️
+
+Independent navigation discovery finds More menu Home/End can bubble as an
+already prevented event into Toolbar and trigger its own roving tool selection.
+Root indexes sole Toolbar early defaultPrevented refusal, preserving intentional
+closed-trigger and direct-tool navigation. Indexed GOs precede source; native
+portal/menu/focus/speech/type/emitted/end acceptance stays deferred. Distinct Hub
+return-focus discovery remains future architecture, without source approval.
+No authority/pixels/data/Undo/bundle-limit change. Main remains fixed.
+
+UX208–211 receive final indexed independent architecture/adversarial-readers/
+matching UX GOs at exact d9892fee. No correction or mandatory reader migration.
+Independent records readiness is CLEAR after sole UX209 publication-wording
+correction. Root records before assigning the isolated sole Sol Jobs writer;
+root owns engine Save/Gradient/Toolbar serially. Explicit return/frozen actual
+reviews precede coherent local commits and serial Jobs integration. All native/
+typing/emitted/end-gate and new acceptance material remain deferred. Main fixed.
+
+**UX208 status note (2026-10-02):** Source is complete by inspection: isolated
+sole Sol writer explicitly returns ownership at approval HEAD 1b9e4a22, one Jobs
+product +47/−56. All fresh actual independent architecture/adversarial-readers/
+matching UX return CLEAR; no deviation or mandatory migration. Existing two
+hooks/callbacks and four generalized props preserve captured bytes/empty Report,
+shared lock/finally, exact result retirement, local feedback and all gates.
+No report-byte collection; existing result-map copies scale with retained entries.
+Root owns both checkouts before local source commit and serial import. Native
+clipboard/remount/speech/typing/emitted/end qualification stays deferred.
+
+**UX209–211 status note (2026-10-02):** Source is complete by inspection: frozen
+four engine products +21/−5 versus approval 1b9e4a22 (Save +15/−3, Gradient/copy
++5/−1, Toolbar +1/−1), all actual independent architecture/adversarial-readers/
+matching UX CLEAR. No deviation or mandatory migration. Two narrow observer
+deliveries preserve latch/cleanup/Boolean; ordinal aria names preserve stable-ID
+mutations and layout; one toolbar guard preserves native menu ownership and
+ordinary roving. No algorithm/data/Undo/provider/consent/Stop/resource/accounting/
+fixed-limit change. Root commits the bounded engine slice locally with source
+frozen; Jobs source commits/imports serially. Every native/type/emitted/end-gate
+and new acceptance material remains deferred; main stays fixed.

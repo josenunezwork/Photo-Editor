@@ -1,6 +1,7 @@
 import { normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientRamp } from '@/model/AdjustmentNode';
 import { DraftNumberInput } from '@/ui/primitives';
+import { gradientStopRemoveLabel } from './gradientRampWidgetCopy';
 
 interface GradientRampWidgetProps {
   ramp: GradientRamp;
@@ -34,7 +35,7 @@ export function GradientRampWidget({ ramp, onSet }: GradientRampWidgetProps) {
           <input aria-label={`Gradient stop ${index + 1} color`} className="h-6 w-7 rounded border border-border bg-transparent p-0" onChange={(event) => setStop(stop.id, { color: event.currentTarget.value })} type="color" value={stop.color} />
           <DraftNumberInput aria-label={`Gradient stop ${index + 1} position`} label="" max={1} min={0} onCommit={(offset) => setStop(stop.id, { offset })} step={0.001} value={Number(stop.offset.toFixed(3))} />
           <DraftNumberInput aria-label={`Gradient stop ${index + 1} opacity`} label="" max={1} min={0} onCommit={(opacity) => setStop(stop.id, { opacity })} step={0.01} value={Number(stop.opacity.toFixed(2))} />
-          <button className="focus-ring h-7 rounded border border-border bg-input text-[11px] text-secondary disabled:opacity-50 hover:bg-hover hover:text-primary" disabled={stops.length <= 2} onClick={() => onSet({ stops: stops.filter((entry) => entry.id !== stop.id) })} type="button">Remove</button>
+          <button aria-label={gradientStopRemoveLabel(index + 1)} className="focus-ring h-7 rounded border border-border bg-input text-[11px] text-secondary disabled:opacity-50 hover:bg-hover hover:text-primary" disabled={stops.length <= 2} onClick={() => onSet({ stops: stops.filter((entry) => entry.id !== stop.id) })} type="button">Remove</button>
         </div>
       ))}
       <button className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50" disabled={stops.length >= 32} onClick={() => onSet({ stops: normalizeGradientStops([...stops, { id: crypto.randomUUID(), offset: 0.5, color: '#ffffff', opacity: 1 }]) })} type="button">Add Stop</button>

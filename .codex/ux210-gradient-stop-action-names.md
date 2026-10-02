@@ -62,3 +62,15 @@ migration. Records readiness is CLEAR. Root records before sole two-product
 source, serial with Save/Toolbar. Render ordinal names retain stable-ID mutation
 and normalized order. No native speech/removal/focus/Undo/type/emitted/end-gate
 qualification; no focus-recovery promise after a removed row.
+
+## Actual source receipts (2026-10-02)
+
+Root freezes two products +5/−1 against approval 1b9e4a22. Actual independent
+architecture, adversarial/readers and matching UX return CLEAR with no correction,
+deviation or mandatory migration. Import-free three-line copy function and sole
+aria attribute match rendered ordinal names; visible layout/stable-ID removal/
+keys/numeric/min-max/normalization/Undo/resources stay exact. Cost one helper/
+sibling import and at most thirty-two strings, emitted unknown. Root commits
+locally with distinct Save/Toolbar products also frozen and actual CLEAR.
+Combined review follows serial Jobs import. Native speech/removal/focus/type/
+emitted/end-gate acceptance remains deferred.
