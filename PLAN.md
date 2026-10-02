@@ -6580,8 +6580,8 @@ broader loop ACTIVE.
 qualification and existing-reader migrations remain owner-deferred.*
 
 Architecture /root/layers_discovery, adversarial/readers /root/handoff_actual_review
-and matching UX /root/layered_export_ux each return final indexed GO at416afded,
-unchanged through2760ef76. No correction/deviation. Root records before sole serial
+and matching UX /root/layered_export_ux each return final indexed GO at 416afded,
+unchanged through 2760ef76. No correction/deviation. Root records before sole serial
 source of layerCss/new copy leaf and the one LUT registry label. Three layerCss
 success expectations remain deferred; text assertions stay intact. No mandatory
 LUT reader or manual migration. Actual frozen three-role CLEAR precedes commit,
@@ -6602,3 +6602,24 @@ no overlapping product ownership. Combined architecture and final records follow
 serial import of cleared navigation. Formal/emitted/native/all executable/new-
 material/end acceptance and prior UX229/UX213/UX226 obligations remain deferred.
 Main fixed, broader loop ACTIVE.
+
+### 2026-10-02 — Project Add Current Design READY, Future Only ⚠️
+
+Independent architecture synthesis confirms the source-supported pre-await duplicate
+admission in Pro ProjectPanel. A future one-product owner reserves before capacity,
+binds exact project/document object and document revision, and passes assessing,
+confirming and capturing phases through the existing flattened consent. Cancel
+releases only its confirming owner; native acceptance marks capturing synchronously
+before invoking the existing helper. Before admission, require current owner/live
+captured document+revision/current project. After helper invocation, existing
+persistence continues; document/lifetime retirement suppresses late UI while own
+settlement retains/releases its busy ownership. Never compare project object on
+successful completion because append legitimately replaces it. Existing indexed
+append preserves project metadata but the void store action can silently return
+missing; no cross-tab/project-incarnation CAS or confirmed-publication promise.
+Hub opening unmounts ProjectPanel, covered by component lifetime. No mandatory
+existing-reader/manual migration found. Exact final indexed role GOs still precede
+any source grant. Unindexed/ungranted/unimplemented, no new acceptance material;
+source captures/native/storage/concurrency/fit/formal/emitted/end evidence remains
+deferred. ProjectPanel, Jobs deletion and Export Stop remain future candidates;
+current source/manuals remain frozen and main fixed, broader loop ACTIVE.
