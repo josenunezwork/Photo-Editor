@@ -108,3 +108,16 @@ exact. Cost reuses two hooks/callbacks, with existing map-copy scaling and one
 small pending record, retaining outcome sentences rather than Report bytes.
 Root owns both checkouts before local commit/import; source remains frozen.
 Native/remount/clipboard/close/speech/type/emitted/end qualification is deferred.
+
+## Serial integration checkpoint (2026-10-02)
+
+Root records actual receipts in bounded engine source/records commit 8cfa6eeb.
+Root commits the returned isolated Jobs source as 5aee8e61, then serially imports
+bdabfea7123726298f1dd8c1fc68b42215bcd6cc. Exact Jobs comparison is empty.
+Both clean checkouts are root-owned. Immutable combined source freeze is bdabfea7:
+five products +68/−61 versus approval 1b9e4a22 (Jobs +47/−56; engine +21/−5).
+Total source is twenty-five products +461/−171 versus 9de9f76d; broader source is
+twenty-one +435/−166 versus 9250a7e1. Earlier twenty of the prior twenty-one
+products are unchanged; useDocumentIO receives its intended Save addition.
+Combined composition and closeout records review follow. No executable/native/
+type/emitted/end-gate qualification or publication; main b2ddd3c1 stays fixed.

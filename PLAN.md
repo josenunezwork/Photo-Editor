@@ -5283,3 +5283,24 @@ ordinary roving. No algorithm/data/Undo/provider/consent/Stop/resource/accountin
 fixed-limit change. Root commits the bounded engine slice locally with source
 frozen; Jobs source commits/imports serially. Every native/type/emitted/end-gate
 and new acceptance material remains deferred; main stays fixed.
+
+Root commits the bounded engine source/receipts as 8cfa6eeb. Returned Jobs source
+commits isolated 5aee8e61 and serially imports bdabfea7123726298f1dd8c1fc68b42215bcd6cc;
+exact Jobs comparison is empty. Both worktrees are clean/root-owned. Immutable
+combined source freeze is bdabfea7: five-product update +68/−61 versus 1b9e4a22,
+twenty-five total +461/−171 versus 9de9f76d and twenty-one broader +435/−166 versus
+9250a7e1. Earlier twenty of the prior twenty-one products stay unchanged, with
+the intended Save addition to useDocumentIO. Combined composition/records review
+follows. Every executable/native/type/emitted/end-gate remains deferred; main
+b2ddd3c1 stays fixed and publication deferred. Broader loop remains ACTIVE.
+
+Independent Hub discovery/architecture retains a future one-file return-focus
+candidate in ProjectsSection: a missing exact card after returning to a retained
+color filter needs a once-consumed local fallback. Preserve exact-card and
+explicit deletion-empty Create routes and existing late-read frame ordering.
+Suggested new branch uses one scoped DOM ref, clears both pending refs before
+guards/focus, requires current grid/store/publication and unowned native focus,
+then chooses local card, Show All or Create without changing filters/retrying.
+Canonical deletion publication precedes its later target producer; early claim
+capture would lose that replacement. This is ready for indexing only, without
+source approval or implementation. Layers anchor remains deeper NO-GO work.
