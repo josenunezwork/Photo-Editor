@@ -4,6 +4,8 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 
+import { EFFECT_SOLO_UNAVAILABLE_LUT_COPY } from './effectSoloPreviewCopy';
+
 export interface EffectSoloTarget {
   documentId: string;
   layerId: string;
@@ -111,6 +113,13 @@ export function effectSoloControlMeta(
       ariaLabel: 'Exit ' + label + ' solo preview',
       disabled: false,
       tooltip: 'Exit ' + label + ' solo preview · Esc restores the full effect stack',
+    };
+  }
+
+  if (node.disabledReason === 'missing-lut-asset' && !node.enabled) {
+    return {
+      ...EFFECT_SOLO_UNAVAILABLE_LUT_COPY,
+      disabled: true,
     };
   }
 

@@ -4,7 +4,8 @@ Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and UX202.
 Date: 2026-10-02. Clean engine baseline 6d450265a07d9d45fd156eb4e19af979d2b04d8c.
 Root owns this engine product/manual slice serially with UX217; isolated Sol
 writer owns distinct UX216. Qualified main b2ddd3c1 stays fixed. All executable
-checks and new test material owner-deferred; initial index grants no source approval.
+checks and new test material owner-deferred. At initial indexing, no source
+approval had been granted; final indexed GOs and actual receipts record later grants.
 
 ## Evidence and goal
 
@@ -87,3 +88,27 @@ and direct API scope remain binding; no universal unavailable-asset admission
 claim. New copy leaf's existing eager reachability is acknowledged with emitted
 bytes/placement unknown. Actual frozen three-role CLEAR precedes local commit;
 all native/type/emitted/end acceptance remains deferred.
+
+## Actual source review (2026-10-02)
+
+Root implements against approval 25cb362ca716bce3df56ed256929a78a4911ef26.
+Independent architecture and adversarial/readers return CLEAR. Matching UX clears
+product source but requires that the manual import-again remedy apply explicitly
+to the missing/corrupt LUT reason, rather than every greyed-out reason. Root
+corrects that sentence within the same owned claim; focused matching UX,
+adversarial and architecture re-reviews return CLEAR. No native premise fails
+and no mandatory reader migration is identified. All three roles clear the
+frozen corrected scope before commit.
+
+Complete ordinary diff and explicit untracked-leaf read confirm helper +9/−0,
+copy leaf +4/−0, total two products +13/−0; corrected manual +9/−5 across the same
+three claims. Active Exit precedes the exact guard. Settled Properties refuses
+before stopping another preview or dispatching; ordinary disabled audition,
+enabled markers and direct APIs retain prior behavior. Cost is one predicate/
+metadata branch and one import-free eager-reachable leaf, with emitted placement
+and bytes unknown. No new state/listener/resource/persistence/authority.
+
+All native pointer/key/Exit/mixed-stack/speech/fit/type/emitted/end acceptance
+remains unrun; direct APIs and stale pre-render admission retain existing limits.
+No tests/checks/new material. Combined source and records review follow local
+commit; qualified main stays fixed and broader loop ACTIVE.
