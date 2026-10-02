@@ -317,6 +317,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const hosted = useHostedAccess();
 
   const [titleDraft, setTitleDraft] = useState(project.name);
+  const titleEditedRef = useRef(false);
   const titleEditGenerationRef = useRef(0);
   const shownProjectIdRef = useRef<string | null>(null);
   const suppressTitleBlurRef = useRef(false);
@@ -457,6 +458,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     shownProjectIdRef.current = project.id;
     filePickerProjectEpochRef.current += 1;
     titleEditGenerationRef.current += 1;
+    titleEditedRef.current = false;
     setRemoveTarget(null);
     setFlattenedAddPending(null);
     setIngestPhase(null);
@@ -480,6 +482,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   }, [project.id]);
 
   useLayoutEffect(() => {
+    if (!titleEditedRef.current) setTitleDraft(project.name);
+  }, [project.id, project.name]);
+
+  useLayoutEffect(() => {
     const request = addCurrentRequestRef.current;
     if (request?.phase === 'assessing' && (request.document !== activeDocument || request.revision !== activeDocument?.revision)) {
       addCurrentRequestRef.current = null;
@@ -490,7 +496,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   // Re-seed disclosure state for the shown project. Notes text comes directly
   // from the project-keyed session; cleanup flushes only the outgoing project.
   useEffect(() => {
-    setTitleDraft(project.name);
     const retainedNotes = getProjectNotesDraft(project.id);
     setBriefOpen(false);
     setContextOpen(false);
@@ -586,12 +591,26 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
     const generation = ++titleEditGenerationRef.current;
     const projectId = project.id;
-    const next = titleDraft.trim();
-    if (next.length === 0 || next === project.name) {
-      setTitleDraft(project.name);
+    const canonicalName = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? project.name;
+    if (!titleEditedRef.current) {
+      setTitleDraft(canonicalName);
       return;
     }
-    void renameProject(projectId, next).catch((error) => {
+    const next = titleDraft.trim();
+    if (next.length === 0 || next === canonicalName) {
+      titleEditedRef.current = false;
+      setTitleDraft(canonicalName);
+      return;
+    }
+    void renameProject(projectId, next).then(() => {
+      if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
+      if (!useLibraryStore.getState().projects.some((candidate) => candidate.id === projectId)) return;
+      titleEditedRef.current = false;
+      setTitleDraft((current) => {
+        if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
+        return useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current;
+      });
+    }, (error) => {
       if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
       actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
       // A refused current submission can reset to the latest stored name, but
@@ -600,6 +619,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
         return useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current;
       });
+      if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
+      if (useLibraryStore.getState().projects.some((candidate) => candidate.id === projectId)) titleEditedRef.current = false;
     });
   };
 
@@ -1240,6 +1261,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           data-project-detail-title="true"
           onBlur={commitTitle}
           onChange={(event) => {
+            titleEditedRef.current = true;
             titleEditGenerationRef.current += 1;
             setTitleDraft(event.currentTarget.value);
           }}
@@ -1261,7 +1283,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
               event.stopPropagation();
               titleEditGenerationRef.current += 1;
               suppressTitleBlurRef.current = true;
-              setTitleDraft(project.name);
+              titleEditedRef.current = false;
+              setTitleDraft(useLibraryStore.getState().projects.find((candidate) => candidate.id === project.id)?.name ?? project.name);
               event.currentTarget.blur();
             }
           }}
