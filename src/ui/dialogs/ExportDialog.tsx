@@ -250,7 +250,7 @@ export function ExportDialog({
   // footer's single-file wording is decided by the run, not by a queue the user
   // may have edited since — and so a stopped batch keeps counting the files it
   // actually started with.
-  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; singleFileName: string | null } | null>(null);
   const [partialBatch, setPartialBatch] = useState<PartialExportBatch | null>(null);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
@@ -765,6 +765,7 @@ export function ExportDialog({
     const runTargets = resuming ? partialBatch.targets.slice(partialBatch.completed) : downloadTargets;
     const completedBeforeRun = resuming ? partialBatch.completed : 0;
     const total = resuming ? partialBatch.total : runTargets.length;
+    const singleFileName = total === 1 ? (runTargets[0]?.fileName ?? null) : null;
     const fingerprint = resuming ? partialBatch.fingerprint : exportConfigurationFingerprint;
 
     if (runTargets.length === 0) {
@@ -777,7 +778,7 @@ export function ExportDialog({
     exportCompletedRef.current = completedBeforeRun;
     setExporting(true);
     setExportError(null);
-    setExportProgress({ completed: completedBeforeRun, total });
+    setExportProgress({ completed: completedBeforeRun, total, singleFileName });
     setPartialBatch(null);
 
     try {
@@ -785,7 +786,7 @@ export function ExportDialog({
         onProgress: (completed, count) => {
           const allCompleted = completedBeforeRun + completed;
           exportCompletedRef.current = allCompleted;
-          setExportProgress({ completed: allCompleted, total: completedBeforeRun + count });
+          setExportProgress({ completed: allCompleted, total: completedBeforeRun + count, singleFileName });
         },
         signal: controller.signal,
       });
@@ -1506,9 +1507,13 @@ export function ExportDialog({
                   role={exportBatchProgress ? 'progressbar' : undefined}
                 >
                   <div className="truncate text-[11px] text-secondary">
-                    {downloadTargets.length === 1
-                      ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
-                      : countNoun(downloadTargets.length, 'file') + ' with responsive suffixes'}
+                    {exporting
+                      ? exportBatchTotal === 1
+                        ? countNoun(1, 'file') + (exportProgress?.singleFileName ? ' · ' + exportProgress.singleFileName : '')
+                        : countNoun(exportBatchTotal, 'file') + ' with responsive suffixes'
+                      : downloadTargets.length === 1
+                        ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
+                        : countNoun(downloadTargets.length, 'file') + ' with responsive suffixes'}
                   </div>
                   {exportBatchProgress ? (
                     <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-input">
