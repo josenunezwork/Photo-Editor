@@ -74,3 +74,12 @@ sibling import and at most thirty-two strings, emitted unknown. Root commits
 locally with distinct Save/Toolbar products also frozen and actual CLEAR.
 Combined review follows serial Jobs import. Native speech/removal/focus/type/
 emitted/end-gate acceptance remains deferred.
+
+## Combined closeout receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR at bdabfea7, with no
+correction or mandatory migration. The copy leaf follows current Properties
+residency and names stay outside parameter/pixel/resource state. Independent
+records closeout is CLEAR; UX208 holds exact combined counts/identity and limits.
+Final appended-records review follows with source frozen. Native speech/removal/
+Undo/type/emitted/end acceptance and publication remain deferred; main fixed.

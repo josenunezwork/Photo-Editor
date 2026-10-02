@@ -91,3 +91,13 @@ narrowed as indexed. Cost matches two strings/deliveries/catches; no new hook/
 import/resource/dependency. Root commits locally with distinct Gradient/Toolbar
 products also frozen and actual CLEAR. All native/type/emitted/end acceptance
 remains deferred; combined review follows serial Jobs import.
+
+## Combined closeout receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR for immutable bdabfea7;
+the Save addition preserves reviewed useDocumentIO and composes with Jobs and
+editor controls. No correction or mandatory migration. Independent records
+closeout is CLEAR after the PLAN chronology clarification. UX208 records exact
+aggregate counts and import identity. Final appended-records review follows;
+root holds all source frozen. Every native/type/emitted/end witness and
+publication remains deferred; main stays unchanged.

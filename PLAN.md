@@ -5225,7 +5225,8 @@ across Report/Model. Native held Report copy can survive a History filter remoun
 while row-local progress/result disappear. Exact job/kind pending, result-object
 retirement and both row compositions preserve lock/bytes/controls and empty
 Report admission. Isolated sole Sol writer follows final indexed independent
-GOs; no source approval yet. All acceptance/new material is deferred; main fixed.
+GOs. At initial indexing, no source approval had been issued. All acceptance/new
+material is deferred; main fixed.
 
 ### 2026-10-02 — UX209: Save Cleanup Feedback ⚠️
 
@@ -5304,3 +5305,29 @@ then chooses local card, Show All or Create without changing filters/retrying.
 Canonical deletion publication precedes its later target producer; early claim
 capture would lose that replacement. This is ready for indexing only, without
 source approval or implementation. Layers anchor remains deeper NO-GO work.
+
+### 2026-10-02 — UX208–211 Combined Source Closeout ⚠️
+
+Independent combined architecture returns SOURCE CLEAR for immutable source
+bdabfea7123726298f1dd8c1fc68b42215bcd6cc. Exact scope: five products +68/−61,
+twenty-five total +461/−171 and twenty-one broader +435/−166. Earlier twenty
+products are unchanged; intended Save addition to useDocumentIO and UX190 Jobs
+owner compose. Isolated Jobs comparison is empty. No correction or mandatory
+migration; native authority/pixels/data/Undo/Stop/consent/provider/resources/
+accounting/fixed limits stay preserved by source inspection; emitted unknown.
+
+Independent closeout records review returns CLEAR at 136c35d3 plus one bounded
+chronology correction: initial UX208 approval status is explicitly historical.
+Specs/index/changelog, exact source counts, ownership returns, actual three-role
+receipts and serial import are coherent. Root appends combined receipts with
+source frozen; final appended-records review precedes records-only local commit.
+Both checkouts remain root-owned and main stays fixed. All tests/checks/type/
+lint/docs/whitespace/build/browser/server/install/gates and new acceptance material
+remain unrun/unwritten. Native behavior, speech, emitted fit, shared end gate and
+publication remain deferred. The broader loop stays ACTIVE.
+
+Final independent appended UX208–211 records review returns CLEAR. Root commits
+a records-only local checkpoint preserving immutable source bdabfea7. Both
+worktrees remain root-owned, main stays clean at b2ddd3c1, and every native/type/
+emitted/end-gate qualification and publication remains deferred. The broader
+improvement loop remains ACTIVE.

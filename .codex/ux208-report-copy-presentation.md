@@ -121,3 +121,31 @@ twenty-one +435/−166 versus 9250a7e1. Earlier twenty of the prior twenty-one
 products are unchanged; useDocumentIO receives its intended Save addition.
 Combined composition and closeout records review follow. No executable/native/
 type/emitted/end-gate qualification or publication; main b2ddd3c1 stays fixed.
+
+## Combined source and records receipts (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR for immutable source
+bdabfea7123726298f1dd8c1fc68b42215bcd6cc, confirming exact five-product +68/−61
+update, twenty-five total +461/−171 and twenty-one broader +435/−166. Earlier
+twenty products stay unchanged; intended Save addition and UX190 summary-copy
+ownership compose. Isolated Jobs parity is empty. No correction or mandatory
+reader migration; pixels/data/Undo/Stop/consent/provider/native authority/
+resources/accounting/fixed limits remain preserved by inspection. No new state
+hook/resource owner/dependency expansion; emitted cost remains unknown.
+
+Independent records closeout returns CLEAR at 136c35d3 plus a sole PLAN chronology
+correction: the UX208 initial-indexing approval sentence is explicitly historical.
+All four specs/index/Unreleased entries, writer return, actual three-role receipts,
+serial commits and exact counts remain coherent. Current-round PLAN assignments
+are relocated to the Recent rounds bottom; prior history stays untouched.
+Hub remains future ready-for-indexing design; Layers stays deeper NO-GO.
+Root appends combined receipts with source frozen; final appended-records review
+follows. Both checkouts remain root-owned; main stays fixed. No test/check/type/
+lint/docs/whitespace/build/browser/server/install/gate or new acceptance material
+ran or was created. Native/speech/fit/emitted/shared-end qualification and
+publication stay deferred; the broader improvement loop remains ACTIVE.
+
+Final independent five-record append review returns CLEAR, including the
+historical PLAN wording. Root commits this records-only local checkpoint with
+source bdabfea7 unchanged. All qualification remains deferred and the loop
+continues from the frozen reviewed source.

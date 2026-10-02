@@ -77,3 +77,12 @@ remain exact. Cost one condition; no import/hook/layout/resource/residency
 change, emitted unknown. Root commits locally with distinct Save/Gradient also
 frozen and actual CLEAR; combined review follows serial Jobs import. All native
 portal/menu/focus/overflow/type/emitted/end acceptance stays deferred.
+
+## Combined closeout receipt (2026-10-02)
+
+Independent combined architecture returns SOURCE CLEAR at bdabfea7: the single
+Toolbar guard composes without changes to ordinary navigation or native tool
+activation. No correction or mandatory migration. Records closeout is CLEAR;
+UX208 holds exact aggregate counts, import identity and deferred limits. Final
+appended-records review follows with all source frozen. Native portal/focus/
+overflow/type/emitted/end acceptance and publication stay deferred; main fixed.
