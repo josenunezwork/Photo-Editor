@@ -4448,3 +4448,8 @@ before action can produce refusal; possible publication/failed rollback/integrit
 uncertainty retains its existing priority. Root owns this engine projection only
 after final indexed GOs. No copy/runtime/data changes or mandatory migration found.
 No source yet; native refusal chronology and all acceptance/new material deferred.
+
+UX193 final indexed architecture/adversarial/readers/matching UX return GO at
+01bc24b1, without correction/migration. Root records before the single projection
+operand; uncertain/busy/committed/stopped ordering and fresh authority remain fixed.
+Actual source review follows; every native/executable witness stays deferred.

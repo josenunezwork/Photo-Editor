@@ -67,3 +67,12 @@ automation:artifacts:check/docs:check plus AGENTS requirements.
 Report exact diff, indexed/actual receipts, refusal/uncertainty/Stop ordering,
 readers/migration, cost/deviations/local commit and every unrun witness. Source
 clearance is not native/runtime/typing/fit/landing qualification or publication.
+
+## Pre-source indexed receipts (2026-10-01)
+
+Independent architecture, adversarial/readers and matching UX return final indexed
+GO at 01bc24b1f2c2dd3746d1b4d5b1302adde51c88fa. No correction or mandatory
+migration. All three confirm exact uncertain/busy/committed/stopped precedence,
+neutral failure copy and no automatic recreation of consumed Keep review authority.
+Root now implements only the one projection operand; actual independent review
+precedes local source commit. Native/runtime/typing/fit/end gate remain deferred.
