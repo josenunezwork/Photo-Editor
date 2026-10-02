@@ -6157,6 +6157,11 @@ Jobs capacity design continue without source grants; broader loop ACTIVE.
 
 ### 2026-10-02 — UX229 Indexed Library Export Feedback ⚠️
 
+*Status note (2026-10-02):* Initial no-grant clauses below are historical. The sole
+isolated Sol writer returns two frozen products; all three actual roles clear source
+and the two root manual passages before commit/import. Three failure-expectation
+migrations and all end qualification remain unmade and owner-deferred.
+
 Source discovery traces lost first-failure title/reason between Library batch export
 and its count-only notification. Indexed UX229 suggests one bounded title and closed
 fixed reason display, preserving all aggregate prefixes, bytes/names/permissions/
@@ -6223,3 +6228,15 @@ coherent source commit. Distinct UX229 sole isolated Sol source proceeds separat
 with returned ownership/actual CLEAR required before serial import and combined/
 records review. All executable/new-material/native/type/formal/emitted/end evidence
 deferred, main fixed, broader loop ACTIVE.
+
+### 2026-10-02 — UX229 Actual Source Approval ⚠️
+
+Sole isolated Sol writer explicitly returns ownership at b65f33ae; frozen products
++33/−2 comprise summary +9/−2 and new 24-line copy leaf. All three independent actual
+roles return SOURCE CLEAR, including two root manual passages +10/−2 at 6ed1f9d5.
+No correction/deviation or extra migration. Clearance explicitly retains the three
+unmade old failure-output expectations and owner-authorized end qualification.
+Exact aggregate/success/empty/tone/execution/bytes/caller/DT7 source and bounded
+fixed reason display match. Root records before coherent source commit and serial
+import. Formal/emitted/native/new-material/every executable obligation deferred,
+main fixed, broader loop ACTIVE; no new source grant for panel/Jobs designs.

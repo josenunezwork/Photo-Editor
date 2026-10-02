@@ -8,6 +8,10 @@ two existing manual passages. One isolated GPT-6.1 Sol writer owns two products
 after final indexed GOs; no initial source grant. Main b2ddd3c1 fixed; all checks
 and new test material remain owner-deferred. Layers/Properties use distinct files.
 
+*Status note (2026-10-02):* Initial indexing-only grant language is historical.
+Returned isolated source and root manuals have actual clearances below. The three
+reader migrations and every executable/native qualification remain deferred.
+
 ## Evidence and goal
 
 Native ProjectPanel Export all or Project Detail Export picks/shown requests linked
@@ -101,3 +105,31 @@ Formal/emitted/native evidence is unknown. Root records before sole isolated
 GPT-6.1 Sol grant. Explicit return and actual frozen three-role SOURCE CLEAR are
 required before source commit/import and combined/records review. All execution/
 new material stays deferred, with reader migration condition retained; main fixed.
+
+## Actual source receipts (2026-10-02)
+
+Sole GPT-6.1 Sol worker /root/sample_save_implementation explicitly returns isolated
+checkout ownership on codex/ux229-library-export-feedback at approval b65f33ae.
+Frozen products: batchExport +9/−2 and new batchExportCopy +24/−0, total +33/−2.
+Root's two specified manual passages at engine 6ed1f9d5 are +10/−2, frozen.
+Architecture /root/save_export_discovery, adversarial/readers
+/root/handoff_actual_review and matching UX /root/hub_library_discovery each return
+actual SOURCE CLEAR before commit/import, conditional on the three declared end
+reader migrations and qualification. No correction/deviation or additional migration.
+
+First-entry presence guard, both failed paths and byte-identical original prefixes
+match the approved contract; success/empty/tone and full execution/planner/records/
+bytes/permission/caller/DT7 source stay exact. Fixed known display mapping and neutral
+unknown guidance expose no arbitrary reason. Trim/Untitled/default 20 UTF-16-unit
+formatting changes display only; no constant-time/grapheme/unique-identity claim.
+Manuals align shortened/duplicate titles and unconfirmed disk arrival.
+
+Two outer runtime values per summary/template are source inventory; three summary
+locals and two template locals are transient. One sibling copy edge through existing
+copyFormat, first lookup/guard/format/up to two comparisons; no retained arrays/state/
+lifetimes/resources/schema/authority. Formal/emitted/native costs unknown. Three old
+failure-summary assertions remain unchanged and incompatible by design, requiring
+copy-derived migration when testing is authorized. Root records verdicts before
+sole source commit and serial import, then immutable combined/records review.
+Every executable/new-material/native/type/formal/emitted/end obligation remains
+deferred. Both checkouts root-owned, main fixed; broader improvement loop ACTIVE.
