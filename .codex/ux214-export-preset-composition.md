@@ -67,3 +67,12 @@ Playwright suites, automation:check, automation:artifacts:check and docs:check.
 All quick/type/lint/docs/whitespace/build/browser/server/smoke/install/gate runs
 remain deferred. Report indexed/actual/combined receipts, exact diff/cost/readers,
 deviations, local commits and unrun limits. Source review is not qualification.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at 8082ed1ae969cb0a96267360abfafb30c8f0b305. No correction or mandatory reader
+migration. Root records before branching the clean isolated checkout and granting
+its sole Sol writer only the preset input. Explicit return and frozen actual
+three-role CLEAR precede source commit/import. Native composition/form semantics,
+type, fit/emitted and all end acceptance remain deferred.

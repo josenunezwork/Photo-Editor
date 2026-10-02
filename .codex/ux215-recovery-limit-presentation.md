@@ -80,3 +80,13 @@ automation:artifacts:check and docs:check. No tests/quick/type/lint/docs/whitesp
 build/browser/server/smoke/install/gate runs before authorization. Report exact
 indexed/actual/combined receipts, diff/cost/readers/deviations/local commits and
 unrun limits. Source review never implies native/runtime/landing qualification.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+at 8082ed1ae969cb0a96267360abfafb30c8f0b305. No correction or mandatory reader
+migration. Root records before its sole engine product/manual edit. Actual
+frozen three-role CLEAR precedes source commit. Retained notifications keep their
+transition-time count under unchanged dedupe; current indicator can update.
+No freshness/navigation promise. Narrow shrink-0 badge fit, native speech and
+notification timing, type/emitted/end acceptance remain deferred.

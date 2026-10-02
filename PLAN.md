@@ -5494,3 +5494,14 @@ notifications/data and budgets remain exact. Final indexed three-role GOs preced
 source; frozen actual CLEAR precedes local commit/combined review. No source grant
 or runtime/type/emitted acceptance yet. Testing/new material/publication deferred;
 qualified main stays fixed and the broader loop ACTIVE.
+
+### 2026-10-02 — UX214–215 Indexed Approval
+
+Independent architecture, adversarial/readers and matching UX return final GO
+for both exact indexed specs at 8082ed1a, without correction or mandatory reader
+migration. Root records before branch/grant. Isolated sole Sol writer owns only
+Export's existing preset input; root alone owns engine Recovery product/manual.
+Actual frozen three-role CLEAR precedes coherent source commits and serial import.
+Native composition/implicit submission, recovery scope/speech/notification
+freshness and longer badge fit, type/emitted/end acceptance remain deferred.
+All execution/new material/publication remain deferred; main stays fixed.
