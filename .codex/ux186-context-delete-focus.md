@@ -1,7 +1,7 @@
 # UX186 — Context Delete Focus
 
 Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and
-ux168-submitted-context-draft-ownership.md. Date: 2026-10-01. Engine baseline
+ux168-confirmed-context-draft-consumption.md. Date: 2026-10-01. Engine baseline
 92ca0c88f8e820beef58b882f34899885a5d2cfd; qualified main b2ddd3c1 stays fixed.
 All executable acceptance and new test material remain owner-deferred.
 
