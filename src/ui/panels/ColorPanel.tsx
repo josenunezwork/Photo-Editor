@@ -956,12 +956,14 @@ function PinnedColorReadoutRow({
   record: PinnedColorSampler;
 }) {
   const [nameDraft, setNameDraft] = useState(record.name);
+  const cancellingNameRef = useRef(false);
 
   useEffect(() => {
     setNameDraft(record.name);
   }, [record.name]);
 
   const commitName = () => {
+    if (cancellingNameRef.current) return;
     const name = nameDraft.trim();
 
     if (name.length === 0) {
@@ -1001,7 +1003,12 @@ function PinnedColorReadoutRow({
                 event.currentTarget.blur();
               } else if (event.key === 'Escape') {
                 setNameDraft(record.name);
-                event.currentTarget.blur();
+                cancellingNameRef.current = true;
+                try {
+                  event.currentTarget.blur();
+                } finally {
+                  cancellingNameRef.current = false;
+                }
               }
             }}
             spellCheck={false}

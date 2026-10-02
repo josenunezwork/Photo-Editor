@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Pinned readout rename cancellation (2026-10-02)
+
+- Escape cancels a pinned Color readout rename without saving its temporary name; later Enter and ordinary blur keep the existing rename behavior.
+
 ### Report copy feedback (2026-10-02)
 
 - Jobs keeps Report Copy progress and its result with the job while History filtering removes and restores its row.

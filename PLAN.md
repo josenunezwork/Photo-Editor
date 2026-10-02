@@ -5352,7 +5352,11 @@ the native frame late-reads project ID while both refs only gate enqueue.
 Root records the dated deviation and preserves exact-card/null-ID Create timing.
 Renewed independent final GOs precede isolated implementation. No source changed.
 
-### 2026-10-02 — UX213 Pinned Readout Rename Cancellation 🔵
+### 2026-10-02 — UX213 Pinned Readout Rename Cancellation ⚠️
+
+*Status note (2026-10-02):* Source is implemented and independently reviewed;
+all executable/native/type/emitted acceptance and the existing-reader repair
+remain deferred to the authorized end.
 
 Root indexes a bounded private ColorPanel row fix. Escape queues the stored name
 then synchronously blurs through a handler that still captures the edited draft;
@@ -5377,3 +5381,12 @@ UX GO at 27f03034. Root records before sole private-row implementation; isolated
 UX212 remains separately owned. No design correction or behavioral migration;
 stale mocked-blur explanation remains deferred. All executable/native/type/
 emitted/end acceptance stays deferred, qualified main fixed and loop ACTIVE.
+
+UX213 actual +8/−1 Color row delta against approval f7d1b227 receives independent
+architecture, adversarial/readers and matching UX CLEAR. Root implements the
+single ref/guard/synchronous Escape try/finally, preserving all normal rename,
+blank restoration, props, labels/layout and existing IME/storage behavior.
+No source correction or behavioral migration. Root commits locally; isolated
+UX212 source is returned frozen for separate actual reviews and serial import.
+Every executable/native/type/emitted/end check and existing mocked-reader repair
+remains deferred; main stays fixed and the broader loop ACTIVE.

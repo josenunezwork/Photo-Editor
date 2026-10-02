@@ -76,3 +76,14 @@ at 27f03034. No design correction or behavioral migration. The stale existing
 mocked-blur explanation remains an explicit deferred end repair. Root records
 approval before its sole private-row edit; frozen actual three-role review
 precedes local commit. Every native/type/emitted/end acceptance remains deferred.
+
+## Actual source receipts (2026-10-02)
+
+Root's sole private Color row delta is +8/−1 against approval f7d1b227.
+Independent actual architecture, adversarial/readers and matching UX return CLEAR.
+No source correction or behavioral migration. One initially false ref, early
+commit guard and Escape try/finally match the contract; normal rename/blank/props/
+labels/layout/IME/store paths stay exact. Cost one ref per row within 24, no
+import/effect/resource change; emitted unknown. Root commits this coherent local
+slice before serial UX212 import. Mocked-blur explanation repair and every
+native/type/emitted/end acceptance remain deferred. No qualification is claimed.
