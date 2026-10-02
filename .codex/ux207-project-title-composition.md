@@ -49,3 +49,12 @@ End gate includes typecheck/build/vitest/both Playwright suites,
 automation:check/automation:artifacts:check/docs:check and AGENTS requirements.
 Report exact indexed/actual receipts, diff/cost/readers/commit/deviations and
 unrun witnesses. Loop remains ACTIVE.
+
+## Pre-source receipts (2026-10-02)
+
+Final independent architecture, adversarial/readers and matching UX return GO
+for exact indexed 0f62f090518f7e7eeb1c4043bddf07584e6af5e0. No correction or
+mandatory migration. Root records before sole title guard, serial with UX206;
+isolated UX205 owns distinct Export. Tagged/229 input and bubbling Hub Escape
+boundary match the native precedents. Frozen actual review precedes local commit.
+All native/title/refusal/type/emitted/end acceptance remains deferred.

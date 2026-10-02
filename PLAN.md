@@ -5107,3 +5107,17 @@ navigation and preserving ordinary settlement. Sole ProjectDetail scope follows
 indexed GOs, serial with History; isolated Export owns distinct products. No
 source/native qualification. Jobs Report Copy remount is read-only design;
 Layers anchor ownership remains unapproved deeper design.
+
+UX205/206/207 receive final indexed independent architecture/adversarial/readers/
+matching UX GOs at 0f62f090. No correction or mandatory migration. Root records
+before branching sole isolated Sol Export writer; root implements History and
+title serially in engine with distinct ownership. Frozen actual reviews precede
+local commits and serial import. No acceptance/new material; main stays fixed.
+
+Jobs Report Copy is ready for future indexing: reuse UX190's parent clipboard
+presentation owner across Report/Model, exact job/result identity, both row
+compositions and existing shared lock. Report's empty-summary admission must
+remain valid; no source assignment yet. Layers anchor stays NO-GO for indexing:
+simple resets/mirrors miss local range semantics and synchronous selection ABA.
+Native publication acknowledgment and all local selection routes require a
+complete deeper contract. No source, authority or acceptance change for either.

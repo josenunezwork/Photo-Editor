@@ -56,3 +56,12 @@ dock/speech/typing/fit/type/emitted output. End gate includes typecheck/build/
 vitest/both Playwright suites, automation:check/automation:artifacts:check/
 docs:check and AGENTS requirements. Report exact indexed/actual receipts,
 diff/cost/readers/deviations/commit and unrun witnesses. No source qualification.
+
+## Pre-source receipts (2026-10-02)
+
+Final independent architecture, adversarial/readers and matching UX return GO
+for exact indexed 0f62f090518f7e7eeb1c4043bddf07584e6af5e0. No correction or
+mandatory migration. Root records before sole panel implementation, serial with
+UX207; isolated UX205 owns distinct Export. Focusable aria-disabled baseline
+fallback remains inspectable. Frozen actual review precedes local commit.
+Native focus/Timeline/type/emitted/end acceptance remains deferred.

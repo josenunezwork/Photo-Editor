@@ -78,3 +78,14 @@ typecheck/build/vitest/both Playwright suites, automation:check,
 automation:artifacts:check/docs:check and AGENTS requirements. Report exact
 indexed/actual receipts, diff/cost/readers/deviations/commit and unrun witnesses.
 The autonomous loop remains ACTIVE.
+
+## Pre-source receipts (2026-10-02)
+
+Final independent architecture, adversarial/readers and matching UX return GO
+for exact indexed 0f62f090518f7e7eeb1c4043bddf07584e6af5e0. No correction or
+mandatory migration. Source remains unchanged from 57199654. Root records all
+three GOs, branches isolated intake from this approval record, then grants its
+sole Sol writer the two products. Stable Tooltip compositions retain native
+hosts; initial blocked masking and idle clear are both required. Explicit writer
+return and frozen actual reviews precede coherent commit and serial import.
+No native/type/emitted/end qualification or main/publication authority.
