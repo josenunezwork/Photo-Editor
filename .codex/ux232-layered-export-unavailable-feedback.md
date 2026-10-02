@@ -101,3 +101,14 @@ Root records before source commit/serial import, then combined architecture/fina
 records. The introductory no-grant clause is historical: indexed GOs precede the
 sole grant and explicit return. All executable/new-material/native/type/end evidence
 and prior UX229/UX213 reader work remain deferred; main fixed, broader loop ACTIVE.
+
+## Serial integration receipt (2026-10-02)
+
+After all actual clearances are recorded in root 28c6941e, root commits the returned
+two-product source as ed2f31fcfda72b9b3ad58696961bebf8179fb5f5 and serially imports
+9ae5e1d78d1cc8515cfaf3a4e5ef54cd344b2095. The exact two-product comparison is empty.
+Root now joins the reviewed existing troubleshooting paragraph and Unreleased
+statement. Both checkouts remain root-owned; no concurrent writer. Combined
+architecture and final records precede the next clean local checkpoint. No product
+correction/deviation or additional migration; executable/new-material/native/type/
+formal/emitted/end qualification and prior reader work remain deferred, main fixed.

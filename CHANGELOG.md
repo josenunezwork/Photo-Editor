@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Unavailable layered export feedback (2026-10-02)
+
+- OpenRaster, Flattened OpenRaster and Photoshop explain when the canvas is unavailable before an export can start and ask you to check the canvas before trying again.
+
 ### Current effect and version context (2026-10-02)
 
 - Properties exposes the currently inspected effect to assistive technology. Each document's Versions dialog identifies its current title.

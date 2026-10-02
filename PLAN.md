@@ -6420,3 +6420,20 @@ root cohort is also SOURCE CLEAR, with all products/manuals frozen. Combined
 architecture/final records follow; every executable/new-material/native/type/formal/
 emitted/end obligation and prior UX229/UX213 reader work remains deferred. Main
 b2ddd3c1 fixed, both checkouts root-owned, broader loop ACTIVE.
+
+### 2026-10-02 — UX230–234 Local Combined Freeze ⚠️
+
+Root commits the actual-cleared five controls/checkpoint products and manual with
+all actual receipts as 28c6941ef2137121e0d0d6c8e63f22af7340ab4d. Returned isolated
+UX232 is committed ed2f31fcfda72b9b3ad58696961bebf8179fb5f5 and serially imported
+9ae5e1d78d1cc8515cfaf3a4e5ef54cd344b2095; the exact two-product comparison is empty.
+Root joins the approved troubleshooting paragraph and Unreleased statement.
+Against immutable ab94ef7a this heartbeat has seven products +44/−19 and two
+manuals +6/−1. No required correction/deviation or additional reader migration.
+Bounded current/native-opener/checkpoint/dialog/export contracts compose in the
+shared tree; independent combined architecture then final records remain next.
+Both checkouts root-owned, main b2ddd3c1 fixed. Prior UX229's three failure-output
+migrations and UX213 reader repair remain unmade end work. Every executable/new-
+material/native/type/formal/emitted/shared-gate obligation stays deferred. Future
+Automation Show READY and Jobs deletion remain unindexed/ungranted/unimplemented;
+broader app improvement loop ACTIVE.

@@ -618,6 +618,10 @@ failed."** — The interchange writer refused. Specific causes it can report inc
 that did not arrive, merged dimensions that do not match the canvas, a PSD working-set estimate above
 the 1 GB limit, and a PSD output above the 512 MB limit.
 
+**“The canvas is not ready for export. Check the canvas before trying again.”** — A layered interchange
+export was refused before it started because the canvas renderer was unavailable. Check the current
+canvas status before trying OpenRaster, Photoshop, or Flattened OpenRaster again.
+
 **"Copying images to the clipboard is not supported in this browser."** / **"Copy to clipboard
 failed."** — Use an export instead.
 
