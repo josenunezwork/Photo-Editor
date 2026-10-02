@@ -82,3 +82,21 @@ main or publication. Broader loop ACTIVE.
 > outside this slice. A stale Pro Show reaching Essentials uses the existing
 > helper's promotion/toast. No helper or presentation change is substituted.
 > Final indexed GOs must include this clarification; native acceptance is unrun.
+
+## Final indexed receipts (2026-10-02)
+
+Independent architecture /root/sample_save_design, adversarial/readers
+/root/handoff_actual_review and matching UX /root/handoff_actual_ux each return
+final indexed GO at 2a6fb833d9ac5c6f3e8cfe08233313bb6b0b7424, including the
+dated global-hidden goal clarification. No further correction or mandatory
+reader/data/manual migration. The rendered Show condition and existing helper's
+fresh entry admission, narrow visibility/collapse effects, focus/presentation
+limits and stale Essentials promotion remain binding. Source inspection inventories
+four outer callback values and eleven factory values; formal/emitted measurement
+remains deferred. Preference and observer/toast failures retain existing semantics.
+
+UX222–223 combined source CLEAR and Records CLEAR close the prerequisite in
+7d9c964f. Later UX225 indexing changes no UX224 contract/product. Root records all
+receipts before sole isolated GPT-6.1 Sol branch/grant. Explicit ownership return,
+actual frozen three-role CLEAR and serial commit/import/combined review follow;
+every executable/native/type/emitted/end qualification remains deferred.

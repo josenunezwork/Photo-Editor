@@ -5958,6 +5958,17 @@ actual frozen three-role CLEAR, coherent commits and serial combined review foll
 All execution/new material/native/type/emitted/end qualification remains deferred;
 main unchanged and broader loop ACTIVE.
 
+### 2026-10-02 — UX224 Indexed Approval
+
+All three independent final roles return GO for corrected UX224 at 2a6fb833,
+including the dated global-hidden goal clarification and existing narrow/stale
+callback limits. No further correction or required reader/data/manual migration.
+UX222–223 source and Records CLEAR close in 7d9c964f; subsequent UX225 indexing
+changes no UX224 product/contract. Root records before sole isolated GPT-6.1 Sol
+branch/grant. Returned ownership and actual frozen three-role CLEAR precede
+commit/import/combined review. No executable/native/type/emitted/end qualification
+or new material; main stays fixed and broader loop ACTIVE.
+
 ### 2026-10-02 — UX222–223 Serial Source Checkpoint ⚠️
 
 All actual independent three-role clearances precede coherent commits. Root History
