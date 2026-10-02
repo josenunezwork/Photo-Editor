@@ -4696,3 +4696,17 @@ originating DOM, immediate one-shot layout and fresh focus/visibility guards gov
 the focus claim; no rename authority or selection changes. Root retains engine
 records and serial integration. Actual review follows explicit writer return;
 native focus remains inferred, and all acceptance/new material remains deferred.
+
+### 🔵 UX198 — Held Effect Slider Undo (2026-10-02)
+
+Independent effects architecture traces a held keyboard preview lacking its own
+History command when global ordinary Undo consumes Add Effect and unmounts its editor.
+[UX198](.codex/ux198-held-effect-slider-undo.md) narrows settlement to active held-key,
+non-pointer ordinary unshifted Cmd/Ctrl+Z in the existing capture handler. Successful
+endGesture lets existing global Undo run; thrown settlement stops propagation and
+rethrows the same error. Normal void return is not general publication proof. Native
+commit/History/old Redo disposal stay exact; window loss/open-gesture Redo/other
+teardown/failure recovery are separate follow-ups. Root owns ParameterSliderControls
+only after final indexed three-role GOs, while isolated UX197 owns LayersPanel.
+No source at indexing; all native/executable/new-material acceptance deferred.
+Qualified main remains fixed.
