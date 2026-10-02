@@ -1,0 +1,69 @@
+# UX214 — Export Preset Composition
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and UX205.
+Date: 2026-10-02. Clean engine baseline 4dd89bd4d9e0696016873aba9dabf7e5d0b01c2f.
+Root owns engine/records; a sole isolated Sol writer follows indexed final GOs.
+Qualified main b2ddd3c1 stays fixed. The owner defers all executable checks and
+new test material until the end. This initial index grants no source approval.
+
+## Evidence and goal
+
+ExportDialog:1500–1518 handles every Enter in the preset-name input with
+preventDefault and savePreset, including native composition and key code 229.
+savePreset:731–759 creates or replaces a named preset; workspace:274–303
+normalizes names case-insensitively and :348–358 persists them locally. A partial
+composed name can therefore persist or replace a preset. This input is also
+inside the real Export form (:977–983), whose submission invokes Export.
+
+Goal: native composition can settle without saving a preset or implicitly
+submitting Export. Ordinary Enter still saves the preset; explicit Save and
+Export retain their existing paths. React/input typings and installed jsdom's
+form-owner helper support the empty form attribute, but native browser/IME
+behavior and implicit submission remain unwitnessed.
+
+## Ownership and suggested contract
+
+1. Sole isolated writer owns only the existing preset-name input in
+   src/ui/dialogs/ExportDialog.tsx. Root owns records and serial import. Preserve
+   UX205 pending AVIF, canonical validation, existing async Export receipts and
+   every sibling change. No form-wide submit gate or other control edits.
+2. Give this input form="" so it has no form owner, retaining its DOM position,
+   layout, value, tab order, labels, maxLength and change handler. Add a short
+   mechanism comment explaining that the preset input cannot submit the export
+   form while native composition settles. No historical narration.
+3. At the start of its onKeyDown, return if event.nativeEvent.isComposing or
+   event.nativeEvent.keyCode === 229. Do not prevent the native compositional
+   default. Keep the ordinary Enter body exactly preventDefault then savePreset.
+   The attribute and guard are both required; a guard alone leaves implicit
+   export submission owned by the ancestor form.
+4. Explicit Save remains type="button" with its existing disabled/onClick path.
+   Explicit Export remains type="submit". All other input/form behavior, direct
+   submit, admitted targets, batch recovery, filenames and persistence stay exact.
+   No general platform IME guarantee, new focus target, timer or listener.
+5. Cost: one input attribute, one constant-time native-event predicate and one
+   mechanism comment. No imports, state, refs, effects, resources, dependencies,
+   schemas, public API, authority or module-residency change; emitted cost unknown.
+   Pixels/algorithms/data/Undo, consent/provider/Stop, resource accounting and
+   fixed bundle limits stay exact. Rollback those three local additions.
+6. Readers: ExportDialog.test.tsx ordinary numeric Enter/preset behavior;
+   qr1ExportHookFiring and exhaustive-deps anchors; vector IO's explicit preset
+   Save; workspace normalization/upsert/persistence readers; MenuBar export
+   batch and browser Export readers. No mandatory migration identified; final
+   independent reviewers confirm. No reader/assertion/fixture/config/generated
+   edits or new test material during deferral.
+7. Independent final indexed architecture, adversarial/readers and matching UX
+   GOs precede source and branch grant. Explicit sole-writer ownership return and
+   frozen actual three-role CLEAR precede coherent local source commit/import.
+   Combined source/records review follows. Falsified premises require dated
+   DEVIATION and renewed GOs before reliance. Git mutations bypass hooks.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: native composing Enter/229, composition ending then ordinary
+Enter, explicit Save/Export, no implicit export, other form fields/direct submit,
+focus/speech/narrow fit, native types and emitted output. At the authorized end,
+run the frozen AGENTS shared gate including typecheck/build/vitest/both
+Playwright suites, automation:check, automation:artifacts:check and docs:check.
+All quick/type/lint/docs/whitespace/build/browser/server/smoke/install/gate runs
+remain deferred. Report indexed/actual/combined receipts, exact diff/cost/readers,
+deviations, local commits and unrun limits. Source review is not qualification.

@@ -5470,3 +5470,27 @@ this records-only checkpoint with immutable source 317742e47 preserved. Both
 worktrees are root-owned and main remains clean at b2ddd3c1. All testing, builds,
 native/type/emitted/end-gate qualification and publication remain deferred.
 The broader improvement loop remains ACTIVE.
+
+### 2026-10-02 — UX214 Export Preset Composition 🔵
+
+Indexed .codex/ux214-export-preset-composition.md at clean 4dd89bd4.
+Native preset-name Enter currently saves during composition and belongs to the
+real Export form. The input-only suggested contract pairs form="" with native
+composing/229 return, preserving composition defaults, ordinary Enter and explicit
+Save/Export. React/types/jsdom source supports ownership; native submission is
+unwitnessed. Sole isolated Sol writer follows final indexed architecture,
+adversarial/readers and matching UX GOs; actual frozen three-role CLEAR precedes
+coherent local commit and serial import. No source grant yet. Owner defers all
+execution and new test material; main b2ddd3c1 stays fixed and loop ACTIVE.
+
+### 2026-10-02 — UX215 Recovery Limit Presentation 🔵
+
+Indexed .codex/ux215-recovery-limit-presentation.md at clean 4dd89bd4.
+Retained background-tab outcomes and document/shared native limits invalidate
+active-document “Too large” wording; older checkpoints may remain. Root owns
+limit-only Recovery limit/countNoun scope/per-tab Save copy, three comment
+statements and two existing manual references. All codes/severity/count/writer/
+notifications/data and budgets remain exact. Final indexed three-role GOs precede
+source; frozen actual CLEAR precedes local commit/combined review. No source grant
+or runtime/type/emitted acceptance yet. Testing/new material/publication deferred;
+qualified main stays fixed and the broader loop ACTIVE.
