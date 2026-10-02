@@ -4631,3 +4631,19 @@ six products +38/−11 versus9de9f76d; broader Cull/Export is +12/−6 versus925
 Independent combined architecture reviews this fixed source while further design
 lanes stay read-only. Local source completion does not qualify native/runtime/type/
 fit/end-gate behavior, and no main integration or publication occurs.
+
+### 🔵 UX196 — Close Document Exit Description (2026-10-02)
+
+Independent recovery/architecture discovery traces native request clear before a
+retained 110ms closing Dialog, which changes no-save/switch-save explanation to
+generic copy. [UX196](.codex/ux196-close-document-exit-description.md) retains one
+computed description string through exit, with next live requests updating normally.
+Root owns only CloseDocumentDialog after final indexed three-role GOs; live request
+still owns all actions, capability/decisions and focus. Initial-null formatting and
+title ref remain exact; no mandatory reader migration identified. Baseline ad9ae831
+inherits frozen source ef04e471a. No source at indexing; all acceptance/new material
+deferred. Layers design remains read-only; qualified main stays fixed.
+
+Final records review narrows UX194 changelog to Command/Control/Alt so preserved
+Shift aliases are not described as excluded. No source changes accompany this
+wording correction; combined architecture continues on exact frozen ef04e471a.

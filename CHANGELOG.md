@@ -20,7 +20,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Cull modifier shortcuts (2026-10-02)
 
-- Modified rating and navigation shortcuts leave Cull metadata unchanged. Escape keeps its existing close handling.
+- Cull ignores rating and navigation shortcuts held with Command, Control or Alt. Escape keeps its existing close handling.
 
 ### Matching job command feedback (2026-10-01)
 
