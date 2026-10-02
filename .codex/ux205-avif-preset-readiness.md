@@ -157,3 +157,14 @@ index/PLAN on engine; isolated source stays frozen and uncommitted. Renewed exac
 indexed architecture/adversarial/readers/matching UX GOs are required before sole
 writer reassignment. History/title are separately reviewed/committed on engine.
 Every executable/native/type/emitted/end witness remains deferred.
+
+## Renewed pre-correction receipts (2026-10-02)
+
+Independent architecture, adversarial/readers and matching UX return final GO
+for exact corrected index 5bf35179f5fb8fc950e4808080b257b46752667b. No further
+correction or mandatory migration. First-pass source remains frozen NO-GO at
+intake base 1a037d40 until correction. Root records before reassignment of the
+same sole two-product Sol writer. Nullable dimensions are visibly narrowed for
+the temporary native-name helper; canonical validation and resource/run state
+remain separate from displayed feedback. Explicit return and fresh full actual
+three-role review precede source commit/import. No acceptance qualification.
