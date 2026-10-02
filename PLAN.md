@@ -4144,7 +4144,10 @@ deferred reader/native backlog and unimplemented future focus design are consist
 Root adds the received exact combined source CLEAR; final records-only commit
 preserves the source freeze and all deferred qualification limits.
 
-## UX186 — Context Delete Focus (2026-10-01) 🔵
+## UX186 — Context Delete Focus (2026-10-01) ⚠️
+
+**Status note (2026-10-01):** Local source complete after independent corrected
+source review; executable/native acceptance and new material remain owner-deferred.
 
 Baseline clean engine 92ca0c88; primary and isolated clean, qualified main b2ddd3c1
 fixed. Owner defers all executable acceptance/new test material and wants broader
@@ -4219,3 +4222,23 @@ Independent Context canonical discovery finds no valid inclusion/consumption/sav
 Forget/deletion/recreation defect: exact revisions/lifecycle/provenance and staged
 save fences remain in source. No canonical/schema/storage edits; native witnesses
 remain unrun. Both NO-GOs avoid speculative new authority/lifetime machinery.
+
+UX186 isolated sole Sol-6.1 writer explicitly returns at indexed09ca0126 with three
+products +107/−6. Root full diff read and independent architecture/adversarial/
+readers/matching UX first actual review require only removing original-trigger
+focusin exemption and resulting unused local. Initiating focus occurs before claim;
+later connected focus must retire even when it revisits that trigger. Root records
+before correcting; indexed contract/premises remain valid. Id/kind-only focus capture
+is sufficient while full dependency validation remains canonical. Exact-slot completion
+is protected by synchronous lifecycle cleanup and separate committed consumption.
+No mandatory migration; corrected actual review and native deferral remain required.
+
+UX186 root correction removes only focusin origin exemption/unused local. Frozen
+three-product delta +106/−6 (Card +7/−1, Adapter +98/−4, types +1/−1) receives
+independent architecture/adversarial/readers/matching UX corrected-source CLEAR.
+No further correction/deviation or mandatory migration. Three new refs, one tick,
+two layouts/six bindings reuse unchanged lifetime; exact ready consumption and
+private optional activation/fallback preserve drafts/canonical data/consent/Undo/
+Stop/resources/limits. Native focus/scroll/held outcomes/hidden→shown/replacement/
+Strict/typing/speech/fit and authorized end gate remain unwritten/unrun. Root commits
+returned isolated slice before serial source integration, with no main publication.

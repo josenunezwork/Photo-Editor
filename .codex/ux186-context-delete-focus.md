@@ -106,3 +106,31 @@ identifies one missing prerequisite filename. Root corrects only that reference 
 f244430d, then receives corrected final architecture GO. Mechanism is unchanged;
 no mandatory reader migration or factual implementation deviation. All three final
 confirmations are recorded before isolated writer assignment.
+
+## Returned source and review correction
+
+Sole Sol-6.1 writer explicitly returns isolated ownership at 09ca0126 with only
+three products +107/−6. Root reads the full diff. Architecture/adversarial/readers/
+matching UX first actual review requires one implementation correction: focusin
+must not exempt the original connected trigger. The initiating focus precedes claim;
+any later connected non-body/non-html focus retires it. Root records this before
+removing that exemption and its unused request local. No indexed factual premise
+is falsified or authority expanded; the original contract remains unchanged.
+
+Actual refinement retains only copied id/kind for the absence predicate, while the
+full dependency reaches unchanged canonical revision/digest validation. Exact-slot
+completion is protected by synchronous lifetime/listener cleanup plus every-commit
+incoming scope fences; no additional completion framework is required. No mandatory
+reader migration. Corrected actual source review precedes local source commit.
+
+## Corrected actual source checkpoint
+
+Root removes only the listener exemption and unused local. Corrected frozen delta
+is three products +106/−6 (Card +7/−1, Adapter +98/−4, types +1/−1).
+Independent architecture/adversarial/readers/matching UX corrected-source reviews
+are CLEAR without further correction or mandatory migration. Three refs, reused
+unchanged lifetime, tick, two layouts/six bindings, visibility predicate and one-use
+Refresh focus match the indexed contract. Exact-slot completion is protected by
+synchronous cleanup; ready consumption checks fresh snapshot and kind/id absence.
+No new control/copy/storage/authority/resource limit. Root records/commits locally;
+all native/type/emitted/shared qualification above remains owner-deferred.

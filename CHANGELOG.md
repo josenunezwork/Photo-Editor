@@ -18,6 +18,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Equivalent saved planning receipts retain Copy progress when an older contributing job is cleaned up. Copy and Download feedback appears only while the matching export remains available.
 
+### Context deletion focus (2026-10-01)
+
+- Keyboard deletion of saved Context returns focus to Refresh Context after confirmed removal, provided no newer focus or interaction has taken over.
+
 ### Final preview completion ownership (2026-10-01)
 
 - A late final-preview capture from an ended run preserves the status and receipt of a newer draft. Current-run previews keep their existing behavior.

@@ -41,7 +41,13 @@ export function ContextRecordCard({ record, included, consumed, onInspect, onSet
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.delete.enabled}
         aria-labelledby={namedDirection ? `${deleteActionId} ${titleId}` : undefined}
         aria-describedby={namedDirection ? directionDeletionId : undefined}
-        onClick={() => { if (record.delete.enabled) onDelete(dependency); }}><span id={deleteActionId}>{namedDirection ? COPY.deleteSavedDirection : COPY.delete}</span></button>
+        onClick={event => {
+          if (!record.delete.enabled) return;
+          const trigger = event.currentTarget;
+          if (event.detail === 0 && !trigger.disabled && trigger.ownerDocument.activeElement === trigger)
+            onDelete(dependency, { trigger, detail: 0 });
+          else onDelete(dependency);
+        }}><span id={deleteActionId}>{namedDirection ? COPY.deleteSavedDirection : COPY.delete}</span></button>
     </div>
     {!inclusionAction.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[inclusionAction.reason]}</p>}
     {!record.delete.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[record.delete.reason]}</p>}

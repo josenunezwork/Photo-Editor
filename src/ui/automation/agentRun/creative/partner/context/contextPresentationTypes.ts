@@ -25,7 +25,7 @@ export interface ContextRecordCardProps {
   readonly consumed: boolean;
   readonly onInspect: (dependency: ContextDependencyV1) => void;
   readonly onSetIncluded: (dependency: ContextDependencyV1, included: boolean) => void;
-  readonly onDelete: (dependency: ContextDependencyV1) => void;
+  readonly onDelete: (dependency: ContextDependencyV1, activation?: Readonly<{ trigger: HTMLButtonElement; detail: 0 }>) => void;
 }
 
 export interface AskContextPanelProps {

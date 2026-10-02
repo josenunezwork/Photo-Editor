@@ -11,7 +11,7 @@ import { SaveDirectionPanel } from './SaveDirectionPanel';
 import { SavePreferencePanel } from './SavePreferencePanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import { ProjectInstructionDiffPanel, type ProjectInstructionListV1, type ProjectInstructionStatusV1 } from './ProjectInstructionDiffPanel';
-import type { ContextRecordPresentation } from './contextPresentationTypes';
+import type { ContextRecordCardProps, ContextRecordPresentation } from './contextPresentationTypes';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
@@ -51,6 +51,26 @@ type RenameDraft = NonNullable<ProjectContextLocalDraft['renaming']>;
 type ChoiceScope = ProjectContextLocalDraft['choiceScope'];
 type DraftGeneration = Readonly<{ kind: 'context-draft-generation' }>;
 type DraftLifetime = Readonly<{ controller: ProjectContextController }>;
+type DeleteFocusRequest = {
+  readonly controller: ProjectContextController;
+  readonly projectId: string;
+  readonly lifetime: DraftLifetime;
+  readonly root: HTMLDivElement;
+  readonly document: Document;
+  readonly trigger: HTMLButtonElement;
+  readonly recordId: string;
+  readonly recordKind: ContextDependencyV1['kind'];
+  ready: boolean;
+};
+
+function contextDeleteFocusIsVisible(element: HTMLElement, document: Document): boolean {
+  const window = document.defaultView;
+  if (!window || element.ownerDocument !== document || !element.isConnected || document.hidden || !document.hasFocus()
+    || element.closest('[hidden], [inert], [aria-hidden="true"]') || element.getClientRects().length === 0) return false;
+  const visibility = window.getComputedStyle(element).visibility;
+  return visibility !== 'hidden' && visibility !== 'collapse';
+}
+
 type RenameForeground = Readonly<{ controller: ProjectContextController; inspectedRecordId: string }>;
 type DraftRequestOwner = Readonly<{
   projectId: string;
@@ -267,6 +287,32 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     && inspected.disposition === 'unresolved';
   const retainedProjectId = draftConnection?.projectId, retainedDispatch = draftConnection?.dispatch;
   const draftLifetimeRef = useRef<DraftLifetime | null>(null);
+  const contextRootRef = useRef<HTMLDivElement | null>(null);
+  const refreshContextRef = useRef<HTMLButtonElement | null>(null);
+  const deleteFocusRequestRef = useRef<DeleteFocusRequest | null>(null);
+  const [, setDeleteFocusCompletionTick] = useState(0);
+  const projectId = controller.getProjectId();
+  const deleteRecord: ContextRecordCardProps['onDelete'] = (dependency, activation) => {
+    deleteFocusRequestRef.current = null;
+    const root = contextRootRef.current, lifetime = draftLifetimeRef.current;
+    const document = root?.ownerDocument;
+    const trigger = activation?.trigger;
+    const request: DeleteFocusRequest | null = activation?.detail === 0 && root && document && trigger && lifetime
+      && lifetime.controller === controller && contextDeleteFocusIsVisible(root, document)
+      && trigger.ownerDocument === document && root.contains(trigger) && !trigger.disabled
+      && document.activeElement === trigger
+      ? { controller, projectId, lifetime, root, document, trigger, recordId: dependency.id, recordKind: dependency.kind, ready: false }
+      : null;
+    deleteFocusRequestRef.current = request;
+    const complete = (accepted: boolean) => {
+      if (!request || deleteFocusRequestRef.current !== request) return;
+      if (accepted !== true) { deleteFocusRequestRef.current = null; return; }
+      request.ready = true;
+      setDeleteFocusCompletionTick(tick => tick + 1);
+    };
+    try { void controller.delete(dependency).then(complete, () => complete(false)); }
+    catch { complete(false); }
+  };
   const renameForegroundRef = useRef<RenameForeground | null>(null);
   const draftRequestsRef = useRef<{ note: NoteRequest | null; choice: ChoiceRequest | null; renaming: RenameRequest | null }>({ note: null, choice: null, renaming: null });
   const retireDraftRequests = useCallback(() => {
@@ -413,6 +459,54 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     };
   }, [controller, retireDraftRequests]);
   useLayoutEffect(() => {
+    const lifetime = draftLifetimeRef.current, root = contextRootRef.current;
+    if (!lifetime || !root) return;
+    const document = root.ownerDocument, window = document.defaultView;
+    if (!window) return;
+    const retire = () => {
+      if (deleteFocusRequestRef.current?.lifetime === lifetime) deleteFocusRequestRef.current = null;
+    };
+    const focus = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.isConnected && target !== document.body && target !== document.documentElement) retire();
+    };
+    const visibility = () => { if (document.hidden) retire(); };
+    document.addEventListener('focusin', focus, true);
+    document.addEventListener('pointerdown', retire, true);
+    document.addEventListener('keydown', retire, true);
+    document.addEventListener('wheel', retire, true);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('blur', retire);
+    return () => {
+      retire();
+      document.removeEventListener('focusin', focus, true);
+      document.removeEventListener('pointerdown', retire, true);
+      document.removeEventListener('keydown', retire, true);
+      document.removeEventListener('wheel', retire, true);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('blur', retire);
+    };
+  }, [controller, projectId]);
+  useLayoutEffect(() => {
+    const request = deleteFocusRequestRef.current;
+    if (!request) return;
+    if (request.lifetime !== draftLifetimeRef.current || request.controller !== controller || request.projectId !== projectId
+      || request.root !== contextRootRef.current || request.document !== contextRootRef.current?.ownerDocument
+      || !contextDeleteFocusIsVisible(request.root, request.document)) {
+      deleteFocusRequestRef.current = null;
+      return;
+    }
+    if (!request.ready) return;
+    deleteFocusRequestRef.current = null;
+    const refresh = refreshContextRef.current, focused = request.document.activeElement;
+    if (controller.getSnapshot() !== state || state.project?.id !== request.projectId || state.inventory?.code !== 'ready'
+      || state.inventory.projectId !== request.projectId || state.busy
+      || state.inventory.records.some(record => record.id === request.recordId && record.payload.kind === request.recordKind)
+      || request.trigger.isConnected || !refresh || refresh.disabled || !request.root.contains(refresh)
+      || !contextDeleteFocusIsVisible(refresh, request.document) || (focused !== null && focused !== request.document.body)) return;
+    refresh.focus();
+  });
+  useLayoutEffect(() => {
     const foreground: RenameForeground | null = inspectedRecordId !== null && presentInspectionId === inspectedRecordId
       ? { controller, inspectedRecordId } : null;
     renameForegroundRef.current = foreground;
@@ -460,7 +554,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
   useEffect(() => {
     if (!parentOwnsDraft) localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId });
   }, [choice, choiceScope, instruction, inspectedRecordId, note, parentOwnsDraft, renaming]);
-  return <div className="space-y-3" data-testid="project-context-workspace-adapter">
+  return <div ref={contextRootRef} className="space-y-3" data-testid="project-context-workspace-adapter">
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!canCaptureDirection || state.busy || !available.enabled || formOpen}
         onClick={() => { if (canCaptureDirection && !state.busy) { setTemperatureSelected(true); void controller.prepareDirection(); } }}>{COPY.saveDirectionOpen}</button>
@@ -468,7 +562,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
         onClick={() => replaceNote({ version: 'project-context-payload-v1', scope: 'project', kind: 'unresolved-choice', text: '', reference: null, status: 'unresolved' })}>{COPY.saveNote}</button>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!available.enabled || formOpen}
         onClick={() => { setChoiceFailure(false); replaceChoice({ version: 'project-context-payload-v1', scope: 'project', kind: 'veto', origin: 'written', text: '', reference: null }, 'assignment'); }}>{COPY.writeVeto}</button>
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => { void controller.refresh(); }}>{COPY.refresh}</button>
+      <button ref={refreshContextRef} type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => { void controller.refresh(); }}>{COPY.refresh}</button>
     </div>
     {!canCaptureDirection && captureUnavailableReason && <p className="text-[12px] text-secondary">{captureUnavailableReason}</p>}
     {state.direction && <SaveDirectionPanel payload={state.direction} previewUrl={state.directionPreviewUrl} temperatureSelected={temperatureSelected}
@@ -492,7 +586,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       startFreshProjectId={state.needsContextReset ? controller.getProjectId() : null}
       operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
       onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); replaceRenaming(null); setSavedIntentionFailure(false); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
-      onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}
+      onDelete={deleteRecord} onStartFresh={controller.startFresh}
       onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
       onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
       brief={state.project && <section className="space-y-2">
