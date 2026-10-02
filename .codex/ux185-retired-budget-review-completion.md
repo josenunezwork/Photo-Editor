@@ -73,3 +73,11 @@ End gate includes typecheck/build/vitest/both Playwright suites/automation/artif
 docs checks and current AGENTS requirements after owner authorization. Report exact
 diff/commit, indexed and actual dispositions, deviations/migration, preserved scope
 semantics/cost/cleanup, outstanding native witnesses and local source completion.
+
+## Final indexed design review
+
+Indexed fe34cd71 receives independent architecture, adversarial/readers and matching
+UX GO without correction or mandatory migration. All agree entry epoch capture and
+quiet existing finish fit the sole caller's immediate original-scope checks; same-
+document Stop/current failures/terminal nulling and unconditional cleanup remain
+admitted. Root records the three confirmations before source.

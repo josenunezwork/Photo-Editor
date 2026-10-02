@@ -4063,3 +4063,10 @@ intentional terminal nulling, current success/failure, narration order and uncon
 cleanup. No state/API/authority/resource/accounting/limit expansion. Native capture/
 new goal, both outer routes, terminal/Stop/cleanup, speech/focus/typing/closure/fit
 and owner-authorized shared frozen end gate remain unwritten/unrun.
+
+UX185 final indexed fe34cd71 receives architecture/adversarial/readers/matching UX
+GO without correction or mandatory migration. Root records all three before source.
+UX184 architecture confirms the corrected witness wording at e28cc586 before writer
+assignment. Isolated returned/final source-clear Host af53f0a5e7a9326d0250561497e79bba20440f0c
+imports serially as aa2189786271893204b5fb1c22db8e3fa6f5e9b0. PLAN merges cleanly;
+scoped imported Host comparison is empty. Qualified main stays unchanged.
