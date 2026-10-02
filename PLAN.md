@@ -5008,3 +5008,21 @@ owns only the four products in the isolated intake at the exact approval-record
 base. Root retains engine/records/serial integration. Literal result construction
 keeps an own reporting fact and one evaluated result object. Actual frozen review
 follows explicit ownership return; all acceptance/new material remains deferred.
+
+### 2026-10-02 — UX204: Command Result Visibility ⚠️
+
+Independent navigation discovery proves a changed page action at the same row
+index receives no visibility synchronization. Root indexes a sole palette source
+scope: stable active-command and active synthetic Ask-goal identities extend the
+existing nearest-scroll effect dependencies. Unchanged-action manual scroll,
+selection/keyboard/focus/announcements/Ask/dispatch remain exact. Final indexed
+independent GOs and actual review are pending; no source approval/qualification.
+UX203 is independently implemented in isolated intake; root owns engine/records.
+All acceptance/new material remains deferred and main stays fixed.
+
+Parallel Layers discovery confirms retained panel anchor A after native canvas
+single-selection C can misdirect a later Shift range. Source writer is NO-GO:
+preserving removed anchors, repeated ranges and native synchronous/reentrant
+selection ownership requires deeper design. Retained follow-up only; no source
+or acceptance. Export AVIF pending-support fallback is separate discovery with
+no implementation approval. No speculative cosmetic change is selected.

@@ -1,0 +1,69 @@
+# UX204 — Command Result Visibility
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md; CommandPalette,
+its navigation/Ask helpers, existing availability/focus/announcement/offer and
+UX13 browser readers. Date: 2026-10-02. Clean engine baseline dbaa73ae76c61b0d03301dc185d6dee65b672be1,
+source identical to 625b66c7. UX203 owns four distinct products in isolated intake;
+root alone owns engine, records and eventual serial integration. Qualified main
+b2ddd3c1 remains fixed; all acceptance/new test material is owner-deferred.
+This initial index grants no source approval.
+
+## Evidence and goal
+
+MenuBar:3523/3806 assembles/mounts the real menu/tool/preset command corpus.
+CommandPalette:163 pages 60 results; native Next:958 replaces rows. A user can
+drag the scrollbar while activeIndex remains zero. The selection effect:268
+then chooses a different page's first active command at the same zero index.
+The visibility effect:278 depends only on activeIndex, so it makes no new
+scrollIntoView call for the changed command. Retained scroll/scroll anchoring
+and actual hidden-row behavior remain unobserved; missing synchronization is
+source-backed. The synthetic Ask row also has a fixed ID for a changing goal.
+
+Goal: synchronize visibility when the selected action changes at the same row
+index, retaining manual scroll when the selected action remains unchanged.
+
+## Ownership and suggested contract
+
+1. Root solely owns src/ui/layout/CommandPalette.tsx after final indexed
+   architecture/adversarial/readers/matching UX GOs. Isolated UX203 writer
+   changes no palette source. Root owns all records, frozen reviews and local
+   commits; no overlap or unrelated reversal.
+2. Beside activeMatch derive stable primitive activeMatchId from
+   activeMatch?.command.id, and activeMatchGoal as agentOfferGoal only when
+   activeMatchId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID, otherwise null.
+   Keep activeMatchFavorite and all other derivations unchanged.
+3. Add those two primitives to the existing visibility effect's dependency
+   list beside activeIndex. Keep the existing negative-index return, selector,
+   list ref and scrollIntoView({ block: 'nearest' }) exact. No new effect, state,
+   ref, timer, frame, listener, object identity or array-as-dependency. The
+   existing dependency array is extended only; no group/page dependency.
+4. Keep selection/reset/pagination, disabled inspection, keyboard and pointer
+   navigation, aria IDs/roles, announcements, favorites, query/group behavior,
+   Ask draft/consent, close/destination focus and delayed command dispatch exact.
+   A changed command or active Ask goal resynchronizes; unchanged action on an
+   unrelated render keeps manual scroll. Do not claim every same-identity list
+   replacement resynchronizes. No copy/DOM layout/import/command ID changes.
+5. Cost two primitive derivations and two dependency comparisons, invoking the
+   existing DOM scroll only on changed identity as well as existing index
+   changes. No pixels/storage/Undo/provider/resource/Stop/authority/fixed-limit
+   changes. Emitted cost unmeasured; rollback two derivations and dependencies.
+6. Initial reader inventory finds no mandatory migration: availability readers
+   cover pagination/keyboard/reset with no replacement-scroll assertion; UX13
+   real-corpus page reader checks attributes, not scroll position. Focus, Ask,
+   announcements and lazy/catalog/UI pins remain. Falsified premises require
+   dated DEVIATION and renewed approvals before corrective reliance. Actual
+   frozen independent reviews precede commit and combined source review.
+7. No tests/readers/cases/assertions/fixtures/scripts/config/packages/generated
+   files change. No executable checks/tests/type/lint/docs/whitespace/build/
+   browser/server/install/gates. Git mutations bypass hooks. Main waits for
+   owner-authorized shared qualification on the combined frozen tree.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: real scrollbar drag then Next/Previous changing action at the
+same index; command and synthetic Ask-goal identity; unchanged-action manual
+scroll on unrelated renders; keyboard/page/disabled/focus/announcement/fit/type/
+emitted output. End gate includes typecheck/build/vitest/both Playwright suites,
+automation:check/automation:artifacts:check/docs:check and AGENTS requirements.
+Report exact indexed/actual receipts, diff, cost, readers/migrations, local commit
+and all unrun witnesses. Source review does not qualify native scroll or landing.
