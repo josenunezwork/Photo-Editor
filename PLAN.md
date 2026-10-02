@@ -4993,7 +4993,8 @@ early hydration refusals. Only explicitly reported failures suppress the three
 Library caller toasts; Boolean runner, legacy/silent feedback, successful linkage,
 persistent History and transient cleanup remain. Final indexed independent GOs
 and actual review are pending; no source approval or qualification. All acceptance
-and new material remains deferred, main fixed, and publication local.
+and new material remains deferred, main fixed, and work local. Publication is
+deferred.
 
 UX203 pre-source adversarial review falsifies the plain optional-field suppression
 premise: an ordinary silent failure can inherit true. Root records a dated
@@ -5058,3 +5059,26 @@ and unchanged-action manual-scroll rules remain. Root commits locally and freeze
 the combined source for independent composition/records review. Native geometry,
 intermediate timing, speech/type/emitted/end-gate acceptance remains deferred.
 Both checkouts are root-owned and qualified main remains fixed.
+
+UX204's coherent source/records commit is immutable combined source freeze
+514fd7a95ffd5f0858e80016f8fb68b654e017a8. Independent combined architecture returns
+SOURCE CLEAR: five-product update +34/−9 versus 73af0994, nineteen total +261/−50
+versus 9de9f76d and fifteen broader +235/−45 versus 9250a7e1. Earlier fourteen
+products are unchanged; ProjectDetail has the intended UX203 guards on its reviewed
+UX200 source. Imported four products match isolated 6254d882 exactly. No correction
+or mandatory migration. Native data/Undo/tab ownership/resource/Stop/provider/
+consent/fixed-limit boundaries compose by source inspection.
+
+Independent individual/index/records review is CLEAR after two bounded corrections:
+Unreleased behavior entries and explicit deferred-publication wording. Final
+appended closeout review follows; root keeps all source frozen for a records-only
+closing commit. Both checkouts are root-owned and qualified main b2ddd3c1 remains
+clean/fixed. No tests/checks/build/browser/native/type/emitted/shared-gate or
+publication qualification. The broader loop stays ACTIVE under owner deferral.
+Layers remains a NO-GO source follow-up and AVIF a two-product ready-for-indexing
+discovery. Neither future candidate is implemented or source-approved here.
+
+Final independent appended UX203/204 records review returns CLEAR at source
+freeze 514fd7a9. Root's records-only local closeout preserves source exactly;
+both worktrees remain root-owned. All qualification stays deferred and main
+unchanged. The improvement loop remains ACTIVE.

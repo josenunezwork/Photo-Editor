@@ -135,3 +135,25 @@ cost remains one carrier/options object, seven marks and three own/value guards;
 one result literal is evaluated. Emitted cost remains unmeasured. All native,
 notification/speech, typing and combined qualification remains unwritten/unrun.
 Combined source review follows the separate palette slice; main stays fixed.
+
+## Combined source closeout (2026-10-02)
+
+The coherent palette source/records commit and immutable combined source freeze
+is 514fd7a95ffd5f0858e80016f8fb68b654e017a8. Independent combined architecture
+returns SOURCE CLEAR: exactly five products +34/−9 versus prior freeze 73af0994,
+nineteen total +261/−50 versus 9de9f76d, and fifteen broader +235/−45 versus
+9250a7e1. Earlier fourteen products compare unchanged; ProjectDetail retains its
+reviewed UX200 work plus the intended snapshot feedback guards. The imported
+four products compare exactly with isolated 6254d882. No correction/migration.
+
+Independent records review requires and clears two Unreleased behavior summaries
+and explicit local-work/deferred-publication phrasing. Final appended closeout
+review follows this receipt. Root freezes all source through a records-only
+closing commit; both checkouts remain root-owned. Qualified main b2ddd3c1 is
+clean and unchanged. The loop stays ACTIVE with no runtime/native/type/emitted/
+shared-gate qualification. Layers anchor design remains a source NO-GO follow-up;
+AVIF pending-support preservation is ready-for-indexing discovery only.
+
+Final independent appended records review returns CLEAR at frozen source
+514fd7a9, confirming scope/import/ownership/deferred limits and follow-ups. Root
+closes records locally with identical source; the authorized loop remains ACTIVE.

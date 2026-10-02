@@ -92,3 +92,17 @@ manual scroll, speech/type/fit and end qualification remain unwritten/unrun.
 
 Root commits this coherent local source/records slice and freezes the combined
 tree for independent composition and records review. Main/publication stay fixed.
+
+## Combined source closeout (2026-10-02)
+
+Immutable combined source freeze is 514fd7a95ffd5f0858e80016f8fb68b654e017a8.
+Independent architecture returns SOURCE CLEAR with no correction or migration;
+the complete five-product scope/import/cost and deferred witnesses are recorded
+in UX203's combined closeout. Corrected individual/index/records review is CLEAR;
+final appended receipt review follows. Root makes only records edits next. All
+native scroll/refusal/notification/Undo/Stop/focus/type/emitted/end-gate witnesses
+remain unwritten/unrun. Source review does not authorize main integration or
+publication; qualified main stays unchanged and the improvement loop stays ACTIVE.
+
+Final independent appended records review is CLEAR at frozen source 514fd7a9.
+Root performs a records-only local closeout, preserving that source and deferral.

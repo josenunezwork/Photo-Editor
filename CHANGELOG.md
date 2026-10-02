@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Command result visibility (2026-10-02)
+
+- Search Commands scrolls to the selected row when its command or Ask goal changes. Unchanged selections retain manual scrolling.
+
+### Saved snapshot feedback (2026-10-02)
+
+- Opening a saved document or version keeps an already reported failure message without adding a second generic error. Unreported failures still show their reason.
+
 ### Available effect stack controls (2026-10-02)
 
 - Enable and Bypass count the available effects in a mixed stack, so an unavailable LUT does not leave the header offering an action it cannot complete.
