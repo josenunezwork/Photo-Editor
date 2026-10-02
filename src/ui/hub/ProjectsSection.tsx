@@ -15,6 +15,7 @@ import {
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
 import type { ProjectColorTag } from '@/lib/library/types';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, DialogButtons, Select } from '@/ui/primitives';
@@ -177,6 +178,7 @@ export function ProjectsSection() {
   // predictable return target when that card is present in the current filter.
   const returnFocusProjectIdRef = useRef<string | null>(null);
   const returnFocusEmptyActionRef = useRef(false);
+  const sectionRootRef = useRef<HTMLDivElement>(null);
 
   const isCurrentIngest = (request: CardIngestRequest) =>
     ingestOwnersRef.current.get(request.projectId) === request
@@ -470,12 +472,53 @@ export function ProjectsSection() {
     }
 
     if (!returnFocusProjectIdRef.current && !returnFocusEmptyActionRef.current) return;
+    const sectionRoot = sectionRootRef.current;
     const frame = window.requestAnimationFrame(() => {
       const projectId = returnFocusProjectIdRef.current;
       const target = projectId
         ? Array.from(window.document.querySelectorAll<HTMLButtonElement>('[data-project-card]'))
           .find((element) => element.dataset.projectCard === projectId)
         : window.document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
+      if (projectId !== null && !target) {
+        returnFocusProjectIdRef.current = null;
+        returnFocusEmptyActionRef.current = false;
+        if (!sectionRoot || sectionRootRef.current !== sectionRoot || !sectionRoot.isConnected) return;
+        if (!sectionRoot.querySelector('[data-project-grid], [data-project-filter-empty], [data-projects-empty], [data-project-create]')) return;
+        const currentLibrary = useLibraryStore.getState();
+        if (!useEditorStore.getState().hubOpen
+          || currentLibrary.hubSection !== 'projects'
+          || currentLibrary.hubProjectId !== null
+          || currentLibrary.projects !== projects
+          || currentLibrary.remoteProjects !== remoteProjects
+          || !currentLibrary.projects.some((project) => project.id === projectId)) return;
+        const ownerDocument = sectionRoot.ownerDocument;
+        const ownerWindow = ownerDocument.defaultView;
+        if (!ownerWindow || ownerDocument.visibilityState !== 'visible' || !ownerDocument.hasFocus()) return;
+        if (sectionRoot.closest('[hidden], [inert], [aria-hidden="true"]') || sectionRoot.getClientRects().length === 0) return;
+        const rootStyle = ownerWindow.getComputedStyle(sectionRoot);
+        if (rootStyle.display === 'none' || rootStyle.visibility === 'hidden' || rootStyle.visibility === 'collapse') return;
+        const activeElement = ownerDocument.activeElement;
+        if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
+        const eligible = (element: HTMLButtonElement) => {
+          if (!element.isConnected || !sectionRoot.contains(element) || element.ownerDocument !== ownerDocument || element.disabled) return false;
+          if (element.closest('[hidden], [inert], [aria-hidden="true"]') || element.getClientRects().length === 0) return false;
+          const style = ownerWindow.getComputedStyle(element);
+          return style.display !== 'none' && style.visibility !== 'hidden' && style.visibility !== 'collapse';
+        };
+        const fallback = [
+          ...sectionRoot.querySelectorAll<HTMLButtonElement>('button[data-project-card]'),
+          ...sectionRoot.querySelectorAll<HTMLButtonElement>('button[data-project-filter-reset]'),
+          ...sectionRoot.querySelectorAll<HTMLButtonElement>('button[data-project-create-first], button[data-project-create]'),
+        ].find(eligible);
+        if (fallback) {
+          try {
+            fallback.focus();
+          } catch {
+            // A refused native focus attempt consumes this return claim.
+          }
+        }
+        return;
+      }
       target?.focus();
       if (target === window.document.activeElement) {
         returnFocusProjectIdRef.current = null;
@@ -535,7 +578,7 @@ export function ProjectsSection() {
   const canRetryLoad = libraryLoadErrorCanRetry(loadErrorCause);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef}>
       {hydrationStatus === 'loading' && !hydrated ? (
         <div
           aria-busy="true"
