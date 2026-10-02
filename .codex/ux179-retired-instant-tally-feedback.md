@@ -49,3 +49,19 @@ unwritten/unrun. Canonical writes continue after presentation retirement.
 Indexed 6d930ea9 receives architecture, adversarial/readers and matching UX GO.
 No correction or mandatory reader migration required. Actual-source reviews follow
 writer return; all executable acceptance and new material remain deferred.
+
+## Actual source checkpoint
+
+The sole GPT-6.1 Sol Workspace writer returns the flush-only +7/−1 hunk. Root
+reads the full product diff; independent architecture, adversarial/readers and
+matching UX actual-source reviews are CLEAR. Two captured values and exact
+negative-result comparisons match the indexed scope. Every canonical tally call
+and success path remain exact; no pending/grant guard or new state/import/API.
+UX182's subsequent lifetime/Autopilot corrections leave this hunk unchanged.
+
+Root records and commits the coherent Workspace ownership slice only after the
+same writer's explicit return and final UX182 reviews. No mandatory migration,
+reader edit or new material. Native Clear/new admission/settled Start Over timing,
+current kept/undone refusal, late successful persistence, speech/Strict behavior,
+typing/closure/fixed emitted fit and shared end gate remain unwritten/unrun.
+Already displayed text and same-owner competing diagnostics stay outside scope.

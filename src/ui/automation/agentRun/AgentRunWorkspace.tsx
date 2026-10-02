@@ -2026,8 +2026,42 @@ export function AgentRunWorkspace({
   const pendingProposalReviewRef = useRef<PendingProposalReview | null>(null);
   /** The synchronous twin of `circleItReview`; the run loop reads this one. */
   const circleItReviewRef = useRef<ReviewedRegionCompositePreparationV1 | null>(null);
-  /** Re-entrancy fence: one press, one composite, whatever React has rendered. */
-  const circleItApplyingRef = useRef(false);
+  const circleItLifetimeRef = useRef(false);
+  /** The Apply owner stays occupied until its native cleanup has settled. */
+  const circleItApplyingRef = useRef<{
+    readonly preparation: ReviewedRegionCompositePreparationV1;
+    readonly controller: AbortController;
+    receiptRetired: boolean;
+  } | null>(null);
+  const retireCircleItApply = useCallback(() => {
+    const owner = circleItApplyingRef.current;
+    if (!owner) return;
+    owner.receiptRetired = true;
+    owner.controller.abort();
+  }, []);
+  const clearCircleItReview = useCallback(() => {
+    circleItReviewRef.current = null;
+    setCircleItReview(null);
+    // Ending a review revokes every still-live stage token; the occupied
+    // Apply owner retains responsibility for already-consumed native work.
+    revokeAllReviewedRegionAdjustmentCapabilitiesV1();
+  }, []);
+  const retireCircleItReview = useCallback(() => {
+    retireCircleItApply();
+    clearCircleItReview();
+  }, [clearCircleItReview, retireCircleItApply]);
+  useEffect(() => {
+    circleItLifetimeRef.current = true;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.documentReplacementEpoch !== previous.documentReplacementEpoch)
+        retireCircleItReview();
+    });
+    return () => {
+      circleItLifetimeRef.current = false;
+      retireCircleItReview();
+      unsubscribe();
+    };
+  }, [retireCircleItReview]);
   const interactiveCheckpointRef = useRef<{
     readonly jobId: string;
     readonly digest: string;
@@ -2798,6 +2832,7 @@ export function AgentRunWorkspace({
       instantAdmitting || instantPreparationOwnerRef.current !== null;
     if (retiresPendingInstant) instantAdmissionEpochRef.current += 1;
     if (controllerRef.current || runIdRef.current !== null) return;
+    retireCircleItReview();
     if (!retiresPendingInstant) instantAdmissionEpochRef.current += 1;
     const hadPreparedPreview =
       previewPendingRef.current ||
@@ -2825,6 +2860,7 @@ export function AgentRunWorkspace({
     effectivePreviewBindingKey,
     invalidatePreviewAuthority,
     instantAdmitting,
+    retireCircleItReview,
     revokePreviewConsentGrants,
     settleAutopilot,
     setStage,
@@ -3339,6 +3375,7 @@ export function AgentRunWorkspace({
           previewRequest: proposalPreviewableRequest(proposal, reviewDocument),
           resolve: finish,
         });
+        retireCircleItReview();
         retireProposalOptionFocusIntent();
         pendingProposalReviewRef.current = pending;
         // ADR 0062: the opt-in is card-local and default-unchecked, exactly
@@ -3347,7 +3384,7 @@ export function AgentRunWorkspace({
         setPreauthorizeRepairChecked(false);
         setPendingProposalReview(pending);
       }),
-    [retireProposalOptionFocusIntent],
+    [retireCircleItReview, retireProposalOptionFocusIntent],
   );
 
   /** ADR 0062 — the opt-in's onChange; consumed at approve time, below. */
@@ -3652,6 +3689,7 @@ export function AgentRunWorkspace({
       } = {},
     ): Promise<PreparedPreview | null> => {
       if (previewPreparationRef.current) return null;
+      retireCircleItReview();
       const purpose = options.purpose ?? 'provider-review';
       let pendingCapture: PendingPostCommitPreviewCapture | null = null;
       // Revoke an older checked preview synchronously, before the first await.
@@ -3865,6 +3903,7 @@ export function AgentRunWorkspace({
       settleAutopilot,
       currentPreviewSourceBinding,
       invalidatePreviewAuthority,
+      retireCircleItReview,
       planPreviewConsentIsLive,
       segmentPreviewConsentIsLive,
       setStage,
@@ -4982,6 +5021,7 @@ export function AgentRunWorkspace({
     const runGoal = autopilotTask?.goal ?? (continuingRun ? runGoalRef.current : goal.trim());
     if (!runGoal) return;
     const commonRunAdmission = { pending: true };
+    retireCircleItReview();
     commonRunAdmissionRef.current = commonRunAdmission;
     const commonRunPreparationCurrent = () =>
       mountedRef.current &&
@@ -6602,6 +6642,7 @@ export function AgentRunWorkspace({
               admitted = false;
             }
             if (admitted) {
+              retireCircleItReview();
               journalRef.current = appendJournal(
                 journalRef.current,
                 turn,
@@ -8535,6 +8576,7 @@ export function AgentRunWorkspace({
     awaitProposalReview,
     invalidatePreviewAuthority,
     goal,
+    retireCircleItReview,
     now,
     prepareExactPreview,
     preview,
@@ -8692,13 +8734,19 @@ export function AgentRunWorkspace({
    * never a reason to hold up the operator's Keep. The ledger has already
    * moved those marks to `settled`, so a refused write loses an aggregate
    * count, not a decision.
+   * Refused writes can announce only within the captured checkpoint epoch and
+   * admission; settlement still persists after that presentation retires.
    */
   const flushInstantVerdicts = useCallback(
     (writes: readonly { readonly operationClass: string; readonly verdict: 'kept' | 'undone' }[]) => {
+      const checkpointEpoch = checkpointEpochRef.current;
+      const admission = commonRunAdmissionRef.current;
       for (const write of writes) {
         void recordAgentTasteVerdictSerializedV2(write.operationClass, write.verdict)
           .then((result) => {
-            if (!result.ok && mountedRef.current) {
+            if (!result.ok && mountedRef.current &&
+              checkpointEpochRef.current === checkpointEpoch &&
+              commonRunAdmissionRef.current === admission) {
               setCheckpointStatus(AGENT_INSTANT_TASTE_MEMORY_UNAVAILABLE_COPY);
             }
           });
@@ -9619,6 +9667,7 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
+    retireCircleItReview();
     retireProposalOptionFocusIntent();
     retirePendingInstantAudition();
     const pendingPreRunRegionPause = pendingPreRunRegionPauseRef.current;
@@ -10339,6 +10388,7 @@ export function AgentRunWorkspace({
     recoveryCurrent?: () => boolean,
   ): boolean => {
     if (recoveryCurrent && !recoveryCurrent()) return false;
+    retireCircleItReview();
     const acceptedGoal = acceptedGoalRef.current;
     if (recoveryCurrent) {
       acceptedGoalRef.current = Object.freeze({
@@ -11271,15 +11321,8 @@ export function AgentRunWorkspace({
     return captureReviewedSelectionAlpha8V1(live.selection, layer)?.digest ?? null;
   }, []);
 
-  const clearCircleItReview = useCallback(() => {
-    circleItReviewRef.current = null;
-    setCircleItReview(null);
-    // A review that ends — cancelled, applied, or superseded — takes every
-    // live token with it. Nothing survives to be spent by a later press.
-    revokeAllReviewedRegionAdjustmentCapabilitiesV1();
-  }, []);
-
   const cancelCircleItReview = useCallback(() => {
+    circleItApplyingRef.current?.controller.abort();
     clearCircleItReview();
     addTimeline('circle-it-cancelled', 'ok');
     setStage('finished');
@@ -11288,9 +11331,21 @@ export function AgentRunWorkspace({
   const applyCircleItReview = useCallback(() => {
     const preparation = circleItReviewRef.current;
     if (!preparation || circleItApplyingRef.current) return;
-    circleItApplyingRef.current = true;
+    const owner = {
+      preparation,
+      controller: new AbortController(),
+      receiptRetired: false,
+    };
+    circleItApplyingRef.current = owner;
+    const isActive = () =>
+      circleItLifetimeRef.current &&
+      circleItApplyingRef.current === owner &&
+      !owner.controller.signal.aborted &&
+      circleItReviewRef.current === owner.preparation &&
+      useEditorStore.getState().documentReplacementEpoch === preparation.canvasGeneration;
     void (async () => {
       try {
+        if (!isActive()) return;
         const state = useEditorStore.getState();
         const digest = circleItSelectionDigest(preparation);
         const minted = digest === null
@@ -11307,6 +11362,7 @@ export function AgentRunWorkspace({
             adjustment: preparation.adjustment,
           });
         if (!minted.ok) {
+          if (!isActive()) return;
           clearCircleItReview();
           setLocalPlannerNotice(CIRCLE_IT_CHANGED_SELECTION_COPY);
           addTimeline('circle-it-' + minted.code, 'rejected');
@@ -11326,7 +11382,20 @@ export function AgentRunWorkspace({
           adjustment: preparation.adjustment,
           actionDigest: preparation.ownerToken,
           currentSelectionDigest: () => circleItSelectionDigest(preparation),
+          signal: owner.controller.signal,
+          assertActive: isActive,
         });
+        if (!isActive()) {
+          if (circleItLifetimeRef.current &&
+            circleItApplyingRef.current === owner &&
+            owner.controller.signal.aborted &&
+            !owner.receiptRetired &&
+            useEditorStore.getState().documentReplacementEpoch === preparation.canvasGeneration &&
+            outcome.completedStages > 0) {
+            setLocalPlannerNotice(circleItPartialResultCopy(outcome.completedStages));
+          }
+          return;
+        }
         clearCircleItReview();
         if (outcome.code === 'committed') {
           setLocalPlannerNotice(circleItAppliedAnnouncement(preparation.adjustmentLabel));
@@ -11340,7 +11409,8 @@ export function AgentRunWorkspace({
         }
         setStage('finished');
       } finally {
-        circleItApplyingRef.current = false;
+        if (circleItApplyingRef.current === owner)
+          circleItApplyingRef.current = null;
       }
     })();
   }, [
@@ -12373,6 +12443,7 @@ export function AgentRunWorkspace({
       previewRequest: proposalPreviewableRequest(swapped, pending.document),
       resolve: pending.resolve,
     });
+    retireCircleItReview();
     approvedProposalOverrideRef.current = swapped;
     pendingProposalReviewRef.current = next;
     setProposalOutcomeMemory(null);
@@ -12975,6 +13046,7 @@ export function AgentRunWorkspace({
             return;
           }
           if (!isCurrent()) return;
+          retireCircleItReview();
           resolvePendingProposalReview('stop');
           if (!isCurrent()) return;
           invalidatePreviewAuthority();
@@ -13068,6 +13140,7 @@ export function AgentRunWorkspace({
   }, [
     focus,
     invalidatePreviewAuthority,
+    retireCircleItReview,
     resetRepairState,
     resolvePendingProposalReview,
     restoreParkedGoalDraft,
@@ -13528,6 +13601,7 @@ export function AgentRunWorkspace({
       return;
     const livePolicy = operationPolicyRef.current;
     if (livePolicy.status !== 'ready') return;
+    retireCircleItReview();
     const startedAt = now();
     const taskRunId = nowRunId();
     const route: AgentAutopilotResolvedRouteV1 = Object.freeze({

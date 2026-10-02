@@ -3780,7 +3780,10 @@ checks/scanners/type/lint/docs/diff-check/build/browser/server/install/gates or 
 acceptance material in this heartbeat; Git mutation hooks are bypassed. Records-only
 checkpoint closes after independent record review; combined source stays frozen.
 
-## UX179 — Retired Instant Tally Feedback (2026-10-01) 🔵
+## UX179 — Retired Instant Tally Feedback (2026-10-01) ⚠️
+
+> Status (2026-10-01): local source complete and independently reviewed; testing
+> remains owner-deferred. Main integration and publication remain pending.
 
 Own Workspace-flush contract captures existing checkpoint epoch/admission identity
 and gates only late negative-result presentation. Keep retains both; Clear epoch,
@@ -3788,6 +3791,12 @@ settled Start Over and newer accepted admission retire old feedback. Canonical
 writes remain unconditional, existing displayed text/same-owner diagnostics remain
 outside scope. Three-role source design GO; indexed GO precedes engine builder,
 actual-source reviews follow return. All acceptance/new material remains deferred.
+
+Sole GPT-6.1 Sol writer returns flush hunk +7/−1. Root full diff and independent
+architecture/adversarial/readers/matching UX actual-source CLEAR confirm captured
+epoch/admission gate only negative presentation; all canonical calls stay exact.
+UX182 corrections leave this hunk unchanged. Root commits the coherent Workspace
+slice after final reviews with native timing/speech/Strict/typing/fit/end gate unrun.
 
 ## UX180 — Saved Job Retention Guidance (2026-10-01) ⚠️
 
@@ -3818,7 +3827,10 @@ retains filter. Three-role source design GO; inert subtree creates no runtime/re
 resource/authority. Indexed GO precedes isolated writer, source reviews after return
 precede serial import. No mandatory migration; all owner-deferred acceptance remains.
 
-## UX182 — Circle It Apply Revocation (2026-10-01) 🔵
+## UX182 — Circle It Apply Revocation (2026-10-01) ⚠️
+
+> Status (2026-10-01): corrected local source complete and independently reviewed;
+> all executable acceptance remains owner-deferred. Main and publication pending.
 
 Own Workspace-only owner/lifecycle contract wires existing executor signal/currentness.
 Real peer Open can hold shared gate after Apply consumes its token; Cancel currently
@@ -3864,6 +3876,15 @@ Third indexed correction 3ebae8ff receives architecture/adversarial/readers/matc
 UX GO before root's one-line edit. Visible Recheck Connection supplies another real
 ready-auto route; active native-wait overlap supports the omission without claiming
 native reproduction. Final actual confirmation is required for the entry call.
+
+Same GPT-6.1 Sol writer returns revised lifetime source at 628dc33e +87/−14;
+root applies only the indexed Autopilot entry call after receipt record 5029da57.
+Final combined Workspace +88/−14 receives independent architecture/adversarial/
+readers/matching UX actual-source CLEAR, superseding incomplete hook/lifetime
+dispositions. UX179 is +7/−1; UX182 is +81/−13. No further correction or mandatory
+migration. Private lifetime, exact native currentness, count/Undo-only cancelled
+receipt, strong-scope silence and occupancy through cleanup match the full contract.
+Root records/commits locally with all native/typing/closure/fixed fit/end gate unrun.
 
 All four contracts receive final indexed confirmations at 6d930ea9. UX179/181/182
 receive architecture/adversarial/readers/matching UX GO; UX180 receives independent

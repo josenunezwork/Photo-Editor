@@ -160,3 +160,30 @@ is an additional real route to ready auto transport during captured Circle revie
 The active native-wait route supports the omitted boundary; cancelled-partial
 timing remains deferred. Other actual-source hunk clearances stand, with final
 confirmation required for the new entry call. Root remains the sole writer.
+
+## Final actual source checkpoint
+
+The same GPT-6.1 Sol writer returns the corrected committed-lifetime first pass
+at 628dc33e, +87/−14 combined with disjoint UX179. Root's sole one-step Autopilot
+correction follows indexed three-role GO/record 5029da57 and adds only the entry
+call. Final Workspace delta is +88/−14: UX179 +7/−1 and UX182 +81/−13. Root reads
+the complete diff; independent architecture, adversarial/readers and matching UX
+final actual-source reviews return CLEAR, superseding incomplete lifecycle/hook
+dispositions. Both implementation deviations and the admission omission remain
+recorded; no further correction or mandatory reader migration is identified.
+
+Private false/setup-true lifetime and false-before-retirement cleanup stay in the
+stable epoch subscription. Exact owner/preparation/signal/live epoch fences forward
+existing native inputs. All accepted new-scope hooks retire before publication;
+captured-source exclusion and own-stage successor preservation remain exact.
+Cancelled confirmed steps may publish only count/Undo within surviving receipt
+scope; strong/newer retirement stays quiet. Own finally releases occupancy after
+native settlement. Shared mounted behavior, APIs, strip controls, canonical native
+resources/checkpoints/History/Undo, authority/provider/accounting/limits stay intact.
+
+Source completion is local only. Root commits the coherent Workspace slice with
+mutation hooks bypassed; main stays b2ddd3c1. No tests/checks/scanners/type/lint/docs/
+diff-check/build/browser/server/install/gates or new assertions/cases/fixtures.
+All listed native cancellation/partial/resource/Undo/phone/replacement/injected-seam/
+Strict/delayed-probe/current success-refusal, typing/closure/fixed emitted fit and
+shared frozen owner-authorized end acceptance remain unwritten/unrun.

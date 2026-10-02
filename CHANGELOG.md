@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Circle It cancellation (2026-10-01)
+
+- Cancel, Back and Escape revoke an in-flight Circle It Apply while keeping completed History steps undoable. New tasks, cleared runs and replaced documents retire its old completion feedback.
+
+### Cleared run preference feedback (2026-10-01)
+
+- Late edit-preference save errors stay with their original run. Clearing that run or accepting a newer run retires its late warning.
+
 ### Saved job retention guidance (2026-10-01)
 
 - Jobs explains that unpinned acknowledged work is eligible for normal local cleanup and advises keeping a job pinned before acknowledging its warning.
