@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Automation panel reveal delivery (2026-10-02)
+
+- Pro's Show Automation Panel restores a hidden dock and retains eligible delivery while its current dock loads. An older deferred legacy Focus action no longer cancels a newer Show request.
+
 ### Layer handoff source feedback (2026-10-02)
 
 - Copied CSS, HTML and combined layer handoffs identify the supplied layer with a shortened name in the completion notice and notification history.

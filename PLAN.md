@@ -6483,7 +6483,11 @@ stay immutable bbd0a86f. Every executable/new-material/native/type/formal/emitte
 shared-gate/landing/publication obligation remains deferred. Broader app improvement
 loop ACTIVE.
 
-### 2026-10-02 — UX226 Indexed Automation Show Scope 🔵
+### 2026-10-02 — UX226 Indexed Automation Show Scope ⚠️
+
+*Status note (2026-10-02): Corrected source is complete and independently source-cleared;
+initial grants/holds are historical. Native qualification and two reader migrations
+remain owner-deferred.*
 
 Fresh architecture revalidation supports the consolidated future design at clean
 8032a816/products bbd0a86f. Root indexes UX226 before final architecture/readers/UX
@@ -6520,7 +6524,11 @@ Export Stop would require its existing manual wording to distinguish requested
 downloads from saved files. Main fixed; all executable/new-material/end work and
 prior UX229/UX213/UX226 reader obligations stay deferred. Broader loop ACTIVE.
 
-### 2026-10-02 — UX226 Indexed Reader Deviation 🔵
+### 2026-10-02 — UX226 Indexed Reader Deviation ⚠️
+
+*Status note (2026-10-02): Corrected source is complete and independently source-cleared;
+initial grants/holds are historical. Native qualification and two reader migrations
+remain owner-deferred.*
 
 Independent adversarial review falsifies the initial one-reader premise: the existing
 AppShell CHROME_SEATS source assertion requires prop-free PanelDock JSX. Root records
@@ -6530,7 +6538,11 @@ run or edited. Earlier architecture/UX GOs are historical pending renewed final
 indexed GOs; no source grant. Products/manuals remain bbd0a86f, main fixed, all
 executable/new-material/end acceptance deferred, broader loop ACTIVE.
 
-### 2026-10-02 — UX226 Amended Indexed Source Approval 🔵
+### 2026-10-02 — UX226 Amended Indexed Source Approval ⚠️
+
+*Status note (2026-10-02): Corrected source is complete and independently source-cleared;
+initial grants/holds are historical. Native qualification and two reader migrations
+remain owner-deferred.*
 
 Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
 and matching UX /root/handoff_actual_ux each return renewed final indexed GO at
@@ -6626,6 +6638,9 @@ current source/manuals remain frozen and main fixed, broader loop ACTIVE.
 
 ### 2026-10-02 — UX226 Actual Replay Ordering Hold ⚠️
 
+*Status note (2026-10-02): Corrected frozen +206/−26 receives all renewed actual
+SOURCE CLEAR receipts; the original candidate HOLD is historical.*
+
 Returned isolated writer freezes exactly three products +189/−22 over 2760ef76.
 Architecture/readers initially return actual CLEAR, but matching UX identifies an
 older internal legacy Focus frame retiring a newer pending Show before replay guard
@@ -6638,7 +6653,11 @@ correction and all actual reviews. Two AppShell reader adaptations and all prior
 end work remain deferred. Layers/Properties cc92ca2b remain source-cleared and
 unchanged, main fixed, no executable/new material; broader loop ACTIVE.
 
-### 2026-10-02 — UX226 Indexed Legacy Replay Refinement 🔵
+### 2026-10-02 — UX226 Indexed Legacy Replay Refinement ⚠️
+
+*Status note (2026-10-02): Corrected source is complete and independently source-cleared;
+initial grants/holds are historical. Native qualification and two reader migrations
+remain owner-deferred.*
 
 Fresh architecture proposes one-file correction using the existing Show generation
 and Focus hook/frame. Every validated Show clears pending Focus and advances generation
@@ -6654,7 +6673,11 @@ GOs and sole correction grant. Original +189/−22 candidate remains frozen/unco
 all actual reviews repeat after correction. Main fixed, all executable/new-material/
 end obligations including two AppShell migrations remain deferred, loop ACTIVE.
 
-### 2026-10-02 — UX226 Replay Design Clarification 🔵
+### 2026-10-02 — UX226 Replay Design Clarification ⚠️
+
+*Status note (2026-10-02): Corrected source is complete and independently source-cleared;
+initial grants/holds are historical. Native qualification and two reader migrations
+remain owner-deferred.*
 
 Before any correction source grant, root aligns the indexed refinement with exact
 architecture/native synthesis. The e553f6b4 draft's internal delivery guard relocation
@@ -6668,7 +6691,11 @@ clarified contract before one-file correction and all actual reviews. Original
 candidate frozen/uncommitted, main fixed, all executable/new-material/end work
 owner-deferred, broader loop ACTIVE.
 
-### 2026-10-02 — UX226 Final Clarified Replay Approval 🔵
+### 2026-10-02 — UX226 Final Clarified Replay Approval ⚠️
+
+*Status note (2026-10-02): Corrected source is complete and independently source-cleared;
+initial grants/holds are historical. Native qualification and two reader migrations
+remain owner-deferred.*
 
 Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
 and matching UX /root/handoff_actual_ux return final clarified indexed GO at e79331c7.
@@ -6679,3 +6706,20 @@ retirement ordering stays exact. Original actual HOLD remains until all three
 review the corrected frozen products. No new hook/ref/effect/timer/module/authority;
 listener 14/replay 7 and payload/updater cost explicit. Main fixed, all executable/
 new-material/end work and prior existing readers deferred, broader loop ACTIVE.
+
+### 2026-10-02 — UX226 Corrected Actual Source Approval ⚠️
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return renewed SOURCE CLEAR for corrected
+isolated +206/−26 over 2760ef76 against clarified approvals recorded at fbecd7e1.
+AppShell +186/−18, MenuBar +1/−1 and PanelDock +19/−7 match exact ownership. The returned
+sole writer's original +189/−22 HOLD is historical; root alone applies the approved
+AppShell refinement after all renewed indexed GOs. No further correction/migration.
+Retained generation, pre-dispatch frame fence and exact pending cleanup protect
+newer Show; fresh/reentrant retirement policy and all native helpers remain exact.
+Root records before coherent isolated source commit and serial import. Capture
+inventories match; per-render ref initializer and bounded pending/updater allocations
+are explicit. Two AppShell reader adaptations plus UX236's three success expectations
+and prior UX229/UX213 work remain unmade. No mandatory manual migration. Combined
+architecture then final records follow. Main fixed, every executable/new-material/
+native/type/formal/emitted/end obligation owner-deferred, broader loop ACTIVE.

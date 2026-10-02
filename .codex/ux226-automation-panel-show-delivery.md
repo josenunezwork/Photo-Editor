@@ -178,3 +178,22 @@ receives all three renewed actual SOURCE CLEAR verdicts. Listener 14/replay 7 an
 bounded payload/updater allocations remain explicit. Two AppShell migrations and
 all native/executable/new-material/formal/emitted/end work remain owner-deferred.
 Main fixed, broader loop ACTIVE.
+
+## Corrected actual source receipts (2026-10-02)
+
+Architecture /root/sample_save_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return renewed SOURCE CLEAR for the complete
+corrected isolated candidate over 2760ef76, final indexed approvals recorded at
+fbecd7e11ddc7f9412b46a65094c22fe9fc122da. Exactly AppShell +186/−18, MenuBar +1/−1
+and PanelDock +19/−7 total +206/−26. Original +189/−22 HOLD is historical; corrected
+generation/pre-dispatch/identity cleanup closes that scheduled replay chronology.
+No further correction or migration. All inventories match the clarified contract;
+the ref initializer also allocates per render and cleanup creates bounded updater
+functions. These source costs add no new hook/ref/effect/timer/module/authority.
+Root records before sole source commit and serial import. Original writer explicitly
+returned both the original delta and checkout; root alone applied the indexed
+AppShell correction and retains both checkouts. Two AppShell migrations and prior
+UX229/UX213/UX236 reader work stay unmade end obligations. No mandatory manual/data
+migration. Combined architecture and final records follow on immutable combined
+source. Native/type/formal/emitted/executable/new-material/end qualification stays
+deferred, main fixed, broader loop ACTIVE.
