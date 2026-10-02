@@ -4663,3 +4663,16 @@ existing title/calculation and one retained live description match the approved
 minimum. No correction or migration. Prior combined ef04e471a SOURCE CLEAR is
 recorded at3747d213. Actual source review follows; all acceptance/new material
 remains deferred, with live request actions/native save authority unchanged.
+
+### 🔵 UX197 — Layer Rename Keyboard Focus (2026-10-02)
+
+Independent Layers UX/architecture discovery traces F2 input removal on Enter/Escape
+without keyboard row recovery. [UX197](.codex/ux197-layer-rename-keyboard-focus.md)
+admits one private exact input/row/document/epoch claim and consumes it once in the
+replacement layout. Native setLayerName preserves replacement epoch; real replacement
+retires it. Fresh focus/visibility/open-layer/current-document guards decline without
+retry; ordinary blur/IME/selection/filter/History stay exact. Final indexed independent
+architecture/adversarial/readers/matching UX GOs precede separate sole isolated
+GPT-6.1 Sol writer; explicit return, actual source review and serial integration follow.
+No source at indexing. Root separately owns frozen CloseDocumentDialog actual review;
+all acceptance/new material remains deferred and qualified main fixed.

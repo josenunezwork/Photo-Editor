@@ -1,0 +1,82 @@
+# UX197 — Layer Rename Keyboard Focus
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md; LayersPanel rename,
+row keyboard/filter/focus paths, editorStore setLayerName/documentReplacementEpoch,
+lib/shell/focusLayer and existing Layers/UX14 readers. Date: 2026-10-02. Source
+baseline ef04e471a inherits UX191–195; root engine records7fe81fdc currently own the
+frozen separately reviewed CloseDocumentDialog delta. Qualified main b2ddd3c1 stays
+fixed. Owner broadens app areas/agents and defers all acceptance/new test material.
+
+## Evidence and goal
+
+PanelDock mounts normal/Essential Layers. Native F2 on the name button starts rename
+(LayersPanel:2779); replacement input uses autoFocus (:2702). Non-IME Enter/Escape
+(:2227) commits/cancels and clears renamingLayerId (:1508/:1524), removing focused
+input without a row focus handoff. Row navigation requires the row itself to be
+the event target (:1343). Native focus loss is inferred from that removal, not
+observed in a browser. Existing focusLayerRow schedules an unguarded frame against
+the latest list; it is not an appropriate owner for this new handoff.
+
+Goal: explicit keyboard rename exits may focus their still-current row immediately
+after replacement, preserving subsequent row navigation. If exact ownership or
+eligibility cannot be established, decline once. Blur keeps its chosen destination.
+
+## Ownership and suggested contract
+
+One GPT-6.1 Sol writer solely owns src/ui/panels/LayersPanel.tsx in attached isolated
+intake, branched from an explicit final indexed approval-record SHA. Root owns engine
+Close/records and serial integration. Writer is not alone, preserves other edits,
+and explicitly returns before root reads/commits/imports actual source. No source
+until final independent architecture/adversarial/readers/matching UX indexed GOs.
+
+1. Add one private nullable rename-exit claim ref and one no-dependency layout effect;
+   no state tick, frame, timer, listener, polling, mount callback or Row prop/ref API.
+   Reuse OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR through its existing import boundary.
+2. Only existing non-IME Enter/Escape may supply event.currentTarget for a claim.
+   Capture exact input, layer/row, panel/list nodes and native replacement epoch
+   before commit/cancel. Require input native focus and rendered document identical
+   to current native document for claim admission. Failure declines focus only;
+   existing rename behavior still runs. Retire any earlier claim before attempting
+   another exit, and when startRename or ordinary blur occurs.
+3. After existing synchronous rename/cancel work succeeds, arm with the exact native
+   post-command document only if input ownership and replacement epoch remain current,
+   immediately before clearing renamingLayerId. A thrown command arms nothing. Preserve
+   renameCancelledRef's current blur suppression, trimmed/unchanged/empty handling
+   and exact single reversible command. Ordinary setLayerName does not bump the
+   replacement epoch; actual replacement/restoration does (editorStore:1559/:4247).
+4. Consume the sole slot at the first committed layout evaluation, before every
+   final check. Require rename closed, input detached, captured current/connected
+   panel/list and exact originating visible layer row still present; rendered and
+   native documents both equal captured post-document and native epoch matches.
+   Same originating DOM document, foreground/visible document, fresh null/body focus,
+   visible root/destination and no hidden/inert/aria-hidden ancestry or open app
+   focus layer are mandatory. Focus once; every failed check permanently declines.
+   Never wait for a later commit, visibility change, row remount or returned focus.
+5. Focus changes no selection/active layer/filter/expansion/History. Keep existing
+   focusLayerRow, reveal/scroll, pointer/Tab blur, IME, public input/row contracts,
+   copy/geometry and store actions unchanged. No schema/native pixel/capability/
+   provider/consent/Stop/resource/accounting/limit change. One private claim/type/
+   guard, one ref/layout hook and small selector edge; references retain no copied
+   pixel bytes. Emitted cost unmeasured. Rollback removes one panel focus delta.
+6. Suggested shape may vary only with justified recorded evidence. Falsified premise
+   or mandatory migration stops source; root records dated DEVIATION before correction
+   and renews approvals. Actual independent three-role review follows explicit return,
+   before coherent local source-only commit/serial import.
+7. Existing F2 trimmed commit/Escape cancellation, unfinished rename under external
+   active-layer change, row navigation/reveal and row-width readers require no
+   mandatory migration in initial inventory. Do not add/edit readers, tests, cases,
+   assertions, fixtures, scripts, config or packages. No tests/checks/scanners/diff-
+   check/type/lint/docs/build/browser/server/install/gates. Git mutations bypass hooks.
+   Local only; qualified main waits for owner-authorized combined frozen end gate.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: Enter/Escape followed by row arrows, unchanged/empty/trimmed names,
+exact History/Redo, ordinary pointer/Tab blur, IME, filter-removal decline, active-layer
+changes, exact document replacement/ABA, hidden docks/open focus layer, competing
+focus/window loss, Strict/unmount/layout replay and focus reentry. Focus/speech/fit/
+typing/emitted cost and shared end gate remain deferred. End gate includes typecheck/
+build/vitest/both Playwright suites/automation:check/automation:artifacts:check/
+docs:check plus AGENTS requirements. Report full diff, native source/owner/lifetime
+proof, indexed/actual receipts, costs/readers/migrations/deviations/explicit return,
+local commit/import and every unrun witness. Source clearance is not qualification.
