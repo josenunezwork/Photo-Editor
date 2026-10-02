@@ -100,3 +100,19 @@ guard, exact borrowed Stop/live admission separation, native routes, local alias
 parent cleanup/lazy/type boundary and explicit residuals. Root records before
 changing only the two Library products; every executable/native/new witness stays
 deferred. Actual-source three-role review follows the complete frozen delta.
+
+## Actual-source receipts (2026-10-02)
+
+Root freezes +57/−12 against 0647f027181753e6243f8d9f813da43d2b833512:
+ProjectsSection +17/−0 and ProjectDetail +40/−12. All independent architecture,
+adversarial/readers and matching UX reviews return CLEAR. No further correction
+or mandatory migration. Live Map query, exact captured Stop and terminal borrowed
+dispatch, added shown-project guard, effective aliases/null progress, all native
+routes/dependencies, cleanup/status readers and lazy type boundary match.
+
+Root commits this coherent local slice. Actual runtime cost is the per-render
+envelope/query closure and active descriptor/Stop closure holding existing refs;
+no new hook/controller/resource/pixel copies/authority/limit. Emitted cost remains
+unmeasured. Cold lazy skeleton and other-project activity residuals remain.
+Every native settlement/timing/focus/speech/fit/type/shared-gate witness stays
+unrun; source completion is not runtime qualification or main integration.

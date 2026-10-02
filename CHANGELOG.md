@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Project import controls (2026-10-02)
+
+- Opening a project during its card import keeps progress and Stop available once the detail view mounts, and prevents overlapping import or automation starts.
+
 ### Color picker focus (2026-10-02)
 
 - Color shows focus around the native foreground and background picker frames.

@@ -19,6 +19,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, DialogButtons, Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
+import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
@@ -446,6 +447,21 @@ export function ProjectsSection() {
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
+  const selectedIngestOwner = selectedProject ? ingestOwnersRef.current.get(selectedProject.id) : undefined;
+  const selectedIngestState = selectedProject ? ingestState[selectedProject.id] : undefined;
+  const cardIngest: ProjectDetailCardIngest = {
+    hasRequest: (projectId) => ingestOwnersRef.current.has(projectId),
+    current: selectedIngestOwner && selectedIngestState ? {
+      projectId: selectedIngestOwner.projectId,
+      phase: selectedIngestState.phase,
+      progress: selectedIngestState.progress,
+      stop: () => {
+        if (!isCurrentIngest(selectedIngestOwner)
+          || useLibraryStore.getState().hubProjectId !== selectedIngestOwner.projectId) return;
+        stopIngest(selectedIngestOwner.projectId);
+      },
+    } : null,
+  };
 
   useEffect(() => {
     if (hubProjectId !== null) {
@@ -577,6 +593,7 @@ export function ProjectsSection() {
       ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
+            cardIngest={cardIngest}
             onBack={() => selectHubProject(null)}
             onDeleted={handleDeleted}
             onDialogOpenChange={setDetailDialogOpen}

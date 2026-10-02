@@ -50,7 +50,7 @@ import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsC
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
-import { INGEST_STOP_LABEL } from './ProjectCard';
+import { INGEST_STOP_LABEL, type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 
 import { addCurrentDocument } from './addCurrentDocument';
 import {
@@ -236,7 +236,18 @@ export function rememberHubSnapshotOpenLink(
   }
 }
 
+export interface ProjectDetailCardIngest {
+  readonly hasRequest: (projectId: string) => boolean;
+  readonly current: {
+    readonly projectId: string;
+    readonly phase: CardIngestPhase;
+    readonly progress: CardIngestProgress | null;
+    readonly stop: () => void;
+  } | null;
+}
+
 interface ProjectDetailProps {
+  cardIngest?: ProjectDetailCardIngest;
   project: LibraryProject;
   /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
@@ -281,7 +292,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
   const renameProject = useLibraryStore((state) => state.renameProject);
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
@@ -351,8 +362,13 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   // The owner reserves picker/scan/drop preparation before its first await.
   // Only that owner may start or clear the later file-boundary ingest.
   const ingestOwnerRef = useRef<DetailIngestOwner | null>(null);
-  const [ingestPhase, setIngestPhase] = useState<'preparing' | 'adding' | 'stopping' | null>(null);
-  const [ingestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
+  const [localIngestPhase, setIngestPhase] = useState<'preparing' | 'adding' | 'stopping' | null>(null);
+  const [localIngestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
+  const borrowedIngest = ingestOwnerRef.current?.projectId === project.id
+    ? null
+    : cardIngest?.current?.projectId === project.id ? cardIngest.current : null;
+  const ingestPhase = borrowedIngest ? borrowedIngest.phase : localIngestPhase;
+  const ingestProgress = borrowedIngest ? borrowedIngest.progress : localIngestProgress;
   // Stop aborts a prepared batch at file boundaries and discards unfinished
   // source preparation before it can begin writing.
   const [dragActive, setDragActive] = useState(false);
@@ -886,7 +902,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   }, []);
 
   const beginIngest = useCallback((): DetailIngestOwner | null => {
-    if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id) return null;
+    if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return null;
     const owner: DetailIngestOwner = {
       controller: new AbortController(),
       phase: 'preparing',
@@ -896,9 +912,14 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
     setIngestPhase('preparing');
     setIngestProgress(null);
     return owner;
-  }, [project.id]);
+  }, [cardIngest, project.id]);
 
   const stopIngest = () => {
+    if (shownProjectIdRef.current !== project.id) return;
+    if (borrowedIngest) {
+      borrowedIngest.stop();
+      return;
+    }
     const owner = ingestOwnerRef.current;
     if (!owner || owner.controller.signal.aborted) return;
     owner.controller.abort();
@@ -950,7 +971,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
   // file so Chromium stores cheap handle refs) with the hidden <input multiple>
   // fallback for Safari/Firefox (snapshot path).
   const handleAddFiles = useCallback(async () => {
-    if (ingestOwnerRef.current) return;
+    if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
     if (supportsFileSystemAccess()) {
       const owner = beginIngest();
       if (!owner) return;
@@ -975,7 +996,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       };
       fileInputRef.current.click();
     }
-  }, [actions, beginIngest, isCurrentIngest, project.id, releaseIngest, runIngest]);
+  }, [actions, beginIngest, cardIngest, isCurrentIngest, project.id, releaseIngest, runIngest]);
 
   // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
   // elsewhere). Enumerates the picked directory with the ingest-name predicate,
@@ -1023,6 +1044,10 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       // tabs — without this, an ingest drop is double-handled by both.
       event.stopPropagation();
       setDragActive(false);
+      if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
+        actions?.showToast(PROJECT_INGEST_BUSY, 'info');
+        return;
+      }
       const files = Array.from(event.dataTransfer.files ?? []);
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
         .filter((item) => item.kind === 'file')
@@ -1048,7 +1073,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
         },
       );
     },
-    [actions, beginIngest, isCurrentIngest, releaseIngest, runIngest],
+    [actions, beginIngest, cardIngest, isCurrentIngest, project.id, releaseIngest, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -1156,7 +1181,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
       }}
       onDragOver={(event) => {
         event.preventDefault();
-        if (ingestOwnerRef.current) {
+        if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) {
           setDragActive(false);
         } else if (!dragActive) {
           setDragActive(true);
@@ -1178,7 +1203,7 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
           dashed accent overlay shown while dragging over the pane. It carries the
           onPointerDown stopPropagation seal (a no-op while non-interactive, but it
           keeps the #canvas-workspace overlay convention explicit). */}
-      {dragActive ? (
+      {dragActive && !ingestBusy ? (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-veil"
@@ -1311,7 +1336,10 @@ export function ProjectDetail({ project, onBack, onDeleted, onDialogOpenChange }
                 aria-label={PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME}
                 className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white sm:h-9 [@media(pointer:coarse)]:h-11"
                 data-project-automation-open="true"
-                onClick={() => openProjectAutomation(project.id)}
+                onClick={() => {
+                  if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
+                  openProjectAutomation(project.id);
+                }}
                 type="button"
               >
                 <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
