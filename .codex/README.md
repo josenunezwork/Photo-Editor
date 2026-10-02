@@ -631,6 +631,11 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux227-mixed-selection-lock-state.md`](ux227-mixed-selection-lock-state.md) | UX227 — Mixed Selection Lock State (2026-10-02) |
 | [`ux228-effect-name-reveal.md`](ux228-effect-name-reveal.md) | UX228 — Effect Name Reveal (2026-10-02) |
 | [`ux229-library-export-failure-detail.md`](ux229-library-export-failure-detail.md) | UX229 — Library Export Failure Detail (2026-10-02) |
+| [`ux230-inspected-effect-current-state.md`](ux230-inspected-effect-current-state.md) | UX230 — Inspected Effect Current State (2026-10-02) |
+| [`ux231-snapshot-create-focus-continuity.md`](ux231-snapshot-create-focus-continuity.md) | UX231 — Snapshot Create Focus Continuity (2026-10-02) |
+| [`ux232-layered-export-unavailable-feedback.md`](ux232-layered-export-unavailable-feedback.md) | UX232 — Layered Export Unavailable Feedback (2026-10-02) |
+| [`ux233-manual-checkpoint-admission.md`](ux233-manual-checkpoint-admission.md) | UX233 — Manual Checkpoint Admission (2026-10-02) |
+| [`ux234-version-history-dialog-name.md`](ux234-version-history-dialog-name.md) | UX234 — Version History Dialog Name (2026-10-02) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

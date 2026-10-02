@@ -6304,3 +6304,23 @@ b2ddd3c1 and isolated c31b95dc stay clean, both worktrees root-owned. No executa
 acceptance or new material ran; native/type/formal/emitted/landing/publication
 qualification remains deferred. Automation Show READY and Jobs deletion remain
 future-only designs without index or implementation grants. Broader loop ACTIVE.
+
+### 2026-10-02 — UX230–234 Indexed Parallel Scope 🔵
+
+Independent discovery supports five bounded corrections across Properties, History,
+Layered Interchange, Agent Run and Project Detail. UX230 exposes the displayed effect
+as current on its native Select button. UX231 keeps Snapshots New as one native
+focusable guarded control through the 24-entry cap. UX232 supplies a fixed neutral
+notice for three export refusals with a current document and absent canvas renderer,
+retaining silent no-document and resolved-void/healthy bytes. UX233 withholds manual
+checkpoint save while current run bindings are absent, retaining all existing checks
+and writer admission. UX234 names the existing Versions dialog for its tile title.
+Root indexes before independent final architecture/readers/UX GOs; no source grants.
+Root may own five distinct product files serially; one isolated GPT-6.1 Sol writer
+may own two export products only after approvals. Root owns two manual alignments
+and all records/Git. One writer per checkout, explicit return, actual frozen CLEAR
+before commit/import, combined architecture then final records remain required.
+Main b2ddd3c1 stays fixed. Every executable/native/type/formal/emitted/shared-gate
+obligation and new test material remains owner-deferred; prior UX229/UX213 reader
+work stays unmade. Broader loop ACTIVE, with future Automation Show/Jobs deletion
+still ungranted. Layers discovery establishes no new bounded correction this pass.
