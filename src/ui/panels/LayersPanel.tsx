@@ -92,6 +92,8 @@ import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
+import { useMaskReuseWorkflow } from './useMaskReuseWorkflow';
+import { MASK_REUSE_LAUNCH_COPY } from './maskReuseCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -985,6 +987,8 @@ export function LayersPanel() {
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
+  const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   useLayoutEffect(() => {
     const panel = panelRef.current;
     return () => { if (panel) retireLayerMaskReviewFromPanel(panel); };
@@ -2214,6 +2218,29 @@ export function LayersPanel() {
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
         />
+      ) : null}
+
+      {activeLayer?.hasMask ? (
+        <Tooltip content={selectedLayerIds.length === 1 ? MASK_REUSE_LAUNCH_COPY.tooltip : MASK_REUSE_LAUNCH_COPY.unavailable}>
+          <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            disabled={selectedLayerIds.length !== 1 || Boolean(maskReuseWorkflow.presentation)}
+            onClick={maskReuseWorkflow.open} ref={maskReuseWorkflow.launcherRef} type="button">
+            {MASK_REUSE_LAUNCH_COPY.launcher}
+          </button>
+        </Tooltip>
+      ) : null}
+      {maskReuseWorkflow.presentation && !MaskReuseWorkspace ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary">
+          <p role="status">{maskReuseWorkflow.presentation.loadFailed ? MASK_REUSE_LAUNCH_COPY.loadFailed : MASK_REUSE_LAUNCH_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-8 rounded border border-control px-2 text-primary hover:bg-hover" onClick={() => maskReuseWorkflow.close()} type="button">
+            {MASK_REUSE_LAUNCH_COPY.close}
+          </button>
+        </div>
+      ) : null}
+      {MaskReuseWorkspace && maskReuseWorkflow.presentation ? (
+        <MaskReuseWorkspace bindContent={maskReuseWorkflow.bindContent} onAddMask={maskReuseWorkflow.addMask}
+          onClose={maskReuseWorkflow.close} onMakeSelection={maskReuseWorkflow.makeSelection}
+          readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
       ) : null}
 
       <div

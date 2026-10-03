@@ -1,0 +1,16 @@
+export const MASK_REUSE_LAUNCH_COPY = {
+  launcher: 'Reuse Mask Coverage…',
+  tooltip: 'Reuse the active layer’s stored mask coverage on one other layer',
+  unavailable: 'Select one active layer with a mask to reuse its coverage',
+  loading: 'Opening mask coverage review…',
+  loadFailed: 'Mask coverage review could not open. No selection or mask was created. Close this notice and open the review again when available.',
+  close: 'Close',
+  retired: 'This review ended because its editor or presentation context changed. Completed native work remains; inspect the selection and Layers before opening a new review.',
+  uncertain: 'The native result could not be confirmed. Selection, activation or mask changes may remain. Inspect the editor and History; this review cannot continue or retry.',
+  empty: 'The stored mask has no coverage on the canvas. No selection was created by this action.',
+  refused: 'The native selection action was unavailable or refused. No confirmed selection is available for this review.',
+  selectionMade: 'Native selection creation was confirmed. The selection remains if you close this review or cannot add a destination mask.',
+  maskRefused: 'No destination mask publication was confirmed. The selection remains, and the destination may now be the active and sole selected layer. Inspect Layers and History.',
+  destinationRefused: 'The destination action is unavailable or refused. The confirmed selection remains. This review cannot continue.',
+  complete: 'Native mask creation and its History entry were confirmed. This confirms model publication, not GPU content. The destination mask is the active edit target; the selection remains.',
+} as const;
