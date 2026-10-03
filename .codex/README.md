@@ -659,6 +659,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux255-workflow-refinement.md`](ux255-workflow-refinement.md) | UX255 — Workflow Refinement After Qualification (2026-10-03) |
 | [`ux256-workflow-depth.md`](ux256-workflow-depth.md) | UX256 — Workflow Depth Across the Editor (2026-10-03) |
 | [`ux257-editor-workflows.md`](ux257-editor-workflows.md) | UX257 — Broader Editor Workflows (2026-10-03) |
+| [`ux258-workflow-continuity.md`](ux258-workflow-continuity.md) | UX258 — Everyday Workflow Continuity (2026-10-03) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

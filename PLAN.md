@@ -7872,3 +7872,12 @@ blockers. Final product integration is `799e09806`; all writers and reviewers re
 First-use routing preserves approved budgets, with actual costs unmeasured. All executable
 qualification, test material and publication remain owner-deferred; qualified main remains
 `94eb32eaf`. Preserve UX255–UX257 for one authorized combined closeout before landing.
+
+## UX258 — Everyday workflow continuity (2026-10-03)
+
+🔵 [UX258](.codex/ux258-workflow-continuity.md) begins at local `6230c16ab` with eight independent
+normal/default Sol/Astra discovery lanes across document navigation, Layers, Properties/effects,
+Library, export, History/recovery, durable jobs and Ask. Preserve all UX255–UX257 packages and their
+deferred acceptance. Product ownership is assigned only after concrete source evidence establishes
+a coherent workflow. Tests, checks, builds, browsers, test material and publication remain deferred;
+qualified main stays `94eb32eaf`.
