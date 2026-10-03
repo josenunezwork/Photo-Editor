@@ -1,0 +1,80 @@
+import type { Dispatch, SetStateAction } from 'react';
+import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
+import { EXPORT_BYTE_LIMIT_COPY as COPY, exportByteLimitSummary } from './exportByteLimitCopy';
+import {
+  EXPORT_BYTE_LIMIT_DRAFT_LENGTH, exportByteLimitPreviewGuidance,
+  type ExportByteLimitDraft,
+} from './exportByteLimitModel';
+
+export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, previewBytes, disabled }: {
+  draft: ExportByteLimitDraft;
+  onDraftChange: Dispatch<SetStateAction<ExportByteLimitDraft>>;
+  maxBytes: number | undefined;
+  error: string | null;
+  previewBytes: number | null;
+  disabled: boolean;
+}) {
+  const guidance = exportByteLimitPreviewGuidance(maxBytes, previewBytes);
+  return <section aria-labelledby="export-byte-limit-title" className="space-y-2 rounded border border-border bg-input p-3">
+    <h3 className="text-[11px] font-semibold text-primary" id="export-byte-limit-title">{COPY.title}</h3>
+    <label className="flex items-center gap-2 text-[11px] text-primary">
+      <input type="checkbox" checked={draft.enabled} disabled={disabled} className="focus-ring accent-action"
+        onChange={(event) => {
+          const enabled = event.currentTarget.checked;
+          onDraftChange((current) => ({ ...current, enabled, composing: false, editing: false }));
+        }} />
+      {COPY.enable}
+    </label>
+    {draft.enabled ? <>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="min-w-0 text-[10px] text-secondary">
+          <span className="mb-1 block">{COPY.value}</span>
+          <input type="text" inputMode="numeric" maxLength={EXPORT_BYTE_LIMIT_DRAFT_LENGTH}
+            value={draft.value} disabled={disabled} aria-invalid={error !== null && !draft.composing}
+            aria-describedby="export-byte-limit-error export-byte-limit-summary export-byte-limit-hint"
+            {...{ [DRAFT_ACTIVE_ATTRIBUTE]: draft.editing || draft.composing ? 'true' : undefined }}
+            className="focus-ring numeric h-8 w-full rounded border border-control bg-panel px-2 text-[12px] text-primary disabled:opacity-40"
+            onChange={(event) => {
+              const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
+              onDraftChange((current) => ({ ...current, value, editing: true }));
+            }}
+            onFocus={() => onDraftChange((current) => ({ ...current, editing: true }))}
+            onBlur={() => onDraftChange((current) => ({ ...current, editing: false }))}
+            onCompositionStart={() => onDraftChange((current) => ({ ...current, composing: true }))}
+            onCompositionEnd={(event) => {
+              const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
+              onDraftChange((current) => ({ ...current, value, composing: false }));
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || draft.composing || event.keyCode === 229) {
+                if (event.key === 'Enter' || event.key === 'Escape') event.preventDefault();
+                return;
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                onDraftChange((current) => ({ ...current, editing: false }));
+              }
+            }} />
+        </label>
+        <label className="min-w-0 text-[10px] text-secondary">
+          <span className="mb-1 block">{COPY.unit}</span>
+          <select value={draft.unit} disabled={disabled} aria-describedby="export-byte-limit-summary"
+            className="focus-ring h-8 w-full rounded border border-control bg-panel px-2 text-[11px] text-primary disabled:opacity-40"
+            onChange={(event) => {
+              const unit = event.currentTarget.value;
+              if (unit === 'bytes' || unit === 'kB' || unit === 'MB') onDraftChange((current) => ({ ...current, unit }));
+            }}>
+            <option value="bytes">{COPY.bytes}</option>
+            <option value="kB">{COPY.kilobytes}</option>
+            <option value="MB">{COPY.megabytes}</option>
+          </select>
+        </label>
+      </div>
+      <p id="export-byte-limit-error" className="text-[10px] leading-4 text-primary">{draft.composing ? null : error}</p>
+      <p id="export-byte-limit-summary" className="break-words text-[10px] leading-4 text-secondary">{error === null ? exportByteLimitSummary(maxBytes) : null}</p>
+      {guidance ? <p className="text-[10px] leading-4 text-secondary">{guidance}</p> : null}
+      <p id="export-byte-limit-hint" className="text-[10px] leading-4 text-secondary">{COPY.hint}</p>
+      <p className="text-[10px] leading-4 text-muted">{COPY.memory}</p>
+    </> : <p className="text-[10px] leading-4 text-secondary">{COPY.unlimited}</p>}
+  </section>;
+}

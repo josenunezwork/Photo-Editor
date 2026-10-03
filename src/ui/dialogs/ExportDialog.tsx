@@ -41,6 +41,8 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
+import { ExportByteLimitPanel } from './ExportByteLimitPanel';
+import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, seedExportQueue,
   type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
@@ -121,6 +123,7 @@ interface ExportPreviewState {
   publication: SettledExportEncoding | null;
   comparisonNotice: { readonly encodingKey: string; readonly text: string } | null;
   byteSize: number | null;
+  measuredEncodingKey: string | null;
   dataUrl: string | null;
   documentId: string | null;
   documentRevision: number | null;
@@ -149,6 +152,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   publication: null,
   comparisonNotice: null,
   byteSize: null,
+  measuredEncodingKey: null,
   dataUrl: null,
   documentId: null,
   documentRevision: null,
@@ -188,6 +192,8 @@ export function ExportDialog({
   // Dialog-local by design (IMP19 owner call B-2): resets to 8-bit on every
   // open and is deliberately absent from the stored preset schema.
   const [bitDepth, setBitDepth] = useState<8 | 16>(8);
+  const [byteLimitDraft, setByteLimitDraft] = useState(INITIAL_EXPORT_BYTE_LIMIT_DRAFT);
+  const byteLimit = parseExportByteLimit(byteLimitDraft);
   const [preview, setPreview] = useState<ExportPreviewState>(INITIAL_EXPORT_PREVIEW_STATE);
   const [presetName, setPresetName] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -264,6 +270,10 @@ export function ExportDialog({
     exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
   ]);
   const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor]);
+  const byteLimitPreviewBytes = sourceCurrent && !avifExportBlocked && !deepColor
+    && displayedPreview.status === 'ready' && displayedPreview.measuredEncodingKey === comparisonEncodingKey
+    && displayedPreview.scope === exportScope && displayedPreview.sourceGeneration === review?.generation
+    ? displayedPreview.byteSize : null;
   useLayoutEffect(() => {
     const commit = open && visit.active ? { encodingKey: comparisonEncodingKey, visit } : null;
     comparisonCommitRef.current = commit;
@@ -452,6 +462,7 @@ export function ExportDialog({
     documentRevision,
     sourceGeneration: review?.generation ?? null,
     format: exportFormat,
+    maxBytes: byteLimit.maxBytes ?? null,
     metadata: metadataForFormat ?? null,
     quality: exportQuality,
     scope: exportScope,
@@ -504,6 +515,7 @@ export function ExportDialog({
     setExporting(false);
     setExportProgress(null);
     setRunRecord(null);
+    setByteLimitDraft(INITIAL_EXPORT_BYTE_LIMIT_DRAFT);
     return () => {
       mountedRef.current = false;
       exportAbortRef.current?.abort();
@@ -571,6 +583,7 @@ export function ExportDialog({
       publication: null,
       comparisonNotice: null,
       byteSize: null,
+      measuredEncodingKey: null,
       dataUrl: null,
       error: null,
       fallbackReason: null,
@@ -679,6 +692,7 @@ export function ExportDialog({
               publication: null,
               comparisonNotice: encodedPreview ? { encodingKey: comparisonEncodingKey, text: EXPORT_COMPARISON_COPY.validating } : null,
               byteSize,
+              measuredEncodingKey: comparisonEncodingKey,
               dataUrl: encodedPreview ? replacePreviewObjectUrl(encodedPreviewBlob) : snapshot.dataUrl,
               documentId,
               documentRevision,
@@ -839,7 +853,7 @@ export function ExportDialog({
 
   const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
     if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)
-      || queueError || downloadTargets.length === 0 || downloadTargets.length !== effectiveSizeTargets.length || exporting || avifExportBlocked) {
+      || byteLimit.error || queueError || downloadTargets.length === 0 || downloadTargets.length !== effectiveSizeTargets.length || exporting || avifExportBlocked) {
       return;
     }
     if (mode === 'fresh' && partialBatch) return;
@@ -854,6 +868,7 @@ export function ExportDialog({
       documentRevision,
       fingerprint: exportConfigurationFingerprint,
       format: exportFormat,
+      ...(byteLimit.maxBytes !== undefined ? { maxBytes: byteLimit.maxBytes } : {}),
       metadata: metadataForFormat ? { ...metadataForFormat } : undefined,
       outcome: 'running',
       files: downloadTargets.map((target) => ({ status: 'not-requested', fileName: target.fileName, decision: null, hadUnconfirmedRequest: false })),
@@ -886,6 +901,7 @@ export function ExportDialog({
         background: admitted.background,
         bitDepth: admitted.bitDepth,
         format: admitted.format,
+        ...(admitted.maxBytes !== undefined ? { maxBytes: admitted.maxBytes } : {}),
         metadata: admitted.metadata ? { ...admitted.metadata } : undefined,
         quality: admitted.quality,
         scope: admitted.scope,
@@ -988,7 +1004,7 @@ export function ExportDialog({
         ? 'Export ' + countNoun(effectiveSizeTargets.length, 'file')
         : 'Export file';
   const exportDisabledReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending
-    : sourceReason ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
+    : sourceReason ?? byteLimit.error ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
       : displayedQueueError ?? scopedDimensionsReason ?? queueError
         ?? (downloadTargets.length === 0 ? EXPORT_WORKSPACE_COPY.queueEmpty : null));
   const primaryDisabledReason = exportDisabledReason ?? (partialBatch ? remainingReason : null);
@@ -1370,6 +1386,9 @@ export function ExportDialog({
                     </div>
                   ) : null}
                 </section>
+
+                <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
+                  maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes} disabled={exporting} />
 
                 <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
                   {(widthSetLauncher) => <ExportQueuePanel

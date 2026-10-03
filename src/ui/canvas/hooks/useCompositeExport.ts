@@ -32,7 +32,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
-import { EXPORT_DELIVERY_COPY, exportDeliveryReason, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import type { RecentFileKind } from '@/lib/recent/recent';
@@ -170,7 +170,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
   } = ports;
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -186,6 +186,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
 
       let captureStarted = false;
       try {
+        validateExportMaxBytes(maxBytes);
         if (format === 'tiff' && bitDepth === 16) {
           // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
           // codec. Never touches canvas2d or an 8-bit intermediate, so there
@@ -213,6 +214,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
             ...(metadata ? { metadata } : {}),
             resolution: currentDocument.dpi,
           });
+          assertExportByteLimit(deepBlob.size, maxBytes);
           const deepFileName = requestedFileName
             ? normalizeExportFileName(requestedFileName, format)
             : normalizeExportFileName(currentDocument.name, format);
@@ -237,6 +239,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
         const blob = await encodePixelsToBlob(pixels, { format, metadata, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
+        assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)
           : normalizeExportFileName(currentDocument.name, format);

@@ -39,6 +39,7 @@ export interface ExportRunRecord {
   documentRevision: number | null;
   fingerprint: string;
   format: ExportFormat;
+  maxBytes?: number;
   metadata: ExportMetadata | undefined;
   outcome: 'running' | 'stopped' | 'failed' | 'source-changed' | 'finished';
   files: ExportRunFile[];
@@ -80,6 +81,7 @@ export interface ExportSubmission {
   readonly background: ExportBackground;
   readonly bitDepth: 8 | 16;
   readonly format: ExportFormat;
+  readonly maxBytes?: number;
   readonly metadata: ExportMetadata | undefined;
   readonly quality: number;
   readonly scope: ExportScope;

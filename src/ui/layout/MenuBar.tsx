@@ -3721,7 +3721,7 @@ export function MenuBar() {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
     }
 
-    const { background, bitDepth, format, metadata, quality, scope, sourceExpectation, targets } = submission;
+    const { background, bitDepth, format, maxBytes, metadata, quality, scope, sourceExpectation, targets } = submission;
 
     let completed = 0;
 
@@ -3741,6 +3741,7 @@ export function MenuBar() {
         bitDepth,
         fileName: target.fileName,
         format,
+        ...(maxBytes !== undefined ? { maxBytes } : {}),
         ...(metadata ? { metadata } : {}),
         quality,
         scale: target.scale,
