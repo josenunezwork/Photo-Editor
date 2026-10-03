@@ -60,7 +60,7 @@ export interface AutomationJobCoordinatorOptions {
   materialization?: ProjectDocumentMaterializationDeps;
   /** Runtime seam for deterministic tests; production uses runAutomationProjectBatch. */
   runProjectBatch?: typeof runAutomationProjectBatch;
-  /** IDs only; callers decide whether/how to refresh UI or BroadcastChannel. */
+  /** Observational IDs only; delivery failure cannot change execution or durable outcomes. */
   onChanged?: (jobId: string, options?: { urgent: boolean }) => void;
   leaseMs?: number;
   heartbeatMs?: number;
@@ -302,6 +302,8 @@ export class AutomationJobCoordinator {
   private running = false;
   private changedTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pendingChangedJobIds = new Set<string>();
+  private changeObserver: AutomationJobCoordinatorOptions['onChanged'];
+  private changeObserverGeneration = 0;
   private lastGarbageCollectionAt: number | null = null;
 
   constructor(private readonly options: AutomationJobCoordinatorOptions) {
@@ -310,6 +312,7 @@ export class AutomationJobCoordinator {
     this.leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
     this.now = options.now ?? Date.now;
+    this.changeObserver = options.onChanged;
     if (
       !Number.isFinite(this.leaseMs) ||
       this.leaseMs <= 0 ||
@@ -390,23 +393,49 @@ export class AutomationJobCoordinator {
     }
   }
 
+  /** Replacing the presentation owner retires queued delivery, never admitted execution. */
+  setChangeObserver(observer: AutomationJobCoordinatorOptions['onChanged']): void {
+    this.changeObserverGeneration += 1;
+    this.changeObserver = observer;
+    if (this.changedTimer !== null) clearTimeout(this.changedTimer);
+    this.changedTimer = null;
+    this.pendingChangedJobIds.clear();
+  }
+
+  private deliverChange(
+    jobId: string,
+    urgent: boolean,
+    generation = this.changeObserverGeneration,
+  ): void {
+    if (generation !== this.changeObserverGeneration) return;
+    try {
+      this.changeObserver?.(jobId, { urgent });
+    } catch {
+      // Only onChanged is observational. Receipt writers and durable fence
+      // operations retain their own failure paths outside this boundary.
+    }
+  }
+
   private changed(
     jobId: string,
     urgency: 'urgent' | 'coalesced' = 'urgent',
   ): void {
+    if (!this.changeObserver) return;
     if (urgency === 'urgent') {
       this.pendingChangedJobIds.delete(jobId);
-      this.options.onChanged?.(jobId, { urgent: true });
+      this.deliverChange(jobId, true);
       return;
     }
     this.pendingChangedJobIds.add(jobId);
     if (this.changedTimer !== null) return;
+    const generation = this.changeObserverGeneration;
     this.changedTimer = setTimeout(() => {
+      if (generation !== this.changeObserverGeneration) return;
       this.changedTimer = null;
       const pending = [...this.pendingChangedJobIds];
       this.pendingChangedJobIds.clear();
       for (const pendingJobId of pending)
-        this.options.onChanged?.(pendingJobId, { urgent: false });
+        this.deliverChange(pendingJobId, false, generation);
     }, 75);
   }
 

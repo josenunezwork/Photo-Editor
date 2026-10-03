@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
-import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { getPreset } from '@/engine/ops/presets';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -50,6 +49,7 @@ import {
   AutomationJobCoordinatorContext,
   publishAutomationJobCoordinator,
 } from '@/automationRuntime/automationJobCoordinatorStore';
+import { createAutomationJobNotifications, type AutomationJobNotifications } from './automationJobNotifications';
 
 // Re-exported so every existing consumer keeps importing the hook from the
 // provider module. The hook's implementation lives in the entry-safe store so
@@ -327,11 +327,8 @@ export async function persistJobControlWithResumeLock<T>(
   return executionGate.runExclusive(persist);
 }
 
-const JOBS_CHANNEL_NAME = PROCESS_RESOURCE_NAMES.automationJobs;
 const FALLBACK_POLL_MS = 8_000;
 const JOB_CHANGE_REFRESH_MS = 100;
-
-type JobsChangedMessage = { type: 'jobs-changed'; jobId: string };
 
 function resolveCurrentLookPreset(presetId: string) {
   return getPreset(presetId) ?? useEditorStore.getState().customPresets.find((preset) => preset.id === presetId);
@@ -340,12 +337,6 @@ function resolveCurrentLookPreset(presetId: string) {
 function coordinatorOwnerId(): string {
   const random = globalThis.crypto?.randomUUID?.().replace(/-/g, '');
   return `foreground-${random ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`}`;
-}
-
-function isJobsChangedMessage(value: unknown): value is JobsChangedMessage {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as { type?: unknown; jobId?: unknown };
-  return candidate.type === 'jobs-changed' && typeof candidate.jobId === 'string' && candidate.jobId.length > 0 && candidate.jobId.length <= 512;
 }
 
 /**
@@ -472,7 +463,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   const runtime = useAutomationRuntime();
   const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
-  const channelRef = useRef<BroadcastChannel | null>(null);
+  const notificationsRef = useRef<AutomationJobNotifications | null>(null);
   const mountedRef = useRef(true);
   const pumpRunningRef = useRef(false);
   const pumpScheduledRef = useRef<number | null>(null);
@@ -501,14 +492,15 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   }, []);
 
   const publishJobChange = useCallback((jobId: string, urgent: boolean) => {
+    if (!mountedRef.current) return;
     const flush = () => {
       jobChangeTimerRef.current = null;
       const ids = [...pendingJobChangeIdsRef.current];
       pendingJobChangeIdsRef.current.clear();
-      if (ids.length === 0) return;
+      if (!mountedRef.current || ids.length === 0) return;
       void refreshRef.current();
-      for (const changedJobId of ids) channelRef.current?.postMessage({ type: 'jobs-changed', jobId: changedJobId } satisfies JobsChangedMessage);
       schedulePump();
+      for (const changedJobId of ids) notificationsRef.current?.publish(changedJobId);
     };
     pendingJobChangeIdsRef.current.add(jobId);
     if (urgent) {
@@ -549,7 +541,6 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
           return liveCaptureLibrarySnapshot(() => canvasActionsRef.current);
         },
       }),
-      onChanged: (jobId, change) => publishJobChange(jobId, change?.urgent ?? true),
     });
   }
 
@@ -566,11 +557,13 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       // Loop only after a completed candidate.
       while (mountedRef.current) {
         const result = await automationExecutionGate.runExclusive(() => coordinatorRef.current!.runNext());
+        if (!mountedRef.current) break;
         setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null });
         await refreshRef.current();
         if (result.status !== 'ran') break;
       }
     } catch (error) {
+      if (!mountedRef.current) return;
       setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: error instanceof Error ? error.message : 'The local runner stopped unexpectedly.' });
       await refreshRef.current();
     } finally {
@@ -582,7 +575,12 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     // This Set has stable identity: pendingJobChangeIdsRef.current is never
     // reassigned, so cleanup must clear the same collection captured at setup.
     const pendingJobChangeIds = pendingJobChangeIdsRef.current;
+    const coordinator = coordinatorRef.current!;
+    let active = true;
     mountedRef.current = true;
+    coordinator.setChangeObserver((jobId, change) => {
+      if (active) publishJobChange(jobId, change?.urgent ?? true);
+    });
     // CR9b — the rollout's press writes its durable job through the jobs store
     // directly (it runs inside Agent Run, outside this provider's subtree), so
     // it has no way to ask for an immediate pump. Publishing the scheduler here
@@ -591,6 +589,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     publishProjectLookRolloutPumpV1(schedulePump);
     void (async () => {
       await useAutomationJobsStore.getState().hydrate();
+      if (!active) return;
       setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
       schedulePump();
     })();
@@ -600,22 +599,22 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     // backgrounded peer can miss a message. Keep the inexpensive poll in every
     // browser so expired leases and externally queued jobs are rediscovered.
     const pollId = window.setInterval(() => {
+      if (!active) return;
       setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
       void refreshRef.current();
       schedulePump();
     }, FALLBACK_POLL_MS);
-    if (typeof BroadcastChannel === 'function') {
-      const channel = new BroadcastChannel(scopedResourceName(JOBS_CHANNEL_NAME));
-      channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (!isJobsChangedMessage(event.data)) return;
-        void refreshRef.current();
-        schedulePump();
-      };
-      channelRef.current = channel;
-    }
+    const notifications = createAutomationJobNotifications(() => {
+      if (!active) return;
+      void refreshRef.current();
+      schedulePump();
+    });
+    notificationsRef.current = notifications;
 
     return () => {
+      active = false;
       mountedRef.current = false;
+      coordinator.setChangeObserver(undefined);
       publishProjectLookRolloutPumpV1(null);
       if (pumpScheduledRef.current !== null) window.clearTimeout(pumpScheduledRef.current);
       pumpScheduledRef.current = null;
@@ -623,10 +622,10 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       jobChangeTimerRef.current = null;
       pendingJobChangeIds.clear();
       window.clearInterval(pollId);
-      channelRef.current?.close();
-      channelRef.current = null;
+      notificationsRef.current = null;
+      notifications.close();
     };
-  }, [schedulePump]);
+  }, [publishJobChange, schedulePump]);
 
   const submitProjectBatch = useCallback(async (
     submission: ProjectAutomationSubmission,
@@ -640,8 +639,8 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       resolveLookPreset: resolveCurrentLookPreset,
       submit: (durableSubmission) => useAutomationJobsStore.getState().submit(durableSubmission),
     });
-    channelRef.current?.postMessage({ type: 'jobs-changed', jobId: receipt.jobId } satisfies JobsChangedMessage);
     schedulePump();
+    notificationsRef.current?.publish(receipt.jobId);
     return receipt;
   }, [schedulePump]);
 
@@ -657,8 +656,8 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   }), []);
 
   const announceMutation = useCallback((jobId: string) => {
-    channelRef.current?.postMessage({ type: 'jobs-changed', jobId } satisfies JobsChangedMessage);
     schedulePump();
+    notificationsRef.current?.publish(jobId);
   }, [schedulePump]);
 
   const announceUpdated = useCallback(async (
