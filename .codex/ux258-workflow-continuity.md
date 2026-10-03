@@ -266,3 +266,124 @@ Preserve existing assertions when reconciling identified readers at owner-author
 The combined UX255 onward tree needs the shared repository gate and applicable native/browser,
 artifact/offline/privacy, persistence, resource and accessibility acceptance. Keep these evidence
 classes separate from source review and publication. No runtime qualification or landing is claimed.
+
+## Active implementation disposition
+
+Eight discovery readers returned ownership. D/E shares one writer because selected-set review and
+human export share ProjectDetail and its selection coordinator. Seven isolated writers implement
+A, B, C, D/E, F, G and H; all CLI routes explicitly use default processing. Root retains documentation
+and serial integration. The first three writers began from `831e1930a`; the remaining four began
+from `a70776099`. Those refs differ only in this root-owned planning receipt.
+
+D/E's dock presentation remains mounted when hidden. Its owner retirement therefore also observes
+the drawer's open/closed attribute and drains pending changes before continuation. This is a
+bounded lifecycle addition to the accepted human-export owner, not cancellation of legacy callers.
+Actual source-ref and snapshot bytes cannot be frozen by metadata; native reads retain their limits.
+
+No runtime qualification or executable checks have run in this round. Implementation completion,
+independent review, actual costs, deferred reader obligations and local commit receipts follow here
+once each writer returns its frozen ownership.
+
+## Frozen implementation receipts
+
+### F — History return implementation
+
+Four assigned files returned frozen from the Astra writer. The exact rendered History and unique
+command order establish admission and settlement; cursor equality alone does not. Native throws
+remain uncertain, including partial traversal. A later publication or presentation departure retires
+actionable feedback. Explicit Show Current State cancels scrub presentation and performs an owned
+filter/reveal handoff; settlement never moves focus.
+
+Actual costs: one outcome state, three refs, one owner and pending reveal; labels160 UTF-16 units.
+Native and DOM witnesses are weak. One scoped store subscription, visibility/blur/pagehide listeners,
+one drawer observer over two attributes and four temporary reveal capture listeners; no timers or
+frames. Admission/settlement O(N), changed-sequence inspection across publications O(N×P), visible-row
+reveal O(V); native120-depth/512MiB defaults remain. No new pixels, command-list copies, URLs, storage
+or captures. Manual outer reads jump19/reveal9/Show11/dismiss6/observer7/parent-filter-clear2. These
+exceed the discovery estimate and are explicitly priced, not hidden by extraction. Draft commitment
+and trimming can conservatively yield uncertainty. Ask can expose manual panels while showPanels is
+false; actual visibility and the captured flag govern presentation. Existing lazy residency stays;
+emitted cost remains unknown. Independent source review is pending.
+
+### G — Checkpoint recovery implementation
+
+Four assigned files returned frozen from Sol. A latest bounded foreground refusal uses existing
+bridge identity and host currentness, independently of background saving. Exact job navigation is
+presentation-only; successful hydration and goal drafting remain native-owned. No cleanup epoch is
+added that could discard cold/Strict bridge delivery.
+
+One ref/state share job ID (≤1024 UTF-16 units), opaque bridge identity and closed code. Four stable
+callbacks, each manually reading3 outer identifiers; state updater1; Workspace listener+2, loaded/
+rejected callbacks+2; notice callbacks2. Dismiss performs a transient O(visible controls) lookup and
+at most one focus call. No added subscription/listener/observer/timer/read/persistence/pixel/graph/
+goal/History/Blob/URL/DOM retention. Pending obsolete metadata may stay until next delivery/unmount;
+a newer bridge gesture immediately disables stale navigation, while visual replacement follows
+actual locator delivery. Agent prefix residency and caps stay; bytes unknown. Root must remove three
+retired checkpoint-resume copy keys and union entries so the existing live-reader invariant remains
+honest, with all reader execution deferred. Independent source review is pending.
+
+### H — Follow This Edit implementation
+
+Three assigned files returned frozen from Sol. Explicit recheck repeats port.selectHistory with
+fresh native proof; Use Previous Note only explains the new review, leaving direction adoption a
+separate existing gesture. A scalar in-flight counter outlives abort until promises settle, preventing
+another capture from overlapping stopped work. Stop preserves an observed recovery-required refusal.
+Invalidation/disposal dismiss old review metadata; anchor advancement can still refuse a recheck.
+
+One recovery record retains a note of at most 2000 UTF-16 units and eight command-ID strings plus
+scalar list/range/review IDs. No command, ticket, document or resource objects are added. The panel
+uses four refs/two layouts/local blur capture, no state; focus performs one scoped query and geometry
+read. No additional global listener/subscription/observer/timer/persistence. Manual outer reads:
+selection13/projection6/range-match2/proposal7/note-restore7/panel3–6. Selection exceeds the estimated
+range because settlement/currentness belong to this owner. Recheck uses existing3MP/512MiB and
+single-frame accounting; note reuse captures nothing. Existing Agent routing and caps stay unknown
+until authorized measurement. CreativePartnerWorkspaceHost's handwritten stub needs working,
+recovery, recheck and usePreviousNote at closeout; controller late-settlement readers must retain
+no-resurrection guarantees while allowing factual working-state changes. No test material changed.
+Independent source review is pending.
+
+### Source-review correction record (in progress)
+
+G's independent Astra review found stale Show Saved Job activation after a newer request failed
+before locator delivery. Sol owns a bounded correction: obsolete activation retires its exact
+notice and returns focus; stale tokens never regain navigation. The same correction simplifies
+internal recovery language and removes retired checkpoint copy keys/union members. The bridge,
+Jobs executor and native recovery authority remain outside the correction grant.
+
+### D/E — Library implementation
+
+Twelve granted files returned frozen from Astra. Review Selected shows up to50 live sorted scalar
+rows and guarded subtraction after Finish Selecting, with adjacent-control/trigger focus. Selected
+exports borrow their shared reservation; Shown/Picks/All use the controlled sequential adapter.
+Legacy runProjectExport API, exact complete summaries, planners and native source resolvers stay.
+Stop retains settlement; departure permanently retires further delivery and presentation. A begun
+browser handoff remains outside cancellation.
+
+Inspection adds two state cells, three refs, one React ID/memo/layout, reusing the Library observer
+and adding an Editor observer for Hub departure. Projection O(N+V+S log S), at most50 rendered rows.
+Each export host adds state/three refs/lifecycle; dock adds an exact reservation ref. Each admitted
+attempt observes Library+Editor and optionally the drawer's two visibility attributes; these remain
+through its terminal receipt to prevent resurrection, then retire on replacement/departure/unmount.
+Retained execution is O(N) original references, source facts/planning/lookup/failure metadata. Final
+settlement releases witnesses/callbacks and retains aggregate counts/bounded first failure. One File
+is prepared sequentially; no extra capture/encode/cache/URL/GPU/persistence. Source correspondence
+is not transactional disk/snapshot identity. Manual free reads executor3/start12/retire4/current14/
+source-inspection7/exclusion9/row-focus5/Detail12/dock11/selected-adapter5. Existing lazy Project and
+library-optional-actions residency stays; actual emitted bytes are unknown. Two independent source
+readers own execution and UX concerns. All native/refusal/Stop/reentry/focus/reader/budget acceptance
+remains deferred.
+
+### Correction readbacks and first local slice
+
+H's Astra review found checking-phase Stop removed its focused control. Root added exact-view
+admission and a controller/range-bound immediate recovery focus intent. Independent Astra readback
+reported the P2 resolved with no new focused source finding. Frozen H is committed as `87fdf29f`;
+no native qualification is implied.
+
+F's Sol review found repeated identical History refusals and reveal failures could leave the live
+region unchanged after React batching. Root added one Boolean ref and an alternating copy marker
+on each explicit outcome/failure, preserving the mounted status region and adding no timer/focus.
+Actual F refs are four, not the initial three; jump and failure publisher each gain that binding.
+Bounded source readback is pending. G's stale activation correction now shares exact dismissal and
+visible-control focus; its Show callback reads4, notice callbacks3, focus helper0 module bindings.
+The three retired union/table keys are removed together. Bounded source readback is pending.

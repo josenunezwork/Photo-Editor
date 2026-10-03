@@ -214,6 +214,12 @@ From the **Layer** menu, with more options:
   selection in one step and is disabled with the reason "Select multiple layers first" when only one
   row is selected.
 
+The named dialog reviews the opening layer and its descendants, including the source path and
+raster/mask scope. Other selected roots are excluded. If the source or selection changes, the
+entered name stays available for reference, but **Review Current Layer** is required before a new
+duplication decision. A refused or uncertain operation keeps its outcome available for inspection.
+The structural result does not establish pixel equivalence; inspect the copy on canvas as well.
+
 When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
 start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
 shows **No document** — "Open or create a document to build a layer stack."

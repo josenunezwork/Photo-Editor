@@ -246,6 +246,11 @@ focus follows the document that actually remains active once the operation settl
 switch or cancelled close keeps the original active tab; moving focus elsewhere while waiting
 preserves that choice. Retained-memory information remains a separate readout.
 
+An interrupted strip action can retain its intended document and the native reason beside the tabs.
+Retry starts a fresh action, including any new Close confirmation or Save decision. A completed
+close with cleanup trouble is reported separately and cannot be repeated from that notice. Moving
+to another document or starting another tab action retires the earlier recovery.
+
 Each tab keeps its own complete session: document, layers, GPU pixels, undo and redo history,
 viewport, active layer, selection, saved selections, and dirty state. Switching never round-trips
 through PNG or `.gimpshop`, so source precision, hidden pixels, and the full undo timeline stay

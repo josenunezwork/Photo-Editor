@@ -362,6 +362,17 @@ deferred-seams list; still priced above value.
 
 ### `src/ui/automation/agentRun/AgentRunWorkspace.tsx` — mixed; core is the point
 
+> **Addendum (2026-10-03, UX258 checkpoint recovery).** The foreground recovery listener adds two
+> bindings for a bounded metadata outcome; loaded/rejected continuations add the publisher and
+> attempt. The private hook has one ref/state and four callbacks, manually priced at three outer
+> identifiers each except Show Saved Job at four; its state updater reads one. Notice callbacks
+> read three. The shared focus helper reads no outer bindings. Dismiss or stale activation transiently
+> searches rendered workspace controls and focuses at most one eligible control. Job ID is capped
+> at1024 UTF-16 units; no job/checkpoint graph, goal, native command, pixels, URL, database operation,
+> subscription, observer or timer is added. Existing one-use bridge and host checks own recovery.
+> The broad native listener remains a deliberately owned coordination seam. Agent residency stays;
+> formal counts, focus/Strict/timing/resources and emitted budgets remain unmeasured and deferred.
+
 > **Addendum (2026-10-03, UX257 reviewed plan editing).** One candidate coordinates prefix allowance,
 > preset alignment, preview staging, sharing and one-use approval. The serial run closure gains4
 > runtime identifiers, repair/reset sites one posture ref, Canvas approval one pending-review binding,

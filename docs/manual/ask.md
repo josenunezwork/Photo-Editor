@@ -369,6 +369,12 @@ you picked cannot become a reusable direction, Ask says which reason applies (Hi
 span includes changes that cannot be reused, the values are outside the supported range, and so
 on) and leaves your edit exactly where it is.
 
+After a stopped check or a temporary inability to verify the direction, **Recheck Selected Steps**
+requests fresh evidence for the same range once the earlier check settles. It cannot restore an
+expired History range or bypass a recovery requirement. If a new review is available, **Use
+Previous Note** copies your retained note into that review; **Use This Direction** remains a
+separate decision. Choosing another range or closing the workflow clears the retained note.
+
 ---
 
 ## Using a model

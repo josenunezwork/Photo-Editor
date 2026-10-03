@@ -841,6 +841,11 @@ roles when applicable, or prepare and review a fresh exact preview. If an effect
 unclearly, recovery is quarantined for review rather than replayed, and an interrupted or restored
 conversation always requires a fresh review segment.
 
+If a checkpoint cannot open because another run or preparation owns the workspace, or its final
+read cannot be confirmed, the foreground recovery notice stays separate from background checkpoint
+saving. **Show Saved Job** returns to that exact job for inspection. It does not resume execution,
+acknowledge the job, or restore earlier consent. Dismissing the notice changes presentation only.
+
 ### Park Run & Close
 
 The same save, offered where you actually leave. Closing the workspace over a live run raises the

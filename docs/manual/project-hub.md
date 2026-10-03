@@ -464,6 +464,11 @@ retain the chosen set; the count tells you how many selected documents are hidde
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
+**Review Selected** lists the complete current selection in the existing sort order, including
+items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
+Selection** removes only that member from the working set. Filters stay in place, and pages show
+up to 50 selected documents at a time. Reviewing or excluding a member does not delete its data.
+
 **Select Shown** adds to the existing selection. To remove only the shown set, enter selection
 mode, choose **Clear Selection**, then **Select Shown**, and inspect **Remove Selected**.
 Hidden selections otherwise remain included. Ordinary Cull cannot start from an empty shown set.
@@ -478,9 +483,13 @@ unchanged or absent entries, unconfirmed outcomes and work not attempted. Retry 
 original failed targets still present, even if the selection changes afterward.
 
 Leaving the project stops a metadata/removal batch before its next target, after any admitted target
-settles. Export requests already in progress can continue; leaving does not cancel them or confirm
-disk arrival. Selection is local to this project visit and does not narrow whole-project archives,
-automation or Cloud backup.
+settles. Export Shown/Picks and Export Selected show their captured scope, progress and **Stop Export**.
+Stop or departure prevents further download requests. Permission prompts, reads or preparation
+already in progress may finish, but their file is discarded before another handoff. Requests already
+sent to the browser cannot be undone here; check Downloads for delivery. Stopped targets remain
+separate from failures, and retry remains an explicit choice over the original failed targets.
+Selection is local to this project visit and does not narrow whole-project archives, automation or
+Cloud backup.
 
 ## Cull mode
 
@@ -826,6 +835,10 @@ that project), **Add current document**, **Save version** (only when the active 
 was opened from that project's snapshot), **Export all documents**, **Rename
 project**, and **Delete project**. Individual documents can be opened or removed from the
 rows below. **New Project** sits in the panel header.
+
+Export All uses the same scope, progress and Stop controls as the project browser. Closing the dock
+or leaving its project view prevents later download requests. Reopening the dock does not restart
+the earlier export; already requested files must be checked in Downloads.
 
 New Project uses the same pending and outcome dialog as the Hub. Successful creation keeps you in
 the editor and returns to the project list. An unconfirmed result retains the submitted name for

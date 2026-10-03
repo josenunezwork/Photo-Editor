@@ -124,7 +124,11 @@ retained timeline; older-state trimming can change them.
 
 Click the row. The app steps undo (or redo) one command at a time until that state is installed, so
 a jump goes through exactly the same publication path as pressing Cmd/Ctrl+Z repeatedly — nothing is
-skipped or applied twice.
+skipped or applied twice. A jump may be refused or stop before its requested state. The panel keeps
+that outcome beside the timeline, and distinguishes an unconfirmed traversal from a confirmed
+arrival. The current-state action clears a thumbnail preview and reveals the actual current row;
+it does not perform another Undo or Redo. If filters hide that row, the action explains that it
+will clear them. Later History changes retire the earlier outcome.
 
 Jumping is not branching: once you are on an earlier state, the rows ahead of you stay available as
 **Redo** until you make a new edit. Making a new edit from an earlier state discards the redo

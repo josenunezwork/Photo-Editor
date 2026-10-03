@@ -512,9 +512,11 @@ in the stored stack; exit Solo to judge the full stack.
 | Reset Strength | Restores 100% strength while retaining parameters and LUT references. |
 | Full Reset | Restores operation defaults, including clearing a LUT reference. |
 
-Rows are also **draggable**. A thin accent line shows the drop position; one drop is one
-`Reorder effect` History command. Search disables both drag and arrow reordering so the visible
-subset cannot conceal where an effect moves.
+Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
+stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
+reports its outcome without automatically retrying. Changing the layer, selection, search or
+Inspector presentation ends that drag, even if you return to the same view. Search disables both
+drag and arrow reordering so the visible subset cannot conceal where an effect moves.
 
 After a completed stack action, a contextual **Undo** is available while that exact action is
 still the current History step and no adjustment is pending. It becomes unavailable when another
