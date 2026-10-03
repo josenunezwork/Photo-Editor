@@ -330,7 +330,11 @@ never moves focus off what you were doing.
 ### Panels and dialogs
 
 The History panel announces its own notices politely. The Inspector announces look-preset
-auditions. Turning a layer's visibility on or off is announced: the Layers panel states the result —
+auditions and adjustment recovery outcomes. Its recovery status stays mounted through Finish,
+Cancel and Keep Current State; preview value updates do not each produce an announcement. A
+successful recovery action can return focus from its still-focused numeric editor or button to the
+recovery summary. Focus moved elsewhere is preserved. Later gestures and document changes retire
+earlier completion feedback. Turning a layer's visibility on or off is announced: the Layers panel states the result —
 including how many selected layers changed, and whether a group above is still keeping the layer off
 the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
 service-worker update banner announces *A new version of GIMPshop Web is available.* politely, with a

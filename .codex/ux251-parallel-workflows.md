@@ -59,7 +59,7 @@ Deliver exact native ownership, all real gesture callers and reachable recovery 
    document/History/selection and releases heavy before/command references into a bounded marker.
    Old/unversioned or restored-session drafts become recovery state, never fresh live tokens.
 5. Keep Current State checks the exact conflict token and preserves content and History. If the
-   current revision is transient negative, atomically publish a content-identical positive-revision
+   current revision is nonpositive, atomically publish a content-identical positive-revision
    wrapper using the retained positive floor, mark dirty and clear conflict. Do not fabricate
    command lineage or repair old History. Honest Save Project As fallback may remain necessary.
 6. Native Undo settles an exact active draft, then rereads History and proceeds only on committed
@@ -139,8 +139,10 @@ Mandatory exclusion: normalized currently-open tab IDs (legacy missing ID become
 before Restore/Discard. Restored checkpoints get fresh tab IDs, so inside the existing successful
 `if (opened)` branch observe that original checkpoint's handled metadata synchronously before existing
 cleanup scheduling, without changing native mutation/disposal/order. Exact checkpointId when present;
-legacy record-key/savedAt suppression is best effort and must be described that way. Prune handled
-metadata against each fresh inventory to bound it. Do not retain pixel payloads in metadata or dialog.
+legacy record-key/savedAt suppression is best effort and must be described that way. Following the
+2026-10-03 review correction below, retain suppression across unconfirmed absence in the cache of
+24 most recent handled record keys; observed changed same-key identity may retire its predecessor.
+Eviction can reoffer older undeleted checkpoints. Do not retain pixel payloads in metadata or dialog.
 Existing cross-window probing/legacy freshness limits remain; no stronger claim.
 
 Suggested navigator five ports, controller at most eight Canvas inputs, dialog ten; report actual
@@ -399,3 +401,22 @@ its own batch until settlement. No new listener/subscription/timer/readback/sche
 TooltipProvider and native tab inventory; gateway busy/focus/proxy and cleanup/discard suites. Cache
 omission/eviction, native modal focus/speech, touch/narrow/zoom layout, type/formal prices and emitted
 fit remain unqualified. No test material changed.
+
+### A actual review and refinements (2026-10-03)
+
+Actual native publication wraps both the existing private/slice setter and the public store setter
+so divergence is normalized before subscribers observe it. Earlier discovery expected direct public
+fixture updates to be detected on the next action; this implementation additionally preserves public
+partial-updater semantics and validates post-updater live state. No new generic patch action is exposed.
+The private completed-command publisher receives the exact draft optionally and records actual History
+reachability before disposal; it does not substitute an inferred success receipt.
+
+Independent native, production-caller and UX reviews found and repaired nonpositive Keep revisions,
+public restore and awaited Close admission, stale fallback after replacement or newer Begin, numeric
+Curves text Undo losing its handle, explicit recovery focus retirement, revived/cross-document feedback,
+announcement-host replacement and the incorrect Properties panel name. Caller and recovery UX now read
+source clear. Native rereview found an additional Close consequence: a target conflict published before
+a throwing subscriber could leave editor B paired with active tab A. Only useDocumentIO is reopened for
+that bounded publication/correspondence correction; the other ten products remain frozen. Close must
+prove target/tab correspondence before source disposal and must preserve the existing recovery fence
+when correspondence cannot be established. No new schema, resource authority or automated retry.

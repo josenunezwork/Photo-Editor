@@ -265,6 +265,10 @@ Tab operations fail closed rather than half-finishing. You may see:
   `The document tab could not be closed.`
 - `The document tab was closed, but some resources could not be cleaned up.`
 
+An unfinished effect adjustment directs you to the Inspector's recovery controls. Choose **Finish
+Adjustment**, **Cancel Adjustment**, or, after a conflict, **Keep Current State**, then retry the tab
+action. A close confirmation also rechecks the current editing state before replacing the document.
+
 If opening a new tab fails, the previous document is restored and the half-created tab is removed.
 
 ## Document isolation
@@ -306,6 +310,10 @@ Transient documents also refuse to start while other work owns the canvas, with 
   button. While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. It closes after success; a failed or refused save keeps the typed name
   visible with an error so you can retry. **Cancel** remains available before submission.
+
+An unfinished effect adjustment blocks saving with guidance to **Inspector**. Finish or cancel the
+adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does
+not resume a refused save automatically; **Save Project As…** may be needed for a separate copy.
 
 **Save Project As…** and saves without a writable opened-project handle produce a browser download.
 An ordinary **Save Project** with a retained writable handle requests permission and writes that

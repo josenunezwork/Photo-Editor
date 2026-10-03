@@ -54,6 +54,24 @@ Named, test-enforced mechanisms — not taste:
 ## 2. Per-file verdicts and navigation maps
 
 ### `src/state/editorStore.ts` — better big
+
+> **Addendum (2026-10-03, UX251 effect gesture ownership).** Native draft admission, witness
+> normalization and settlement stay beside the command/history publisher. The existing native/slice
+> setter and public setter normalize divergence before notifying subscribers, preserving partial
+> update semantics and validating the live state after a reentrant updater. A narrow optional
+> draft argument in the private completed-command publisher retires the owned preview with actual
+> History publication; original-before selection billing, command minting, lineage, trimming and
+> disposal remain there. Two weak sets, two weak maps, two short-lived publication/retirement refs
+> and one admission generation support this ownership. An active gesture strongly retains its
+> before-document and selected-ID copy; other document/History/selection/edit-target witnesses are
+> weak. A conflict retains metadata and a positive revision floor only. Session restore mints a
+> recovery identity instead of reusing an active token. Keep normalizes nonpositive revisions without
+> inventing History. Private helpers manually read roughly one to eight outer bindings; this does
+> not price the whole native store as a small seam. No generic state-patch authority, pixel copy,
+> GPU resource, persistence schema or provider path is added. Existing public-surface/token/session/
+> History billing readers must migrate at the authorized end. Formal and native acceptance are
+> deferred; see `.codex/ux251-parallel-workflows.md`.
+
 Single-`set()` atomic multi-slice publication (`pushCompletedCommand`, `setDocument`,
 `restoreDocumentSession`), closure-private capability minting, WeakMap identity registries, and
 a scanner pinning exactly-two history push points billed-before-push
@@ -581,6 +599,23 @@ zero props) to follow.
 > file's SECTION MAP cannot name that reader even to document it.
 
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
+
+> **Addendum (2026-10-03, UX251 adjustment recovery).** Real effect controls obtain opaque handles
+> through a private gesture hook. Five draft-action selectors leave Properties; recovery adds its
+> draft selector and one explicit native-store observer while mounted. The recovery component
+> owns announcement state, a section ref, metadata intent and weak feedback witnesses; DOM focus
+> references exist only within the explicit synchronous click. Manual outer-binding prices are
+> eight for the component, six for its lifecycle callback, five for its observer and nine for
+> settlement, excluding browser globals. This is an owned interaction, not a display-only leaf.
+> Scalar numeric controls retain their ordinary command behavior; paired sliders keep one keyboard
+> seat. Optional effect scrubbing adds one capture-phase key listener only during the gesture and
+> removes it on settlement, refusal or unmount. No new pixel/LUT/resource retention. Properties,
+> ToneWidgets, ParamControl, histogram and ScrubValue readers remain deferred along with native
+> typing/focus/speech and emitted cost. The native document-close callback in useDocumentIO is a
+> separate, roughly thirty-binding coordination seam spanning confirmation, Save, transition,
+> target/tab publication and disposal; its small nested helpers are not a substitute for that total
+> manual cost. Root records subscriber-failure correspondence work in the UX251 receipt.
+
 The "one giant switch" hypothesis is **false**: param rendering is registry-driven (`NodeEditor`
 :4192 maps `definition.params`; `STYLE_PARAM_SPECS` :3363 is a Record). Load-bearing core
 (:284–1346): 28 store selectors, the 11-ref look-audition machine, effect-solo/preview mutual

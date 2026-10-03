@@ -372,6 +372,20 @@ Select a node row to open its editor above the stack. The selected-effect toolba
 operation label, category and stack position, with separate **Reset Strength** and **Full Reset**
 actions. Finish an active adjustment before switching effects or changing the stack.
 
+### Finishing or recovering an adjustment
+
+Slider, scrub, Levels and Curves gestures hold one adjustment until their normal completion. The
+Inspector keeps an **Adjustment in Progress** card available above the selected editor, with
+**Finish Adjustment** and **Cancel Adjustment**. Finish records the owned change in History;
+Cancel restores the earlier image only while that same adjustment still owns it. The controls
+remain reachable when selection changes or the selected effect is no longer shown.
+
+If another edit or document context changes during a gesture, the card becomes **Adjustment Needs
+a Decision**. **Keep Current State** preserves the current image and releases that unresolved
+gesture. Review History before undoing earlier edits; **Save Project As…** may be needed to save a
+separate copy. This decision does not reconstruct old History or silently retry a gesture. Saving
+or changing tabs waits for an explicit decision, then requires a new user attempt.
+
 ### Control types
 
 | Control | Behaviour |
@@ -406,6 +420,7 @@ over the layer histogram with a dashed identity diagonal.
 
 - **Double-click** anywhere on the graph to add a control point.
 - **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it, Shift+Arrow uses a larger step, and Delete removes a non-endpoint point.
+- Numeric point fields retain their gesture while you edit them. **Cmd/Ctrl+Z** inside the numeric field remains text Undo; leaving the field or pressing Enter completes it, and Escape cancels its exact gesture.
 - **Reset channel** restores the identity curve for the current channel only.
 - The readout on the right shows how many points the current channel has.
 
@@ -450,7 +465,9 @@ touching its parameters.
 
 Dragging the slider stages preview values without pushing history; releasing commits a single
 `Change effect opacity` command. Parameter drags behave the same way and commit one
-`Change effect parameter` command.
+`Change effect parameter` command. If the editing context changes before settlement, the Inspector's
+recovery card preserves the current image and asks for a decision instead of merging unrelated edits
+into that gesture's Undo.
 
 ### Reset
 

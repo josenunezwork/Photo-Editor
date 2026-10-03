@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Adjustment ownership and recovery (2026-10-03)
+
+- Effect gestures keep exact ownership through preview, completion and cancellation. Unrelated edits become an explicit recovery decision instead of being lost or folded into the gesture's Undo.
+- Inspector keeps Finish, Cancel and Keep Current State reachable across selection changes. Save and document changes explain how to resolve an unfinished adjustment before retrying.
+
 ### Open documents and recovery review (2026-10-03)
 
 - Search full open-document names and filter unsaved tabs from the editor or Hub while retaining original tab positions and memory details.

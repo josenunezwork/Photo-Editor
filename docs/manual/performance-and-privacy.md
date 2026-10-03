@@ -322,8 +322,8 @@ removed.
 **What a checkpoint preserves and what it does not.** The restore dialog states the boundary
 plainly:
 
-> {N} dirty tabs were recovered from the last session. Recovery checkpoints preserve visible 8-bit
-> pixels, masks, and selection, but not undo history or full float precision.
+> Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve
+> undo history or full float precision.
 
 **Review Recovery Checkpoints** appears on load when no document is open and eligible checkpoints
 are found. You can reopen it from **Open Documents** or the Hub while documents are open. **Restore
