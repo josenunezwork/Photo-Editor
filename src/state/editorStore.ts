@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
+import { planLayerGrouping, projectLayerGrouping } from '@/lib/layer/layerGrouping';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
@@ -1148,7 +1149,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
    */
   selectFromActiveLayerMask: () => AlphaToSelectionResult;
   selectLuminosity: () => AlphaToSelectionResult;
-  groupActiveLayer: (includeSelection?: boolean) => void;
+  groupActiveLayer: (includeSelection?: boolean, name?: string) => void;
   ungroupLayer: (layerId: string) => void;
 }
 
@@ -6600,43 +6601,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       return 'applied';
     },
-    groupActiveLayer: (includeSelection = true) => {
+    groupActiveLayer: (includeSelection = true, name) => {
       const beforeState = get();
       const before = beforeState.document;
-      const layer = activeLayerOf(before);
-
-      if (!before || !layer) {
-        return;
-      }
-
-      const rootIds = operationLayerIdsForRequestedLayer(
-        before,
-        beforeState.selectedLayerIds,
-        layer.id,
-        'structural',
-        includeSelection,
-      );
-      const activeRootId = rootIds.find((rootId) => (
-        getLayerAndDescendantIds(before, rootId).has(layer.id)
-      )) ?? rootIds[0];
-      const activeRoot = findLayerById(before.layers, activeRootId) ?? layer;
-
+      if (!before) return;
+      const plan = planLayerGrouping(before, beforeState.selectedLayerIds, includeSelection);
+      if (!plan) return;
       const group = createGroupLayer({
-        name: layerName(before, 'Group'),
+        name: name?.trim() || layerName(before, 'Group'),
         width: before.width,
         height: before.height,
-        parentId: activeRoot.parentId,
+        parentId: plan.parentId,
       });
-      const rootIdSet = new Set(rootIds);
-      const layerIndex = before.layers.findIndex((candidate) => rootIdSet.has(candidate.id));
-
-      runDocumentCommand('Group layer', (document) => {
-        const layers = document.layers.map((candidate) =>
-          rootIdSet.has(candidate.id) ? { ...candidate, parentId: group.id } : candidate,
-        );
-        layers.splice(Math.max(0, layerIndex), 0, group);
-        return replaceLayers(document, layers, group.id);
-      }, undefined, undefined, undefined, undefined, undefined, () => [group.id]);
+      runDocumentCommand('Group layer', (document) => projectLayerGrouping(document, plan, group),
+        undefined, undefined, undefined, undefined, undefined, () => [group.id]);
     },
     ungroupLayer: (layerId) => {
       const before = get().document;

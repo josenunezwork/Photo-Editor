@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 import {
   ArrowDown,
@@ -98,6 +99,8 @@ import { useMaskReuseWorkflow } from './useMaskReuseWorkflow';
 import { MASK_REUSE_LAUNCH_COPY } from './maskReuseCopy';
 import { useLayerClippingWorkflow } from './useLayerClippingWorkflow';
 import { LAYER_CLIPPING_WORKFLOW_COPY } from './layerClippingWorkflowCopy';
+import { useLayerGroupingWorkflow } from './useLayerGroupingWorkflow';
+import { LAYER_GROUPING_WORKFLOW_COPY } from './layerGroupingWorkflowCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -1118,6 +1121,8 @@ export function LayersPanel() {
       ?? visibleLayerIds[0]
       ?? null;
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
+  const groupingWorkflow = useLayerGroupingWorkflow(panelRef, JSON.stringify([layerSearch, layerColorFilter]), layerFilterActive);
+  const GroupingDialog = groupingWorkflow.presentation?.workspace;
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
   const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
@@ -1292,7 +1297,6 @@ export function LayersPanel() {
   );
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
-  const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
   const addMaskMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
   const duplicateLayerMeta = selectionCount > 1
     ? {
@@ -2418,7 +2422,34 @@ export function LayersPanel() {
       <div className="sticky bottom-0 z-10 flex items-center justify-between rounded border border-border bg-input p-1">
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={addLayerMeta.tooltip} />
-          <PanelButton disabled={!document} icon={FolderPlus} label={addGroupMeta.ariaLabel} onClick={addGroup} tooltip={addGroupMeta.tooltip} />
+          <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
+            <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
+              <DropdownMenu.Trigger asChild disabled={!document}>
+                <IconButton aria-disabled={Boolean(groupingWorkflow.presentation)} disabled={!document} label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
+                  ref={groupingWorkflow.launcherRef} size="sm">
+                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                </IconButton>
+              </DropdownMenu.Trigger>
+            </Tooltip>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+                collisionPadding={8} data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}
+                onKeyDownCapture={(event) => {
+                  if ((event.key === 'Enter' || event.key === 'Escape') && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
+                    event.preventDefault(); event.stopPropagation();
+                  }
+                }} side="top" sideOffset={4}>
+                <DropdownMenu.Item className="focus-ring flex min-h-9 cursor-default items-center rounded px-2 text-primary outline-none data-[highlighted]:bg-hover [@media(pointer:coarse)]:min-h-11"
+                  onSelect={() => addGroup()}>{LAYER_GROUPING_WORKFLOW_COPY.empty}</DropdownMenu.Item>
+                <DropdownMenu.Item aria-label={layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.selection + ' — ' + LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.selection}
+                  className="focus-ring min-h-9 cursor-default rounded px-2 py-1 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:cursor-not-allowed [@media(pointer:coarse)]:min-h-11"
+                  disabled={!activeLayer || layerFilterActive} onSelect={groupingWorkflow.requestFromMenu}>
+                  <span className="block">{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
+                  {layerFilterActive || !activeLayer ? <span className="block text-[11px] text-secondary">{layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.noLayer}</span> : null}
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
           <Dropdown
             align="end"
             items={maskCreateOptions.map((option) => ({
@@ -2444,6 +2475,20 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
         </div>
       </div>
+      {groupingWorkflow.presentation && !GroupingDialog ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={groupingWorkflow.bindContent}>
+          <p role="status">{groupingWorkflow.presentation.loadFailed ? LAYER_GROUPING_WORKFLOW_COPY.loadFailed
+            : groupingWorkflow.presentation.message || LAYER_GROUPING_WORKFLOW_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-9 rounded border border-control px-2 text-primary hover:bg-hover"
+            onClick={groupingWorkflow.close} type="button">{LAYER_GROUPING_WORKFLOW_COPY.close}</button>
+        </div>
+      ) : null}
+      {GroupingDialog && groupingWorkflow.presentation?.review ? (
+        <GroupingDialog bindContent={groupingWorkflow.bindContent} documentName={groupingWorkflow.presentation.documentName}
+          message={groupingWorkflow.presentation.message} onApply={groupingWorkflow.apply} onClose={groupingWorkflow.close}
+          onPresent={groupingWorkflow.onPresent} onRefresh={groupingWorkflow.refresh}
+          phase={groupingWorkflow.presentation.phase} review={groupingWorkflow.presentation.review} reviewToken={groupingWorkflow.presentation.token} />
+      ) : null}
       {moveDialogOpen && moveOwnerRef.current ? (
         <LayerMoveDialog onClose={closeLayerMove} onMove={confirmLayerMove} owner={moveOwnerRef.current} />
       ) : null}

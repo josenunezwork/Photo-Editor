@@ -1,0 +1,16 @@
+export const LAYER_GROUPING_WORKFLOW_COPY = {
+  launcher: 'Group Options',
+  tooltip: 'Create an empty group or review grouping the selection',
+  empty: 'New Empty Group',
+  selection: 'Group Selection…',
+  filters: 'Clear Filters to Organize',
+  noLayer: 'Select a layer to group',
+  loading: 'Loading the grouping review…',
+  loadFailed: 'The grouping review could not load. Close it and try again when connected.',
+  retired: 'This review is no longer current. Review the current selection before creating a group.',
+  refused: 'No group was created. Review the current selection before trying again.',
+  uncertain: 'The grouping result could not be confirmed. Inspect Layers and History before making another edit.',
+  refreshUnavailable: 'A new review is unavailable here. Return to Layers with an editable document and clear filters before reviewing again.',
+  applied: (name: string, id: string) => `Created “${name}” (${id}) and selected the group. Grouping was recorded as one Undo step.`,
+  close: 'Close',
+} as const;
