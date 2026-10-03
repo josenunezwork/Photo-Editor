@@ -133,14 +133,17 @@ export function createProjectContextController(options: ProjectContextController
     return checked && !disposed && active && epoch === owner.epoch && localOwner === null;
   };
   let directionCapture: Readonly<{ example: CreativeProjectExampleV1; preview: Blob; isCurrent: () => boolean }> | null = null;
-  let referenceAbort = new AbortController();
+  type ReferenceOwner = { epoch: number; abort: AbortController; pending: boolean };
+  let referenceOwner: ReferenceOwner | null = null;
+  let ordinaryBusy = false;
   const listeners = new Set<() => void>();
   let snapshot: ProjectContextControllerSnapshot = Object.freeze({ project: null, inventory: null, dependencies: {}, previewUrls: {},
     includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset: false, busy: false, failure: null, outcome: null, notice: null,
     forgotten: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null });
   const update = (patch: Partial<ProjectContextControllerSnapshot>) => {
     if (disposed) return;
-    snapshot = Object.freeze({ ...snapshot, ...patch });
+    if (patch.busy !== undefined) ordinaryBusy = patch.busy;
+    snapshot = Object.freeze({ ...snapshot, ...patch, busy: ordinaryBusy || referenceOwner?.pending === true });
     for (const listener of listeners) listener();
   };
   const revokeUrl = (url: string | null) => { if (url) URL.revokeObjectURL(url); };
@@ -165,6 +168,43 @@ export function createProjectContextController(options: ProjectContextController
     decode: async blob => { const image = await createImageBitmap(blob, { imageOrientation: 'none' });
       return { width: image.width, height: image.height, release: () => image.close() }; },
   });
+  const referenceCurrent = (owner: ReferenceOwner) => !disposed && active && referenceOwner === owner
+    && epoch === owner.epoch && !owner.abort.signal.aborted;
+  const referencePublished = (owner: ReferenceOwner, reference: CreativeLocalReferenceV1 | null, url: string | null) =>
+    referenceCurrent(owner) && reference !== null && url !== null && referenceResources.read() === reference
+    && snapshot.localReference === reference && snapshot.localReferenceUrl === url;
+  // Detach before external cleanup; any reentrant notification sees only live values.
+  const setReferenceSnapshot = (reference: CreativeLocalReferenceV1 | null, url: string | null) => {
+    snapshot = Object.freeze({ ...snapshot, localReference: reference, localReferenceUrl: url,
+      busy: ordinaryBusy || referenceOwner?.pending === true });
+  };
+  const releaseReferenceValues = (reference: CreativeLocalReferenceV1 | null, url: string | null) => {
+    try { if (reference !== null && referenceResources.read() === reference) referenceResources.clear(); }
+    finally { revokeUrl(url); }
+  };
+  const discardOwnedReference = (owner: ReferenceOwner, reference: CreativeLocalReferenceV1 | null, url: string | null) => {
+    // Deactivation preserves a settled snapshot after retiring its operation owner.
+    if (referenceOwner !== owner && !owner.pending && reference !== null && url !== null
+      && snapshot.localReference === reference && snapshot.localReferenceUrl === url) return;
+    const ownsUrl = referenceOwner === owner && url !== null
+      && snapshot.localReference === reference && snapshot.localReferenceUrl === url;
+    if (ownsUrl) setReferenceSnapshot(null, null);
+    releaseReferenceValues(reference, ownsUrl ? url : null);
+  };
+  const reportReferenceFailure = (owner: ReferenceOwner, reference: CreativeLocalReferenceV1 | null, url: string | null) => {
+    try { discardOwnedReference(owner, reference, url); } catch { /* Cleanup still detaches the published view. */ }
+    if (referenceCurrent(owner)) {
+      try { update({ failure: 'reference-unavailable' }); } catch { /* The failure snapshot precedes notification. */ }
+    }
+  };
+  const retireReference = (preserveSettled = false) => {
+    const owner = referenceOwner, reference = referenceResources.read(), url = snapshot.localReferenceUrl;
+    const preserve = preserveSettled && owner?.pending !== true;
+    referenceOwner = null;
+    setReferenceSnapshot(preserve ? snapshot.localReference : null, preserve ? url : null);
+    try { owner?.abort.abort(); }
+    finally { if (!preserve) releaseReferenceValues(reference, url); }
+  };
 
   async function refresh(): Promise<void> {
     if (disposed) return;
@@ -579,34 +619,73 @@ export function createProjectContextController(options: ProjectContextController
       });
     },
     async selectLocalReference(blob: Blob) {
-      if (disposed || snapshot.busy) return false;
-      referenceAbort.abort(); referenceAbort = new AbortController();
-      const requestEpoch = epoch, signal = referenceAbort.signal;
-      update({ busy: true, failure: null });
+      if (disposed || !active || snapshot.busy) return false;
+      let owner: ReferenceOwner | null = null;
+      let reference: CreativeLocalReferenceV1 | null = null, url: string | null = null, provisionalUrl: string | null = null;
+      let accepted = false;
       try {
-        if (disposed || epoch !== requestEpoch || referenceAbort.signal !== signal || signal.aborted) return false;
-        const result = await referenceResources.select({ referenceId: `reference-${crypto.randomUUID()}`, generation: requestEpoch,
-          blob, signal, isCurrent: () => !disposed && epoch === requestEpoch && referenceAbort.signal === signal });
+        owner = { epoch, abort: new AbortController(), pending: true };
+        const previousOwner = referenceOwner, previousReference = referenceResources.read(), previousUrl = snapshot.localReferenceUrl;
+        referenceOwner = owner;
+        setReferenceSnapshot(null, null);
+        try { previousOwner?.abort.abort(); }
+        finally { releaseReferenceValues(previousReference, previousUrl); }
+        if (!referenceCurrent(owner)) return false;
+        update({ failure: null });
+        if (!referenceCurrent(owner)) return false;
+        const admittedOwner = owner;
+        const result = await referenceResources.select({ referenceId: `reference-${crypto.randomUUID()}`, generation: owner.epoch,
+          blob, signal: owner.abort.signal, isCurrent: () => referenceCurrent(admittedOwner) });
+        if (result.code === 'admitted') reference = result.reference;
+        if (!referenceCurrent(owner)) return false;
         if (result.code !== 'admitted') {
-          if (disposed || epoch !== requestEpoch || referenceAbort.signal !== signal || signal.aborted) return false;
-          revokeUrl(snapshot.localReferenceUrl);
-          update({ failure: 'reference-unavailable', localReference: null, localReferenceUrl: null }); return false;
+          update({ failure: 'reference-unavailable' }); return false;
         }
-        revokeUrl(snapshot.localReferenceUrl);
-        update({ localReference: result.reference, localReferenceUrl: URL.createObjectURL(blob) }); return true;
-      } finally { update({ busy: false }); }
+        provisionalUrl = URL.createObjectURL(blob);
+        if (!referenceCurrent(owner) || referenceResources.read() !== reference) return false;
+        url = provisionalUrl; provisionalUrl = null;
+        update({ localReference: reference, localReferenceUrl: url });
+        accepted = referencePublished(owner, reference, url);
+      } catch {
+        if (owner) reportReferenceFailure(owner, reference, url);
+      } finally {
+        try { revokeUrl(provisionalUrl); }
+        catch { accepted = false; if (owner) reportReferenceFailure(owner, reference, url); }
+        if (owner) {
+          if (!accepted) {
+            try { discardOwnedReference(owner, reference, url); }
+            catch { reportReferenceFailure(owner, reference, url); }
+          }
+          if (referenceOwner === owner) {
+            owner.pending = false;
+            try { update({}); }
+            catch { accepted = false; reportReferenceFailure(owner, reference, url); }
+          }
+          if (accepted && !referencePublished(owner, reference, url)) {
+            accepted = false;
+            try {
+              discardOwnedReference(owner, reference, url);
+              if (referenceOwner === owner) update({});
+            } catch { reportReferenceFailure(owner, reference, url); }
+          }
+        }
+      }
+      return accepted && owner !== null && referencePublished(owner, reference, url);
     },
-    removeLocalReference() { referenceAbort.abort(); referenceResources.clear(); revokeUrl(snapshot.localReferenceUrl); update({ localReference: null, localReferenceUrl: null }); },
+    removeLocalReference() {
+      try { retireReference(); }
+      finally { update({}); }
+    },
     deactivate() {
       active = false;
       const retiredEpoch = ++epoch;
       refreshEpoch++;
-      const owner = localOwner, port = owner?.lease ? owner.port : installedPort, abort = referenceAbort;
+      const owner = localOwner, port = owner?.lease ? owner.port : installedPort;
       localOwner = null;
       try {
-        try { invalidate(false, port); }
+        try { retireReference(true); }
         finally {
-          try { abort.abort(); }
+          try { invalidate(false, port); }
           finally { if (!disposed && !active && epoch === retiredEpoch && localOwner === null) update({ busy: false }); }
         }
       } finally { owner?.lease?.release(null); }
@@ -618,14 +697,18 @@ export function createProjectContextController(options: ProjectContextController
       const owner = localOwner, port = owner?.lease ? owner.port : installedPort;
       const hadContext = hostInstalled || privateTicket !== null || snapshot.includedManifest !== null;
       localOwner = null; installedPort = null; privateTicket = null; hostInstalled = false;
+      ordinaryBusy = false;
       snapshot = Object.freeze({ ...snapshot, busy: false, includedManifest: null, selectedRecordIds: [], includeBrief: false });
       listeners.clear();
       try {
-        try { if (hadContext || (port && admittedPorts.has(port))) (port ?? capturePort()).invalidateContext(); }
+        try { retireReference(); }
         finally {
-          referenceAbort.abort(); referenceResources.clear(); directionCapture = null;
-          for (const url of Object.values(snapshot.previewUrls)) revokeUrl(url);
-          revokeUrl(snapshot.directionPreviewUrl); revokeUrl(snapshot.localReferenceUrl);
+          try { if (hadContext || (port && admittedPorts.has(port))) (port ?? capturePort()).invalidateContext(); }
+          finally {
+            directionCapture = null;
+            for (const url of Object.values(snapshot.previewUrls)) revokeUrl(url);
+            revokeUrl(snapshot.directionPreviewUrl);
+          }
         }
       } finally { owner?.lease?.release(null); }
     },
