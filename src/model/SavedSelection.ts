@@ -53,22 +53,25 @@ export interface SavedSelection {
   readonly data: Uint8Array;
 }
 
+/** Canonical absent-key identity for exact target-map and dialog witnesses. */
+export const EMPTY_SAVED_SELECTIONS: SavedSelection[] = [];
+Object.freeze(EMPTY_SAVED_SELECTIONS);
+
 export const SAVED_SELECTION_ENCODINGS = ['raw8', 'rle8'] as const;
 export type SavedSelectionEncoding = (typeof SAVED_SELECTION_ENCODINGS)[number];
 
 /**
  * Count cap per document. Deliberately small: this is a parking lot, not a library.
  *
- * NOT coupled to the tab cap. It shares the value 8 with `MAX_SAVED_SELECTION_DOCUMENTS` by
+ * NOT coupled to the tab cap. It shares the value 8 with the historical tab allowance by
  * coincidence only — do not move the two together.
  */
 export const MAX_SAVED_SELECTIONS_PER_DOCUMENT = 8;
 /**
- * Documents retained in the store's saved-selection map, matching `MAX_DOCUMENT_TABS`.
+ * Distinct document keys retained by the live map and reversible metadata, matching `MAX_DOCUMENT_TABS`.
  *
- * This coupling is load-bearing and the failure is silent: the eviction in `selectionSlices`
- * DELETES the oldest document's stored selections once the map exceeds this, so a value below the
- * tab cap destroys saved selections belonging to tabs the user still has open.
+ * Live/open and replay-owned keys are protected by `savedSelectionHistory`;
+ * only closed, unreserved cached keys may be pruned to admit another key.
  * `documentTabs.capCoupling.test.ts` pins it.
  */
 export const MAX_SAVED_SELECTION_DOCUMENTS = 24;
@@ -77,8 +80,8 @@ export const MAX_SAVED_SELECTION_BYTES = 32 * 1024 * 1024;
 /** All stored selections for one document, summed. */
 export const MAX_SAVED_SELECTION_DOCUMENT_BYTES = 64 * 1024 * 1024;
 /**
- * Every stored selection in the session, across every document, summed once per
- * distinct backing buffer.
+ * Every live or replay-retained stored selection in the session, summed once
+ * per distinct backing buffer.
  *
  * **Why this exists.** The per-document cap and the document-count cap were
  * independent: 64 MiB x `MAX_SAVED_SELECTION_DOCUMENTS` permitted 1.5 GiB of
@@ -87,9 +90,8 @@ export const MAX_SAVED_SELECTION_DOCUMENT_BYTES = 64 * 1024 * 1024;
  * visible to that gate. These records cannot simply be added to the tab
  * estimate: the map is keyed by document id, a document's entries survive
  * closing its tab, and no tab owns them. So they get their own aggregate
- * ceiling instead, checked at the two seams that can grow the map
- * (`saveActiveSelection` and `hydrateSavedSelections` in
- * `@/state/slices/selectionSlices`).
+ * ceiling instead. `@/state/savedSelectionHistory` admits map publication and
+ * the compressed records retained by current and parked History together.
  *
  * **The number.** 4x the per-document cap, so the documented single-document
  * allowance stays reachable in full and three more documents can hold theirs
@@ -180,6 +182,13 @@ export function savedSelectionRetainedBytes(records: readonly SavedSelection[]):
   return totalRetained(retained);
 }
 
+/** Separate compressed-allocation descriptors preserve selection-mask billing. */
+export function savedSelectionBuffers(records: readonly SavedSelection[]): readonly { readonly buffer: ArrayBufferLike; readonly byteLength: number }[] {
+  const retained = new Map<ArrayBufferLike, number>();
+  chargeRetained(retained, records);
+  return [...retained].map(([buffer, byteLength]) => ({ buffer, byteLength }));
+}
+
 /**
  * Retained bytes of the whole saved-selection map, deduplicated across
  * documents as well as within them — hydrating the same record into several
@@ -188,11 +197,18 @@ export function savedSelectionRetainedBytes(records: readonly SavedSelection[]):
  */
 export function savedSelectionsSessionRetainedBytes(
   map: Readonly<Record<string, readonly SavedSelection[]>>,
+  replayBuffers: readonly { readonly buffer: ArrayBufferLike; readonly byteLength: number }[] = [],
 ): number {
   const retained = new Map<ArrayBufferLike, number>();
 
   for (const records of Object.values(map)) {
     chargeRetained(retained, records);
+  }
+
+  for (const descriptor of replayBuffers) {
+    const bytes = Number.isSafeInteger(descriptor.byteLength) && descriptor.byteLength >= 0
+      ? Math.max(descriptor.byteLength, sharedRetainedBufferBytes(descriptor.buffer)) : Number.MAX_SAFE_INTEGER;
+    retained.set(descriptor.buffer, Math.max(retained.get(descriptor.buffer) ?? 0, bytes));
   }
 
   return totalRetained(retained);

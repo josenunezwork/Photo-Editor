@@ -87,6 +87,7 @@ import { createDocument, replaceLayers, type Document as EditorDocument } from '
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
@@ -257,7 +258,7 @@ export interface DocumentIOPorts {
   ) => Promise<T>;
   readonly setLoadedDocument: (
     document: EditorDocument,
-    options: { dirty?: boolean; savedProjectName?: string | null; transitionToken?: DocumentTransitionToken },
+    options: { dirty?: boolean; savedProjectName?: string | null; transitionToken?: DocumentTransitionToken; initialSavedSelections?: readonly SavedSelection[] },
   ) => void;
 }
 
@@ -436,6 +437,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         savedProjectName?: string | null;
         startContext?: 'blank-canvas' | null;
         transitionToken?: DocumentTransitionToken;
+        initialSavedSelections?: readonly SavedSelection[];
       },
     ) => {
       // A backing handle names a particular opened archive, not merely a tab.
@@ -751,12 +753,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               : runtimeOptions.savedProjectName,
             startContext: runtimeOptions.startContext ?? null,
             transitionToken: runtimeOptions.transitionToken,
+            initialSavedSelections: project.savedSelections,
           },
         );
         setViewport(project.viewport);
-        // Keyed on the *runtime* id: `remapImportedProjectIds` rewrites the
-        // archive's ids so two copies of one project can be open at once.
-        useEditorStore.getState().hydrateSavedSelections(runtimeProject.document.id, project.savedSelections);
 
         deferOpenPublication(runtimeOptions, () => {
           if (runtimeOptions.recordRecent !== false && runtimeOptions.rememberRecent !== false) {
@@ -2409,19 +2409,25 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!currentDocument || currentDocument !== initialDocument) {
         return refuse('The document changed before saving could begin. Review it and save again.');
       }
+      const savingSavedSelections = useEditorStore.getState().savedSelectionsForDocument(currentDocument.id);
+      const exactSaveSource = (): boolean => {
+        const state = useEditorStore.getState();
+        return state.document === currentDocument
+          && state.savedSelectionsForDocument(currentDocument.id) === savingSavedSelections;
+      };
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
-      if (useEditorStore.getState().document !== currentDocument) return refuse('The document changed before saving could begin. Review it and save again.');
+      if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
         document: currentDocument,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-        savedSelections: useEditorStore.getState().savedSelectionsForDocument(currentDocument.id),
+        savedSelections: savingSavedSelections,
       });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
-      if (useEditorStore.getState().document !== currentDocument) return refuse('The document changed before saving could begin. Review it and save again.');
+      if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
@@ -2444,6 +2450,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         delivery = 'download-requested';
       }
       saveStage = 'publish';
+      if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
       rememberRecentFile(fileName, 'project');
       // A normal disk save must not replace the existing Recents capability
       // with an undefined name-keyed entry. Downloads remain ordinary recents.
@@ -2466,7 +2473,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const latestSession = activeNow
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
-      const savedExactDocument = latestSession?.document === currentDocument;
+      const savedExactDocument = latestSession?.document === currentDocument && exactSaveSource();
 
       if (savedExactDocument) {
         const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination);
@@ -2477,13 +2484,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (savedTab && activeNow) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
-          if (useEditorStore.getState().document === currentDocument) {
-            markDocumentSaved(fileName, destination);
+          if (exactSaveSource()) {
+            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections });
+            if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
             syncLiveDocumentTab(savingTabId);
           }
         }
 
-        if (savedTab) {
+        if (savedTab && exactSaveSource()) {
           void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save

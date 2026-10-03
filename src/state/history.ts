@@ -8,6 +8,8 @@ export interface Command {
   memoryBytes?: number;
   /** CPU backing allocations retained by document Undo/Redo closures. */
   retainedSelectionBuffers?: readonly RetainedSelectionBuffer[];
+  /** Compressed saved-selection records retained by reversible metadata commands. */
+  retainedSavedSelectionBuffers?: readonly RetainedSelectionBuffer[];
   coalesceKey?: string;
   /**
    * Releases any GPU snapshot textures this command owns. Invoked exactly once, when the command leaves
@@ -734,7 +736,7 @@ export function estimateRetainedMemory(undoStack: readonly Command[], redoStack:
     : undoTotal + redoTotal;
   const retained = new Map<ArrayBufferLike, number>();
   for (const command of [...undoStack, ...redoStack]) {
-    for (const descriptor of command.retainedSelectionBuffers ?? []) {
+    for (const descriptor of [...(command.retainedSelectionBuffers ?? []), ...(command.retainedSavedSelectionBuffers ?? [])]) {
       const current = retained.get(descriptor.buffer) ?? 0;
       const claimed = Number.isSafeInteger(descriptor.byteLength) && descriptor.byteLength >= 0
         ? descriptor.byteLength

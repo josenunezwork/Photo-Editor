@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
-import type { SavedSelection } from '@/model/SavedSelection';
+import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
+import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCopy';
+import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DialogButtons, Select, ToggleGroup } from '@/ui/primitives';
 
 import {
   LOAD_MESSAGES,
+  SAVED_SELECTION_DIALOG_COPY,
   SAVE_MESSAGES,
   SAVED_SELECTION_DELETE_FAILURE,
   SAVED_SELECTION_LOAD_FAILURE,
@@ -27,32 +30,19 @@ import {
   savedSelectionSlotLine,
 } from './savedSelectionDialogCopy';
 
-const EMPTY_SAVED_SELECTIONS: SavedSelection[] = [];
+const COMBINE_ITEMS = SAVED_SELECTION_DIALOG_COPY.combineItems;
 
-const COMBINE_ITEMS = [
-  { ariaLabel: 'Replace the selection with the stored selection', label: 'Replace', value: 'replace' },
-  { ariaLabel: 'Add the stored selection to the selection', label: 'Add', value: 'add' },
-  { ariaLabel: 'Subtract the stored selection from the selection', label: 'Subtract', value: 'subtract' },
-  { ariaLabel: 'Intersect the stored selection with the selection', label: 'Intersect', value: 'intersect' },
-];
-
-/**
- * Select ▸ Save Selection… / Load Selection… / Delete Saved Selection…, as one
- * surface with three modes.
- *
- * Unlike the other MenuBar dialogs this one owns its store access and reads its
- * open state from `savedSelectionDialog` rather than taking props. That is
- * deliberate: Lane B owns the rest of `MenuBar`, so this lane's footprint there
- * is one import and one self-contained element instead of a state hook, three
- * callbacks, and a props block.
- */
+/** The form reviews the exact request captured before the lazy dialog loads. */
 export function SavedSelectionDialog() {
-  const mode = useEditorStore((state) => state.savedSelectionDialog);
-  const hasDocument = useEditorStore((state) => state.document !== null);
-  const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
-  const savedSelections = useEditorStore(
-    (state) => state.savedSelections[state.document?.id ?? ''] ?? EMPTY_SAVED_SELECTIONS,
-  );
+  const request = useEditorStore((state) => {
+    const candidate = state.savedSelectionDialogRequest;
+    return candidate && savedSelectionRequestIsCurrent(candidate, state) ? candidate : null;
+  });
+  const mode = request?.mode ?? null;
+  const document = request?.document.deref() ?? null;
+  const hasDocument = document !== null;
+  const hasSelection = Boolean(document?.selection?.bounds);
+  const savedSelections = request?.entries.deref() ?? EMPTY_SAVED_SELECTIONS;
   const closeDialog = useEditorStore((state) => state.openSavedSelectionDialog);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -63,25 +53,17 @@ export function SavedSelectionDialog() {
   const [invert, setInvert] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!mode) {
-      return;
-    }
-
+  const [formRequest, setFormRequest] = useState<SavedSelectionDialogRequest | null>(null);
+  if (request !== formRequest) {
+    setFormRequest(request);
     setName('');
     setInvert(false);
     setCombineMode('replace');
     setMessage(null);
     setSelectedId(savedSelections[0]?.id ?? '');
-    // Keyed on `mode` alone on purpose: only a fresh open reseeds the form, so
-    // a store update while the dialog stays open cannot discard what the user
-    // has already typed or picked.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Saved-selection updates while open must not reseed the operator's in-progress form.
-  }, [mode]);
-
-  if (!mode) {
-    return null;
   }
+
+  if (!mode || !request) return null;
 
   // The stored order is the slot order, and the slot number is the only handle
   // automation and Agent Run goals have on a stored selection — they never see
@@ -99,55 +81,29 @@ export function SavedSelectionDialog() {
   // while the store replaces an old one.
   const saveOutcome = savedSelectionSaveOutcome(name, savedSelections);
   const atCapacity = savedSelectionAtCapacity(saveOutcome, savedSelections.length);
-  const title = mode === 'save'
-    ? 'Save Selection'
-    : mode === 'load' ? 'Load Selection' : 'Delete Saved Selection';
-  const description = mode === 'save'
-    ? 'Stores the current selection under a name so you can bring it back later.'
-    : mode === 'load'
-      ? 'Brings a stored selection back, on its own or combined with the current one.'
-      : 'Deletes a stored selection. The current selection is unaffected.';
+  const title = SAVED_SELECTION_DIALOG_COPY.titles[mode];
+  const description = SAVED_SELECTION_DIALOG_COPY.descriptions[mode];
   const canSubmit = mode === 'save' ? hasDocument && hasSelection && !atCapacity : selected !== null;
-
+  const closeOwned = () => closeDialog(null, request);
   const submit = () => {
     const store = useEditorStore.getState();
-
-    if (mode === 'save') {
-      const result = store.saveActiveSelection(name);
-
-      if (result === 'saved') {
-        closeDialog(null);
+    if (!savedSelectionRequestIsCurrent(request, store)) return;
+    try {
+      const result = mode === 'save'
+        ? store.saveActiveSelection(name, request)
+        : mode === 'delete' && selected
+          ? store.deleteSavedSelection(selected.id, request)
+          : selected ? store.loadSavedSelection(selected.id, { invert, mode: combineMode, reviewRequest: request }) : 'not-found';
+      if (result === 'saved' || result === 'deleted' || result === 'loaded') {
+        closeOwned();
         return;
       }
-
-      setMessage(SAVE_MESSAGES[result] ?? SAVED_SELECTION_SAVE_FAILURE);
-      return;
+      if (!savedSelectionRequestIsCurrent(request, useEditorStore.getState())) return;
+      setMessage((mode === 'save' ? SAVE_MESSAGES : LOAD_MESSAGES)[result]
+        ?? (mode === 'save' ? SAVED_SELECTION_SAVE_FAILURE : mode === 'delete' ? SAVED_SELECTION_DELETE_FAILURE : SAVED_SELECTION_LOAD_FAILURE));
+    } catch {
+      if (savedSelectionRequestIsCurrent(request, useEditorStore.getState())) setMessage(SAVED_SELECTION_METADATA_COPY.unconfirmed);
     }
-
-    if (!selected) {
-      return;
-    }
-
-    if (mode === 'delete') {
-      const result = store.deleteSavedSelection(selected.id);
-
-      if (result === 'deleted') {
-        closeDialog(null);
-        return;
-      }
-
-      setMessage(LOAD_MESSAGES[result] ?? SAVED_SELECTION_DELETE_FAILURE);
-      return;
-    }
-
-    const result = store.loadSavedSelection(selected.id, { invert, mode: combineMode });
-
-    if (result === 'loaded') {
-      closeDialog(null);
-      return;
-    }
-
-    setMessage(LOAD_MESSAGES[result] ?? SAVED_SELECTION_LOAD_FAILURE);
   };
 
   return (
@@ -157,12 +113,15 @@ export function SavedSelectionDialog() {
       // the one dialog whose job is to take a typed name opened on the button
       // that throws the typing away.
       initialFocusRef={mode === 'save' ? nameInputRef : sourceSelectRef}
-      onOpenChange={(open) => closeDialog(open ? mode : null)}
+      onOpenChange={(open) => { if (!open) closeOwned(); }}
       open
       title={title}
     >
       <form
         className="space-y-4"
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -175,9 +134,7 @@ export function SavedSelectionDialog() {
           <>
             {/*
               * The stored list, read-only, ABOVE the field that can overwrite
-              * one of its rows. Save mode used to gate this list out entirely,
-              * so the names already taken were invisible on the only surface
-              * that can take them.
+              * one of its rows, makes a same-name replacement inspectable.
               */}
             <section
               aria-labelledby="saved-selection-stored-heading"
@@ -215,8 +172,7 @@ export function SavedSelectionDialog() {
             </div>
             {/*
               * The outcome, stated before it happens. A same-name save replaces
-              * that entry permanently and stored selections sit outside History,
-              * so this line is the only warning there can be.
+              * that entry through the same reversible native History boundary.
               */}
             <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary" role="status">
               <div className="text-muted">
@@ -234,8 +190,7 @@ export function SavedSelectionDialog() {
         ) : null}
         {mode === 'save' ? null : options.length === 0 ? (
           <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-            No selections are stored for this document yet. Make a selection, then use Select ▸ Save
-            Selection….
+            {SAVED_SELECTION_DIALOG_COPY.empty}
           </div>
         ) : (
           <div className="grid grid-cols-[88px_1fr] items-center gap-2">
@@ -308,7 +263,7 @@ export function SavedSelectionDialog() {
             ? savedSelectionSaveActionLabel(saveOutcome)
             : mode === 'load' ? 'Load' : 'Delete'}
           disabled={!canSubmit}
-          onCancel={() => closeDialog(null)}
+          onCancel={closeOwned}
         />
       </form>
     </Dialog>

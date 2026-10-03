@@ -11,17 +11,15 @@ import {
 } from '@/model/Selection';
 import {
   createSavedSelection,
+  EMPTY_SAVED_SELECTIONS,
   nextSavedSelectionName,
   normalizeSavedSelectionName,
-  savedSelectionRetainedBytes,
   savedSelectionToSelection,
-  savedSelectionsSessionRetainedBytes,
-  MAX_SAVED_SELECTION_DOCUMENT_BYTES,
-  MAX_SAVED_SELECTION_DOCUMENTS,
-  MAX_SAVED_SELECTION_SESSION_BYTES,
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   type SavedSelection,
 } from '@/model/SavedSelection';
+import type { DocumentTransitionToken } from '@/state/editorStore';
+import type { SavedSelectionMetadataKind } from '@/state/savedSelectionHistory';
 
 type SetState<State> = (
   partial: Partial<SavedSelectionSliceState> | ((state: State) => Partial<SavedSelectionSliceState>),
@@ -29,32 +27,46 @@ type SetState<State> = (
 
 export type SavedSelectionDialogMode = 'save' | 'load' | 'delete';
 
-export interface SavedSelectionSliceState {
-  document: Document | null;
-  savedSelections: Record<string, SavedSelection[]>;
-  savedSelectionDialog: SavedSelectionDialogMode | null;
+export interface SavedSelectionDialogRequest {
+  readonly token: object;
+  readonly mode: SavedSelectionDialogMode;
+  readonly documentId: string;
+  readonly documentReplacementEpoch: number;
+  readonly document: WeakRef<Document>;
+  readonly entries: WeakRef<SavedSelection[]>;
 }
 
-export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'full' | 'too-large';
-export type LoadSavedSelectionResult = 'loaded' | 'no-document' | 'not-found' | 'empty';
-export type DeleteSavedSelectionResult = 'deleted' | 'no-document' | 'not-found';
+export interface SavedSelectionSliceState {
+  document: Document | null;
+  documentReplacementEpoch: number;
+  savedSelections: Record<string, SavedSelection[]>;
+  savedSelectionDialog: SavedSelectionDialogMode | null;
+  savedSelectionDialogRequest: SavedSelectionDialogRequest | null;
+}
+
+export type SavedSelectionMetadataResult = 'committed' | 'refused' | 'stale' | 'too-large' | 'unconfirmed';
+export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'full' | Exclude<SavedSelectionMetadataResult, 'committed'>;
+export type LoadSavedSelectionResult = 'loaded' | 'no-document' | 'not-found' | 'empty' | 'stale';
+export type DeleteSavedSelectionResult = 'deleted' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type AlphaToSelectionResult = 'applied' | 'no-document' | 'no-layer' | 'unavailable' | 'empty';
 
 export interface LoadSavedSelectionOptions {
   /** Apply the stored coverage inverted, Photoshop's Load Selection "Invert" box. */
   invert?: boolean;
   mode?: SelectionCombineMode;
+  reviewRequest?: SavedSelectionDialogRequest;
 }
 
 export interface SavedSelectionSlice {
   savedSelections: Record<string, SavedSelection[]>;
   savedSelectionDialog: SavedSelectionDialogMode | null;
-  openSavedSelectionDialog(mode: SavedSelectionDialogMode | null): void;
-  saveActiveSelection(name?: string): SaveSelectionResult;
+  savedSelectionDialogRequest: SavedSelectionDialogRequest | null;
+  openSavedSelectionDialog(mode: SavedSelectionDialogMode | null, expectedRequest?: SavedSelectionDialogRequest): void;
+  saveActiveSelection(name?: string, request?: SavedSelectionDialogRequest): SaveSelectionResult;
   loadSavedSelection(id: string, options?: LoadSavedSelectionOptions): LoadSavedSelectionResult;
-  deleteSavedSelection(id: string): DeleteSavedSelectionResult;
+  deleteSavedSelection(id: string, request?: SavedSelectionDialogRequest): DeleteSavedSelectionResult;
   /** Replace one document's stored selections wholesale (project load). */
-  hydrateSavedSelections(documentId: string, records: readonly SavedSelection[]): void;
+  hydrateSavedSelections(documentId: string, records: readonly SavedSelection[], transitionToken?: DocumentTransitionToken): void;
   savedSelectionsForDocument(documentId?: string | null): SavedSelection[];
 }
 
@@ -63,6 +75,9 @@ export interface SavedSelectionPorts<State extends SavedSelectionSliceState> {
   get: () => State;
   createId(prefix: string): string;
   applySelection(selection: Selection, mode: SelectionCombineMode, label: string): void;
+  admitMetadata(document: Document, entries: SavedSelection[], kind: SavedSelectionMetadataKind, request?: SavedSelectionDialogRequest): 'admitted' | 'refused' | 'stale';
+  commitMetadata(document: Document, entries: SavedSelection[], next: SavedSelection[], kind: SavedSelectionMetadataKind, request?: SavedSelectionDialogRequest): SavedSelectionMetadataResult;
+  hydrateMetadata(documentId: string, records: readonly SavedSelection[], transitionToken?: DocumentTransitionToken): void;
 }
 
 export interface AlphaSelectionSliceState {
@@ -94,7 +109,14 @@ export interface AlphaSelectionPorts<State extends AlphaSelectionSliceState> {
   ): RawTextureTileSnapshot[] | null;
 }
 
-const EMPTY_SAVED_SELECTIONS: SavedSelection[] = [];
+export function savedSelectionRequestIsCurrent(request: SavedSelectionDialogRequest, state: SavedSelectionSliceState): boolean {
+  const document = state.document;
+  return state.savedSelectionDialogRequest === request && state.savedSelectionDialog === request.mode
+    && document !== null && document.id === request.documentId
+    && state.documentReplacementEpoch === request.documentReplacementEpoch
+    && request.document.deref() === document
+    && request.entries.deref() === (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS);
+}
 
 const SAVED_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   add: 'Add saved selection',
@@ -129,10 +151,17 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
   return {
     savedSelections: {},
     savedSelectionDialog: null,
-    openSavedSelectionDialog: (mode) => {
-      ports.set({ savedSelectionDialog: mode });
+    savedSelectionDialogRequest: null,
+    openSavedSelectionDialog: (mode, expectedRequest) => {
+      const state = ports.get();
+      if (expectedRequest && state.savedSelectionDialogRequest !== expectedRequest) return;
+      const document = state.document;
+      const request = mode && document ? Object.freeze({ token: Object.freeze({}), mode,
+        documentId: document.id, documentReplacementEpoch: state.documentReplacementEpoch,
+        document: new WeakRef(document), entries: new WeakRef(entriesFor(document.id)) }) : null;
+      ports.set({ savedSelectionDialog: request?.mode ?? null, savedSelectionDialogRequest: request });
     },
-    saveActiveSelection: (name) => {
+    saveActiveSelection: (name, request) => {
       const state = ports.get();
       const document = state.document;
 
@@ -147,6 +176,8 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
       }
 
       const existing = state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
+      const admission = ports.admitMetadata(document, existing, 'save', request);
+      if (admission !== 'admitted') return admission;
       const requestedName = name?.trim()
         ? normalizeSavedSelectionName(name)
         : nextSavedSelectionName(existing);
@@ -173,25 +204,9 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         ? [...existing, record]
         : existing.map((entry, index) => (index === replacedIndex ? record : entry));
 
-      // Both caps are measured on the post-write set, deduplicated by backing
-      // buffer: a record that shares an allocation with one already stored is
-      // charged once, not twice.
-      if (savedSelectionRetainedBytes(next) > MAX_SAVED_SELECTION_DOCUMENT_BYTES) {
-        return 'too-large';
-      }
-
-      // The map is what the session cap bounds, and `withDocumentEntries` may
-      // evict another document as part of this write — so the aggregate is
-      // measured on the map this write would actually produce.
-      if (savedSelectionsSessionRetainedBytes(withDocumentEntries(state.savedSelections, document.id, next))
-        > MAX_SAVED_SELECTION_SESSION_BYTES) {
-        return 'too-large';
-      }
-
-      ports.set((current) => ({
-        savedSelections: withDocumentEntries(current.savedSelections, document.id, next),
-      }));
-      return 'saved';
+      Object.freeze(next);
+      const result = ports.commitMetadata(document, existing, next, replacedIndex < 0 ? 'save' : 'replace', request);
+      return result === 'committed' ? 'saved' : result;
     },
     loadSavedSelection: (id, options) => {
       const state = ports.get();
@@ -200,6 +215,8 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
       if (!document) {
         return 'no-document';
       }
+
+      if (options?.reviewRequest && !savedSelectionRequestIsCurrent(options.reviewRequest, state)) return 'stale';
 
       const record = (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS)
         .find((entry) => entry.id === id);
@@ -224,10 +241,12 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
       }
 
       const mode = options?.mode ?? 'replace';
+      const current = ports.get();
+      if (current.document !== document || (options?.reviewRequest && !savedSelectionRequestIsCurrent(options.reviewRequest, current))) return 'stale';
       ports.applySelection(selection, mode, SAVED_SELECTION_LABELS[mode] + (invert ? ' (inverted)' : ''));
       return 'loaded';
     },
-    deleteSavedSelection: (id) => {
+    deleteSavedSelection: (id, request) => {
       const state = ports.get();
       const document = state.document;
 
@@ -236,53 +255,20 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
       }
 
       const existing = state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
+      const admission = ports.admitMetadata(document, existing, 'delete', request);
+      if (admission !== 'admitted') return admission;
 
       if (!existing.some((entry) => entry.id === id)) {
         return 'not-found';
       }
 
-      const next = existing.filter((entry) => entry.id !== id);
-      ports.set((current) => ({
-        savedSelections: withDocumentEntries(current.savedSelections, document.id, next),
-      }));
-      return 'deleted';
+      const filtered = existing.filter((entry) => entry.id !== id);
+      const next = filtered.length === 0 ? EMPTY_SAVED_SELECTIONS : filtered;
+      Object.freeze(next);
+      const result = ports.commitMetadata(document, existing, next, 'delete', request);
+      return result === 'committed' ? 'deleted' : result;
     },
-    hydrateSavedSelections: (documentId, records) => {
-      if (!documentId) {
-        return;
-      }
-
-      const map = ports.get().savedSelections;
-      const retained: SavedSelection[] = [];
-
-      for (const record of records) {
-        if (retained.length >= MAX_SAVED_SELECTIONS_PER_DOCUMENT) {
-          break;
-        }
-
-        const candidate = [...retained, record];
-
-        // Deduplicated per candidate set rather than accumulated per record:
-        // an archive whose rows share one backing buffer retains it once, and a
-        // record that is a window onto a larger allocation is charged for the
-        // allocation. Both checks stop admitting at the first record that would
-        // exceed a cap, exactly as the count cap does.
-        if (savedSelectionRetainedBytes(candidate) > MAX_SAVED_SELECTION_DOCUMENT_BYTES) {
-          break;
-        }
-
-        if (savedSelectionsSessionRetainedBytes(withDocumentEntries(map, documentId, candidate))
-          > MAX_SAVED_SELECTION_SESSION_BYTES) {
-          break;
-        }
-
-        retained.push(record);
-      }
-
-      ports.set((current) => ({
-        savedSelections: withDocumentEntries(current.savedSelections, documentId, retained),
-      }));
-    },
+    hydrateSavedSelections: (documentId, records, transitionToken) => ports.hydrateMetadata(documentId, records, transitionToken),
     savedSelectionsForDocument: (documentId) => (
       entriesFor(documentId === undefined ? ports.get().document?.id ?? null : documentId)
     ),
@@ -418,35 +404,4 @@ export function writeTileAlphaCoverage(
       }
     }
   }
-}
-
-/**
- * Write one document's entries, dropping the empty key and evicting the oldest
- * *other* documents once the map exceeds its cap. Insertion order is the LRU
- * proxy: re-writing an existing key keeps its position, a new key appends.
- */
-function withDocumentEntries(
-  current: Record<string, SavedSelection[]>,
-  documentId: string,
-  entries: readonly SavedSelection[],
-): Record<string, SavedSelection[]> {
-  const next: Record<string, SavedSelection[]> = { ...current };
-
-  if (entries.length === 0) {
-    delete next[documentId];
-  } else {
-    next[documentId] = [...entries];
-  }
-
-  for (const key of Object.keys(next)) {
-    if (Object.keys(next).length <= MAX_SAVED_SELECTION_DOCUMENTS) {
-      break;
-    }
-
-    if (key !== documentId) {
-      delete next[key];
-    }
-  }
-
-  return next;
 }

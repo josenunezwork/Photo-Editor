@@ -16,10 +16,17 @@ import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/
 import {
   createAlphaSelectionSlice,
   createSavedSelectionSlice,
+  savedSelectionRequestIsCurrent,
   type AlphaSelectionSlice,
   type AlphaToSelectionResult,
   type SavedSelectionSlice,
+  type SavedSelectionDialogRequest,
+  type SavedSelectionMetadataResult,
 } from './slices/selectionSlices';
+import { createSavedSelectionHistory, type SavedSelectionMetadataKind } from './savedSelectionHistory';
+import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
+import { SAVED_SELECTION_METADATA_COPY, savedSelectionCommandLabel } from '@/lib/selection/savedSelectionCopy';
+import { useDocumentTabsStore } from './documentTabsStore';
 import { CHANNELS_SLICE_RESET, createChannelsSlice, type ChannelsSlice } from './slices/channelsSlice';
 import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
 import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
@@ -946,6 +953,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
       startContext?: DocumentStartContext;
       isolationToken?: DocumentIsolationToken;
       transitionToken?: DocumentTransitionToken;
+      initialSavedSelections?: readonly SavedSelection[];
     },
   ) => void;
   previewDocument: (document: Document) => void;
@@ -974,7 +982,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
     options?: CompletedResourceCommandOptions,
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
-  markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination) => void;
+  markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination,
+    expected?: { readonly document: Document; readonly savedSelections: SavedSelection[] }) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   setActiveLayer: (layerId: string) => void;
@@ -1218,9 +1227,19 @@ interface ActiveHistoryReplay {
   terminalFailure: boolean;
 }
 
+interface SavedSelectionMetadataPublication {
+  readonly documentId: string;
+  readonly before: SavedSelection[];
+  readonly after: SavedSelection[];
+  readonly kind: SavedSelectionMetadataKind;
+  readonly request?: SavedSelectionDialogRequest;
+}
+
 // ── 7. Atomic store implementation ───────────────────────────────────────────
 
 export const useEditorStore = create<EditorState>((rawSet, get, api) => {
+  const savedSelectionHistory = createSavedSelectionHistory();
+  const retiredSavedSelectionRequests = new WeakSet<SavedSelectionDialogRequest>();
   const issuedEffectTokens = new WeakSet<EffectDraftToken>();
   const settledEffectTokens = new WeakSet<EffectDraftToken>();
   let effectAdmissionGeneration = 0;
@@ -1250,9 +1269,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   // Normalize ownership before subscribers see any native or slice publication.
   // Only exact settlement may retire a live record while changing its witnesses.
   const set: typeof rawSet = (update, replace) => rawSet((current) => {
-    const patch = typeof update === 'function' ? update(current) : update;
+    let patch = typeof update === 'function' ? update(current) : update;
     const live = get();
     if (Object.is(patch, live)) return patch;
+    if (live.savedSelectionDialogRequest || patch.savedSelectionDialogRequest) {
+      const proposed = replace ? patch as EditorState : { ...live, ...patch };
+      const request = proposed.savedSelectionDialogRequest;
+      if (live.savedSelectionDialogRequest && (live.savedSelectionDialogRequest !== request
+        || !savedSelectionRequestIsCurrent(live.savedSelectionDialogRequest, proposed))) {
+        retiredSavedSelectionRequests.add(live.savedSelectionDialogRequest);
+      }
+      if (request && (retiredSavedSelectionRequests.has(request) || !savedSelectionRequestIsCurrent(request, proposed))) {
+        retiredSavedSelectionRequests.add(request);
+        patch = { ...patch, savedSelectionDialog: null, savedSelectionDialogRequest: null };
+      }
+    }
     if (!live.effectDraft && !patch.effectDraft) return patch;
     const next = replace ? patch as EditorState : { ...live, ...patch };
     let draft = next.effectDraft;
@@ -1343,6 +1374,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     readonly token: DocumentTransitionToken;
     /** Captured before any token-authorized replacement can occur. */
     readonly rollbackSession: EditorDocumentSession;
+    readonly rollbackSavedSelectionEntries: SavedSelection[];
     phase: 'running' | 'quarantined' | 'recovering';
     quarantine: StudioPublicationTransitionQuarantine | null;
   } | null = null;
@@ -1397,6 +1429,25 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     phase: 'running' | 'releasing' | 'quarantined';
     readonly ownedDocuments: Set<Document>;
   } | null = null;
+
+  const savedSelectionRetentionSources = () => {
+    const state = get();
+    const tabs = useDocumentTabsStore.getState();
+    const sessions = tabs.tabs.filter((tab) => tab.id !== tabs.activeTabId)
+      .flatMap((tab) => tab.session ? [tab.session] : []);
+    const rollback = activeDocumentTransition?.rollbackSession;
+    const protectedDocumentIds = [state.document?.id, ...tabs.tabs.map((tab) => tab.session?.document?.id), rollback?.document?.id]
+      .filter((id): id is string => id !== undefined);
+    return {
+      protectedDocumentIds,
+      histories: [state.history, ...sessions.map((session) => session.history), ...(rollback ? [rollback.history] : [])],
+      commands: [...historyCommandsInFlight, ...resourceReplayQuarantinedCommands,
+        ...(activeHistoryReplay?.retainedCommands ?? []), ...(activeHistoryTransaction ? [activeHistoryTransaction] : [])],
+      retainedTargets: rollback?.document && activeDocumentTransition ? [{
+        documentId: rollback.document.id, entries: activeDocumentTransition.rollbackSavedSelectionEntries,
+      }] : [],
+    };
+  };
 
   const isActiveIsolationToken = (token: DocumentIsolationToken | undefined): boolean =>
     activeDocumentIsolation !== null && token === activeDocumentIsolation.token;
@@ -1478,6 +1529,35 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
       throw new Error('Automation recovery is required before editing can continue.');
     }
+  };
+
+  const assertSavedSelectionMetadataAllowed = (): void => {
+    assertDocumentMutationAllowed();
+    const state = get();
+    const tabs = useDocumentTabsStore.getState();
+    if (activeDocumentIsolation !== null || state.automationDocumentIsolationActive
+      || state.automationIsolationQuarantine !== null || tabs.automationIsolation !== null
+      || tabs.automationLease !== null || tabs.busy || tabs.transitioning
+      || state.effectDraft || state.opacityDraft || (state.document && state.document.revision < 0)) {
+      throw new Error(SAVED_SELECTION_METADATA_COPY.refused);
+    }
+  };
+
+  const admitSavedSelectionMetadata = (
+    document: Document,
+    entries: SavedSelection[],
+    kind: SavedSelectionMetadataKind,
+    request?: SavedSelectionDialogRequest,
+  ): 'admitted' | 'refused' | 'stale' => {
+    const state = get();
+    if (state.document !== document || (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS) !== entries
+      || (request && (!savedSelectionRequestIsCurrent(request, state)
+        || request.mode !== (kind === 'delete' ? 'delete' : 'save')))) return 'stale';
+    try {
+      assertHistoryTransactionIdle();
+      assertSavedSelectionMetadataAllowed();
+      return 'admitted';
+    } catch { return 'refused'; }
   };
 
   const quarantineCompletedDocumentResourceReplay = (
@@ -1661,6 +1741,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     transitionToken?: DocumentTransitionToken,
   ): void => {
     assertDocumentMutationAllowed(isolationToken, transitionToken);
+    const transition = activeDocumentTransition;
+    const restoreMetadata = transition && transitionToken === transition.token
+      && session.document === transition.rollbackSession.document && session.history === transition.rollbackSession.history
+      && session.document !== null;
+    const savedSelections = restoreMetadata && transition && session.document
+      ? savedSelectionHistory.plan(get().savedSelections, session.document.id,
+        transition.rollbackSavedSelectionEntries, savedSelectionRetentionSources(), undefined, false) : null;
+    if (restoreMetadata && !savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
     documentReplacementEpoch += 1;
     get().historyThumbnailCache.clear();
     const historyThumbnailCache = createHistoryThumbnailCache();
@@ -1668,44 +1756,56 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const normalizedLayerState = document
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
       : null;
-    set({
-      documentReplacementEpoch,
-      document,
-      dirty: session.dirty,
-      savedProjectName: session.savedProjectName,
-      savedProjectDestination: session.savedProjectDestination ?? null,
-      viewport: session.viewport,
-      activeLayerId: normalizedLayerState?.activeLayerId ?? null,
-      selectedLayerIds: normalizedLayerState?.selectedLayerIds ?? [],
-      vectorSelection: null,
-      history: session.history,
-      layerThumbnails: session.layerThumbnails,
-      pendingInitialFit: session.pendingInitialFit,
-      // A restored tab's view is its own: box changes translate it rather than
-      // re-fit it, exactly as a hand-held view is treated.
-      viewportFollowsCanvas: false,
-      opacityDraft: session.opacityDraft,
-      effectDraft: restoredEffectDraft(session.effectDraft, document),
-      selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
-      activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
-      quickMaskActive: session.quickMaskActive,
-      lastPickedColor: session.lastPickedColor,
-      lastPickedColorContext: session.lastPickedColorContext,
-      // Channel view and target are per-document view state that the session does not carry, so a
-      // tab switch resets them rather than letting the previous document's channel selection
-      // silently keep restricting the brush. Quick Mask restores this tab's captured routing
-      // mode above, in the same publication as its document, edit target, and history.
-      ...CHANNELS_SLICE_RESET,
-      compareEffectsEnabled: normalizedLayerState?.compareEffectsEnabled ?? false,
-      compareEffectsSplit: session.compareEffectsSplit,
-      compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
-      effectSoloTarget: normalizedLayerState?.effectSoloTarget ?? null,
-      documentStartContext: session.documentStartContext,
-      cursor: null,
-      historyThumbnailCache,
-      historyThumbnailVersion: 0,
-      historyThumbnailCaptureTarget: null,
-    });
+    try {
+      set({
+        ...(savedSelections ? { savedSelections } : {}),
+        documentReplacementEpoch,
+        document,
+        dirty: session.dirty,
+        savedProjectName: session.savedProjectName,
+        savedProjectDestination: session.savedProjectDestination ?? null,
+        viewport: session.viewport,
+        activeLayerId: normalizedLayerState?.activeLayerId ?? null,
+        selectedLayerIds: normalizedLayerState?.selectedLayerIds ?? [],
+        vectorSelection: null,
+        history: session.history,
+        layerThumbnails: session.layerThumbnails,
+        pendingInitialFit: session.pendingInitialFit,
+        // A restored tab's view is its own: box changes translate it rather than
+        // re-fit it, exactly as a hand-held view is treated.
+        viewportFollowsCanvas: false,
+        opacityDraft: session.opacityDraft,
+        effectDraft: restoredEffectDraft(session.effectDraft, document),
+        selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
+        activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
+        quickMaskActive: session.quickMaskActive,
+        lastPickedColor: session.lastPickedColor,
+        lastPickedColorContext: session.lastPickedColorContext,
+        // Channel view and target are per-document view state that the session does not carry, so a
+        // tab switch resets them rather than letting the previous document's channel selection
+        // silently keep restricting the brush. Quick Mask restores this tab's captured routing
+        // mode above, in the same publication as its document, edit target, and history.
+        ...CHANNELS_SLICE_RESET,
+        compareEffectsEnabled: normalizedLayerState?.compareEffectsEnabled ?? false,
+        compareEffectsSplit: session.compareEffectsSplit,
+        compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
+        effectSoloTarget: normalizedLayerState?.effectSoloTarget ?? null,
+        documentStartContext: session.documentStartContext,
+        cursor: null,
+        historyThumbnailCache,
+        historyThumbnailVersion: 0,
+        historyThumbnailCaptureTarget: null,
+      });
+    } finally {
+      if (restoreMetadata && transition && session.document
+        && (get().document !== document || get().history !== session.history
+          || (get().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries)) {
+        if (transition.phase === 'running') {
+          get().quarantineStudioPublicationTransition(transition.token, 'restoring', 'restore-integrity-failed');
+        }
+        throw new Error('The rollback session did not retain its exact stored selections.');
+      }
+    }
   };
 
   const setDocumentFromCommand = (
@@ -1907,6 +2007,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const current = get().history;
       if (historyCommandsInFlight.has(command)
         || resourceReplayQuarantinedCommands.has(command)
+        || (savedSelectionHistory.witness(command) && savedSelectionHistory.retainedCommands(savedSelectionRetentionSources()).has(command))
         || current.undoStack.includes(command)
         || current.redoStack.includes(command)) {
         continue;
@@ -2104,10 +2205,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     expectedPredecessor?: Document,
     completedSelectedLayerIds?: readonly string[],
     completedEffectDraft?: ActiveEffectDraft,
+    savedSelectionMetadata?: SavedSelectionMetadataPublication,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
+    if (savedSelectionMetadata) assertSavedSelectionMetadataAllowed();
     const contextual = commandWithFreshCanvasLifecycle(command, options);
+    if (savedSelectionMetadata && contextual.command !== command) {
+      throw new Error('Saved-selection metadata commands cannot change command identity.');
+    }
     // The fresh-canvas wrapper is the command ultimately published in history.
     // Preserve exact immutable lineage metadata on it; otherwise an
     // authoritative successor cannot be distinguished from a same-id clone by
@@ -2137,12 +2243,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // same-id/revision replacement is still a different editor state and
         // must never be overwritten by an old undoable command.
         if ((expectedPredecessor !== undefined && state.document !== expectedPredecessor)
-          || (completedEffectDraft && (state.effectDraft !== completedEffectDraft || !ownsEffectDraft(completedEffectDraft, state)))) {
+          || (completedEffectDraft && (state.effectDraft !== completedEffectDraft || !ownsEffectDraft(completedEffectDraft, state)))
+          || (savedSelectionMetadata && ((state.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) !== savedSelectionMetadata.before
+            || (savedSelectionMetadata.request && !savedSelectionRequestIsCurrent(savedSelectionMetadata.request, state))))) {
           predecessorMismatch = true;
           return state;
         }
+        let savedSelections: Record<string, SavedSelection[]> | null = null;
+        if (savedSelectionMetadata) {
+          assertSavedSelectionMetadataAllowed();
+          savedSelections = savedSelectionHistory.plan(state.savedSelections, savedSelectionMetadata.documentId,
+            savedSelectionMetadata.after, savedSelectionRetentionSources(), contextual.command);
+          if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
+        }
         const completed = completedDocument ?? state.document;
-        const document = completedEffectDraft ? completed : completed ? bumpRevision(completed) : completed;
+        const document = completedEffectDraft || savedSelectionMetadata ? completed : completed ? bumpRevision(completed) : completed;
         const requestedSelection = completedSelectedLayerIds
           ?? (document?.activeLayerId === state.document?.activeLayerId
             ? state.selectedLayerIds
@@ -2163,6 +2278,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
 
         const nextState = {
+          ...(savedSelections ? { savedSelections } : {}),
           ...(completedEffectDraft ? { effectDraft: null } : {}),
           document,
           activeLayerId: layerMutationState?.activeLayerId ?? null,
@@ -2203,6 +2319,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const plan = planRef.value;
         const commandRemainsReachable = plan !== null
           && (published.history.undoStack.includes(contextual.command) || published.history.redoStack.includes(contextual.command));
+        const metadataPublished = !savedSelectionMetadata || (plan !== null
+          && published.document === publishedDocumentRef.value && published.history === plan.history
+          && (published.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) === savedSelectionMetadata.after);
 
       // Zustand applies the next state before synchronously notifying
       // subscribers. A subscriber may also publish a follow-up command before
@@ -2211,7 +2330,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // history ownership. Its plan's retired commands are already detached and
       // must still be released below; the exact-document resolver intentionally
       // remains unset unless the outer document is still current.
-        if (!commandRemainsReachable) {
+        if (commandRemainsReachable && !metadataPublished && plan) disposeRetiredHistoryAfterPublish(plan);
+        if (!commandRemainsReachable || !metadataPublished) {
           throw error;
         }
       }
@@ -2222,7 +2342,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (published.document === publishedDocumentRef.value
           && published.history === plan.history
           && published.history.undoStack[published.history.undoStack.length - 1] === contextual.command
-          && publishedDocumentRef.value) {
+          && publishedDocumentRef.value
+          && (!savedSelectionMetadata || (published.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) === savedSelectionMetadata.after)) {
           publishedCommandsByDocument.set(publishedDocumentRef.value, contextual.command);
           linkPublishedDocuments(contextual.command, publishedDocumentRef.value);
         }
@@ -2235,12 +2356,145 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           settledEffectTokens.add(completedEffectDraft.token);
         }
         disposeRetiredHistoryAfterPublish(plan);
+        if (savedSelectionMetadata) {
+          const current = get();
+          if (current.document !== publishedDocumentRef.value || current.history !== plan.history
+            || current.history.undoStack[current.history.undoStack.length - 1] !== contextual.command
+            || (current.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) !== savedSelectionMetadata.after
+            || !savedSelectionHistory.witness(contextual.command)) {
+            throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
+          }
+        }
       }
 
       return witnessRef.value;
     } finally {
       retiringEffectDraft = previousRetiringEffectDraft;
       activeHistoryTransaction = null;
+    }
+  };
+
+  const replaySavedSelectionMetadata = (command: Command, direction: 'redo' | 'undo'): void => {
+    const witness = savedSelectionHistory.witness(command);
+    const nativeWitness = completedDocumentCommandWitnesses.get(command);
+    if (!witness?.before || !witness.after || !nativeWitness) {
+      throw new Error('Saved-selection History no longer retains its exact metadata.');
+    }
+    const expectedEntries = direction === 'undo' ? witness.after : witness.before;
+    const targetEntries = direction === 'undo' ? witness.before : witness.after;
+    const target = direction === 'undo' ? nativeWitness.before : nativeWitness.after;
+    const sourceHistory = get().history;
+    const assertReplayOwner = (): void => {
+      assertSavedSelectionMetadataAllowed();
+      const state = get();
+      const replay = activeHistoryReplay;
+      const expectedDocument = direction === 'undo'
+        ? state.document === nativeWitness.after || state.document === nativeWitness.initialPublishedAfter
+        : state.document === nativeWitness.before;
+      const cursor = direction === 'undo' ? state.history.undoStack : state.history.redoStack;
+      if (activeHistoryTransaction !== command || replay?.command !== command || replay.direction !== direction
+        || replay.sourceHistory !== sourceHistory || replay.phase !== 'replaying' || state.history !== sourceHistory
+        || cursor[cursor.length - 1] !== command || !expectedDocument
+        || savedSelectionHistory.witness(command) !== witness || completedDocumentCommandWitnesses.get(command) !== nativeWitness
+        || (state.savedSelections[witness.documentId] ?? EMPTY_SAVED_SELECTIONS) !== expectedEntries) {
+        throw new Error('Saved-selection History lost its exact replay boundary.');
+      }
+    };
+    assertReplayOwner();
+    nativeWitness.resourceReplayPublication = null;
+    let prepared = false;
+    let publicationError: unknown = null;
+    try {
+      set((state) => {
+        assertReplayOwner();
+        const savedSelections = savedSelectionHistory.plan(state.savedSelections, witness.documentId,
+          targetEntries, savedSelectionRetentionSources(), command, false);
+        if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
+        const patch = { ...setDocumentForLayerMutation(target, state), savedSelections, dirty: true };
+        prepared = true;
+        return patch;
+      });
+    } catch (error) { publicationError = error; }
+    if (!prepared) {
+      if (publicationError !== null) throw publicationError;
+      throw new Error('Saved-selection History did not prepare its metadata publication.');
+    }
+    const verify = (): void => {
+      const state = get();
+      if (activeHistoryTransaction !== command || activeHistoryReplay?.command !== command
+        || activeHistoryReplay.direction !== direction || savedSelectionHistory.witness(command) !== witness
+        || completedDocumentCommandWitnesses.get(command) !== nativeWitness || state.document !== target
+        || (state.savedSelections[witness.documentId] ?? EMPTY_SAVED_SELECTIONS) !== targetEntries
+        || activeDocumentIsolation !== null) throw new Error('Saved-selection History lost its published metadata tuple.');
+    };
+    try {
+      verify();
+      if (get().history !== sourceHistory || activeHistoryReplay?.phase !== 'replaying') {
+        throw new Error('Saved-selection History lost its source cursor during metadata publication.');
+      }
+    } catch (error) {
+      throw new CleanupAggregateError([
+        ...(publicationError !== null ? [publicationError] : []), error,
+        ...quarantineCompletedDocumentResourceReplay(witness.documentId, sourceHistory),
+      ], 'Saved-selection replay publication could not be confirmed.');
+    }
+    nativeWitness.resourceReplayPublication = { direction, target, verify };
+    if (activeHistoryReplay) activeHistoryReplay.phase = 'model-verified';
+    if (publicationError !== null) throw publicationError;
+  };
+
+  const commitSavedSelectionMetadata = (
+    document: Document,
+    beforeEntries: SavedSelection[],
+    afterEntries: SavedSelection[],
+    kind: SavedSelectionMetadataKind,
+    request?: SavedSelectionDialogRequest,
+  ): SavedSelectionMetadataResult => {
+    const admission = admitSavedSelectionMetadata(document, beforeEntries, kind, request);
+    if (admission !== 'admitted') return admission;
+    const command: Command = {
+      label: savedSelectionCommandLabel(kind), icon: 'selection',
+      do: () => replaySavedSelectionMetadata(command, 'redo'),
+      undo: () => replaySavedSelectionMetadata(command, 'undo'),
+      dispose: () => {
+        savedSelectionHistory.dispose(command);
+        const native = completedDocumentCommandWitnesses.get(command);
+        if (native) for (const published of [native.before, native.after, native.initialPublishedAfter]) {
+          if (published && publishedCommandsByDocument.get(published) === command) publishedCommandsByDocument.delete(published);
+        }
+        completedDocumentCommandWitnesses.delete(command);
+        command.retainedSelectionBuffers = undefined;
+      },
+    };
+    savedSelectionHistory.register(command, document.id, beforeEntries, afterEntries);
+    if (!savedSelectionHistory.plan(get().savedSelections, document.id, afterEntries, savedSelectionRetentionSources(), command)) {
+      command.dispose?.();
+      return 'too-large';
+    }
+    const after = bumpRevision(document);
+    completedDocumentCommandWitnesses.set(command, {
+      before: document, after, initialPublishedAfter: null, resourceReplayPublication: null,
+    });
+    try {
+      const published = pushCompletedCommand(command, undefined, after, document, undefined, undefined, {
+        documentId: document.id, before: beforeEntries, after: afterEntries, kind, request,
+      });
+      if (published) return 'committed';
+      command.dispose?.();
+      return 'stale';
+    } catch (error) {
+      const state = get();
+      const native = completedDocumentCommandWitnesses.get(command);
+      if (native?.initialPublishedAfter) {
+        resourceReplayQuarantinedCommands.add(command);
+        quarantineCompletedDocumentResourceReplay(document.id, state.history);
+        return 'unconfirmed';
+      }
+      const retained = savedSelectionHistory.retainedCommands(savedSelectionRetentionSources()).has(command);
+      if (!retained) command.dispose?.();
+      if (state.document === document && (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS) === beforeEntries
+        && error instanceof Error && error.message === SAVED_SELECTION_METADATA_COPY.capacity) return 'too-large';
+      return 'unconfirmed';
     }
   };
 
@@ -2608,9 +2862,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       assertEffectDraftSettled();
       const token = Object.freeze({}) as DocumentTransitionToken;
+      const rollbackSession = get().captureDocumentSession();
       activeDocumentTransition = {
         token,
-        rollbackSession: get().captureDocumentSession(),
+        rollbackSession,
+        rollbackSavedSelectionEntries: rollbackSession.document
+          ? get().savedSelections[rollbackSession.document.id] ?? EMPTY_SAVED_SELECTIONS : EMPTY_SAVED_SELECTIONS,
         phase: 'running',
         quarantine: null,
       };
@@ -2673,7 +2930,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         } finally {
           activeHistoryTransaction = null;
         }
-        if (!editorDocumentSessionsEqual(get().captureDocumentSession(), transition.rollbackSession)) {
+        if (!editorDocumentSessionsEqual(get().captureDocumentSession(), transition.rollbackSession)
+          || (transition.rollbackSession.document && (get().savedSelections[transition.rollbackSession.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries)) {
           throw new Error('Studio publication recovery did not restore the exact document session.');
         }
         try {
@@ -2689,7 +2947,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (activeDocumentTransition !== transition
           || transition.phase !== 'recovering'
           || get().studioPublicationTransitionQuarantine !== null
-          || !editorDocumentSessionsEqual(get().captureDocumentSession(), transition.rollbackSession)) {
+          || (!editorDocumentSessionsEqual(get().captureDocumentSession(), transition.rollbackSession)
+          || (transition.rollbackSession.document && (get().savedSelections[transition.rollbackSession.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries))) {
           throw new Error('Studio publication recovery changed while its release was being published.');
         }
         activeDocumentTransition = null;
@@ -3146,16 +3405,32 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setDocument: (document, options) => {
       assertHistoryTransactionIdle();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
-      documentReplacementEpoch += 1;
       const installedDocument = documentWithActiveLayerInvariant(document);
-      get().historyThumbnailCache.clear();
-      const historyThumbnailCache = createHistoryThumbnailCache();
+      if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
+      if (options?.initialSavedSelections !== undefined && (!options.transitionToken
+        || options.transitionToken !== activeDocumentTransition?.token || activeDocumentTransition.phase !== 'running')) {
+        throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
+      }
+      const initialSavedSelections = options?.initialSavedSelections?.length
+        ? [...options.initialSavedSelections] : EMPTY_SAVED_SELECTIONS;
+      Object.freeze(initialSavedSelections);
+      if (installedDocument && !savedSelectionHistory.plan(get().savedSelections, installedDocument.id,
+        initialSavedSelections, savedSelectionRetentionSources())) throw new Error(SAVED_SELECTION_METADATA_COPY.openingCapacity);
+      let metadataPrepared = false;
       activeHistoryTransaction = historyTransactionSentinel;
       try {
+      documentReplacementEpoch += 1;
+      get().historyThumbnailCache.clear();
+      const historyThumbnailCache = createHistoryThumbnailCache();
       set((state) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
+        const savedSelections = installedDocument ? savedSelectionHistory.plan(state.savedSelections, installedDocument.id,
+          initialSavedSelections, savedSelectionRetentionSources()) : state.savedSelections;
+        if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.openingCapacity);
 
+        metadataPrepared = true;
         return {
+          savedSelections,
           documentReplacementEpoch,
           document: installedDocument,
           dirty: options?.dirty ?? false,
@@ -3192,6 +3467,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       } finally {
         activeHistoryTransaction = null;
+        if (metadataPrepared && (get().document !== installedDocument
+          || (installedDocument && (get().savedSelections[installedDocument.id] ?? EMPTY_SAVED_SELECTIONS) !== initialSavedSelections))) {
+          throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
+        }
       }
     },
     previewDocument: (document) => {
@@ -3480,13 +3759,19 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertHistoryTransactionIdle();
       bumpCurrentDocument();
     },
-    markDocumentSaved: (projectName, destination) => {
+    markDocumentSaved: (projectName, destination, expected) => {
       assertDocumentMutationAllowed();
-      set((state) => ({
-        dirty: false,
-        savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
-        savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
-      }));
+      set((state) => {
+        if (expected && (state.document !== expected.document
+          || (state.savedSelections[expected.document.id] ?? EMPTY_SAVED_SELECTIONS) !== expected.savedSelections)) {
+          throw new Error(SAVED_SELECTION_METADATA_COPY.stale);
+        }
+        return {
+          dirty: false,
+          savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
+          savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
+        };
+      });
     },
     newDocument: (width, height) => {
       assertHistoryTransactionIdle();
@@ -6105,6 +6390,38 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get,
       createId,
       applySelection: (selection, mode, label) => get().applySelection(selection, mode, label),
+      admitMetadata: admitSavedSelectionMetadata,
+      commitMetadata: commitSavedSelectionMetadata,
+      hydrateMetadata: (documentId, records, transitionToken) => {
+        assertHistoryTransactionIdle();
+        if (!transitionToken || transitionToken !== activeDocumentTransition?.token
+          || activeDocumentTransition.phase !== 'running' || get().document?.id !== documentId) {
+          throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
+        }
+        assertDocumentMutationAllowed(undefined, transitionToken);
+        const document = get().document;
+        const entries = records.length ? [...records] : EMPTY_SAVED_SELECTIONS;
+        Object.freeze(entries);
+        let metadataPrepared = false;
+        activeHistoryTransaction = historyTransactionSentinel;
+        try {
+          set((state) => {
+            if (state.document !== document || transitionToken !== activeDocumentTransition?.token) {
+              throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
+            }
+            const savedSelections = savedSelectionHistory.plan(state.savedSelections, documentId, entries, savedSelectionRetentionSources());
+            if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.openingCapacity);
+            metadataPrepared = true;
+            return { savedSelections };
+          });
+        } finally {
+          activeHistoryTransaction = null;
+          if (metadataPrepared && (get().document !== document
+            || (get().savedSelections[documentId] ?? EMPTY_SAVED_SELECTIONS) !== entries)) {
+            throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
+          }
+        }
+      },
     }), createAlphaSelectionSlice({
       get,
       applySelection: (selection, mode, label) => get().applySelection(selection, mode, label),

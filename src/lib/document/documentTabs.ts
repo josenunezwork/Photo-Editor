@@ -17,7 +17,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
  *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/platform/sessionRecovery`) — tabs past it get no crash
  *     checkpoint and report "Not protected".
  *   - `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
- *     `selectionSlices` DESTROYS the oldest document's stored selections past it.
+ *     `savedSelectionHistory` reserves live and replay-owned keys before admitting another.
  * `documentTabs.capCoupling.test.ts` pins the relationship. Note that
  * `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and must NOT be moved by pattern-match.
  */
@@ -147,13 +147,15 @@ export function estimateDocumentRetainedBytes(document: Document): number {
 
 /** Conservative retained-memory estimate: float16 RGBA source textures, RGBA8
  * masks, float32 CPU selection, the embedded ICC profile, the compositor's
- * effected-layer cache units, plus history's tracked GPU snapshots.
+ * effected-layer cache units, plus history's tracked GPU snapshots and retained
+ * selection allocations, including compressed saved-selection command records.
  *
- * Saved selections are deliberately NOT here: they live in the editor store's
+ * The live saved-selection map is deliberately NOT added here: it lives in the editor store's
  * `savedSelections` map keyed by document id, outlive the tab that made them,
  * and are bounded by their own `MAX_SAVED_SELECTION_SESSION_BYTES` aggregate in
  * `@/model/SavedSelection`. Billing them per tab would charge a payload the tab
- * does not own and would miss it entirely once the tab closes. */
+ * does not own and would miss it entirely once the tab closes. History's own
+ * compressed retention is also admitted by the separate live+replay session union. */
 export function estimateDocumentSessionBytes(session: EditorDocumentSession): number {
   const document = session.document;
 
