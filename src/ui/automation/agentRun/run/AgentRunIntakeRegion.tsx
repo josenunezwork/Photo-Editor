@@ -55,6 +55,7 @@ import {
   candidateOpacityAppliedMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { GoalComposer, GoalComposerHelpers } from '@/ui/automation/agentRun/workspace/GoalComposer';
+import type { CaptureLocalRequestComposerOwner } from '@/ui/automation/agentRun/workspace/useLocalRequestComposer';
 import {
   AGENT_LOOK_BUTTON_COPY,
   AGENT_LOOK_NO_DOCUMENT_COPY,
@@ -163,6 +164,7 @@ export interface AgentOneIntakeV1 {
 }
 
 export interface AgentRunIntakeRegionProps {
+  readonly captureLocalRequestOwner?: CaptureLocalRequestComposerOwner;
   /** OAS M4 — the one intake; absent on every seat that is not it. */
   readonly oneIntake?: AgentOneIntakeV1 | null;
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
@@ -377,6 +379,7 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
 }
 
 export function AgentRunIntakeRegion({
+  captureLocalRequestOwner,
   oneIntake = null,
   activeRunBudget,
   agentExportRequest,
@@ -1120,6 +1123,9 @@ export function AgentRunIntakeRegion({
         renderedPreview={renderedPreview}
       />
       <GoalComposerHelpers
+        captureLocalRequestOwner={captureLocalRequestOwner}
+        localRequestGoal={goal}
+        localRequestSource={draftRunSource}
         historyStore={historyStore ?? defaultAgentRunHistoryStore()}
         now={now}
         onChange={updateGoal}

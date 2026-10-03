@@ -668,6 +668,7 @@ import {
 } from '@/ui/automation/agentRun/run/agentRunCoreContext';
 import { AgentRunWorkspaceOverlays } from '@/ui/automation/agentRun/run/AgentRunWorkspaceOverlays';
 import { AgentRunIntakeRegion, type AgentOneIntakeV1 } from '@/ui/automation/agentRun/run/AgentRunIntakeRegion';
+import type { CaptureLocalRequestComposerOwner } from '@/ui/automation/agentRun/workspace/useLocalRequestComposer';
 import { AgentRunStreamRegion } from '@/ui/automation/agentRun/run/AgentRunStreamRegion';
 import {
   agentInstantCanvasReplyHostV1,
@@ -959,6 +960,11 @@ export function AgentRunWorkspace({
   const acceptedGoalRef = useRef<Readonly<{ generation: object; text: string }>>(
     Object.freeze({ generation: Object.freeze({}), text: goal }),
   );
+  const localRequestBridgeRef = useRef<{
+    sourceGeneration: number;
+    lifetime: object | null;
+    write: ((next: string) => boolean) | null;
+  }>({ sourceGeneration: 0, lifetime: null, write: null });
   const recoveryGoalOwnerRef = useRef<object | null>(null);
   const pendingRecoveryGoalRef = useRef<Readonly<{
     isCurrent: () => boolean;
@@ -2716,6 +2722,10 @@ export function AgentRunWorkspace({
       kind: 'companion' | 'hosted' | null,
       hosted: HostedAgentRunTransportV1 | null,
     ) => {
+      if (providerTransportKindRef.current !== kind ||
+        hostedTransportRef.current !== (kind === 'hosted' ? hosted : null)) {
+        localRequestBridgeRef.current.sourceGeneration += 1;
+      }
       providerTransportKindRef.current = kind;
       hostedTransportRef.current = kind === 'hosted' ? hosted : null;
       setProviderTransportKind(kind);
@@ -2724,6 +2734,7 @@ export function AgentRunWorkspace({
   );
 
   const checkCompanion = useCallback(async () => {
+    localRequestBridgeRef.current.sourceGeneration += 1;
     const previousTransportKind = providerTransportKindRef.current;
     const hadPreparedPreview =
       previewPendingRef.current ||
@@ -10570,6 +10581,132 @@ export function AgentRunWorkspace({
     void writeGoal(nextGoal);
   };
 
+  const localRequestLifetime = useMemo(() => ({}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Each context transition mints a new composer owner even when the same values later return.
+    [recipientActive, presentation, currentDocument, draftRunSource, runSourceChoice,
+    effectivePreviewBindingKey, goalLocked, candidateGenerating, instantAdmitting,
+    procedureRecoveryBlocksAcquisition, procedureRecoveryBusy]);
+  useLayoutEffect(() => {
+    localRequestBridgeRef.current.lifetime = localRequestLifetime;
+    return () => {
+      localRequestBridgeRef.current.lifetime = null;
+      localRequestBridgeRef.current.write = null;
+    };
+  }, [localRequestLifetime]);
+  useLayoutEffect(() => {
+    localRequestBridgeRef.current.write = writeGoal;
+  });
+  useLayoutEffect(() => {
+    // Store transitions can leave and return before React commits. Keep only
+    // an epoch, so observing source identity never retains a document graph.
+    const stopEditor = useEditorStore.subscribe((state, previous) => {
+      if (state.document !== previous.document ||
+        state.document?.revision !== previous.document?.revision ||
+        state.documentReplacementEpoch !== previous.documentReplacementEpoch ||
+        state.automationIsolationQuarantine !== previous.automationIsolationQuarantine ||
+        automationTransientBranchActive(state) !== automationTransientBranchActive(previous)) {
+        localRequestBridgeRef.current.sourceGeneration += 1;
+      }
+    });
+    const stopWorkspace = useAgentWorkspaceStore.subscribe((state, previous) => {
+      if (state.open !== previous.open || state.surface !== previous.surface ||
+        state.editorPanelsVisible !== previous.editorPanelsVisible ||
+        state.focusRequest !== previous.focusRequest ||
+        state.autopilotPreparationCount !== previous.autopilotPreparationCount) {
+        localRequestBridgeRef.current.sourceGeneration += 1;
+      }
+    });
+    return () => {
+      localRequestBridgeRef.current.sourceGeneration += 1;
+      stopEditor();
+      stopWorkspace();
+    };
+  }, []);
+  const localRequestRenderedGoal = acceptedGoalRef.current;
+  const localRequestSourceGeneration = localRequestBridgeRef.current.sourceGeneration;
+  const localRequestTargetEpoch = useEditorStore.getState().documentReplacementEpoch;
+  const localRequestKeyGeneration = browserProviderKeyListingGenerationRef.current;
+
+  const localRequestUnavailable = () =>
+    !mountedRef.current || !recipientActive || goalLocked || candidateGenerating ||
+    instantAdmitting || procedureRecoveryBlocksAcquisition || procedureRecoveryBusy ||
+    (stageRef.current !== 'idle' && stageRef.current !== 'finished' && stageRef.current !== 'stopped') ||
+    controllerRef.current !== null || executionOwnerRef.current !== null ||
+    previewPreparationRef.current || commonRunAdmissionRef.current?.pending === true ||
+    autopilotAdmissionControllerRef.current !== null || autopilotTaskRef.current !== null ||
+    instantPreparationOwnerRef.current !== null || instantGrantRef.current !== null ||
+    circleItApplyingRef.current !== null || pendingPreRunRegionPauseRef.current !== null;
+
+  const captureLocalRequestOwner: CaptureLocalRequestComposerOwner = (expectedGoal, expectedSource) => {
+    const acceptedGoal = acceptedGoalRef.current;
+    const editor = useEditorStore.getState();
+    const workspace = useAgentWorkspaceStore.getState();
+    if (localRequestBridgeRef.current.lifetime !== localRequestLifetime ||
+      localRequestBridgeRef.current.sourceGeneration !== localRequestSourceGeneration ||
+      browserProviderKeyListingGenerationRef.current !== localRequestKeyGeneration ||
+      acceptedGoal !== localRequestRenderedGoal || editor.documentReplacementEpoch !== localRequestTargetEpoch ||
+      providerTransportKindRef.current !== providerTransportKind ||
+      expectedGoal !== goal ||
+      expectedGoal !== acceptedGoal.text || expectedSource !== draftRunSource ||
+      expectedSource !== effectiveRunSourceRef.current || editor.document !== currentDocument ||
+      (presentation === 'workspace' && (!workspace.open || workspace.surface !== 'legacy' || workspace.editorPanelsVisible))) {
+      return { kind: 'refused', reason: 'stale' };
+    }
+    if (companionState === 'checking' || browserProviderKeyListing.listingStatus === 'checking' ||
+      localRequestUnavailable()) return { kind: 'refused', reason: 'busy' };
+
+    // Weak native identity plus the replacement epoch rejects same-id reentry
+    // without retaining a document graph. acceptedGoal is the synchronous writer's record.
+    const target = currentDocument ? new WeakRef(currentDocument) : null;
+    const revision = currentDocument?.revision ?? null;
+    const replacementEpoch = editor.documentReplacementEpoch;
+    const focusRequest = workspace.focusRequest;
+    const previewGeneration = previewGenerationRef.current;
+    const checkpointEpoch = checkpointEpochRef.current;
+    const instantEpoch = instantAdmissionEpochRef.current;
+    const autopilotEpoch = autopilotExecutionEpochRef.current;
+    const procedureGeneration = procedureExecutionGenerationRef.current;
+    const candidateGeneration = candidateGenerationRef.current;
+    const stopRequested = stopRequestedRef.current;
+    const providerKind = providerTransportKindRef.current;
+    let retired = false;
+    const isCurrent = () => {
+      const live = useEditorStore.getState();
+      const shell = useAgentWorkspaceStore.getState();
+      const document = target === null ? null : target.deref();
+      if (retired || localRequestBridgeRef.current.lifetime !== localRequestLifetime ||
+        localRequestBridgeRef.current.sourceGeneration !== localRequestSourceGeneration || localRequestUnavailable() ||
+        browserProviderKeyListingGenerationRef.current !== localRequestKeyGeneration ||
+        acceptedGoalRef.current !== acceptedGoal || goalRef.current !== expectedGoal ||
+        effectiveRunSourceRef.current !== expectedSource || providerTransportKindRef.current !== providerKind ||
+        document === undefined || live.document !== document || (document?.revision ?? null) !== revision ||
+        live.documentReplacementEpoch !== replacementEpoch ||
+        live.automationIsolationQuarantine !== null || automationTransientBranchActive(live) ||
+        shell.autopilotPreparationCount > 0 || shell.focusRequest !== focusRequest ||
+        (presentation === 'workspace' && (!shell.open || shell.surface !== 'legacy' || shell.editorPanelsVisible)) ||
+        previewGenerationRef.current !== previewGeneration || checkpointEpochRef.current !== checkpointEpoch ||
+        instantAdmissionEpochRef.current !== instantEpoch || autopilotExecutionEpochRef.current !== autopilotEpoch ||
+        procedureExecutionGenerationRef.current !== procedureGeneration || candidateGenerationRef.current !== candidateGeneration ||
+        stopRequestedRef.current !== stopRequested) retired = true;
+      return !retired;
+    };
+    if (!isCurrent()) return { kind: 'refused', reason: 'stale' };
+    return {
+      kind: 'accepted',
+      owner: {
+        isCurrent,
+        replace: (next) => {
+          const write = localRequestBridgeRef.current.write;
+          if (!write || !isCurrent()) return false;
+          retired = true;
+          // Ordinary goal editing owns teardown. Recovery's generation-preserving
+          // writer argument is deliberately absent; this is a new human draft.
+          return write(next);
+        },
+      },
+    };
+  };
+
   // An idle draft belongs to the document it was written beside. Switching
   // documents parks those words in this tab and reveals only the new source's
   // own draft; opening the first document binds an unbound draft to it.
@@ -14425,6 +14562,7 @@ export function AgentRunWorkspace({
               browserProviderKeyListing={browserProviderKeyListing}
               canPrepare={canPrepare}
               canRun={canRun}
+              captureLocalRequestOwner={captureLocalRequestOwner}
               candidateGenerating={candidateGenerating}
               candidateSession={candidateSession}
               clearSegmentHandoff={() => setSegmentHandoff(null)}
@@ -14482,7 +14620,10 @@ export function AgentRunWorkspace({
               setCandidateSession={setCandidateSession}
               setCheckpointStatus={setCheckpointStatus}
               setContinuationSeed={setContinuationSeed}
-              setRunSourceChoice={setRunSourceChoice}
+              setRunSourceChoice={(next) => {
+                localRequestBridgeRef.current.sourceGeneration += 1;
+                setRunSourceChoice(next);
+              }}
               setStartersOpen={setStartersOpen}
               setStatusCode={setStatusCode}
               starterRoute={starterRoute}

@@ -9,6 +9,9 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { LOCAL_REQUEST_COMPOSER_COPY } from './localRequestComposerCopy';
+import { useLocalRequestComposer, type CaptureLocalRequestComposerOwner } from './useLocalRequestComposer';
 
 import {
   CheckCircle2,
@@ -1109,6 +1112,9 @@ export function GoalComposer({
  * state rather than a stub (the same contract as `onShowCapabilities`).
  */
 export function GoalComposerHelpers({
+  captureLocalRequestOwner,
+  localRequestGoal = '',
+  localRequestSource = '',
   historyStore,
   now = Date.now,
   onChange,
@@ -1120,6 +1126,9 @@ export function GoalComposerHelpers({
   summaryRef,
   value,
 }: {
+  readonly captureLocalRequestOwner?: CaptureLocalRequestComposerOwner;
+  readonly localRequestGoal?: string;
+  readonly localRequestSource?: string;
   /** Omitted in tests that do not exercise the recent-goal list. */
   readonly historyStore?: GoalComposerHistoryStore;
   /** Injectable clock for relative "when" labels. */
@@ -1253,6 +1262,13 @@ export function GoalComposerHelpers({
       title="Starters & Recent Goals"
     >
       <div className="grid gap-3">
+        <LocalRequestComposerEntry
+          captureOwner={captureLocalRequestOwner}
+          goal={localRequestGoal}
+          onInserted={onDraftSelected}
+          readOnly={readOnly}
+          source={localRequestSource}
+        />
         {showKeylessStarters ? (
           <div>
             <p className="text-[11px] uppercase tracking-wide text-muted">
@@ -1403,6 +1419,54 @@ export function GoalComposerHelpers({
         value={value}
       />
     ) : null}
+    </>
+  );
+}
+
+function LocalRequestComposerEntry({
+  captureOwner,
+  goal,
+  source,
+  readOnly,
+  onInserted,
+}: {
+  readonly captureOwner?: CaptureLocalRequestComposerOwner;
+  readonly goal: string;
+  readonly source: string;
+  readonly readOnly: boolean;
+  readonly onInserted?: () => void;
+}) {
+  const composer = useLocalRequestComposer({ captureOwner, goal, source, readOnly, onInserted });
+  const Body = composer.loaded.kind === 'ready' ? composer.loaded.Body : null;
+  if (!captureOwner) return null;
+  return (
+    <>
+      <button
+        className="focus-ring min-h-11 rounded border border-border bg-input px-2 py-2 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+        disabled={readOnly}
+        onClick={composer.open}
+        type="button"
+      >{LOCAL_REQUEST_COMPOSER_COPY.launch}</button>
+      <p aria-atomic="true" className="text-[12px] text-secondary" role="status">
+        {composer.loaded.kind === 'refused'
+          ? LOCAL_REQUEST_COMPOSER_COPY[composer.loaded.reason === 'stale' ? 'staleAdmission' : 'busy']
+          : null}
+      </p>
+      {composer.visit ? (
+        <Dialog
+          description={LOCAL_REQUEST_COMPOSER_COPY.description}
+          onOpenChange={(open) => { if (!open) composer.close(); }}
+          open
+          surfaceWidthClass="w-[min(640px,calc(100vw-24px))]"
+          title={LOCAL_REQUEST_COMPOSER_COPY.title}
+        >
+          {composer.visit.retired ? <p className="mt-2 text-[12px] text-secondary" role="status">{LOCAL_REQUEST_COMPOSER_COPY.stale}</p> : null}
+          {Body ? (
+            <Body originalGoal={composer.visit.goal} retired={composer.visit.retired} onUse={composer.useRequest} />
+          ) : <p className="mt-2 text-[12px] text-secondary" role="status">{composer.loaded.kind === 'failed' ? LOCAL_REQUEST_COMPOSER_COPY.loadFailed : LOCAL_REQUEST_COMPOSER_COPY.loading}</p>}
+          <button className="focus-ring mt-3 min-h-11 rounded border border-border px-3 py-2 text-[12px] text-primary hover:bg-hover" onClick={composer.close} type="button">{LOCAL_REQUEST_COMPOSER_COPY.cancel}</button>
+        </Dialog>
+      ) : null}
     </>
   );
 }
