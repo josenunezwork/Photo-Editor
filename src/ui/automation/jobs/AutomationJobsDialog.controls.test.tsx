@@ -13,7 +13,7 @@ import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobControlReturnedText }
 import { automationJobSavedControlState } from './automationJobControlOutcomes';
 
 const coordinator = vi.hoisted(() => ({
-  markJobReviewed: vi.fn(),
+  markJobReviewed: vi.fn<(id: string) => Promise<AutomationJobMutationResult>>(),
   requestJobControl: vi.fn<(id: string, action: 'pause' | 'cancel' | 'resume') => Promise<AutomationJobMutationResult>>(),
   setJobNotBefore: vi.fn(),
   setJobPinned: vi.fn<(id: string, pinned: boolean) => Promise<AutomationJobMutationResult>>(),
@@ -24,13 +24,14 @@ vi.mock('./AutomationJobCriticDisclosure', () => ({ default: () => null, automat
 const initialJobs = useAutomationJobsStore.getState();
 const initialLibrary = useLibraryStore.getState();
 let database: AutomationJobsDatabase;
+let scrollIntoViewDescriptor: PropertyDescriptor | undefined;
 function held() {
   let resolve!: () => void;
   const promise = new Promise<void>((yes) => { resolve = yes; });
   return { promise, resolve };
 }
-async function seed() {
-  await database.submit({ id: 'control-row', dedupeKey: 'control-row', plan: {
+async function seed(id = 'control-row') {
+  await database.submit({ id, dedupeKey: id, plan: {
     schemaVersion: 1, kind: 'project-batch-v1', recipeId: 'control-test', recipeVersion: '1',
     recipeSnapshot: { id: 'control-test', name: 'Control Test', description: 'Local control fixture.',
       loop: 'proofing-handoff', tags: [], steps: [{ type: 'operator-note', note: 'Observe controls.' }] },
@@ -38,7 +39,7 @@ async function seed() {
     attachments: [{ kind: 'project-document', id: 'target-1', name: 'Target', projectId: 'project-1', documentRefId: 'document-1' }],
     steps: [{ id: 'observe', label: 'Observe', sideEffect: 'none' }],
   } });
-  const saved = (await database.load('control-row')).job;
+  const saved = (await database.load(id)).job;
   if (!saved) throw new Error('Fixture was not saved.');
   useAutomationJobsStore.setState({ jobs: [saved] });
   return saved;
@@ -52,7 +53,10 @@ function latest() { return screen.getByRole('region', { name: AUTOMATION_JOB_CON
 
 beforeEach(() => {
   database = new AutomationJobsDatabase({ databaseName: 'control-row-test', indexedDb: new IDBFactory(), now: () => 1000 });
-  coordinator.requestJobControl.mockReset(); coordinator.setJobPinned.mockReset();
+  coordinator.requestJobControl.mockReset(); coordinator.setJobPinned.mockReset(); coordinator.markJobReviewed.mockReset();
+  vi.stubGlobal('CSS', { ...globalThis.CSS, escape: (value: string) => value });
+  scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   useAutomationJobsStore.setState({ ...initialJobs, hydrationState: 'ready', jobs: [],
     hydrate: vi.fn(async () => undefined), refresh: vi.fn(async () => true) });
   useLibraryStore.setState({ ...initialLibrary, hydrated: true, hydrationStatus: 'ready', projects: [] });
@@ -60,7 +64,71 @@ beforeEach(() => {
   vi.spyOn(library, 'loadProjectStrict').mockResolvedValue(null);
   vi.spyOn(automationJobsDatabase, 'load').mockImplementation((id) => database.load(id));
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); useAutomationJobsStore.setState(initialJobs); useLibraryStore.setState(initialLibrary); });
+afterEach(() => {
+  cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+  if (scrollIntoViewDescriptor) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', scrollIntoViewDescriptor);
+  else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  useAutomationJobsStore.setState(initialJobs); useLibraryStore.setState(initialLibrary);
+});
+
+async function attentionJob(id: string, status: 'failed' | 'interrupted') {
+  await seed(id);
+  const claim = await database.claim(id, 'native-review-test', 1000);
+  if (claim.status !== 'claimed') throw new Error('Fixture was not claimed.');
+  await database.updateStep(id, claim.fence, 'observe', { status: 'running' });
+  const result = await database.transition(id, claim.fence, { status, error: 'Native step completion is unconfirmed.' });
+  if (result.status !== 'updated') throw new Error('Fixture was not interrupted.');
+  return result.job;
+}
+
+async function mountHeldAcknowledgement() {
+  const interrupted = await attentionJob('reviewed-row', 'interrupted');
+  const next = await attentionJob('next-attention', 'failed');
+  useAutomationJobsStore.setState({ jobs: [interrupted, next] });
+  const release = held();
+  coordinator.markJobReviewed.mockImplementationOnce(async (id) => {
+    const result = await database.markAttentionReviewed(id);
+    useAutomationJobsStore.setState({ jobs: (await database.list()).jobs });
+    await release.promise;
+    return result;
+  });
+  const view = render(<AutomationJobsDialog open runnerConnected onOpenChange={() => undefined} />);
+  const trigger = within(document.querySelector<HTMLElement>('[data-automation-job="reviewed-row"]')!)
+    .getByRole('button', { name: 'Acknowledge Alert' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  await waitFor(() => { expect(trigger.isConnected).toBe(false); });
+  return { interrupted, release, view };
+}
+
+describe('native acknowledgement presentation', () => {
+  it('hands focus to the next attention row after a native row move and same-node ref replay', async () => {
+    const { interrupted, release } = await mountHeldAcknowledgement();
+    await act(async () => { release.resolve(); await release.promise; });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(document.querySelector('[data-automation-job="next-attention"]'));
+    });
+    const saved = (await database.load(interrupted.id)).job!;
+    expect(saved.attentionReviewedAt).toBeDefined();
+    expect({ ...saved, attentionReviewedAt: undefined, updatedAt: interrupted.updatedAt })
+      .toEqual({ ...interrupted, attentionReviewedAt: undefined });
+    expect(coordinator.markJobReviewed).toHaveBeenCalledExactlyOnceWith(interrupted.id);
+  });
+
+  it.each(['close', 'unmount'] as const)('retires a held acknowledgement on %s before native settlement', async (departure) => {
+    const { interrupted, release, view } = await mountHeldAcknowledgement();
+    if (departure === 'close') view.rerender(<AutomationJobsDialog open={false} runnerConnected onOpenChange={() => undefined} />);
+    else view.unmount();
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    const outside = document.createElement('input');
+    document.body.append(outside); outside.focus();
+    await act(async () => { release.resolve(); await release.promise; });
+    expect(document.activeElement).toBe(outside);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((await database.load(interrupted.id)).job?.attentionReviewedAt).toBeDefined();
+    outside.remove();
+  });
+});
 
 describe('retained Jobs control presentation', () => {
   it('retains a pending queued Pause across the native row move while Cancel stays independently available', async () => {

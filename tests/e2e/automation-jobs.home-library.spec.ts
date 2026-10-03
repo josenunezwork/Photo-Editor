@@ -18,6 +18,8 @@ type LocalJobInvariants = {
   fencingEpoch: unknown;
   lease: unknown;
   outcome: unknown;
+  pinned: unknown;
+  notBeforeAt: unknown;
   status: unknown;
   updatedAt: unknown;
 };
@@ -63,6 +65,8 @@ async function readLocalJobInvariants(
               fencingEpoch: record.fencingEpoch,
               lease: record.lease,
               outcome: record.outcome,
+              pinned: record.pinned,
+              notBeforeAt: record.notBeforeAt,
               status: record.status,
               updatedAt: record.updatedAt,
             });
@@ -926,18 +930,31 @@ async function observeTargetResultLedgerReads(page: Page): Promise<void> {
   await page.evaluate(() => {
     const observedWindow = window as typeof window & {
       __e2eTargetResultLedgerReads?: () => number;
+      __e2eTargetResultExactReads?: () => number;
     };
-    const originalGetAll = IDBIndex.prototype.getAll;
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    const originalGet = IDBObjectStore.prototype.get;
     let reads = 0;
-    IDBIndex.prototype.getAll = function (
-      this: IDBIndex,
-      ...args: Parameters<IDBIndex['getAll']>
+    let exactReads = 0;
+    IDBDatabase.prototype.transaction = function (
+      this: IDBDatabase,
+      ...args: Parameters<IDBDatabase['transaction']>
     ) {
-      if (this.objectStore.name === 'jobItems' && this.name === 'byJobId')
-        reads += 1;
-      return originalGetAll.apply(this, args);
+      const stores = typeof args[0] === 'string' ? [args[0]] : [...args[0]];
+      if (this.name === 'gimpshop-automation-jobs' && stores.includes('jobItems')
+        && (args[1] ?? 'readonly') === 'readonly') reads += 1;
+      return originalTransaction.apply(this, args);
+    };
+    IDBObjectStore.prototype.get = function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['get']>
+    ) {
+      if (this.transaction.db.name === 'gimpshop-automation-jobs' && this.name === 'jobItems'
+        && this.transaction.mode === 'readonly' && Array.isArray(args[0])) exactReads += 1;
+      return originalGet.apply(this, args);
     };
     observedWindow.__e2eTargetResultLedgerReads = () => reads;
+    observedWindow.__e2eTargetResultExactReads = () => exactReads;
   });
 }
 
@@ -947,6 +964,15 @@ async function targetResultLedgerReadCount(page: Page): Promise<number> {
       __e2eTargetResultLedgerReads?: () => number;
     };
     return observedWindow.__e2eTargetResultLedgerReads?.() ?? 0;
+  });
+}
+
+async function targetResultExactReadCount(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const observedWindow = window as typeof window & {
+      __e2eTargetResultExactReads?: () => number;
+    };
+    return observedWindow.__e2eTargetResultExactReads?.() ?? 0;
   });
 }
 
@@ -1118,7 +1144,13 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   // Pin is safe in every job state and provides a deterministic operational
   // control without trying to race the foreground coordinator's execution.
   await job.getByRole('button', { name: 'Pin' }).click();
-  await expect(job).toHaveText(/Job pinned; it is retained locally/);
+  const jobId = await job.getAttribute('data-automation-job');
+  expect(jobId).not.toBeNull();
+  await expect.poll(async () => (await readLocalJobInvariants(page, jobId!)).pinned).toBe(true);
+  await expect(job).toContainText(automationJobControlReturnedText(
+    { kind: 'pin', requested: true },
+    { status: 'succeeded', control: 'none', pinned: true, notBeforeAt: null, updatedAt: 0 },
+  ));
 });
 
 test('opens the global Jobs launcher with Space inside the automation keyboard boundary', async ({
@@ -1305,9 +1337,11 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   await expect(queuedResumed).toContainText('Starts no earlier than');
   await queuedResumed.getByRole('button', { name: 'Start Now' }).click();
   await expect(queuedResumed).not.toContainText('Starts no earlier than');
-  await expect(queuedResumed).toContainText(
-    'Start time cleared. The queued job may start when the local runner next checks.',
-  );
+  await expect.poll(async () => (await readLocalJobInvariants(page, 'queued-first')).notBeforeAt ?? null).toBeNull();
+  await expect(queuedResumed).toContainText(automationJobControlReturnedText(
+    { kind: 'start-now', requested: null },
+    { status: 'queued', control: 'none', pinned: false, notBeforeAt: null, updatedAt: 0 },
+  ));
   await queuedResumed.getByRole('button', { name: 'Cancel' }).click();
   const cancelRemaining = page.getByRole('alertdialog', {
     name: 'Cancel Remaining Batch?',
@@ -1370,6 +1404,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     'Target results CSV download requested for 5 targets. Confirm it saved.',
   );
   await expect.poll(() => targetResultLedgerReadCount(page)).toBe(1);
+  expect(await targetResultExactReadCount(page)).toBe(5);
   await expect(
     running.getByRole('button', { name: 'Pause After Current Target' }),
   ).toBeVisible();

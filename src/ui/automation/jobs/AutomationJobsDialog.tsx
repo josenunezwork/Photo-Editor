@@ -2343,6 +2343,10 @@ export function AutomationJobsDialog({
   );
 
   const setContent = useCallback((node: HTMLDivElement | null) => {
+    // Radix replays refs while an admitted handoff owns this connected root.
+    // A new node or the open visit cleanup still retires that exact owner.
+    if (node === null && contentRef.current?.isConnected
+      && presentationOwnerRef.current?.root === contentRef.current) return;
     if (contentRef.current !== node) retirePresentation();
     contentRef.current = node;
     setContentNode(node);
