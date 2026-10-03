@@ -1,39 +1,95 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { loadProjectContextV1, type ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
+import { loadProjectContextV1, subscribeProjectContextChangedV1, type ProjectContextSnapshotV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
+import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextController } from './projectContextController';
 import { ProjectContextReturnCard } from './ProjectContextReturnCard';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 
+type ReturnInventory = Extract<ProjectContextSnapshotV1, { code: 'ready' }>;
+type ReturnReadView = Readonly<{
+  projectId: string; inventory: ReturnInventory | null; pending: boolean; failure: ProjectContextRefusalV1 | null;
+}>;
+type ReturnReadOwner = {
+  projectId: string; live: boolean; pending: boolean; inventory: ReturnInventory | null;
+  failure: ProjectContextRefusalV1 | null; refresh: () => void;
+};
+
 /** Project Hub inspection has no assignment installer. Its explicit handoff contains only selected identities. */
 export function ProjectContextReturnMount({ project, onNavigateToAsk, askAvailable = __AGENT_RUNS__ }: {
   readonly project: Pick<LibraryProject, 'id' | 'name'>; readonly onNavigateToAsk: () => void; readonly askAvailable?: boolean;
 }) {
-  const [inventory, setInventory] = useState<ProjectContextSnapshotV1 | null>(null);
+  const [read, setRead] = useState<ReturnReadView>({ projectId: project.id, inventory: null, pending: true, failure: null });
+  const readOwner = useRef<ReturnReadOwner | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const assignmentOccupied = useProjectContextHandoffStore(state => state.assignmentOccupied);
   const liveRunGuard = useAgentWorkspaceStore(state => state.liveRunGuard);
   const composerOccupied = useAskWorkspaceDraftStore(state => state.composerOccupied || state.pending !== null);
   const activeAssignment = assignmentOccupied || liveRunGuard || composerOccupied;
-  useEffect(() => {
-    let live = true, epoch = 0;
-    const refresh = () => {
-      const current = ++epoch;
-      void loadProjectContextV1(project.id).then(value => { if (live && current === epoch) setInventory(value); })
-        .catch(() => { if (live && current === epoch) setStatus(COPY.handoffInvalid); });
+  useLayoutEffect(() => {
+    let generation = 0, running = false, requested = false;
+    const owner: ReturnReadOwner = { projectId: project.id, live: true, pending: true, inventory: null, failure: null, refresh };
+    readOwner.current = owner;
+    setStatus(null);
+    function refresh() {
+      if (!owner.live) return;
+      generation++;
+      requested = true;
+      owner.pending = true;
+      setStatus(null);
+      setRead({ projectId: owner.projectId, inventory: owner.inventory, pending: true, failure: null });
+      if (!running) void drain();
+    }
+    // Hints supersede the current read immediately; one reader drains the newest generation.
+    async function drain() {
+      running = true;
+      while (owner.live && requested) {
+        requested = false;
+        const current = generation;
+        let result: ProjectContextSnapshotV1;
+        try { result = await loadProjectContextV1(owner.projectId); }
+        catch { result = { code: 'refused', reason: 'storage-unavailable' }; }
+        if (!owner.live || readOwner.current !== owner) break;
+        if (current !== generation) continue;
+        if (result.code === 'ready') owner.inventory = result;
+        owner.failure = result.code === 'refused' ? result.reason : null;
+        owner.pending = false;
+        setRead({ projectId: owner.projectId, inventory: owner.inventory, pending: false,
+          failure: owner.failure });
+      }
+      running = false;
+    }
+    const visibility = () => { if (document.visibilityState === 'visible') refresh(); };
+    const unsubscribe = useLibraryStore.subscribe((state, previous) => {
+      const current = state.projects.find(value => value.id === owner.projectId);
+      const earlier = previous.projects.find(value => value.id === owner.projectId);
+      if ((current === undefined) !== (earlier === undefined) || current?.brief !== earlier?.brief) refresh();
+    });
+    const unobserve = subscribeProjectContextChangedV1(projectId => { if (projectId === owner.projectId) refresh(); });
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      owner.live = false;
+      generation++;
+      if (readOwner.current === owner) readOwner.current = null;
+      unobserve(); unsubscribe();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', visibility);
     };
-    refresh(); window.addEventListener('focus', refresh);
-    return () => { live = false; window.removeEventListener('focus', refresh); };
   }, [project.id]);
 
   function handoff(mode: ProjectContextHandoffV1['mode'], queue = false) {
     if (!askAvailable) { setStatus(COPY.askUnavailable); return; }
-    if (inventory?.code !== 'ready') { setStatus(COPY.handoffInvalid); return; }
+    const owner = readOwner.current;
+    const inventory = owner?.inventory;
+    if (!owner?.live || owner.projectId !== project.id || owner.pending || owner.failure
+      || !inventory || inventory.paused) { setStatus(COPY.handoffInvalid); return; }
     const result = publishProjectContextHandoffV1({ projectId: project.id, projectRevision: inventory.projectRevision,
       records: inventory.records.filter(record => record.disposition === 'usable' || record.disposition === 'unresolved')
         .map(record => ({ id: record.id, revision: record.revision })), briefRevision: inventory.brief?.updatedAt ?? null }, mode);
@@ -44,22 +100,28 @@ export function ProjectContextReturnMount({ project, onNavigateToAsk, askAvailab
     if (openAskEntry(askAvailable)) { setStatus(COPY.handoffOpened); onNavigateToAsk(); }
     else setStatus(COPY.handoffOpenFailed);
   }
-  const ready = inventory?.code === 'ready';
-  return <ProjectContextReturnCard projectName={project.name} objective={ready ? inventory.brief?.objective ?? null : null}
-    navigationAvailable={askAvailable}
+  const inventory = read.projectId === project.id ? read.inventory : null;
+  const pending = read.projectId !== project.id || read.pending;
+  const ready = !pending && !read.failure && inventory !== null && !inventory.paused;
+  const readStatus = pending ? inventory ? COPY.returnRefreshing : COPY.returnLoading
+    : read.failure ? read.failure === 'storage-unavailable' ? COPY.returnReadFailed : COPY.storageFailure[read.failure]
+      : inventory?.paused ? COPY.storageFailure['context-paused']
+        : inventory?.fence && inventory.records.length === 0 ? COPY.forgottenState
+          : inventory?.records.length === 0 ? COPY.returnEmpty : COPY.returnReady;
+  return <ProjectContextReturnCard projectName={project.name} objective={inventory?.brief?.objective ?? null}
+    navigationAvailable={askAvailable} handoffAvailable={ready}
+    readStatus={readStatus} actionStatus={read.projectId === project.id ? status : null} refreshing={pending}
+    onRefresh={() => readOwner.current?.refresh()}
     manifest={null} activeAssignment={activeAssignment} availability={ready ? { enabled: true } : { enabled: false, reason: 'stale-context' }}
     canPreparePreview={ready} onPreparePreview={() => handoff('preview')} onPreview={() => handoff('preview')}
     onEditContext={() => handoff('edit-context')} onStartFresh={() => handoff('fresh')}
     onQueueProject={() => handoff('preview', true)}
     onReturnToActive={() => { if (askAvailable) { useAgentWorkspaceStore.getState().openWorkspace(); onNavigateToAsk(); } }}
     savedContext={<div className="space-y-2">
-      {ready && inventory.records.map(record => <p key={record.id} className="text-[12px] text-secondary">
+      {inventory && !ready && <p className="text-[12px] text-secondary">{pending ? COPY.historical : COPY.returnHistorical}</p>}
+      {inventory?.records.map(record => <p key={record.id} className="whitespace-pre-wrap break-words text-[12px] text-secondary">
         {record.payload.kind === 'direction' ? record.payload.name : 'text' in record.payload ? record.payload.text : COPY.kind[record.payload.kind]}
         {' · '}{COPY.disposition[record.disposition]}</p>)}
-      {/* An empty list after Forget is stated, never left ambiguous. */}
-      {ready && inventory.fence && inventory.records.length === 0 && <p className="text-[12px] text-secondary">{COPY.forgottenState}</p>}
-      {inventory?.code === 'refused' && <p className="text-[12px] text-secondary">{COPY.storageFailure[inventory.reason]}</p>}
-      {status && <p role="status" className="text-[12px] text-secondary">{status}</p>}
       {!askAvailable && <p className="text-[12px] text-secondary">{COPY.askUnavailable}</p>}
     </div>} />;
 }

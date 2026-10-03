@@ -11,6 +11,7 @@ import { SaveDirectionPanel } from './SaveDirectionPanel';
 import { SavePreferencePanel } from './SavePreferencePanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import { ProjectInstructionDiffPanel, type ProjectInstructionListV1, type ProjectInstructionStatusV1 } from './ProjectInstructionDiffPanel';
+import { ProjectContextHandoffReview } from './ProjectContextHandoffReview';
 import type { ContextRecordCardProps, ContextRecordPresentation } from './contextPresentationTypes';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
@@ -250,14 +251,11 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
 
 function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, admission, recovery: _recovery, captureDirection, handoff, localDraft, draftConnection, ...presentation }:
   ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly draftConnection: DraftConnection }) {
-  const { controller, snapshot } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext, admission,
+  const { controller } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext, admission,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
   return <>
-    {handoff?.projectId === projectId && <section className="space-y-2 rounded border border-border p-3">
-      <p className="text-[12px] text-secondary">{handoff.mode === 'fresh' ? COPY.freshMeaning : COPY.reviewHandoff}</p>
-      {handoff.mode === 'preview' && <button type="button" className={ASK_CONTROL_CLASS} disabled={snapshot.busy || snapshot.inventory?.code !== 'ready'}
-        onClick={() => { void controller.includeReviewed(handoff); }}>{COPY.includeReviewed}</button>}
-    </section>}
+    {handoff?.projectId === projectId && <ProjectContextHandoffReview key={handoff.id} controller={controller} handoff={handoff}
+      consumedManifest={presentation.consumedManifest} consumedDependencies={presentation.consumedDependencies} />}
     <ProjectContextWorkspaceAdapterView {...presentation} controller={controller} localDraft={localDraft} draftConnection={draftConnection} />
   </>;
 }
