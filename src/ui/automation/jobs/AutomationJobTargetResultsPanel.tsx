@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
 import { Download, Loader2, RefreshCw, X } from 'lucide-react';
@@ -13,6 +13,9 @@ import {
   automationJobTargetResultsUnavailable,
 } from './automationJobTargetResultsCopy';
 import { automationJobTargetResultNeedsReview, automationJobTargetResultsPage } from './automationJobTargetResults';
+import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
+import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
 
 interface AutomationJobTargetResultsProps {
   readonly review: AutomationJobTargetResultsReview | null;
@@ -21,6 +24,7 @@ interface AutomationJobTargetResultsProps {
   readonly onClose: () => void;
   readonly onRefresh: () => void;
   readonly onDownload: () => void;
+  readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
   readonly onRestoreFocus: () => void;
 }
 
@@ -28,16 +32,12 @@ const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-cent
 
 /** Readonly, paged presentation of the captured durable ledger metadata. */
 export function AutomationJobTargetResults({
-  review, stale, feedback, onClose, onRefresh, onDownload, onRestoreFocus,
+  review, stale, feedback, onClose, onRefresh, onDownload, onDownloadMatching, onRestoreFocus,
 }: AutomationJobTargetResultsProps) {
   const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
-  const [needsReview, setNeedsReview] = useState(false);
-  const [requestedPage, setRequestedPage] = useState(0);
+  const composingRef = useRef(false);
   const snapshot = review?.result?.status === 'available' ? review.result.snapshot : null;
-  useEffect(() => { setRequestedPage(0); }, [snapshot]);
-  useEffect(() => { if (review === null) setNeedsReview(false); }, [review]);
-  const page = useMemo(() => automationJobTargetResultsPage(snapshot?.rows ?? [], needsReview, requestedPage),
-    [snapshot, needsReview, requestedPage]);
+  useLayoutEffect(() => { composingRef.current = false; }, [review?.jobId]);
 
   return (
     <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -47,6 +47,11 @@ export function AutomationJobTargetResults({
           className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden border border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(900px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-gimpshop-focus-layer="true"
           data-automation-job-target-results="true"
+          onCompositionStart={() => { composingRef.current = true; }}
+          onCompositionEnd={() => { composingRef.current = false; }}
+          onEscapeKeyDown={(event) => {
+            if (composingRef.current || event.isComposing || event.keyCode === 229) event.preventDefault();
+          }}
           onCloseAutoFocus={(event) => { event.preventDefault(); onRestoreFocus(); }}
         >
           <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-4 py-2">
@@ -72,17 +77,115 @@ export function AutomationJobTargetResults({
             {review?.error ? <p className="rounded border border-warn-border p-3 text-primary" role="status">{review.error}</p> : null}
             {review?.result && review.result.status !== 'available' ? <p className="text-secondary" role="status">{automationJobTargetResultsUnavailable(review.result)}</p> : null}
             {feedback ? <p className="text-secondary" role="status">{feedback}</p> : null}
-            {snapshot ? <>
+            {snapshot ? <CapturedTargetResults key={review?.jobId} snapshot={snapshot}
+              loading={review?.loading ?? false} onDownloadMatching={onDownloadMatching} /> : null}
+          </div>
+          <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
+            <Dialog.Close asChild><button className={CONTROL_CLASS} type="button">{copy.close}</button></Dialog.Close>
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function CapturedTargetResults({ snapshot, loading, onDownloadMatching }: {
+  readonly snapshot: AutomationJobTargetResultsSnapshot;
+  readonly loading: boolean;
+  readonly onDownloadMatching: AutomationJobTargetResultsProps['onDownloadMatching'];
+}) {
+  const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
+  const [needsReview, setNeedsReview] = useState(false);
+  const [position, setPosition] = useState({ witness: new WeakRef(snapshot), page: 0, anchor: snapshot.rows[0]?.ordinal,
+    announcement: null as string | null });
+  const [Workspace, setWorkspace] = useState<typeof TargetReviewWorkspace | null>(null);
+  const [loadState, setLoadState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const lifetimeRef = useRef<object | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const basicReviewRef = useRef<HTMLDivElement | null>(null);
+  const displacedFocusRef = useRef<{ lifetime: object; element: WeakRef<Element> } | null>(null);
+  const bindBasicReview = useCallback((node: HTMLDivElement | null) => {
+    if (!node && basicReviewRef.current && displacedFocusRef.current
+      && basicReviewRef.current.ownerDocument.activeElement !== displacedFocusRef.current.element.deref()) {
+      displacedFocusRef.current = null;
+    }
+    basicReviewRef.current = node;
+  }, []);
+  useLayoutEffect(() => {
+    const lifetime = {};
+    lifetimeRef.current = lifetime;
+    return () => {
+      if (lifetimeRef.current === lifetime) lifetimeRef.current = null;
+      if (displacedFocusRef.current?.lifetime === lifetime) displacedFocusRef.current = null;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!Workspace) return;
+    const displaced = displacedFocusRef.current;
+    displacedFocusRef.current = null;
+    const element = displaced?.element.deref();
+    const workspace = workspaceRef.current;
+    if (!element || !workspace?.isConnected || lifetimeRef.current !== displaced?.lifetime) return;
+    const ownerDocument = workspace.ownerDocument;
+    if (element.ownerDocument !== ownerDocument
+      || (ownerDocument.activeElement !== element
+        && (element.isConnected || ownerDocument.activeElement !== ownerDocument.body))) return;
+    workspace.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
+  }, [Workspace]);
+  const page = Workspace ? null : automationJobTargetResultsPage(snapshot.rows, needsReview, position.page,
+    position.witness.deref() === snapshot ? undefined : position.anchor);
+  if (page && position.witness.deref() !== snapshot) {
+    setPosition({ witness: new WeakRef(snapshot), page: page.page, anchor: page.rows[0]?.ordinal,
+      announcement: position.anchor !== undefined && !page.anchorMatched
+        ? page.rowCount === 0 ? copy.refreshNoMatches : copy.refreshPositionChanged : null });
+  }
+  const loadWorkspace = async () => {
+    if (Workspace) { workspaceRef.current?.focus({ preventScroll: true }); return; }
+    if (loadState === 'loading') return;
+    const lifetime = lifetimeRef.current;
+    if (!lifetime) return;
+    setLoadState('loading');
+    try {
+      const module = await import('@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace');
+      if (lifetimeRef.current !== lifetime) return;
+      const basicReview = basicReviewRef.current;
+      const activeElement = basicReview?.ownerDocument.activeElement;
+      displacedFocusRef.current = activeElement && basicReview?.contains(activeElement)
+        ? { lifetime, element: new WeakRef(activeElement) } : null;
+      setWorkspace(() => module.TargetReviewWorkspace);
+      setLoadState('idle');
+    } catch {
+      if (lifetimeRef.current === lifetime) setLoadState('failed');
+    }
+  };
+  const goToPage = (next: number) => {
+    const nextPage = automationJobTargetResultsPage(snapshot.rows, needsReview, next);
+    setPosition({ witness: new WeakRef(snapshot), page: nextPage.page, anchor: nextPage.rows[0]?.ordinal, announcement: null });
+  };
+  return <>
+    <button aria-expanded={Workspace !== null} aria-busy={loadState === 'loading'}
+      className={CONTROL_CLASS} onClick={() => { void loadWorkspace(); }} type="button">
+      {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
+    </button>
+    {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
+    {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} tabIndex={-1}>
+      <Workspace snapshot={snapshot} loading={loading} onDownloadMatching={onDownloadMatching} />
+    </div> : page ? <div className="space-y-3" key="basic" ref={bindBasicReview}>
               <div aria-label={copy.filterLabel} className="flex gap-2" role="group">
                 {[false, true].map((filter) => <button
                   aria-pressed={needsReview === filter}
                   className={`${CONTROL_CLASS} ${needsReview === filter ? 'border-accent bg-accent-surface' : ''}`}
                   key={String(filter)}
-                  onClick={() => { setNeedsReview(filter); setRequestedPage(0); }}
+                  onClick={() => {
+                    setNeedsReview(filter);
+                    const nextPage = automationJobTargetResultsPage(snapshot.rows, filter, 0);
+                    setPosition({ witness: new WeakRef(snapshot), page: 0, anchor: nextPage.rows[0]?.ordinal, announcement: null });
+                  }}
                   type="button"
                 >{filter ? copy.needsReview : copy.all}</button>)}
               </div>
               <p className="text-[11px] leading-4 text-secondary">{copy.filterHelp}</p>
+              {position.announcement ? <p role="status">{position.announcement}</p> : null}
               <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
               {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{needsReview ? copy.noReview : copy.empty}</p>
                 : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
@@ -100,16 +203,9 @@ export function AutomationJobTargetResults({
                   </table>
                 </div>}
               <nav aria-label={copy.title} className="flex flex-wrap items-center justify-between gap-2">
-                <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => setRequestedPage(page.page - 1)} type="button">{copy.previous}</button>
-                <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => setRequestedPage(page.page + 1)} type="button">{copy.next}</button>
+                <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{copy.previous}</button>
+                <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{copy.next}</button>
               </nav>
-            </> : null}
-          </div>
-          <footer className="flex shrink-0 justify-end border-t border-border bg-panel-raised p-3">
-            <Dialog.Close asChild><button className={CONTROL_CLASS} type="button">{copy.close}</button></Dialog.Close>
-          </footer>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
+    </div> : null}
+  </>;
 }

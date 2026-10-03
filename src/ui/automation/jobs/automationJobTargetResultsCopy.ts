@@ -11,6 +11,13 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   loading: 'Reading Target Results…',
   refreshing: 'Refreshing Target Results…',
   refresh: 'Refresh Results',
+  findAndFilter: 'Find and Filter',
+  loadingInvestigation: 'Loading Find and Filter…',
+  investigationFailed: 'Find and Filter could not load. Basic review and this snapshot’s CSV remain available. Try Find and Filter again when online.',
+  refreshPositionChanged: 'The previous first visible target no longer matches. Showing the next matching page, or the last matching page if none follows.',
+  refreshNoMatches: 'The previous first visible target no longer matches. This refreshed capture has no matching targets.',
+  matchingPreparing: 'Preparing matching targets CSV…',
+  noMatchingDownload: 'No captured targets match these criteria. No download was requested.',
   stale: 'This job changed after these results were captured. Refresh to read its current durable evidence.',
   all: 'All',
   needsReview: 'Needs Review',
@@ -72,6 +79,10 @@ export function automationJobTargetResultsUnavailable(result: AutomationJobTarge
 
 export function automationJobTargetResultsDownloadRequested(rowCount: number): string {
   return `Target results CSV download requested for ${countNoun(rowCount, 'target')}. Confirm it saved.`;
+}
+
+export function automationJobMatchingTargetResultsDownloadRequested(rowCount: number): string {
+  return `Matching targets CSV download requested for ${countNoun(rowCount, 'captured target')} using the criteria captured when you chose Download. Confirm it saved.`;
 }
 
 export function automationJobTargetResultsPageSummary(page: number, pageCount: number, rowCount: number): string {

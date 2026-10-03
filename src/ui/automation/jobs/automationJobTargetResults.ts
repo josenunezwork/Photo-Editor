@@ -27,26 +27,49 @@ export function automationJobTargetResultsPage(
   rows: readonly AutomationJobTargetResult[],
   needsReview: boolean,
   requestedPage: number,
+  anchorOrdinal?: number,
+) {
+  return automationJobTargetResultsMatchingPage(rows,
+    (row) => !needsReview || automationJobTargetResultNeedsReview(row), requestedPage, anchorOrdinal);
+}
+
+export function automationJobTargetResultsMatchingPage(
+  rows: readonly AutomationJobTargetResult[],
+  matches: (row: AutomationJobTargetResult) => boolean,
+  requestedPage: number,
+  anchorOrdinal?: number,
 ): {
   readonly rows: readonly AutomationJobTargetResult[];
   readonly page: number;
   readonly pageCount: number;
   readonly rowCount: number;
+  readonly anchorMatched: boolean;
 } {
   let rowCount = 0;
-  for (const row of rows) if (!needsReview || automationJobTargetResultNeedsReview(row)) rowCount += 1;
+  let anchorIndex: number | null = null;
+  let anchorMatched = false;
+  for (const row of rows) {
+    if (!matches(row)) continue;
+    if (anchorOrdinal !== undefined && anchorIndex === null && row.ordinal >= anchorOrdinal) {
+      anchorIndex = rowCount;
+      anchorMatched = row.ordinal === anchorOrdinal;
+    }
+    rowCount += 1;
+  }
   const pageCount = Math.max(1, Math.ceil(rowCount / AUTOMATION_JOB_ARTIFACT_PAGE_SIZE));
-  const page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+  const anchoredPage = anchorOrdinal === undefined ? requestedPage
+    : Math.floor((anchorIndex ?? Math.max(0, rowCount - 1)) / AUTOMATION_JOB_ARTIFACT_PAGE_SIZE);
+  const page = Math.max(0, Math.min(anchoredPage, pageCount - 1));
   const start = page * AUTOMATION_JOB_ARTIFACT_PAGE_SIZE;
   const selected: AutomationJobTargetResult[] = [];
   let ordinal = 0;
   for (const row of rows) {
-    if (needsReview && !automationJobTargetResultNeedsReview(row)) continue;
+    if (!matches(row)) continue;
     if (ordinal >= start && selected.length < AUTOMATION_JOB_ARTIFACT_PAGE_SIZE) selected.push(row);
     ordinal += 1;
     if (selected.length === AUTOMATION_JOB_ARTIFACT_PAGE_SIZE) break;
   }
-  return { rows: selected, page, pageCount, rowCount };
+  return { rows: selected, page, pageCount, rowCount, anchorMatched };
 }
 
 /**
@@ -88,15 +111,20 @@ function quoteCsvText(value: string): string {
 /** Serializes the exact captured metadata shown by Target Results, including unavailable evidence. */
 export function serializeAutomationJobTargetResultsSnapshotCsv(
   snapshot: AutomationJobTargetResultsSnapshot,
+  matches?: (row: AutomationJobTargetResult) => boolean,
 ): AutomationJobTargetResultsCsv {
   const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
-  const rows = snapshot.rows.map((row) => [
-    String(row.ordinal + 1), quoteCsvText(row.name),
-    quoteCsvText(row.status ?? copy.unavailable),
-    row.downloadRequestCount === null ? '' : String(row.downloadRequestCount),
-    quoteCsvText(row.evidence === 'matched' ? boundedReason(row.reason) : automationJobTargetResultReason(row)),
-    quoteCsvText(row.evidence),
-  ].join(','));
+  const rows: string[] = [];
+  for (const row of snapshot.rows) {
+    if (matches && !matches(row)) continue;
+    rows.push([
+      String(row.ordinal + 1), quoteCsvText(row.name),
+      quoteCsvText(row.status ?? copy.unavailable),
+      row.downloadRequestCount === null ? '' : String(row.downloadRequestCount),
+      quoteCsvText(row.evidence === 'matched' ? boundedReason(row.reason) : automationJobTargetResultReason(row)),
+      quoteCsvText(row.evidence),
+    ].join(','));
+  }
   const headers = [copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason, copy.evidence];
   return { csv: [headers.map(quoteCsvText).join(','), ...rows].join('\r\n') + '\r\n', rowCount: rows.length };
 }

@@ -1,0 +1,131 @@
+import { useId, useState } from 'react';
+import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import {
+  AUTOMATION_JOB_TARGET_RESULTS_COPY,
+  automationJobTargetResultReason,
+  automationJobTargetResultStatus,
+  automationJobTargetResultsPageSummary,
+} from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
+import {
+  TARGET_REVIEW_FILTERS,
+  TARGET_REVIEW_QUERY_LIMIT,
+  targetReviewOrdinalPage,
+  targetReviewPage,
+  type TargetReviewCriteria,
+} from './targetReviewModel';
+import {
+  TARGET_REVIEW_COPY,
+  targetReviewFilterLabel,
+  targetReviewMatchingSummary,
+  targetReviewOrdinalLocated,
+} from './targetReviewCopy';
+
+interface TargetReviewWorkspaceProps {
+  readonly snapshot: AutomationJobTargetResultsSnapshot;
+  readonly loading: boolean;
+  readonly onDownloadMatching: (snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria) => Promise<void>;
+}
+
+const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+
+/** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
+export function TargetReviewWorkspace({ snapshot, loading, onDownloadMatching }: TargetReviewWorkspaceProps) {
+  const copy = TARGET_REVIEW_COPY;
+  const basicCopy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
+  const id = useId();
+  const [criteria, setCriteria] = useState<TargetReviewCriteria>({ query: '', filter: 'all' });
+  const [position, setPosition] = useState({ witness: new WeakRef(snapshot), page: 0, anchor: snapshot.rows[0]?.ordinal,
+    announcement: null as string | null });
+  const [ordinalInput, setOrdinalInput] = useState('');
+  const [navigationFeedback, setNavigationFeedback] = useState<string | null>(null);
+  const page = targetReviewPage(snapshot, criteria, position.page,
+    position.witness.deref() === snapshot ? undefined : position.anchor);
+  if (position.witness.deref() !== snapshot) {
+    setPosition({ witness: new WeakRef(snapshot), page: page.page, anchor: page.rows[0]?.ordinal,
+      announcement: position.anchor !== undefined && !page.anchorMatched
+        ? page.rowCount === 0 ? basicCopy.refreshNoMatches : basicCopy.refreshPositionChanged : null });
+  }
+
+  const changeCriteria = (next: TargetReviewCriteria) => {
+    setCriteria(next);
+    setPosition({ witness: new WeakRef(snapshot), page: 0, anchor: targetReviewPage(snapshot, next, 0).rows[0]?.ordinal, announcement: null });
+    setNavigationFeedback(null);
+  };
+  const goToPage = (next: number) => {
+    const nextPage = targetReviewPage(snapshot, criteria, next);
+    setPosition({ witness: new WeakRef(snapshot), page: nextPage.page, anchor: nextPage.rows[0]?.ordinal, announcement: null });
+    setNavigationFeedback(null);
+  };
+  const goToOrdinal = () => {
+    const nextPage = targetReviewOrdinalPage(snapshot, criteria, ordinalInput);
+    if (nextPage === null) { setNavigationFeedback(copy.ordinalUnavailable); return; }
+    goToPage(nextPage);
+    setNavigationFeedback(targetReviewOrdinalLocated(Number(ordinalInput)));
+  };
+
+  return <section aria-label={copy.title} className="space-y-3">
+    <p className="text-[11px] leading-4 text-secondary" id={`${id}-scope`}>{copy.scope}</p>
+    <label className="block space-y-1">
+      <span>{copy.search}</span>
+      <input aria-describedby={`${id}-scope`} className="focus-ring min-h-11 w-full rounded border border-border-control bg-input px-3 text-primary"
+        maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
+        placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
+    </label>
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="flex min-w-0 flex-col gap-1">
+        <span>{copy.filter}</span>
+        <select aria-describedby={`${id}-outcomes`} className="focus-ring min-h-11 max-w-full rounded border border-border-control bg-input px-3 text-primary"
+          onChange={(event) => {
+            const filter = TARGET_REVIEW_FILTERS.find((candidate) => candidate === event.currentTarget.value);
+            if (filter) changeCriteria({ ...criteria, filter });
+          }} value={criteria.filter}>
+          {TARGET_REVIEW_FILTERS.map((filter) => <option key={filter} value={filter}>{targetReviewFilterLabel(filter)}</option>)}
+        </select>
+      </label>
+      <button className={CONTROL_CLASS} disabled={criteria.query.length === 0} onClick={() => changeCriteria({ ...criteria, query: '' })} type="button">{copy.clearSearch}</button>
+      <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: 'all' })} type="button">{copy.returnToAll}</button>
+    </div>
+    <p className="text-[11px] leading-4 text-secondary" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="flex min-w-0 flex-col gap-1">
+        <span>{copy.ordinal}</span>
+        <input aria-describedby={`${id}-ordinal-help`} className="focus-ring min-h-11 w-48 max-w-full rounded border border-border-control bg-input px-3 tabular-nums text-primary"
+          inputMode="numeric" maxLength={5} onChange={(event) => { setOrdinalInput(event.currentTarget.value); setNavigationFeedback(null); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              event.preventDefault(); goToOrdinal();
+            }
+          }}
+          placeholder={copy.ordinalPlaceholder} type="text" value={ordinalInput} />
+      </label>
+      <button className={CONTROL_CLASS} disabled={ordinalInput.length === 0} onClick={goToOrdinal} type="button">{copy.goToOrdinal}</button>
+    </div>
+    <p className="text-[11px] leading-4 text-secondary" id={`${id}-ordinal-help`}>{copy.ordinalHelp}</p>
+    {navigationFeedback ? <p role="status">{navigationFeedback}</p> : null}
+    {position.announcement ? <p role="status">{position.announcement}</p> : null}
+    <p className="text-secondary" role="status">{targetReviewMatchingSummary(page.rowCount, snapshot.rows.length)}</p>
+    <button className={CONTROL_CLASS} disabled={loading || page.rowCount === 0}
+      onClick={() => { void onDownloadMatching(snapshot, criteria); }} type="button">{copy.downloadMatching}</button>
+    <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
+    {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{copy.noMatches}</p>
+      : <div aria-label={basicCopy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
+        <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
+          <thead className="bg-panel-raised text-secondary"><tr>
+            {[basicCopy.ordinal, basicCopy.name, basicCopy.status, basicCopy.downloads, basicCopy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}
+          </tr></thead>
+          <tbody>{page.rows.map((row) => <tr className="border-t border-border" key={row.ordinal}>
+            <th className={`p-2 align-top font-normal tabular-nums ${automationJobTargetResultNeedsReview(row) ? 'border-l-2 border-warn' : ''}`} scope="row">{(row.ordinal + 1).toLocaleString()}</th>
+            <td className="max-w-[220px] break-words p-2 align-top text-primary">{row.name}</td>
+            <td className="p-2 align-top text-primary">{automationJobTargetResultStatus(row)}</td>
+            <td className="p-2 align-top tabular-nums text-secondary">{row.downloadRequestCount === null ? basicCopy.unavailable : row.downloadRequestCount.toLocaleString()}</td>
+            <td className="max-w-[320px] break-words p-2 align-top text-secondary">{automationJobTargetResultReason(row)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+    <nav aria-label={basicCopy.title} className="flex flex-wrap items-center justify-between gap-2">
+      <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{basicCopy.previous}</button>
+      <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{basicCopy.next}</button>
+    </nav>
+  </section>;
+}

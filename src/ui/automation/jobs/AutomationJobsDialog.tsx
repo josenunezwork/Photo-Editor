@@ -3617,6 +3617,7 @@ export function AutomationJobsDialog({
             onClose={targetResults.closeReview}
             onRefresh={targetResults.refreshReview}
             onDownload={targetResults.downloadCaptured}
+            onDownloadMatching={targetResults.downloadMatching}
             onRestoreFocus={() => targetResults.restoreReviewFocus(() => contentRef.current?.focus({ preventScroll: true }))}
           />
           <InteractiveRunCheckpointReview

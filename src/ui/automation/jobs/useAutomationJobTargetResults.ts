@@ -11,9 +11,11 @@ import { saveTextFile } from '@/lib/export/encode';
 import {
   AUTOMATION_JOB_TARGET_RESULTS_COPY,
   automationJobTargetResultsDownloadRequested,
+  automationJobMatchingTargetResultsDownloadRequested,
   automationJobTargetResultsUnavailable,
 } from './automationJobTargetResultsCopy';
 import { serializeAutomationJobTargetResultsSnapshotCsv } from './automationJobTargetResults';
+import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 
 export interface AutomationJobTargetResultsReview {
   readonly jobId: string;
@@ -56,10 +58,18 @@ export function useAutomationJobTargetResults(
   const sessionRef = useRef<object | null>(null);
   const requestRef = useRef<TargetResultsRequest | null>(null);
   const reviewOriginRef = useRef<TargetResultsRequest | null>(null);
+  const liveReviewRef = useRef<AutomationJobTargetResultsReview | null>(null);
+  const matchingExportRef = useRef<object | null>(null);
   const [review, setReview] = useState<AutomationJobTargetResultsReview | null>(null);
   const [downloadJobId, setDownloadJobId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ readonly jobId: string; readonly text: string } | null>(null);
   const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    liveReviewRef.current = review;
+    matchingExportRef.current = null;
+    return () => { liveReviewRef.current = null; matchingExportRef.current = null; };
+  }, [review]);
 
   useLayoutEffect(() => {
     const session = open ? {} : null;
@@ -102,11 +112,12 @@ export function useAutomationJobTargetResults(
     try {
       const result = await automationJobsDatabase.readTargetResultsSnapshot(request.jobId, request.controller.signal);
       if (!isCurrent(request)) return;
-      if (result.status === 'available' && result.snapshot.jobId !== request.jobId) {
-        setReview({ jobId: request.jobId, loading: false, result: { status: 'corrupt-job' }, error: null });
-        return;
-      }
-      setReview({ jobId: request.jobId, loading: false, result, error: null });
+      const validatedResult: AutomationJobTargetResultsReadResult = result.status === 'available'
+        && result.snapshot.jobId !== request.jobId ? { status: 'corrupt-job' } : result;
+      setReview((current) => ({ jobId: request.jobId, loading: false,
+        result: keepCaptured && validatedResult.status !== 'available' && current?.jobId === request.jobId
+          ? current.result : validatedResult,
+        error: keepCaptured && validatedResult.status !== 'available' ? automationJobTargetResultsUnavailable(validatedResult) : null }));
     } catch {
       if (isCurrent(request)) setReview((current) => ({
         jobId: request.jobId, loading: false,
@@ -180,6 +191,7 @@ export function useAutomationJobTargetResults(
   }, [beginRequest, isCurrent]);
 
   const downloadCaptured = useCallback(() => {
+    matchingExportRef.current = null;
     const request = requestRef.current;
     if (!review || review.loading || review.result?.status !== 'available'
       || !request || request.jobId !== review.jobId || !isCurrent(request)) return;
@@ -190,9 +202,47 @@ export function useAutomationJobTargetResults(
     catch { if (isCurrent(request)) setReviewFeedback(AUTOMATION_JOB_TARGET_RESULTS_COPY.downloadUnconfirmed); }
   }, [isCurrent, review]);
 
+  const downloadMatching = useCallback((
+    snapshot: AutomationJobTargetResultsSnapshot, criteria: TargetReviewCriteria,
+  ) => {
+    const request = requestRef.current;
+    const current = liveReviewRef.current;
+    if (!request || !isCurrent(request) || request.jobId !== snapshot.jobId || current?.loading
+      || current?.result?.status !== 'available' || current.result.snapshot !== snapshot) return Promise.resolve();
+    const operation = {};
+    matchingExportRef.current = operation;
+    const capturedSnapshot = new WeakRef(snapshot);
+    const capturedCriteria = Object.freeze({ query: criteria.query.slice(0, 1_000), filter: criteria.filter });
+    const currentExport = () => matchingExportRef.current === operation && isCurrent(request)
+      && liveReviewRef.current?.loading === false && liveReviewRef.current.result?.status === 'available'
+      && liveReviewRef.current.result.snapshot === capturedSnapshot.deref();
+    setReviewFeedback(AUTOMATION_JOB_TARGET_RESULTS_COPY.matchingPreparing);
+    const prepare = async () => {
+      let deliveryAttempted = false;
+      try {
+        const model = await import('@/ui/automation/jobs/target-review-lazy/targetReviewModel');
+        if (!currentExport()) return;
+        const heldSnapshot = capturedSnapshot.deref();
+        if (!heldSnapshot) return;
+        const csv = model.serializeMatchingTargetReviewCsv(heldSnapshot, capturedCriteria);
+        if (!currentExport()) return;
+        if (csv.rowCount === 0) { setReviewFeedback(AUTOMATION_JOB_TARGET_RESULTS_COPY.noMatchingDownload); return; }
+        deliveryAttempted = true;
+        saveTextFile(`gimpshop-job-${heldSnapshot.jobId}-matching-target-results.csv`, csv.csv, 'text/csv;charset=utf-8');
+        if (currentExport()) setReviewFeedback(automationJobMatchingTargetResultsDownloadRequested(csv.rowCount));
+      } catch {
+        if (currentExport()) setReviewFeedback(deliveryAttempted
+          ? AUTOMATION_JOB_TARGET_RESULTS_COPY.downloadUnconfirmed : AUTOMATION_JOB_TARGET_RESULTS_COPY.preparationFailed);
+      } finally {
+        if (matchingExportRef.current === operation) matchingExportRef.current = null;
+      }
+    };
+    return prepare();
+  }, [isCurrent]);
+
   const snapshot = review?.result?.status === 'available' ? review.result.snapshot : null;
   const durableJob = snapshot ? jobs.find((job) => job.id === snapshot.jobId) : null;
   const stale = snapshot !== null && (!durableJob || durableJob.updatedAt !== snapshot.updatedAt);
   return { review, stale, feedback, reviewFeedback, downloadJobId, openReview, closeReview,
-    refreshReview, downloadDirect, downloadCaptured, restoreReviewFocus, retire };
+    refreshReview, downloadDirect, downloadCaptured, downloadMatching, restoreReviewFocus, retire };
 }
