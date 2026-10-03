@@ -123,6 +123,11 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
+import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
+const ClearHistoryDialog = lazy(async () => ({
+  default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
+}));
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
@@ -576,7 +581,6 @@ export function MenuBar() {
   const growSelection = useEditorStore((state) => state.growActiveSelection);
   const shrinkSelection = useEditorStore((state) => state.shrinkActiveSelection);
   const borderSelection = useEditorStore((state) => state.borderActiveSelection);
-  const clearHistory = useEditorStore((state) => state.clearHistory);
   const clearRecentFiles = useEditorStore((state) => state.clearRecentFiles);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
@@ -660,7 +664,8 @@ export function MenuBar() {
   const saveAsVisitRef = useRef(0);
   const [saveAsVisit, setSaveAsVisit] = useState(0);
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
-  const [clearHistoryDialogOpen, setClearHistoryDialogOpen] = useState(false);
+  const clearHistoryWorkflow = useHistoryClearWorkflow();
+  const openClearHistoryReview = clearHistoryWorkflow.begin;
   const [clearRecentDialogOpen, setClearRecentDialogOpen] = useState(false);
   const [cropToSelectionDialogOpen, setCropToSelectionDialogOpen] = useState(false);
   const [flattenImageDialogOpen, setFlattenImageDialogOpen] = useState(false);
@@ -2450,7 +2455,7 @@ export function MenuBar() {
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: redo },
           { label: 'Step Backward', disabled: !canUndo, onSelect: undo },
           { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: redo },
-          { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => setClearHistoryDialogOpen(true) },
+          { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
             commandId: 'editor.edit.cut-pixels',
@@ -3554,7 +3559,7 @@ export function MenuBar() {
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setActiveTool, setAdjustmentScope,
     setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setCasDialogOpen,
-    setClearHistoryDialogOpen, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
+    openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
@@ -4337,14 +4342,20 @@ export function MenuBar() {
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
         </Suspense>
       ) : null}
-      <ConfirmDialog
-        body="This permanently removes the undo and redo history for the current document. The current canvas stays unchanged."
-        confirmLabel="Clear History"
-        onConfirm={clearHistory}
-        onOpenChange={setClearHistoryDialogOpen}
-        open={clearHistoryDialogOpen}
-        title="Clear History"
-      />
+      {clearHistoryWorkflow.review ? (
+        <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
+          <Suspense fallback={null}>
+            <ClearHistoryDialog workflow={clearHistoryWorkflow} />
+          </Suspense>
+        </HistoryClearLoadBoundary>
+      ) : null}
+      {clearHistoryWorkflow.loadFailure ? (
+        <HistoryClearLoadFailureNotice
+          focusId={clearHistoryWorkflow.focusId}
+          onDismiss={clearHistoryWorkflow.dismissLoadFailure}
+          visit={clearHistoryWorkflow.loadFailure.visit}
+        />
+      ) : null}
       {pendingDeleteLayer ? (
         <ConfirmDialog
           body={pendingDeleteLayer.body}

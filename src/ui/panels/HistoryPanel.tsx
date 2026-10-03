@@ -89,7 +89,12 @@ const HistoryRecipeRecorderDialog = lazy(async () => {
   const module = await import('./HistoryRecipeRecorderDialog');
   return { default: module.HistoryRecipeRecorderDialog };
 });
-import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
+import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
+import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
+import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
+const ClearHistoryDialog = lazy(async () => ({
+  default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
+}));
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import {
@@ -223,7 +228,6 @@ export function HistoryPanel() {
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
   const jumpToHistory = useEditorStore((state) => state.jumpToHistory);
-  const clearHistory = useEditorStore((state) => state.clearHistory);
   // Subscribe to the document IDENTITY, not the object. A revision bump — including every
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
@@ -252,7 +256,7 @@ export function HistoryPanel() {
   ]);
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
-  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const clearHistoryWorkflow = useHistoryClearWorkflow();
   const [recipeRecorderOpen, setRecipeRecorderOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
@@ -271,7 +275,6 @@ export function HistoryPanel() {
   const historyTimelineBlurPendingRef = useRef(false);
   const clearHistoryActionRef = useRef<HTMLButtonElement | null>(null);
   const historySearchInputRef = useRef<HTMLInputElement | null>(null);
-  const clearHistoryFocusPendingRef = useRef(false);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
     documentId: null,
     bookmarks: [],
@@ -756,7 +759,7 @@ export function HistoryPanel() {
           icon={Trash2}
           meta={clearMeta}
           buttonRef={clearHistoryActionRef}
-          onClick={() => setClearDialogOpen(true)}
+          onClick={() => clearHistoryWorkflow.begin(clearHistoryActionRef.current)}
         />
         <HistoryActionButton
           disabled={!hasDocument}
@@ -978,23 +981,20 @@ export function HistoryPanel() {
           </>
         )}
       </div>
-      <ConfirmDialog
-        body="This permanently removes the undo and redo history for the current document. The current canvas stays unchanged. Named snapshots that point into this timeline will also be removed."
-        confirmLabel="Clear History"
-        onConfirm={() => {
-          clearHistoryFocusPendingRef.current = true;
-          clearHistory();
-        }}
-        onOpenChange={(open) => {
-          setClearDialogOpen(open);
-          if (!open && clearHistoryFocusPendingRef.current) {
-            clearHistoryFocusPendingRef.current = false;
-            queueMicrotask(() => clearHistoryActionRef.current?.focus());
-          }
-        }}
-        open={clearDialogOpen}
-        title="Clear History"
-      />
+      {clearHistoryWorkflow.review ? (
+        <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
+          <Suspense fallback={null}>
+            <ClearHistoryDialog workflow={clearHistoryWorkflow} />
+          </Suspense>
+        </HistoryClearLoadBoundary>
+      ) : null}
+      {clearHistoryWorkflow.loadFailure ? (
+        <HistoryClearLoadFailureNotice
+          focusId={clearHistoryWorkflow.focusId}
+          onDismiss={clearHistoryWorkflow.dismissLoadFailure}
+          visit={clearHistoryWorkflow.loadFailure.visit}
+        />
+      ) : null}
       <HistoryBookmarkNameDialog
         mode={bookmarkDialog?.kind ?? 'create'}
         name={bookmarkDraftName}

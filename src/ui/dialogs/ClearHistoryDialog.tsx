@@ -1,0 +1,116 @@
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { useLayoutEffect, useRef, useState } from 'react';
+
+import {
+  HISTORY_CLEAR_COPY,
+  historyClearCounts,
+  historyClearDocumentLabel,
+  historyClearRetainedBytes,
+} from '@/lib/history/historyClearCopy';
+import type { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_HEADER_CLASS,
+  DIALOG_SURFACE_CLASS,
+  DIALOG_TITLE_CLASS,
+} from '@/ui/primitives/dialogLayout';
+
+interface ClearHistoryDialogProps {
+  workflow: ReturnType<typeof useHistoryClearWorkflow>;
+}
+
+/** The clear visit owns autofocus; generic dialog restoration cannot establish its document witness. */
+export function ClearHistoryDialog({ workflow }: ClearHistoryDialogProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [presentedVisit, setPresentedVisit] = useState<object | null>(null);
+  const review = workflow.review;
+  const admitPresentation = workflow.admitPresentation;
+  const mayFocus = workflow.mayFocus;
+  // Admit before mounting Radix's modal effects, so a retired lazy visit cannot hide the destination.
+  useLayoutEffect(() => {
+    if (review && admitPresentation(review.visit)) setPresentedVisit(review.visit);
+  }, [admitPresentation, review]);
+  useLayoutEffect(() => {
+    if (!review || review.outcome === 'cleared' || !mayFocus(review.visit)) return;
+    const active = globalThis.document.activeElement;
+    if (!active || active === globalThis.document.body || !active.isConnected) {
+      cancelRef.current?.focus();
+    }
+  }, [mayFocus, review]);
+  if (!review || presentedVisit !== review.visit) return null;
+  const open = review.outcome !== 'cleared';
+  const hasCommands = review.undoCount + review.redoCount > 0;
+  const notice = review.outcome ? HISTORY_CLEAR_COPY[review.outcome]
+    : review.phase === 'reviewed' ? (hasCommands ? null : HISTORY_CLEAR_COPY.empty) : HISTORY_CLEAR_COPY[review.phase];
+  const close = () => workflow.close(review.visit);
+
+  return (
+    <>
+      <p aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+        {!open ? notice : null}
+      </p>
+      <DialogPrimitive.Root onOpenChange={(next) => { if (!next) close(); }} open={open}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay
+            className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
+            data-history-clear-visit={workflow.focusId}
+          />
+          <DialogPrimitive.Content
+            className={DIALOG_SURFACE_CLASS + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
+            data-gimpshop-focus-layer="true"
+            data-history-clear-visit={workflow.focusId}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              cancelRef.current?.focus();
+            }}
+            role="alertdialog"
+          >
+            <div className={DIALOG_HEADER_CLASS}>
+              <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{HISTORY_CLEAR_COPY.title}</DialogPrimitive.Title>
+            </div>
+            <div className={DIALOG_BODY_CLASS}>
+              <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">
+                {HISTORY_CLEAR_COPY.body}
+              </DialogPrimitive.Description>
+              <div className="mt-3 space-y-1 rounded border border-border bg-input px-3 py-2 text-[12px] leading-5">
+                <p className="break-words text-primary">{historyClearDocumentLabel(review.name)}</p>
+                <p className="text-secondary">{historyClearCounts(review.undoCount, review.redoCount)}</p>
+                <p className="text-secondary">{historyClearRetainedBytes(review.retainedBytes)}</p>
+              </div>
+              <p className="mt-2 text-[11px] leading-4 text-secondary">{HISTORY_CLEAR_COPY.accounting}</p>
+              <div aria-atomic="true" aria-live="polite" className="mt-3" role="status">
+                {notice ? (
+                  <p className="rounded border border-warn-border bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{notice}</p>
+                ) : null}
+              </div>
+              <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
+                <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} ref={cancelRef} type="button">
+                  {review.outcome || review.phase === 'retired' ? HISTORY_CLEAR_COPY.close : HISTORY_CLEAR_COPY.cancel}
+                </button>
+                {!review.outcome && review.phase === 'stale' ? (
+                  <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => workflow.refresh(review.visit)} type="button">
+                    {HISTORY_CLEAR_COPY.refresh}
+                  </button>
+                ) : null}
+                {!review.outcome && review.phase === 'reviewed' && hasCommands ? (
+                  <button
+                    className="focus-ring-danger min-h-11 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+                    onClick={() => workflow.confirm(review.visit)}
+                    type="button"
+                  >
+                    {HISTORY_CLEAR_COPY.title}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    </>
+  );
+}
