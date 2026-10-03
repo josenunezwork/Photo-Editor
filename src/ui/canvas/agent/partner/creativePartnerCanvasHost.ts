@@ -683,12 +683,30 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async markRegion(review) {
       if (disposed || currentRegion !== review) return false;
-      regionAbort?.abort();
+      const previous = regionAbort;
       const abort = new AbortController(); regionAbort = abort;
-      review.controller.beginMark();
-      const points = await ports.requestRegion(abort.signal);
-      if (abort.signal.aborted || currentRegion !== review || !points) return false;
-      return review.controller.stageRing(points);
+      previous?.abort();
+      const ownsMark = () => !disposed && currentRegion === review && regionAbort === abort && !abort.signal.aborted;
+      if (!ownsMark() || !review.controller.beginMark() || !ownsMark()) {
+        if (regionAbort === abort) regionAbort = null;
+        return false;
+      }
+      try {
+        const points = await ports.requestRegion(abort.signal);
+        if (!ownsMark()) return false;
+        regionAbort = null;
+        if (!points) { review.controller.cancelMark(); return false; }
+        return review.controller.stageRing(points);
+      } catch (error) {
+        if (ownsMark()) { regionAbort = null; review.controller.cancelMark(); }
+        throw error;
+      } finally { if (regionAbort === abort) regionAbort = null; }
+    },
+    cancelRegionMark(review) {
+      if (disposed || currentRegion !== review) return false;
+      const abort = regionAbort; regionAbort = null;
+      abort?.abort();
+      return !disposed && currentRegion === review && regionAbort === null;
     },
     cancelRegionReview(review) {
       if (currentRegion !== review) return;

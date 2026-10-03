@@ -1,6 +1,7 @@
 export const REGION_REVIEW_COPY = Object.freeze({
   title: 'Review Area',
   marking: 'Mark an area on the photo or enter a rectangle below.',
+  replacingBoundary: 'The previous boundary remains visible while you prepare its replacement. Cancel the redraw or choose Use Previous Boundary to restore it.',
   matching: 'Matching the marked area locally…',
   refining: 'Add or subtract from the boundary. Use This Area accepts the boundary you can see.',
   reviewing: 'The marked area will receive your next correction. The rest of this view stays unchanged for that correction.',
@@ -15,6 +16,8 @@ export const REGION_REVIEW_COPY = Object.freeze({
   useArea: 'Use This Area',
   mark: 'Mark Area',
   previewRectangle: 'Preview Rectangle',
+  rectangleDraft: 'These rectangle values have not been previewed. Preview them before using this area.',
+  usePreviousBoundary: 'Use Previous Boundary',
   rectangle: 'Rectangle',
   x: 'Left',
   y: 'Top',

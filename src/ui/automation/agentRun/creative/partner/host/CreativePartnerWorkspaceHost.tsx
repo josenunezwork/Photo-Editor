@@ -570,6 +570,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         </>, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
           decisionId: regionReview.decisionId,
           content: <RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}
+            onCancelMark={() => {
+              const live = sessionRef.current;
+              if (!live || live.client.getView().decision?.decisionId !== regionReview.decisionId) return false;
+              markPresentationOwner.current = null;
+              return live.cancelRegionMark(regionReview);
+            }}
             onAccepted={region => {
               const live = sessionRef.current;
               const context = live?.client.getView().inputContext;

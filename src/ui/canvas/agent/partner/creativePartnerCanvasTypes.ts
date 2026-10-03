@@ -119,6 +119,7 @@ export interface CreativePartnerCanvasSessionV1 {
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;
   markRegion(review: CreativePartnerRegionReviewV1): Promise<boolean>;
+  cancelRegionMark(review: CreativePartnerRegionReviewV1): boolean;
   cancelRegionReview(review: CreativePartnerRegionReviewV1): void;
   /** Ends this assignment; collapsing Ask only detaches its presentation. */
   dispose(): void;
