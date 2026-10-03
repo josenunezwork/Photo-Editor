@@ -45,8 +45,9 @@ name the earliest state still available consistently, without changing recovery 
    Do not edit these or add tests/assertions/fixtures now. At owner-authorized end,
    align existing expectations to the copy constant without weakening their behavior.
 8. Root aligns five existing baseline references in docs/manual/history-and-undo.md:
-   timeline opening explanation, filter example, snapshot target, preview text and
-   summary example. Define baseline as the state before the first retained command,
+   timeline opening explanation, state-number description, copied-summary example,
+   filtered-summary row-count explanation and History-depth budget note. Define the
+   baseline as the state before the first retained command,
    or current canvas when no commands remain. No unrelated reflow/new acceptance text.
 9. Cost: one static string, three import edges into the import-free leaf, and one new
    constant read in each of four existing functions. No new callback/ref/effect,
@@ -71,3 +72,11 @@ type/lint/docs/whitespace/build/browser/server/install/gate/new material now.
 Report scope/cost/readers/manual/deviations/receipts/ownership/local commit/import
 and unrun limits. Source review does not qualify runtime, main or publication.
 Prior UX226/UX236/UX229/UX213 reader work remains unmade. Broader loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02): Initial clause 8 names snapshot-target
+> and preview passages that do not contain this label. Architecture and adversarial
+> source review identify the five actual occurrences in history-and-undo.md at 33,
+> 105, 329, 338 and 367: opening, state numbering, copied summary, filtered-summary
+> row accounting and depth budget. Root corrects the bounded manual inventory before
+> source grant or reliance. Product design remains exact; renewed indexed GOs must
+> cover the amendment. No source or manual implementation used the false inventory.**

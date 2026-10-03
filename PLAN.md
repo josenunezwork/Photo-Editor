@@ -7074,3 +7074,15 @@ final receipts with explicit whole-checkout return and serial integration. Fast
 configuration remains priority/fast_mode true. Main clean and fixed; process snapshot
 contains only its own shell/search. All native/type/formal/emitted/executable/new-
 material/end-gate/landing/publication qualification stays deferred. Loop ACTIVE.
+
+### 2026-10-02 — UX241 Manual Scope Clarification 🔵
+
+Indexed architecture and adversarial review find the initial five-reference manual
+inventory names snapshot/preview passages absent from the actual label occurrences.
+Root records a dated UX241 deviation before any source grant: align only the existing
+opening, state-number, copied-summary, filtered-summary row-accounting and depth-budget
+passages. The four-product design and all data/Undo boundaries remain exact. Renewed
+indexed GOs precede reliance; no source/manual implementation used the false premise.
+UX240 architecture returns indexed GO, with callback dependency entries 2→3 separate
+from manual outer reads 4→8 and cleanup 1. All execution/new material remains deferred;
+source f503b19c6/main unchanged, broader loop ACTIVE.
