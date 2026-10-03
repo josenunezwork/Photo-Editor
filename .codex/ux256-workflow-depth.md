@@ -48,4 +48,34 @@ qualifies publication. UX255 and UX256 both remain included in that combined acc
 
 ## Accepted packages and receipts
 
-Discovery is active. No UX256 product edit is admitted yet.
+### E — Revise layered export in place
+
+Source discovery: LayeredExportDialog fixes format to request.mode and makes filename read-only
+once ready; Prepare Again immediately prepares the same format/name. A user responding to actual
+OpenRaster fidelity warnings must close and reopen a different menu entry, losing the name draft.
+Complete choose → prepare → review → revise → download inside the same existing lazy dialog.
+Keep all three current menu launch modes and command IDs/classification/parity unchanged.
+
+Own only LayeredExportDialog.tsx, useLayeredExportWorkflow.ts and layeredExportCopy.ts. Expose
+the existing OpenRaster, flattened OpenRaster and Photoshop choices with honest broad tradeoffs;
+returned encoder warnings remain the exact fidelity report. Format/name edits do no preparation.
+Capture submitted mode/name together, preserve IME and synchronous duplicate admission. Download
+remains explicit over the reviewed bytes. Change Export Settings discards the prepared decision,
+revokes delivery and waits for that native attempt's settlement before returning to editable
+settings; a separate Prepare uses the current document. Keep the release-promise serialization
+barrier across revision. Requested/unconfirmed delivery stays terminal until a new visit.
+
+Native useDocumentIO, codecs, prepared-Blob cap, signals/review callbacks/final delivery fence,
+straight-alpha pixels, cleanup, resource accounting and UX255 raster receipts remain unchanged.
+Do not silently rewrite custom filename text on format changes; native returned filename wins.
+Estimated UI cost: draft mode, submitted settings and a release reference; one existing prepared
+Blob, O(warnings) metadata, no extra artifact, image, cache, subscription, timer or global listener.
+Preparation outer reads may rise from about11 to13–15; report actual manual cost and use a local
+seam if that clarifies ownership. No eager codec import. All byte/closure/native results unmeasured.
+
+Deferred: three initial routes and revised formats, release-before-reprepare, late completion,
+close/reopen/duplicate/IME, failure and terminal receipt, filename handling, keyboard/focus/speech/
+responsive/touch, native bytes/resource life and emitted budgets. Existing vector-io editor canary
+may need presentation-reader migration while retaining its byte oracle. Manuals: saving/export,
+documents/files and accessibility. Root will reconcile the manual's stale PSD layer-style claim
+against native capability metadata; no new codec capability is implied.
