@@ -60,8 +60,9 @@ keyboard/IME/focus and live-provider evidence. All such work remains unrun here.
 
 ## Current disposition
 
-All eight independent source discoveries returned evidence-backed packages. All are admitted
-below for isolated implementation, preserving preceding workflow commitments.
+All eight isolated implementation packages are committed and integrated locally after independent
+source review and bounded correction readback. Consolidated documentation and optional routing
+accompany the combined tree. Final combined source review is pending; testing remains deferred.
 
 ## Accepted D — Continuous rating and flag edits
 
@@ -379,6 +380,7 @@ Key/blur/focus/reveal/reconcile captures6/3/3/9/4; helpers0. Each reveal adds a 
 and one Essentials obstruction rectangle; O(26) focused-stop lookup, no timer/frame/resource.
 Unavailable direct buttons remain browsable with activation refused. Actual browser/key/IME/speech
 and smooth scrolling remain unqualified, including extremely short rails without sufficient space.
+Isolateda16e86bf → integrated10b96b63e; three product files, +178/−47.
 
 ### E — Export-preset inventory
 
@@ -394,6 +396,7 @@ Twelve stored plus twelve session records, at most eight sizes each, previous se
 candidate and transient64Ki raw JSON/parser bookkeeping remain. No listeners/resources/persistence
 mechanism added. Failed deletion keeps its stored witness; fresh read/setItem remains non-atomic
 across windows. All readers/runtime/encoded/emitted/offline acceptance stays deferred.
+Isolated956e903e → integrated8f31068da; seven product files, +396/−160.
 
 ### C discovery adjustment
 
@@ -425,6 +428,7 @@ can cost O(N × K) for K selected targets in N layers and uses temporary sets/ar
 no-op attempts. The original scrub handle stays bound through physical release. Exact native/IO
 and original UI capture prices are recorded in ADR0068 before import; runtime notification order,
 Undo/resources, IME/focus/speech and emitted costs remain unqualified.
+Isolated26726904 → integratedea16d6984; nine product files, +691/−165.
 
 ### C and F correction scope
 
@@ -439,3 +443,93 @@ Load request after dismissing the retired session; and require exact edit-target
 latching the single native selected-array successor at Document publication. Equivalent foreign
 replacement during History publication must retire authority. The sole F writer owns these bounded
 corrections within its eight product files. No native/store changes or automatic Apply are admitted.
+
+### C — Numeric color intent
+
+Five product files. Sol source review cleared the core ownership/HSV/Recent paths and found two
+bounded Reset/IME issues. The sole writer corrected both; root read the exact observer/key handler,
+native Reset and default exports. A foreign change ending at the native default pair clears both
+hints, including an unchanged target. This conservatively also clears that hint for a foreign
+single-target edit restoring the default pair; no native action marker exists. Composing Escape
+stops propagation without preventing the IME default or canceling its owner.
+
+Added workflow machinery is two aggregate states, one ref, one memo and one layout; fields add no
+hooks. Parent plus workflow own six states/four refs, plus the existing spectrum drag ref. The
+existing mounted observer is reused and one Recent selector removed. An admitted numeric draft
+owns up to three departure listeners; numeric/spectrum edits may own one narrow drawer observer.
+One bounded raw draft, two HSV hints and live owner remain; retired spectrum input may remain weak
+until its physical terminal event. Synchronous dispatch uses two weak state snapshots and up to
+twelve Recent entries. No frames/timers/pixels/URLs/persistence. Comparison is O(editor-field count)
+with two temporary key arrays; each draft update renders the parent and six fields. Representative
+captures, excluding imported bindings: factory5, begin9, settle8, observer4, drawer3, replacement7,
+field keydown5. Correction adds only two imported constants, one Boolean and default-pair comparisons.
+Drawer queued-record consumption, foreign same-value invalidation and all costs were independently
+source-reviewed. Native text Undo, IME ordering, spinbutton/speech, pointer delivery, actual drawer
+focus and emitted measurements remain deferred.
+Isolated961a01d1 → integratedd7d0518ec; five product files, +469/−198.
+
+### F — Continuing saved-selection reuse
+
+Eight product files returned. Independent Astra native and Sol UX reviews cleared the basic
+dispatch/History/optional seam and found three distinct identity, competing-request and outcome
+retention findings. The sole writer corrected five owned files and returned ownership for bounded
+readback. Native APIs, math and resources remain unchanged. Latest Apply now lives separately from
+admission feedback; a weak dismissed-request witness permits fresh competing-request presentation
+without reviving a failed Close. Native selected-array normalization is latched only at its Document
+notification, with exact edit-target identity retained.
+
+Original source price: two added state cells/six refs, three layout declarations/seven controller
+callbacks, four scoped stores plus the host request selector. Dormant/compact uses three resident
+selectors total. One active body-subtree observer/four listeners, up to eight detached metadata
+rows, bounds and one outcome; up to eleven weak witnesses in each cold/controller owner. The
+stopped cold guard remains retained for the modal session, including its disconnected observer.
+Correction adds one ref with a weak dismissed request, one nullable Apply outcome string and one
+synchronous selected-array witness; no copied arrays or additional effect/subscription/resource.
+Host admission originally reads10; controller publish/retire/watch/renew/mount/change/review/Apply
+read3/2/9/2/10/2/14/17. Admission and Close gain the dismissed-request binding. These are manual
+source prices; Review/Apply exceed the suggested twelve-binding target without editing a protected
+parent. Document-wide observation, geometry, selected-ID comparisons and History scans still cost.
+
+The native select, portalled footer and absence of an added focus frame are disclosed refinements.
+Root registers the body across Vite, chunk policy, service-worker enumeration/exclusion and bundle
+boot/precache/aggregate accounting as `saved-selection-reuse-lazy`; no cap changes. Compact Load
+remains installed. Native decoded coverage, full float masks, combination buffers and Undo retention
+are unchanged. First-use/offline, repeated allocation, actual focus/speech/IME and native publication
+all remain unqualified.
+
+Independent Sol correction readback found no remaining findings in its three bounded scopes.
+Root also read the corrected exact-target/selected-array predicate and the renewal that explicitly
+uses the confirmed successor array. Added refs are now seven, nine declarations across all eight
+files; state-cell count is unchanged. Isolatedcfc16970 contains eight files, +674/−1.
+
+## Frozen package ledger
+
+| Package | Isolated commit | Integrated commit |
+| --- | --- | --- |
+| A tool exploration | a16e86bffc68be3e85f718874af60820fde25eef | 10b96b63e |
+| B opacity ownership | 26726904c3f6391976f42bdf3a73c30a9414724f | ea16d6984 |
+| C numeric color | 961a01d1fbd686d6ca58d63007d78593cb91f88a | d7d0518ec |
+| D tile culling | 781ef14ee7c8ec16c8986904ea571b1d3af97886 | 011a6853f |
+| E export presets | 956e903e9129081d912302b5322ae8ba0ac71b66 | 8f31068da |
+| F selection reuse | cfc16970949ef6b91d0f06858f02652a78b90aa9 | a9ced88f9 |
+| G job acknowledgement | 71390d8798a443a1f167b1043fdefe4410500bbd | 752e73960 |
+| H Ask preparation | 1c50456c14c3db65c8d01e15728b388289a3e1c4 | 816bce38c |
+
+All writers and package reviewers returned ownership. Root owns the integration checkout and the
+shared final records. Complete default-tier Sol/Astra reports remain in `/private/tmp/photo-editor-ux262/`.
+
+## Deferred readers and qualification
+
+At the owner-authorized closeout, reconcile existing readers for Toolbar's explicit activation,
+token-based opacity APIs and public-surface inventory, session/tab preimages, numeric RGB/HSV drafts,
+tile reservation/outcome/focus, typed export-preset reads and bounded session inventory, continuing
+selection loading and its optional routing, job acknowledgement outcomes/speech, and Ask preparation
+ownership. Preserve older UX255–UX261 reader debts as one combined closeout. No fixture or test
+material was changed in this round.
+
+Qualification must cover type/lint/docs, native data/History/resource behavior, browser keyboard,
+IME/focus/speech, narrow layouts, storage failure/reentry/competing writers, cancellation/Stop,
+four-consumer emitted/precache/offline paths and approved budgets. Source review alone cannot
+qualify these behaviors. Native pixel/math/codec and provider/consent/Cloud authority stay intact;
+the active opacity draft still retains its preimage, repeated selection load still allocates full
+masks/Undo data, Library transactions still allocate metadata, and preset read/write is non-atomic.

@@ -76,6 +76,13 @@ palettes — edits whichever target is active. The heading above the HEX row rea
 - Clicking a swatch directly opens the browser's native colour input, so an OS
   colour picker is always available as a fallback.
 
+RGB and HSV fields keep the text you are editing. Blank, incomplete and composing input does not
+preview a new colour. Enter settles a valid value; Escape restores the edit's original colour only
+while it still owns that preview. A newer colour choice is preserved. HSV also remembers your hue
+at gray and your saturation at black: from black, H=240, S=100, V=100 builds blue. These hints are
+local to the mounted panel and reset when another colour source replaces the working colour.
+Spectrum changes use the same hints; canceling an owned spectrum edit restores its original intent.
+
 **Buttons on the HEX row** (left to right): pipette (Chromium only), paste,
 copy HEX, copy CSS token.
 

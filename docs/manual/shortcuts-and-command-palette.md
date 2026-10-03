@@ -527,6 +527,9 @@ Annotation placement and Pixel Provenance placement also cancel on Esc while the
 
 Some keys belong to whatever you have focused rather than to the app.
 
+- **The tool rail**: **Up/Down**, **Home** and **End** explore tools; **Enter** or **Space** chooses
+  one. **Escape** returns to the current visible canvas without switching tools. Merely browsing
+  tools preserves an unfinished path or boundary. The More Tools menu keeps its own navigation.
 - **A canvas guide** (focusable with the Move tool active): arrow keys nudge it, **Shift+arrow** moves
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
   nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while

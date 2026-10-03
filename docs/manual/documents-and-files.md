@@ -612,6 +612,9 @@ nothing. No location, camera details, or timestamps are added.* Switching to a f
 carry metadata keeps your entries for later rather than discarding them.
 
 **Saved presets.** Export settings can be stored and recalled by name.
+The preset panel distinguishes stored setups from session-only ones and offers **Refresh Presets**
+or **Retry Reading** without changing your export settings. Save and Delete use a fresh inventory;
+changed targets require a new decision. Simultaneous writes in other windows can still conflict.
 
 Every successful export downloads and reports `Exported <file>`.
 

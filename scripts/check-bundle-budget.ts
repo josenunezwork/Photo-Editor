@@ -341,6 +341,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/snapshot-open-lazy/',
   'src/ui/dialogs/export-size-set-lazy/',
   'src/ui/automation/jobs/job-history-lazy/',
+  'src/ui/dialogs/saved-selection-reuse-lazy/',
   // Install-precached, but parsed only when actual Library maintenance is due.
   'src/lib/library/libraryMaintenance.',
   // Install-precached project tiles parse only through the fixed first-use facade.
@@ -536,6 +537,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'library-snapshot-open-',
   'export-size-set-',
   'job-history-',
+  'saved-selection-reuse-',
   // The whole-layer CPU filters. This one is not hygiene: the registry is
   // ALREADY banned from the boot set by source prefix
   // (BOOT_FORBIDDEN_SOURCE_PREFIXES, below), and this chunk-name ban is the
@@ -623,6 +625,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'library-snapshot-open-lazy/',
   'export-size-set-lazy/',
   'job-history-lazy/',
+  'saved-selection-reuse-lazy/',
   // The 22 whole-layer CPU filters (Image > Filters), reserved 2026-09-03 with
   // the non-Agent reprice below. The one root here whose bytes already shipped:
   // CS3a-1's first-use `await import()` moved parse time, and with no on-demand
@@ -720,6 +723,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'library-snapshot-open-lazy',
   'export-size-set-lazy',
   'job-history-lazy',
+  'saved-selection-reuse-lazy',
   // The 22 whole-layer CPU filters. Unlike every root above, this one arrives
   // carrying weight rather than reserving space for it: ~12 kB gzip moves OUT
   // of install-precache and INTO this aggregate on the day it is pinned, which

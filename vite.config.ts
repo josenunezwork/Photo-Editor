@@ -35,6 +35,7 @@ import {
   librarySnapshotOpenOnDemandChunkRoot,
   exportSizeSetOnDemandChunkRoot,
   jobHistoryOnDemandChunkRoot,
+  savedSelectionReuseOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -232,6 +233,7 @@ function hostedArtifactPostBuild() {
         librarySnapshotOpen: emittedFiles(resolve(dist, 'library-snapshot-open-lazy')),
         exportSizeSet: emittedFiles(resolve(dist, 'export-size-set-lazy')),
         jobHistory: emittedFiles(resolve(dist, 'job-history-lazy')),
+        savedSelectionReuse: emittedFiles(resolve(dist, 'saved-selection-reuse-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -497,6 +499,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-snapshot-open', match: 'prefix', path: 'src/ui/projects/snapshot-open-lazy/' },
   { chunk: 'export-size-set', match: 'prefix', path: 'src/ui/dialogs/export-size-set-lazy/' },
   { chunk: 'job-history', match: 'prefix', path: 'src/ui/automation/jobs/job-history-lazy/' },
+  { chunk: 'saved-selection-reuse', match: 'prefix', path: 'src/ui/dialogs/saved-selection-reuse-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
   // first-use network unit: an action that touches one part pulls most of it.
   // The source split is for people; this chunk boundary is for requests.
@@ -961,6 +964,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (exportSizeSetRoot) return `${exportSizeSetRoot}/[name]-[hash].js`;
   const jobHistoryRoot = jobHistoryOnDemandChunkRoot(chunkName);
   if (jobHistoryRoot) return `${jobHistoryRoot}/[name]-[hash].js`;
+  const savedSelectionReuseRoot = savedSelectionReuseOnDemandChunkRoot(chunkName);
+  if (savedSelectionReuseRoot) return `${savedSelectionReuseRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a

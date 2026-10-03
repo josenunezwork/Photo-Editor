@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Everyday workflow continuity (2026-10-03, UX262)
+
+- Explore tools with the keyboard before choosing one, preserving unfinished canvas work.
+- Keep opacity previews tied to their exact layer selection, with explicit Finish, Cancel and recovery.
+- Keep unfinished RGB/HSV text and retain hue at gray or saturation at black while editing.
+- Retain rating and flag outcomes when Library filters remove the edited tile, with keyboard focus recovery.
+- Recover export-preset reads and preserve other stored presets when saving or deleting a reviewed entry.
+- Combine stored selections in one continuing review, with one Undo step per confirmed Apply.
+- Keep job acknowledgement outcomes visible when jobs move between sections or filters.
+- Cancel a pending first Ask request while its photo check settles, preserving newer composer text.
+
+These changes remain local. All testing, emitted measurements and publication are deferred until
+the owner authorizes the combined closeout.
+
 ### Editing flow across the app (2026-10-03, UX261)
 
 - Inspect, locate and precisely edit existing guides through a dedicated review.

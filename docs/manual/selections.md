@@ -408,9 +408,18 @@ change asks you to inspect stored selections and History before trying again.
 ### Load Selection…
 
 Pick a stored entry from **Source**, choose a **Combine** mode (**Replace**, **Add**, **Subtract**,
-**Intersect**), optionally tick **Invert the stored selection before combining**, and press **Load**.
+**Intersect**), optionally tick **Invert the stored selection before combining**, and choose
+**Apply to Selection**. The review keeps your choices so you can combine another stored selection
+without reopening the menu. It shows the resulting bounds or empty selection; **Done** keeps the
+applied changes. Each confirmed Apply is a separate native Undo step. Changing a chooser or the
+Invert box does not preview or apply anything.
 History records `Load saved selection`, `Add saved selection`, `Subtract saved selection`, or
 `Intersect saved selection`, with `(inverted)` appended when the box is ticked.
+
+Another edit, changed source or departure ends the current decision. Read the retained outcome
+and explicitly review the current source before applying again. A refused or unconfirmed action
+is never retried automatically. If the optional continuing review cannot load, **Open Compact Load**
+opens the original one-action form, whose **Load** button applies and closes.
 
 Each entry is listed as `Slot 3 · Sky — 1280 × 460 · RLE · 7 KB`, and a panel below repeats the
 selected entry with the note: "Automation and Agent Run goals address this as slot 3. Deleting an

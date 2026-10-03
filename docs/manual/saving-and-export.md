@@ -382,6 +382,16 @@ applying a preset uses 8-bit output.
 If browser storage is unavailable, feedback says the preset is saved for this session. This does
 not promise it will survive closing the browser.
 
+**Refresh Presets** rereads the inventory; **Retry Reading** appears when storage could not be
+confirmed. Both preserve your current export settings, queue and session-only setups. Stored and
+session-only entries are labelled separately. If they share a name, choose which to apply and
+review any replacement before saving. Unreadable or unsupported stored contents are preserved.
+
+Save, Replace and Delete reread storage before writing, retaining unrelated presets found by that
+read. A changed replacement or deletion target requires a fresh choice. Simultaneous writes from
+another window can still race with this read/write sequence. Export remains available while
+preset storage is unavailable, and refresh never retries a write for you.
+
 ### Running the export
 
 The footer summarises the outcome — either `1 file · <name>` or `N files with responsive suffixes` —

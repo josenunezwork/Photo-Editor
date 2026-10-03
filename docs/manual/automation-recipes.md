@@ -354,13 +354,15 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
-Pause, Resume, Start Now and Pin retain their latest result in the dialog when a job changes section,
+Pause, Resume, Start Now, Pin and Acknowledge Alert retain their latest result in the dialog when a job changes section,
 disappears from a filter or loses that control. A returned result describes the saved request;
 it does not promise that the runner has started or finished. Other eligible jobs remain usable,
 and Cancel keeps its independent checkpoint behavior.
 
 If a control’s result is unconfirmed, **Check Saved State** performs one explicit local read and
-shows the saved status, pending control, pin and start floor. It preserves the earlier uncertainty:
+shows the saved status, pending control, pin, start floor and alert acknowledgement marker/time.
+It also states whether that captured record still needs attention. Acknowledgement describes the
+returned record; it does not certify the job's results or make uncertain work safe. The read preserves earlier uncertainty:
 the read does not prove which request caused the state and does not repeat the control. Closing Jobs
 retires this feedback while an admitted write can still finish. No automatic retry or polling runs.
 

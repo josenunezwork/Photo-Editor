@@ -403,6 +403,18 @@ and double-click to reset to the default. It takes no keyboard focus of its own 
 it owns the keyboard and the accessible name, so the two do not read as one value announced twice.
 Use the arrow keys on that slider.
 
+The preview belongs to the layer selection and editing context where the gesture began. Escape
+cancels an owned preview. **Finish Opacity** and **Cancel Opacity** let you settle an outstanding
+gesture from the panel. If another edit changes that context, the panel preserves current work
+and offers **Keep Current State**; it does not invent an Undo step for the interrupted gesture.
+Undo settles an exact active opacity preview before traversing History. Unresolved recovery keeps
+the History cursor in place, and Redo waits until the draft is settled. Save and document changes
+may also require this recovery first.
+
+While a preview is outstanding, Tab from its slider reaches the recovery controls before layer
+lock and clipping controls. Home or End also applies 0% or 100% to all selected targets when the
+active layer already has that value and the selection is Mixed.
+
 - **Digit keys 1–9 set 10%–90%, and 0 sets 100%** on the current layer selection. This matches the
   Photoshop and GIMP shortcut.
 - With several layers selected the readout shows **Mixed** until you edit it; the edit then applies

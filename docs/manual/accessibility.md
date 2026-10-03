@@ -123,10 +123,16 @@ contents happen to be empty, so the structure you learned does not change shape 
 
 The tool palette is a `role="toolbar"` with a roving tab stop: **Tab** enters it once, landing on the
 currently active tool, and **↑ / ↓** move between tools with **Home** and **End** jumping to the ends.
-Moving with the arrows *selects* each tool you land on, so arrowing through the palette changes the
-active tool as you go. The one stop that is not a tool is the Essentials **More tools** trigger,
-which closes the column: arrowing onto it moves focus without changing the active tool, and you open
-its menu to choose from what it holds. In Pro every stop is a tool.
+Moving with the arrows explores tools without changing the active tool or abandoning an unfinished
+path. **Enter** or **Space** chooses the focused tool. **Escape** returns to the visible canvas
+with the current tool unchanged. The Essentials **More tools** trigger opens a menu; Escape within
+that menu first returns to its trigger. In Pro every stop is a tool. Focused tools are revealed
+within the rail without scrolling the page.
+
+In Layers, Tab from an unfinished opacity slider reaches **Finish Opacity** and **Cancel Opacity**.
+If the image or editing context changes during the gesture, **Keep Current State** preserves that
+work before further History navigation. In Color, RGB and HSV fields retain unfinished text;
+Enter settles valid input and Escape cancels only a preview that still belongs to that edit.
 
 Each tool button announces itself as *"<Tool> tool, shortcut <key>"* — for example *Brush tool,
 shortcut B* — and carries `aria-keyshortcuts` with both the Meta and Control forms of any primary

@@ -431,6 +431,13 @@ a tile that already carries a rating keeps its stars visible. Click a star to se
 rating; clicking the star that is already set clears the rating. The flag button beside the
 stars cycles **none → pick → reject → none**.
 
+A compact result near the grid keeps the latest tile edit visible, including unchanged or missing
+items and a write whose result could not be confirmed. When a keyboard rating or flag edit removes
+its tile from the current filter, focus moves to the next available neighbor, then the previous
+one, or the title filter if neither remains. Pointer edits keep their normal focus behavior.
+Changing filters, moving focus elsewhere or leaving the project prevents that handoff; the app
+keeps your current filters, sort order and selected documents.
+
 **Filter and sort.** Search document titles above the grid, then open **Filters** to combine
 flag, rating, camera and capture-date criteria. Ratings are minimums, with a separate Unrated
 choice. Unknown camera and capture dates are explicit choices. Date ranges include both local

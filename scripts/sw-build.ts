@@ -115,6 +115,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandLibrarySnapshotOpenAssetPath(normalized)) continue;
     if (isOnDemandExportSizeSetAssetPath(normalized)) continue;
     if (isOnDemandJobHistoryAssetPath(normalized)) continue;
+    if (isOnDemandSavedSelectionReuseAssetPath(normalized)) continue;
     // These three are evictions rather than reservations: each already sat
     // behind an `await import()` and still emitted into `assets/`, because a
     // first-use import with no on-demand route relocates parse time and not
@@ -344,6 +345,11 @@ export function isOnDemandJobHistoryAssetPath(path: string): boolean {
   return normalized.startsWith('job-history-lazy/');
 }
 
+export function isOnDemandSavedSelectionReuseAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('saved-selection-reuse-lazy/');
+}
+
 export function isOnDemandTargetReviewAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('target-review-lazy/');
@@ -408,7 +414,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -443,6 +449,7 @@ export function standalonePrecachePaths(
     ...(optionalRoots.librarySnapshotOpen ?? []).map((path) => `library-snapshot-open-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.exportSizeSet ?? []).map((path) => `export-size-set-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.jobHistory ?? []).map((path) => `job-history-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.savedSelectionReuse ?? []).map((path) => `saved-selection-reuse-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.wholeLayerFilters ?? []).map((path) => `whole-layer-filters-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.projectAutomation ?? []).map((path) => `project-automation-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProvider ?? []).map((path) => `agent-provider-lazy/${path.replace(/^\.?\/+/, '')}`),

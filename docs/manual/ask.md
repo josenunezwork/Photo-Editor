@@ -190,6 +190,12 @@ It does not submit a request or restore an earlier sharing agreement.
 running. **Latest Request** takes you to the newest user message when you choose it; new messages
 and updates preserve your reading position.
 
+While the first request is checking its photo, **Cancel Pending Request** withdraws that queued
+request and keeps your words. The photo check may still finish; cancellation prevents the request
+from being sent afterward. Wait for the check to settle before choosing **Show Me** again.
+Once the request starts, use **Stop**. Editing the composer creates a newer draft, even if you
+return to the same wording, so an earlier submission cannot clear those newer words.
+
 ### What Ask can actually change
 
 Whole-photo requests map to seven treatments: **Exposure**, **Brightness and Contrast**,

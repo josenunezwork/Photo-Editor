@@ -1448,7 +1448,7 @@ existing menu action; exact Library/editor navigation observers retire presentat
 copy can settle. Open Copy uses the returned ID. Shared source/tile references and local-only duplication stay
 in the existing native path.
 
-Jobs owns Pause/Resume/Start Now/Pin outcomes above keyed rows. Exact visit/request sequence gates settlement;
+Jobs owns Pause/Resume/Start Now/Pin/Acknowledge outcomes above keyed rows. Exact visit/request sequence gates settlement;
 the latest result remains available across section/filter changes. Check Saved State performs one local read
 and preserves the earlier acknowledgement or uncertainty. Completed scalar outcomes are bounded separately
 from pending owners. Native controls, Cancel, coordinator and persistence remain authoritative.
@@ -1486,6 +1486,35 @@ The optional coverage diagram has bounded detached pixels, existing conservative
 admission and synchronous release before session work. Use invokes the existing scope input once
 and confirms one view revision plus unchanged native/context ownership. Protection-only areas remain
 inspectable without becoming correction targets; composer text stays owned by its existing editor.
+
+Toolbar roving changes focus separately from active-tool selection. Exact direct-button keyboard
+ownership prevents canvas draft/nudge handlers from receiving local control keys. Existing global
+shortcuts remain available; local reveal preserves the real focused stop and accounts for More Tools.
+
+Layer opacity uses opaque native draft tokens and exact publication witnesses. Foreign state
+retires rollback to scalar conflict evidence; completed publication joins one command with draft
+retirement. Recovery stays in Layers and does not invent an inverse after lineage is lost. Color
+entry owns raw numeric text and two ephemeral HSV hints; native color math/setters remain unchanged.
+Both workflows retain their existing editor residency and disclose resource/capture costs in UX262.
+
+Project tile rating/flag edits reuse the selected-document reservation and keep one scalar outcome
+outside filtered tiles. Focus recovery is gesture-owned and yields to later focus or navigation.
+Export-preset inventory reads settings and scope together, distinguishes failed reads from empty
+storage, and merges explicit writes against a fresh readable inventory with exact target witnesses.
+Session-only records stay separate. The localStorage read/write interval remains non-atomic.
+
+Ask first-request preparation has separate revocable submission ownership while native photo
+admission keeps its existing busy/resource lifetime. Composer edit generations prevent an earlier
+submission from clearing newer identical wording. Cancel withdraws queued dispatch; runtime Stop
+continues to govern requests after dispatch.
+
+Continuing saved-selection reuse has an installed dialog host and a separately routed
+`saved-selection-reuse-lazy` body. An Apply consumes its current native request, verifies document
+and History publication, then renews through the native Load request only after exact confirmation.
+Foreign changes retire the decision. Its compact fallback remains installed, and native mask
+decoding/combination/History allocation remain unchanged. First use and repeated allocation costs
+are recorded separately from the bounded metadata UI; the optional root joins existing non-Agent
+accounting without increasing its cap.
 
 ### Contextual command center
 

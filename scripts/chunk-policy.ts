@@ -330,6 +330,7 @@ export const BLEND_IF_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['blend-if-re
 export const LIBRARY_SNAPSHOT_OPEN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-snapshot-open'] as const);
 export const EXPORT_SIZE_SET_ON_DEMAND_CHUNK_NAMES = Object.freeze(['export-size-set'] as const);
 export const JOB_HISTORY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['job-history'] as const);
+export const SAVED_SELECTION_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-reuse'] as const);
 
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
@@ -562,6 +563,10 @@ export function exportSizeSetOnDemandChunkRoot(name: string): string | null {
 
 export function jobHistoryOnDemandChunkRoot(name: string): string | null {
   return (JOB_HISTORY_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function savedSelectionReuseOnDemandChunkRoot(name: string): string | null {
+  return (SAVED_SELECTION_REUSE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {
