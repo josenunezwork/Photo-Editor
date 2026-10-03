@@ -257,3 +257,25 @@ persistence/provider resources. Root adds specific optional routing before broad
 raising caps. Defer goal/planner/parser/form/import staleness/consent/Stop/accessibility/offline and
 existing source-reader acceptance. Source validation during user interaction is product behavior;
 do not execute it as a check during this round.
+
+## Implementation accounting and discoveries
+
+All figures here are manual source inventories, not executed scanners or emitted measurements.
+
+- **H:** The existing controller memoization can outlive its admission callbacks, so the review
+  lifetime binds both controller and admission/session owner. A weak brief witness checks contents
+  as well as revision; missing witness requires fresh review. Changed Apply temporarily adds at
+  most24 request ID/revision pairs to the24 draft identity/digest/eligibility rows. Existing handoff
+  recovery stays mounted inside a disabled fieldset during selection. Actual cost is one state,
+  two refs, one layout and one ID, zero new subscriptions/listeners/observers/timers. Hook lifecycle/
+  cleanup capture5/3, begin7, apply8, settlement6; controls4, existing adapter/panel/card25/9/5
+  including imported value symbols and excluding standard globals. Native/presentation owners,
+  shared manifest and weak brief retain no copied inventory/pixels. Agent residency remains.
+- **E:** One16-character numeric/unit/enabled/composition draft state, one measurement-key field in
+  the existing preview record, optional maxBytes scalars in submission/run/request, no new refs,
+  effects/listeners/resources. MenuBar submitExport reads one local(actions), native composite
+  export three(compositorRef/rememberRecentFile/showToast), both unchanged; dialog submit30(+1),
+  visit reset6(+1), new panel mount5. Counts exclude imports/globals/types. Explicit measurement
+  correspondence is required because some settled formats have no comparison publication. Bytes,
+  decimal kB/MB accept positive integers and expose exact bytes. Limit stays outside presets. Full
+  encoding precedes final refusal; this is not a peak-memory cap. Native source/Stop fences stay.

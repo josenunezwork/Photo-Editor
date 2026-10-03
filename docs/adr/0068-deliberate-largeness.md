@@ -1190,3 +1190,16 @@ Focused native replay and simulated resource-failure tests pass. They do not pro
 failure behavior on actual hardware; the combined gate and browser acceptance remain separate.
 The measured bundle attribution and owner-approved policy change are in
 `docs/plan/18-bundle-fence-history.md` § 5.
+
+## UX263 source prices (2026-10-03)
+
+These inventories precede local integration and exclude executable measurement under the owner's
+testing deferral. Source review does not qualify native behavior, emitted sizes or offline use.
+
+- **Per-file export limit:** MenuBar.submitExport still captures one local, actions. Its forwarded
+  optional maximum adds no parent hook or resource. Native composite export still captures three
+  locals; two constant-time final Blob checks occur after existing encoding. ExportDialog adds one
+  bounded16-character draft state; submit30(+1), reset6(+1), mount5 local captures. One existing
+  preview record gains a measurement key; run/submission gain a scalar. No new ref, effect, global
+  listener, timer, pixel owner, persistence or provider edge. The delivery limit does not bound
+  encoding memory. Existing Export dialog and Canvas routing stay; all approved caps stay.
