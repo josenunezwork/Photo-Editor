@@ -44,7 +44,11 @@ and presets/Looks manual sections and Unreleased after return. No reader edits n
    rechecked when already1. It retains LUT references. Full Reset preserves existing
    command, resets parameters/strength and explicitly explains LUT reference clearing.
    Disabled nodes remain editable with factual saved-but-disabled guidance. Preserve
-   LUT admission and UX218 Solo refusal; no duplicate UX237/242 changes.
+   LUT admission and UX218 Solo refusal; no duplicate UX237/242 changes. Unknown stored
+   operations remain searchable/selectable/removable by raw type with no NodeEditor;
+   disable Full Reset and Duplicate with factual unavailable-operation guidance and
+   recheck hasOp before either native call. Both require registered metadata and can
+   throw otherwise. No new import/asset authority makes an operation available.
 5. Selected-node deletion picks next full-stack node, otherwise previous, otherwise
    Add. After native return re-read current state: same document/layer owner, exact
    deletion publication and absent target, surviving candidate. Only then update
@@ -54,13 +58,17 @@ and presets/Looks manual sections and Unreleased after return. No reader edits n
    commandPublishedForDocument proof and exact history head. Retain document/layer IDs,
    presentation text and WeakRef<Command>, never strong command/document snapshots.
    Show contextual Undo only while exact head/publication/context match and no effect/
-   opacity draft or automation isolation owns document. Click rechecks, retires first,
+   opacity draft or automation isolation owns document. A store subscription retires
+   invalid offers synchronously, including Undo→Redo back to the same head. Click rechecks, retires first,
    calls ordinary undo. Invalidation retires offer; never parse label as authority.
    Reserve compact status space to avoid layout shifts.
 7. Current effectDraft stores a whole before-document and native draft APIs are void;
    broad auto-cancel/revert cannot prove safe ownership. Keep live slider and typed
    drafts exact. Toolbar mutations/effect switching recheck after normal blur settlement;
-   if draft persists, decline with factual finish-adjustment explanation. Search never
+   if draft persists, decline with factual finish-adjustment explanation. Check both
+   native effectDraft and local data-draft-active numeric fields after ordinary blur.
+   Bracket native calls with bounded history observation so multiple publications
+   decline Undo/deletion handoff even if the final head looks plausible. Search never
    unmounts editor. No live numeric typing, generic revert or automatic teardown cancel.
 
 ## Costs and preservation
@@ -94,3 +102,11 @@ native pixel/parameter/order/opacity/LUT identity restoration, keyboard/touch/sp
 one combined frozen npm run gate (typecheck/build/vitest/bothPlaywright/automation:check/
 automation:artifacts:check/docs:check and bundle gates). No tests/checks/build/browser/
 install/new material now. Broad draft-token infrastructure remains explicit separate work.
+
+> **DEVIATION (implementation, 2026-10-02): UX review finds unsupported stored operations
+> must remain searchable/removable while getOpDefinition in native Full Reset/Duplicate
+> can throw. Explicitly guard and disable those registered-only actions for unknown
+> types. Architecture identifies local typed drafts beyond effectDraft and batched
+> Undo→Redo as observation boundaries: add DOM draft admission and synchronous offer
+> retirement/call-window publication observation. Source remains ungranted; renewed
+> indexed GOs precede implementation. No saved operation or store semantics change.**
