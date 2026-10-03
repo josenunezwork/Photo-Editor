@@ -14,6 +14,7 @@ import {
   resolveHistoryBookmark,
   type HistoryBookmark,
 } from './historyBookmarks';
+import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 import {
   createHistoryState,
   pushCommand,
@@ -130,7 +131,7 @@ describe('history bookmarks', () => {
     const edited = historyWith(command('Add layer'));
     const bound = reconcileHistoryBookmarks([baselineBookmark], edited, 'test-session');
 
-    expect(bound.resolved[0]).toMatchObject({ entryIndex: -1, targetLabel: 'Opened document' });
+    expect(bound.resolved[0]).toMatchObject({ entryIndex: -1, targetLabel: HISTORY_BASELINE_LABEL });
     expect(bound.bookmarks[0]?.anchor.baselineFirstCommandToken).toBeTruthy();
     expect(reconcileHistoryBookmarks(bound.bookmarks, createHistoryState(), 'test-session').prunedCount).toBe(1);
   });

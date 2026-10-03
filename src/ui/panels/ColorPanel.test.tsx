@@ -51,6 +51,8 @@ import {
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorPanel } from './ColorPanel';
+import { SampleColorActions } from './color/SampleColorActions';
+import { PALETTE_REVIEW_COPY } from './color/paletteReviewCopy';
 
 interface TestCanvasActions {
   extractImagePalette: ReturnType<typeof vi.fn>;
@@ -100,6 +102,11 @@ function renderPanel(): TestCanvasActions {
   );
 
   return actions;
+}
+
+async function applyPaletteReview(user: ReturnType<typeof userEvent.setup>, incomingCount: number) {
+  await waitFor(() => expect(screen.getByText(PALETTE_REVIEW_COPY.ready(incomingCount))).toBeTruthy());
+  await user.click(screen.getByRole('button', { name: PALETTE_REVIEW_COPY.apply }));
 }
 
 function resetColorState(): void {
@@ -238,6 +245,24 @@ afterEach(() => {
   resetColorState();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('picker sample copy lifetime', () => {
+  it('does not publish a copied result after the displayed sample changes', async () => {
+    const pending = deferred<string>();
+    external.copyHex.mockReturnValueOnce(pending.promise);
+    const onReview = vi.fn();
+    const view = render(<SampleColorActions context="Merged image" hex="#123456" name="Picker sample" onReview={onReview} />);
+
+    fireEvent.click(screen.getByRole('button', { name: PALETTE_REVIEW_COPY.sampleCopyLabel('Picker sample', '#123456') }));
+    view.rerender(<SampleColorActions context="Merged image" hex="#abcdef" name="New sample" onReview={onReview} />);
+    await act(async () => { pending.resolve('#123456'); await pending.promise; });
+
+    expect(external.copyHex).toHaveBeenCalledOnce();
+    expect(external.copyHex).toHaveBeenCalledWith('#123456');
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('');
+    expect(onReview).not.toHaveBeenCalled();
+  });
 });
 
 describe('ColorPanel color editing', () => {
@@ -604,6 +629,7 @@ describe('ColorPanel saved palette transactions', () => {
     const actions = renderPanel();
 
     await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual(['#abcdef', '#fedcba', ...initial.slice(0, 22)]));
     expect(useEditorStore.getState().savedPaletteUndo).toEqual(initial);
     expect(actions.showToast).toHaveBeenCalledWith('Saved 2 colors; replaced #000017, #000018; 24 saved colors now.', 'success');
@@ -626,7 +652,9 @@ describe('ColorPanel saved palette transactions', () => {
     useEditorStore.setState({ foregroundColor: '#abcdef', recentColors: [], savedColors: initial });
     external.readPalette.mockResolvedValue(['#abcdef', '#fedcba']);
     renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedPaletteUndo).toEqual(initial));
 
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -660,6 +688,7 @@ describe('ColorPanel contrast and external color actions', () => {
     expect(external.copyText.mock.calls[1]?.[0]).toContain('--gimpshop-fg: #777777;');
 
     await user.click(screen.getByRole('button', { name: /^Save contrast pair foreground/ }));
+    await applyPaletteReview(user, 2);
     expect(useEditorStore.getState().savedColors).toEqual(['#777777', '#ffffff']);
     expect(actions.showToast).toHaveBeenCalledWith('Saved 2 colors; 2 saved colors now.', 'success');
 
@@ -803,6 +832,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     expect(useEditorStore.getState().savedColors).not.toContain('#0000ff');
 
     await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedColors.slice(0, 2)).toEqual(['#abcdef', '#fedcba']));
 
     await user.click(screen.getByRole('button', { name: /^Clear \d+ saved colors$/ }));
@@ -910,6 +940,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(['#112233', '#445566']));
 
     await user.click(screen.getByRole('button', { name: 'Save 2 recent colors' }));
+    await applyPaletteReview(user, 2);
     expect(useEditorStore.getState().savedColors).toEqual(['#112233', '#445566']);
 
     await user.click(screen.getByRole('button', { name: 'Use most recent color #112233 for foreground' }));
@@ -934,6 +965,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await user.click(screen.getByRole('button', { name: 'Copy 5 colors from harmony' }));
     await user.click(screen.getByRole('button', { name: 'Copy 5 colors from harmony as CSS tokens' }));
     await user.click(screen.getByRole('button', { name: 'Save 5 colors from harmony' }));
+    await applyPaletteReview(user, 5);
     await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(harmony.map((swatch) => swatch.color)));
     expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(harmony.map((swatch) => swatch.color)));
     expect(harmony.every((swatch) => useEditorStore.getState().savedColors.includes(swatch.color))).toBe(true);
@@ -941,6 +973,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await user.click(screen.getByRole('button', { name: 'Copy 6 colors from tints and shades' }));
     await user.click(screen.getByRole('button', { name: 'Copy 6 colors from tints and shades as CSS tokens' }));
     await user.click(screen.getByRole('button', { name: 'Save 6 colors from tints and shades' }));
+    await applyPaletteReview(user, 6);
     await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(tones.map((swatch) => swatch.color)));
     expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(tones.map((swatch) => swatch.color)));
     expect(tones.every((swatch) => useEditorStore.getState().savedColors.includes(swatch.color))).toBe(true);

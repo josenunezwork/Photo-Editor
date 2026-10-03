@@ -37,7 +37,7 @@ function renderStrip() {
 describe('CropActionStrip geometry shortcuts', () => {
   it('applies a valid crop on Enter and cancels on Escape without reaching canvas keys', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
-    const x = screen.getByRole('spinbutton', { name: 'X' });
+    const x = screen.getByRole('spinbutton', { name: 'Crop X position' });
 
     fireEvent.keyDown(x, { key: 'Enter' });
     expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
@@ -50,7 +50,7 @@ describe('CropActionStrip geometry shortcuts', () => {
 
   it('keeps an empty or bad numeric draft from applying the previous rectangle', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
-    const width = screen.getByRole('spinbutton', { name: 'W' }) as HTMLInputElement;
+    const width = screen.getByRole('spinbutton', { name: 'Crop width' }) as HTMLInputElement;
 
     width.value = '';
     fireEvent.keyDown(width, { key: 'Enter' });
@@ -66,7 +66,7 @@ describe('CropActionStrip geometry shortcuts', () => {
 
   it('leaves composition, modified keys and already-handled Escape to their current owners', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
-    const height = screen.getByRole('spinbutton', { name: 'H' });
+    const height = screen.getByRole('spinbutton', { name: 'Crop height' });
 
     fireEvent.keyDown(height, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(height, { key: 'Enter', ctrlKey: true });

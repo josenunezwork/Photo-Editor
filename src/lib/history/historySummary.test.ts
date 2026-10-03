@@ -10,6 +10,7 @@ import {
 } from '@/state/history';
 
 import { historyMemoryUsageMeta, historySummaryCopyMeta, historySummaryPayload } from './historySummary';
+import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 function cmd(label: string, icon?: HistoryIcon, memoryBytes = 0): Command {
   return {
@@ -53,7 +54,7 @@ describe('historySummaryPayload', () => {
 
     expect(payload).toMatchObject({
       commandCount: 0,
-      currentLabel: 'Opened document',
+      currentLabel: HISTORY_BASELINE_LABEL,
       redoCount: 0,
       successMessage: 'Copied history summary.',
       undoCount: 0,
@@ -65,12 +66,12 @@ describe('historySummaryPayload', () => {
       'Total commands: 0',
       'Retained memory: 0 B / 4.0 KB limit (0%)',
       'Max depth: 12 states',
-      'Current state: Opened document',
+      'Current state: State 1 · ' + HISTORY_BASELINE_LABEL,
       'Next undo: None',
       'Next redo: None',
       '',
       'Timeline',
-      '1. [current] Opened document (file)',
+      'State 1. [current] ' + HISTORY_BASELINE_LABEL + ' (file)',
     ].join('\n'));
   });
 
@@ -97,15 +98,15 @@ describe('historySummaryPayload', () => {
       'Total commands: 3',
       'Retained memory: 3.5 KB / 4.0 KB limit (88%)',
       'Max depth: 12 states',
-      'Current state: Paint stroke',
+      'Current state: State 3 · Paint stroke',
       'Next undo: Paint stroke',
       'Next redo: Resize canvas',
       '',
       'Timeline',
-      '1. [undo target] Opened document (file)',
-      '2. [undo target] Add layer (layer)',
-      '3. [current] Paint stroke (brush)',
-      '4. [redo target] Resize canvas (transform)',
+      'State 1. [undo target] ' + HISTORY_BASELINE_LABEL + ' (file)',
+      'State 2. [undo target] Add layer (layer)',
+      'State 3. [current] Paint stroke (brush)',
+      'State 4. [redo target] Resize canvas (transform)',
     ].join('\n'));
   });
 
@@ -151,13 +152,13 @@ describe('historySummaryPayload', () => {
       'Retained memory: 3.5 KB / 4.0 KB limit (88%)',
       'Max depth: 12 states',
       'Timeline scope: Filtered timeline (2/4 rows)',
-      'Current state: Paint stroke',
+      'Current state: State 3 · Paint stroke',
       'Next undo: Paint stroke',
       'Next redo: Resize canvas',
       '',
       'Timeline',
-      '1. [current] Paint stroke (brush)',
-      '2. [redo target] Resize canvas (transform)',
+      'State 3. [current] Paint stroke (brush)',
+      'State 4. [redo target] Resize canvas (transform)',
     ].join('\n'));
   });
 

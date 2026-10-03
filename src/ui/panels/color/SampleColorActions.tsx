@@ -11,9 +11,10 @@ export function SampleColorActions({ hex, name, context, onReview }: {
   const lifetime = useRef(0);
   const [status, setStatus] = useState<string | null>(null);
   useLayoutEffect(() => {
-    lifetime.current++;
+    const operationLifetime = lifetime;
+    operationLifetime.current++;
     setStatus(null);
-    return () => { lifetime.current++; };
+    return () => { operationLifetime.current++; };
   }, [hex, name, context]);
   const copy = async () => {
     const operation = ++lifetime.current;

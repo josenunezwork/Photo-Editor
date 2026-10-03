@@ -16,10 +16,14 @@ import {
 } from './HistoryPanel';
 import {
   HISTORY_SNAPSHOT_CREATE_LABEL,
+  HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
   HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
+  HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
+  HISTORY_SNAPSHOT_REFRESH_LABEL,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
 } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
+import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -262,13 +266,13 @@ describe('HistoryRow visual scrub interaction', () => {
     const user = userEvent.setup();
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search history' }), 'Opened document');
+    await user.type(screen.getByRole('searchbox', { name: 'Search history' }), HISTORY_BASELINE_LABEL);
     await user.click(screen.getByRole('button', { name: 'Clear 1 history state from history' }));
     await user.click(screen.getByRole('button', { name: 'Clear History' }));
 
-    expect(screen.getByText('Opened document')).not.toBeNull();
+    expect(screen.getByText(HISTORY_BASELINE_LABEL)).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear history filters' }));
-    expect(screen.getByText('Opened document')).not.toBeNull();
+    expect(screen.getByText(HISTORY_BASELINE_LABEL)).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear history filters' })).toBeNull();
   });
 
@@ -428,7 +432,7 @@ describe('HistoryRow visual scrub interaction', () => {
     expect(previous.tabIndex).toBe(0);
 
     fireEvent.keyDown(previous, { key: 'Home' });
-    const first = within(timeline).getByRole('option', { name: 'Undo to this state: Opened document' });
+    const first = within(timeline).getByRole('option', { name: 'Undo to this state: ' + HISTORY_BASELINE_LABEL });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: 'ArrowDown' });
     const second = within(timeline).getByRole('option', { name: 'Undo to this state: Command 1' });
@@ -764,6 +768,133 @@ describe('HistoryPanel snapshot toast copy', () => {
 });
 
 describe('HistoryPanel snapshot and action continuity', () => {
+  it('confirms a return only after native History reaches the snapshot state', async () => {
+    const user = userEvent.setup();
+    const showToast = vi.fn();
+    const actions = {
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      previewHistorySnapshot: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot confirmed return'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'Paint pass');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    act(() => useEditorStore.getState().commitCompletedResourceCommand('Later edit', () => undefined, () => undefined));
+
+    await user.click(screen.getByRole('button', { name: 'Jump to snapshot: Paint pass, State 2 · Paint stroke' }));
+
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(showToast).toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
+  });
+
+  it('does not report success when native History returns without moving to the snapshot', async () => {
+    const user = userEvent.setup();
+    const showToast = vi.fn();
+    const actions = {
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      previewHistorySnapshot: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot unchanged return'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'Paint pass');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    act(() => useEditorStore.getState().undo());
+    const nativeJump = useEditorStore.getState().jumpToHistory;
+    const jumpToHistory = vi.fn();
+    useEditorStore.setState({ jumpToHistory });
+
+    await user.click(screen.getByRole('button', { name: 'Jump to snapshot: Paint pass, State 2 · Paint stroke' }));
+
+    expect(jumpToHistory).toHaveBeenCalledOnce();
+    expect(showToast).not.toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
+    useEditorStore.setState({ jumpToHistory: nativeJump });
+  });
+
+  it('keeps a create draft when its reviewed History changes, then names the refreshed current state', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot source drift'));
+    useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const nameField = screen.getByLabelText('History snapshot name') as HTMLInputElement;
+    await user.clear(nameField);
+    await user.type(nameField, 'Kept name');
+    act(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Later edit', () => undefined, () => undefined);
+    });
+
+    expect(screen.getByRole('status').textContent).toBe(HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE);
+    expect(nameField.value).toBe('Kept name');
+    expect((screen.getByRole('button', { name: 'Create Snapshot' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: HISTORY_SNAPSHOT_REFRESH_LABEL }));
+    expect(nameField.value).toBe('Kept name');
+    expect(screen.getByText('Reviewed state: State 3 · Later edit')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+
+    expect(screen.getByRole('button', { name: 'Current snapshot: Kept name, State 3 · Later edit' })).toBeTruthy();
+  });
+
+  it('retires a pending create review when its document departs and does not reuse its name', async () => {
+    const user = userEvent.setup();
+    const original = createBlankDocument(8, 8, 'Snapshot departure');
+    useEditorStore.getState().setDocument(original);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const nameField = screen.getByLabelText('History snapshot name') as HTMLInputElement;
+    await user.clear(nameField);
+    await user.type(nameField, 'Departed name');
+    act(() => useEditorStore.getState().setDocument(null));
+
+    expect(screen.queryByRole('dialog', { name: 'Create History Snapshot' })).toBeNull();
+    expect(useEditorStore.getState().document).toBeNull();
+
+    act(() => useEditorStore.getState().setDocument(original));
+    expect(screen.queryByRole('dialog', { name: 'Create History Snapshot' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Departed name/ })).toBeNull();
+  });
+
+  it('reports a snapshot return as unconfirmed when native History does not reach its anchor', async () => {
+    const user = userEvent.setup();
+    const showToast = vi.fn();
+    const actions = {
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      previewHistorySnapshot: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot jump outcome'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.clear(screen.getByLabelText('History snapshot name'));
+    await user.type(screen.getByLabelText('History snapshot name'), 'Current edit');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    act(() => useEditorStore.getState().undo());
+
+    const nativeJump = useEditorStore.getState().jumpToHistory;
+    const jumpToHistory = vi.fn(() => { throw new Error('native jump failed'); });
+    useEditorStore.setState({ jumpToHistory });
+    await user.click(screen.getByRole('button', { name: 'Jump to snapshot: Current edit, State 2 · Paint stroke' }));
+
+    expect(jumpToHistory).toHaveBeenCalledOnce();
+    expect(showToast).not.toHaveBeenCalledWith(expect.stringMatching(/Jumped to history snapshot/), 'success');
+    expect(screen.getByText(HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE)).toBeTruthy();
+    useEditorStore.setState({ jumpToHistory: nativeJump });
+  });
+
   it('keeps the Undo host focused after the final undo disables it', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Stable undo host'));
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);

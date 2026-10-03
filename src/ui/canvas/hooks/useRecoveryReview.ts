@@ -91,14 +91,15 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
   controllerRef.current.restoreSessions = restoreSessions;
 
   useLayoutEffect(() => {
-    controllerRef.current.lifetime = {};
+    const controller = controllerRef.current;
+    controller.lifetime = {};
     return () => {
-      controllerRef.current.lifetime = null;
-      controllerRef.current.request = null;
-      controllerRef.current.operation = null;
-      controllerRef.current.offered = [];
-      controllerRef.current.selected.clear();
-      controllerRef.current.handled.clear();
+      controller.lifetime = null;
+      controller.request = null;
+      controller.operation = null;
+      controller.offered = [];
+      controller.selected.clear();
+      controller.handled.clear();
     };
   }, []);
 

@@ -199,9 +199,11 @@ describe('mintHistoryRecipeV1', () => {
     expect(adjustment).toBeDefined();
     expect(node).toBeDefined();
 
-    useEditorStore.getState().beginEffectParamChange(adjustment!.id, node!.id);
-    useEditorStore.getState().previewEffectParam(adjustment!.id, node!.id, 'brightness', 0.37);
-    useEditorStore.getState().commitEffectParamChange(adjustment!.id, node!.id);
+    const draft = useEditorStore.getState().beginEffectParamChange(adjustment!.id, node!.id);
+    expect(draft.status).toBe('started');
+    if (draft.status !== 'started') throw new Error('Expected an effect parameter draft.');
+    useEditorStore.getState().previewEffectParam(draft.token, 'brightness', 0.37);
+    expect(useEditorStore.getState().commitEffectParamChange(draft.token).status).toBe('committed');
 
     const result = mintWholeOperatorHistory('Tuned brightness');
     expect(result.blockers).toEqual([]);

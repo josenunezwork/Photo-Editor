@@ -52,9 +52,10 @@ export function useHistorySnapshotWorkflow() {
       witness.review = { ...witness.review, phase };
       setReview(witness.review);
     });
+    const witnessRefForCleanup = witnessRef;
     return () => {
       mountedRef.current = false;
-      witnessRef.current = null;
+      witnessRefForCleanup.current = null;
       unsubscribe();
     };
   }, []);
