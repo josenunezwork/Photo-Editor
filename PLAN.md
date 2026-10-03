@@ -7906,3 +7906,15 @@ reader debts are recorded in the spec. First-use routing keeps approved byte bud
 All tests, checks, builds, browsers, scanners, test material, formal measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified. Preserve
 UX255–UX259 for the next authorized combined closeout. The normal/default Sol/Astra loop remains active.
+
+## UX260 — Workflow reach across the editor (2026-10-03)
+
+🔵 [UX260](.codex/ux260-workflow-reach.md) begins at local `ec6d955df`, preserving UX255–259.
+Eight independent normal/default Sol/Astra discovery lanes are accepted for isolated implementation:
+centered viewport zoom, reviewed mask reuse, a detached Gradient Map ramp editor, Cloud source
+recovery, encoded export comparison, exact History treatment review, captured batch-result filtering
+and recoverable Ask boundary replacement. Root owns optional routing, records and serial integration.
+Writers must return ownership before independent source review and local integration. The two narrow
+storage-boundary repairs retain existing transaction/schema and authority contracts. Testing,
+test material, all executable checks/builds/browser work and publication remain deferred.
+Qualified main stays `94eb32eaf`; these packages are not runtime-qualified.
