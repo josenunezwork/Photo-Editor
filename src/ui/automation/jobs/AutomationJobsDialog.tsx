@@ -3671,10 +3671,18 @@ export function AutomationJobsDialog({
               onRestoreFocus={() => historyReview.review?.owner.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
             />
           ) : (
-            <div className="shrink-0 space-y-2 border-t border-border p-3 text-[12px] text-secondary">
+            <div className="shrink-0 space-y-2 border-t border-border p-3 text-[12px] text-secondary"
+              key={historyReview.review.owner.key} ref={historyReview.review.owner.bindContent}>
               <p role="status">{historyReview.review.failed ? JOB_HISTORY_REVIEW_COPY.loadFailed : JOB_HISTORY_REVIEW_COPY.loading}</p>
               <button className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
-                onClick={historyReview.review.owner.close} type="button">{JOB_HISTORY_REVIEW_COPY.returnToJobs}</button>
+                onClick={() => {
+                  const owner = historyReview.review?.owner;
+                  owner?.close();
+                  owner?.restoreFocus(() => {
+                    const content = contentRef.current;
+                    if (content?.isConnected) content.focus({ preventScroll: true });
+                  });
+                }} type="button">{JOB_HISTORY_REVIEW_COPY.returnToJobs}</button>
             </div>
           ) : null}
           <InteractiveRunCheckpointReview

@@ -81,7 +81,7 @@ export function useAutomationJobHistoryReview(open: boolean, getVisit: () => obj
         return isCurrent() && Boolean(opener?.isConnected && opener.ownerDocument.activeElement === opener);
       },
       bindContent: (element) => {
-        if (element) request.content = new WeakRef(element);
+        if (element && isCurrent()) request.content = new WeakRef(element);
       },
       close: () => {
         if (!isCurrent()) return;
@@ -97,6 +97,7 @@ export function useAutomationJobHistoryReview(open: boolean, getVisit: () => obj
         const document = content?.ownerDocument ?? opener?.ownerDocument;
         const active = document?.activeElement;
         const mayReturn = Boolean(request.returnClaim && document
+          && document.visibilityState === 'visible' && document.hasFocus()
           && (active === document.body || (active && content?.contains(active))));
         requestRef.current = null;
         if (!mayReturn) return;
