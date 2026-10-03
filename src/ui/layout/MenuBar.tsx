@@ -58,7 +58,8 @@ import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
-import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
+import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
+import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
@@ -659,7 +660,7 @@ export function MenuBar() {
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
   const [newLayerDialogOpen, setNewLayerDialogOpen] = useState(false);
   const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
-  const [duplicateLayerDialogOpen, setDuplicateLayerDialogOpen] = useState(false);
+  const layerDuplicateWorkflow = useLayerDuplicateWorkflow();
   const [renameLayerDialogOpen, setRenameLayerDialogOpen] = useState(false);
   const [textLayerDialogOpen, setTextLayerDialogOpen] = useState(false);
   const [saveAsDialogOpen, setSaveAsDialogOpen] = useState(false);
@@ -731,7 +732,6 @@ export function MenuBar() {
   const [newLayerName, setNewLayerName] = useState('Layer 1');
   const [newLayerFill, setNewLayerFill] = useState<LayerFill>('transparent');
   const [newGroupName, setNewGroupName] = useState('Group 1');
-  const [duplicateLayerName, setDuplicateLayerName] = useState('Layer copy');
   const [renameLayerName, setRenameLayerName] = useState('');
   const [textLayerName, setTextLayerName] = useState('Text 1');
   const [textLayerContent, setTextLayerContent] = useState('New text');
@@ -759,7 +759,7 @@ export function MenuBar() {
   // flags); the latch effect then keeps the group mounted after close so Radix
   // close animations and focus return stay intact (the ExportDialog contract).
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
-    || duplicateLayerDialogOpen || renameLayerDialogOpen || textLayerDialogOpen
+    || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
@@ -1109,18 +1109,7 @@ export function MenuBar() {
     setRenameLayerDialogOpen(true);
   }, []);
 
-  const openDuplicateLayerDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
-    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
-
-    if (!currentDocument || !layer) {
-      return;
-    }
-
-    setDuplicateLayerName(duplicateLayerNameDraft(currentDocument.layers, layer));
-    setMenuDialogsMounted(true);
-    setDuplicateLayerDialogOpen(true);
-  }, []);
+  const openDuplicateLayerDialog = layerDuplicateWorkflow.begin;
 
   const openDeleteLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -4048,6 +4037,10 @@ export function MenuBar() {
         </div>
       </header>
 
+      <LayerDuplicateLoadBoundary workflow={layerDuplicateWorkflow}>
+        {layerDuplicateWorkflow.review ? <DuplicateLayerDialog workflow={layerDuplicateWorkflow} /> : null}
+      </LayerDuplicateLoadBoundary>
+
       {/* The MenuBar dialogs resolve from the lazy `menuBarDialogs` chunk;
           `menuDialogsVisible` above states the mount-and-latch rule. */}
       {menuDialogsVisible ? (
@@ -4094,17 +4087,6 @@ export function MenuBar() {
               setNewGroupDialogOpen(false);
             }}
             open={newGroupDialogOpen}
-          />
-          <DuplicateLayerDialog
-            name={duplicateLayerName}
-            onNameChange={setDuplicateLayerName}
-            onOpenChange={setDuplicateLayerDialogOpen}
-            onSubmit={() => {
-              duplicateActiveLayer({ name: duplicateLayerName }, false);
-              setDuplicateLayerDialogOpen(false);
-            }}
-            open={duplicateLayerDialogOpen}
-            sourceLayer={activeLayer}
           />
           <RenameLayerDialog
             name={renameLayerName}
