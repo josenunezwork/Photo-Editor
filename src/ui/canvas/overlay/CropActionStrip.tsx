@@ -10,6 +10,7 @@ import { cropActionStripCopy } from './cropActionStripCopy';
 
 export interface CropPreviewCompletion {
   apply: () => boolean;
+  focusGeometry?: () => boolean;
 }
 
 interface CropActionStripProps {
@@ -63,7 +64,15 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       canvasFocusRef.current.focus({ preventScroll: true });
     }
   };
-  useImperativeHandle(completionRef, () => ({ apply: () => applyPreview(false) }));
+  useImperativeHandle(completionRef, () => ({
+    apply: () => applyPreview(false),
+    focusGeometry: () => {
+      const field = stripRef.current?.querySelector<HTMLInputElement>('input[type="number"]');
+      if (!field?.isConnected) return false;
+      field.focus({ preventScroll: true });
+      return globalThis.document.activeElement === field;
+    },
+  }));
 
   useLayoutEffect(() => {
     const strip = stripRef.current;

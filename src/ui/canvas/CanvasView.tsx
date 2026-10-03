@@ -227,6 +227,7 @@ import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolv
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
+import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
@@ -8786,6 +8787,22 @@ export function CanvasView() {
     try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);
 
+  const cropPreviewEntry = useCropPreviewEntry({
+    document,
+    state: canvasInteractionState,
+    containerRef,
+    canvasRef,
+    compositorRef,
+    completionRef: cropPreviewCompletionRef,
+    otherWorkIsActive: () => sourceDocumentDraftIsActive()
+      || renderHaltedRef.current || deferHeavyWorkRef.current.size > 0
+      || !!wholeLayerWorkerHostRef.current?.busy || contentAwareScaleOperationRef.current !== null
+      || layerBlendPreviewRef.current !== null || lookPresetPreviewRef.current !== null
+      || transientDocumentPreviewRef.current !== null || effectSoloPreviewRef.current !== null
+      || historyScrubPreviewRef.current !== null,
+    showToast,
+  });
+
   useAgentCanvasGateway({
     activeDocumentTabId,
     documentTabs,
@@ -8806,6 +8823,7 @@ export function CanvasView() {
       switchDocumentTab,
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,
+      startCropPreview: cropPreviewEntry.start,
       openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
@@ -9711,6 +9729,7 @@ export function CanvasView() {
           canvasFocusRef={containerRef}
           documentSize={document}
           onApply={(rect) => {
+            if (!cropPreviewEntry.current()) return false;
             if (interactionRef.current?.type !== 'crop') return false;
             commitCrop(rect);
             return interactionRef.current === null;
@@ -9721,7 +9740,9 @@ export function CanvasView() {
             setInteraction(null);
             return true;
           }}
-          onRectChange={updateCropPreviewRect}
+          onRectChange={(rect, edge) => {
+            if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
+          }}
           rect={cropPreview.rect}
           ref={cropPreviewCompletionRef}
           viewport={viewport}

@@ -192,7 +192,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'crop') {
-    return 'Draw a crop box, refine handles or fields, Enter applies, Esc cancels.';
+    return 'Start from Canvas or Start from Selection in tool options, or draw a crop box; refine handles or fields, Enter applies, Esc cancels.';
   }
 
   if (activeTool === 'bucket') {

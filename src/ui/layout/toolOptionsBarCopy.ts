@@ -9,6 +9,13 @@ export const toolOptionsBarCopy = {
   previous: 'Show previous tool options',
   quickMaskPaintState: 'Quick Mask · Selection mask',
   quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
+  cropAspectRatio: 'Crop aspect ratio',
+  cropStartCanvas: 'Start from Canvas',
+  cropStartSelection: 'Start from Selection',
+  cropStartCanvasHint: 'Start a crop preview from the full canvas, or return to the existing preview',
+  cropStartSelectionHint: 'Start a crop preview from the current selection’s rectangular bounds; selection stays unchanged until Apply',
+  cropSelectionUnavailableHint: 'Make a selection to start from its rectangular bounds',
+  cropEntryUnavailableHint: 'Return to an available canvas to start a crop preview',
 
   /**
    * The brush-tip picker's accessible name.

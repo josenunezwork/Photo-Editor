@@ -1139,11 +1139,35 @@ export function ToolOptionsBar() {
         gesture is carried by the crop HUD's own 44 px Apply/Cancel buttons.
       */}
       {activeTool === 'crop' ? (
-        <AspectRatioSelect
-          label="Crop aspect ratio"
-          onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
-          value={options.cropAspectRatio}
-        />
+        <>
+          <AspectRatioSelect
+            label={toolOptionsBarCopy.cropAspectRatio}
+            onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
+            value={options.cropAspectRatio}
+          />
+          <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
+            <button
+              aria-disabled={!actions?.startCropPreview}
+              className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
+              type="button"
+            >
+              {toolOptionsBarCopy.cropStartCanvas}
+            </button>
+          </Tooltip>
+          <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
+            <button
+              aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
+              className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              onClick={(event) => {
+                if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
+              }}
+              type="button"
+            >
+              {toolOptionsBarCopy.cropStartSelection}
+            </button>
+          </Tooltip>
+        </>
       ) : null}
 
       {activeTool === 'shape' || activeTool === 'pen' ? (
