@@ -149,6 +149,7 @@ import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
+import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
 import { useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
@@ -1161,6 +1162,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
               soloing={effectSoloActive}
             />
+            {selectedNode.type === 'gradient-map' ? <GradientRampReviewLauncher
+              active={active}
+              browser={effectBrowser}
+              documentId={document?.id ?? null}
+              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              layerId={activeLayer.id}
+              nodeId={selectedNode.id}
+              previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
+              sectionRef={effectSectionRef}
+            /> : null}
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
               aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
