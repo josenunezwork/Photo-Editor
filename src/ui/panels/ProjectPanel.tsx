@@ -13,7 +13,9 @@ import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
 import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
-import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
+import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow';
+import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
+import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
@@ -132,7 +134,6 @@ export function ProjectPanel() {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const projects = useLibraryStore((state) => state.projects);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
-  const renameProject = useLibraryStore((state) => state.renameProject);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
@@ -143,8 +144,7 @@ export function ProjectPanel() {
   const activeDocument = useEditorStore((state) => state.document);
 
   const creation = useProjectCreationWorkflow('dock');
-  const [renameTarget, setRenameTarget] = useState<LibraryProject | null>(null);
-  const [renameName, setRenameName] = useState('');
+  const rename = useProjectRenameWorkflow('dock');
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
   // A single in-flight flag: snapshotting, reopening, and batch export all read
@@ -212,8 +212,6 @@ export function ProjectPanel() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  const trimmedRenameName = renameName.trim();
-  const canRename = trimmedRenameName.length > 0 && trimmedRenameName !== renameTarget?.name;
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
   // Linkage from the active document back to the project snapshot ref it was
   // opened from (recorded at open time in `handleOpenDocument`). Drives the
@@ -222,19 +220,6 @@ export function ProjectPanel() {
   // that mutates it (open) also toggles `working`, forcing a re-render.
   const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
 
-  const openRename = (project: LibraryProject) => {
-    setRenameTarget(project);
-    setRenameName(project.name);
-  };
-  const submitRename = () => {
-    if (!renameTarget || !canRename) {
-      return;
-    }
-    void renameProject(renameTarget.id, trimmedRenameName).catch((error: unknown) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
-    });
-    setRenameTarget(null);
-  };
   const confirmDelete = async () => {
     if (!deleteTarget) {
       return;
@@ -566,9 +551,10 @@ export function ProjectPanel() {
                 <Tooltip content={'Rename ' + project.name} side="left">
                   <button
                     aria-label={'Rename project ' + project.name}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                     data-project-rename={project.id}
-                    onClick={() => openRename(project)}
+                    disabled={rename.busy}
+                    onClick={() => rename.begin(project.id, project.name)}
                     type="button"
                   >
                     <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
@@ -676,36 +662,7 @@ export function ProjectPanel() {
 
       {creation.view ? <ProjectCreateDialog nameId="project-panel-create-name" workflow={creation} /> : null}
 
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) {
-            setRenameTarget(null);
-          }
-        }}
-        open={renameTarget !== null}
-        title="Rename Project"
-      >
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitRename();
-          }}
-        >
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <label className="text-[11px] text-muted" htmlFor="project-panel-rename-name">Name</label>
-            <input
-              autoFocus
-              className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
-              data-project-rename-name="true"
-              id="project-panel-rename-name"
-              onChange={(event) => setRenameName(event.currentTarget.value)}
-              value={renameName}
-            />
-          </div>
-          <DialogButtons actionLabel="Rename" disabled={!canRename} onCancel={() => setRenameTarget(null)} />
-        </form>
-      </Dialog>
+      {rename.view ? <ProjectRenameDialog workflow={rename} /> : null}
 
       <ConfirmDialog
         body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}

@@ -86,6 +86,9 @@ import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDi
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { ProjectDocumentOpenStatus } from './ProjectDocumentOpenStatus';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
+import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
+import { ProjectRenameOutcome } from './ProjectRenameDialog';
+import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { useProjectDocumentSelection } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
@@ -299,7 +302,6 @@ interface DetailIngestOwner {
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
 export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
-  const renameProject = useLibraryStore((state) => state.renameProject);
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -321,9 +323,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   ));
   const hosted = useHostedAccess();
 
-  const [titleDraft, setTitleDraft] = useState(project.name);
-  const titleEditedRef = useRef(false);
-  const titleEditGenerationRef = useRef(0);
+  const rename = useProjectRenameWorkflow('detail', project.id, project.name);
   const shownProjectIdRef = useRef<string | null>(null);
   const suppressTitleBlurRef = useRef(false);
   const notesSession = useSyncExternalStore(
@@ -499,8 +499,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   useLayoutEffect(() => {
     shownProjectIdRef.current = project.id;
     filePickerProjectEpochRef.current += 1;
-    titleEditGenerationRef.current += 1;
-    titleEditedRef.current = false;
     setRemoveTarget(null);
     setFlattenedAddPending(null);
     setIngestPhase(null);
@@ -513,7 +511,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       shownProjectIdRef.current = null;
       filePickerProjectEpochRef.current += 1;
       filePickerIntentRef.current = null;
-      titleEditGenerationRef.current += 1;
       archiveBuildAttemptRef.current += 1;
       const owner = ingestOwnerRef.current;
       if (owner?.projectId === project.id) {
@@ -522,10 +519,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       }
     };
   }, [project.id, setWorking]);
-
-  useLayoutEffect(() => {
-    if (!titleEditedRef.current) setTitleDraft(project.name);
-  }, [project.id, project.name]);
 
   useLayoutEffect(() => {
     const request = addCurrentRequestRef.current;
@@ -631,39 +624,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       suppressTitleBlurRef.current = false;
       return;
     }
-    const generation = ++titleEditGenerationRef.current;
-    const projectId = project.id;
-    const canonicalName = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? project.name;
-    if (!titleEditedRef.current) {
-      setTitleDraft(canonicalName);
-      return;
-    }
-    const next = titleDraft.trim();
-    if (next.length === 0 || next === canonicalName) {
-      titleEditedRef.current = false;
-      setTitleDraft(canonicalName);
-      return;
-    }
-    void renameProject(projectId, next).then(() => {
-      if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
-      if (!useLibraryStore.getState().projects.some((candidate) => candidate.id === projectId)) return;
-      titleEditedRef.current = false;
-      setTitleDraft((current) => {
-        if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
-        return useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current;
-      });
-    }, (error) => {
-      if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
-      actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
-      // A refused current submission can reset to the latest stored name, but
-      // an older response cannot replace a subsequent edit or project title.
-      setTitleDraft((current) => {
-        if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return current;
-        return useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current;
-      });
-      if (shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation) return;
-      if (useLibraryStore.getState().projects.some((candidate) => candidate.id === projectId)) titleEditedRef.current = false;
-    });
+    rename.submit();
   };
 
   // The delete dialog offers the cloud checkbox only for a backed-up project on a
@@ -1395,13 +1356,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         </button>
         <input
           aria-label="Project title"
+          aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
+          aria-busy={rename.busy}
           className="focus-ring h-8 min-w-0 flex-1 rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input"
           data-project-detail-title="true"
           onBlur={commitTitle}
           onChange={(event) => {
-            titleEditedRef.current = true;
-            titleEditGenerationRef.current += 1;
-            setTitleDraft(event.currentTarget.value);
+            rename.changeName(project.id, project.name, event.currentTarget.value);
           }}
           onFocus={() => {
             suppressTitleBlurRef.current = false;
@@ -1415,19 +1376,20 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
               event.preventDefault();
               event.currentTarget.blur();
             } else if (event.key === 'Escape') {
-              // Revert and swallow so the hub's Esc handler does not also fire
-              // and the following blur cannot submit the cancelled draft.
+              // An editable draft owns Escape and its following blur. Pending
+              // and uncertain requests keep their text until explicit recovery.
               event.preventDefault();
               event.stopPropagation();
-              titleEditGenerationRef.current += 1;
               suppressTitleBlurRef.current = true;
-              titleEditedRef.current = false;
-              setTitleDraft(useLibraryStore.getState().projects.find((candidate) => candidate.id === project.id)?.name ?? project.name);
-              event.currentTarget.blur();
+              if (!rename.readOnly) {
+                rename.cancelDraft();
+                event.currentTarget.blur();
+              }
             }
           }}
           ref={detailTitleRef}
-          value={titleDraft}
+          readOnly={rename.readOnly}
+          value={rename.view?.name ?? project.name}
         />
         {/* Compact color chips (h-4 w-4), matching ProjectsSection's filter dots.
             Every "Set project color …" aria-label + data-project-color attr is
@@ -1494,6 +1456,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           <Trash2 aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
+
+      {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
+        <ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />
+        {rename.readOnly && !rename.busy ? <button
+          className="focus-ring min-h-[32px] rounded border border-border bg-panel-raised px-3 py-1.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-[44px]"
+          onClick={rename.close} type="button">{PROJECT_RENAME_COPY.close}</button> : null}
+      </div> : null}
 
       {/* Documents grid — leads the view (IMP10 D1) so photos are the subject */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2">

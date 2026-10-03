@@ -303,7 +303,7 @@ interface LibraryState {
   /** Creates, persists, and caches a new empty project; returns the record. */
   createProject: (name: string) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
-  renameProject: (id: string, name: string) => Promise<void>;
+  renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
   /**
    * Duplicates a project: clones its name (+ " copy"), notes, standing brief,
    * decision ledger, color tag, and every document ref (fresh ref ids, but the
@@ -668,6 +668,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       updatedAt: bumpedUpdatedAt(project, now),
     }));
     set((state) => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
+    return result;
   },
 
   duplicateProject: async (projectId) => {
