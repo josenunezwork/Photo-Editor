@@ -133,3 +133,92 @@ source-preview slot; each explicit traversal repeats native inspection costs wit
 No extra images/cache/native tickets. Record actual refs/captures and Agent on-demand growth.
 Later acceptance includes0/1/23 targets, filtered/unchanged rows, ordered selection, manifest/source
 drift, held Close/Stop, Activity/remount, saved-only inertness, focus/speech/narrow layout/resources.
+
+## Accepted package B — Appearance of a chosen vector shape
+
+VectorSection styles primaryVectorShape/content.shapes[0], while its anchor navigator already
+addresses every shape. IMP16/33 document the unfinished scope. Add an explicit ordinal appearance
+target with constant-size Previous/Next controls and deliberate Use Selected Anchor's Shape.
+Canvas anchor movement must not redirect a pending style draft. Patch only the chosen shape with
+existing complete-content cloning and updateVectorContent; no native algorithm/action change.
+Bind target to exact document/epoch/History/layer/content/ordinal and lock eligibility. IDs are not
+unique by model contract, and shape count is not capped. Key drafts by target visit; own proven
+edits can preserve ordinal, while unproven replacement requires fresh choice. Whole-layer Rasterize
+and Path to Selection remain disclosed. Empty content has no target; empty shapes remain inspectable.
+
+Ownership: VectorSection.tsx; new properties/VectorShapeStyleSection.tsx and useVectorStyleTarget.ts;
+vectorSectionCopy.ts. Native store, vector helpers/model/rasterization/transform/codecs read-only.
+One scalar/weak target record, refusal/focus state; no content snapshots, timers or global observers.
+Existing cloning/validation and full-layer rendering costs remain; do not imply constant edit cost
+or atomic GPU recovery. Existing lazy Properties residency remains. Record captures and unbounded
+shape traversal honestly. Later acceptance covers untouched shapes, pixels/Undo/Redo, duplicate IDs,
+empty/replaced/locked targets, draft blur/Enter/Escape, transformed layers, keyboard/focus/sizes.
+
+## Accepted combined package C/E — Shortlist projects and version-save outcomes
+
+One isolated writer owns both packages because ProjectDetail is shared. Source evidence: selection
+toolbar lacks a durable collection action; whole-project duplicate already shares sources inside
+one integrity-checked transaction. ProjectPanel handleSaveVersion and flattened-version arm ignore
+the native push result and announce success for missing/no-op; existing returned rows can establish
+actual attachment. No repeated duplicate/rename/filter/restore workflow is proposed.
+
+C: Create Project from Selected captures ordered selected IDs before lazy load. Name/count/hidden
+count and shared-source/local-only semantics are explicit; reuse existing selected inspection.
+Create all captured members or refuse atomically. Fresh project/ref IDs share exact admitted heads,
+versions and handles; preserve member metadata/capture facts; do not inherit project notes/brief/
+analytics/decisions/sync state. Refuse placeholders and missing members; no download or regrant.
+Within the existing transaction validate durable source incarnation, complete membership and tile
+maintenance for every copied head/version. Metadata comes from that transactional row, not a frozen
+image promise. Reserve existing selection work once. Preallocate destination ID; distinguish durable
+commit, cache publication and explicit navigation. Uncertain result may read that exact ID strictly,
+never find by name or repeat insertion. Retire UI on departure without claiming rollback/cancel of
+admitted work. Preserve selection/criteria and provide explicit Open Project after confirmed creation.
+
+E: retain one Save Version outcome for editable and separately consented flattened capture. Reserve
+native dock work synchronously through settlement. Bind exact source/History/epoch/revision/action/
+linked target. Confirm success only from changed returned row whose head is the captured tile; count
+from that row. Missing/no-op means not attached; rejection after attachment dispatch is unconfirmed.
+No automatic retry, recapture or tile deletion. View Versions is a one-use navigation request to
+current cached target metadata, preserves selection, discloses cleared filters and performs no save/
+restore. Abandon stale requests and do not claim a busy/missing destination was shown. Native push
+has no expected-head/incarnation CAS; preserve that concurrency limit rather than imply isolation.
+
+Ownership: ProjectDetail.tsx organization and version-inspection bindings; ProjectDocumentSelectionToolbar.tsx
+launcher; ProjectPanel.tsx version paths only; new useProjectSubsetWorkflow.ts, organization-lazy/
+ProjectSubsetDialog.tsx and copy; new useProjectVersionSaveWorkflow.ts, ProjectVersionSaveNotice.tsx,
+projectVersionSaveCopy.ts and projectVersionInspectionRequest.ts under ui/projects; libraryStore.ts
+closed subset action/cache result; libraryDb.ts narrow facade/transaction ports; new lib/library/
+organization-lazy/projectSubsetActions.ts. Root owns routing policy and docs. Existing selection hook,
+batch export, Add Current, version planner, tile integrity, Canvas/codecs/Undo/native resources remain
+read-only. No schema/migration/backfill or Cloud/agent authority. Report concrete extra satellite needs.
+
+Retain subset IDs/bounded name/owner/scalar receipt, and version metadata/weak owner; no extra pixels,
+handles or rows in terminal UI. Native transaction materialization/structured clone and Library-wide
+getAll remain real costs; source capture already retains Document during async work. Record all
+refs/subscriptions/captures and lifetimes. Substantial subset dialog/planning uses new explicit
+first-use organization family; root registers its routing without moving any budget. Cold uncached
+offline failure is explicit. Version notice stays existing lazy panel residency.
+Independent data/correctness and UX source review covers both shared seams. Deferred acceptance:
+hidden/order/missing/placeholder/incarnation; quota/abort/postcommit; exact-ID recovery; shared version
+tiles; pending departure/reservation; version missing/no-op/unconfirmed; filtered Versions; keyboard/
+IME/focus/speech; unchanged Undo/pixels/Cloud privacy; lazy/offline/byte policy and prior reader debt.
+
+## Accepted package H — Go to a panel without rearranging the workspace
+
+Source evidence: Show/Hide exposes no focus action for an already open panel; existing Focus isolates
+the destination, collapses siblings and hides Automation. Add eight stable Go to Panel submenu/palette
+entries using native reveal plus requestPanelDockFocus, preserving siblings/Automation/widths/splits.
+Essentials selects its core tab; Pro-only destinations disclose promotion. Global hidden chrome can
+be revealed; narrow drawer uses existing focus generation. Destination gets header/tab focus, never
+an editable value. Existing Show/Hide and Focus semantics remain unchanged.
+
+Ownership: MenuBar.tsx submenu/memo bindings; new usePanelNavigation.ts and panelNavigationCopy.ts.
+Root adds eight explicit editor.window.go-to-<panel>-panel parity rows, reviewed-local/view, rationale
+workspace navigation; catalog pin regeneration remains deferred test/reader material. Native store,
+focus consumer/AppShell, automation execution/protocol and resources remain read-only. No shortcuts.
+At most one pending focus owner; observe only during pending transfer; retire exact generation on
+ack/replacement/unmount/hiding/Hub/Zen/Studio/Ask departure including reentry. Recheck between native
+notifications; no compensation over newer layout. Labels/managesFocusOnClose preserve palette IME/
+Escape and menu focus. Record transient subscriptions/captures and existing EditorChrome byte cost.
+Later acceptance includes expanded/hidden targets, Pro/Essentials/narrow, delayed load/reentry,
+request replacement, preference failure, focus/speech/IME and unchanged documents/Undo/resources.
