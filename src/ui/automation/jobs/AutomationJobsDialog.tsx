@@ -136,6 +136,8 @@ import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
 import { InteractiveRunCheckpointReview } from './InteractiveRunCheckpointReviewPanel';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
+import { useAutomationJobHistoryReview } from './useAutomationJobHistoryReview';
+import { JOB_HISTORY_REVIEW_COPY } from './jobHistoryReviewCopy';
 import {
   automationJobsHealth,
   automationJobsHealthBody,
@@ -942,6 +944,7 @@ function JobRow({
   onOpenProject,
   onOpenTargetResults,
   onOpenCheckpointReview,
+  onOpenBatchHistory,
   onDownloadTargetResults,
   targetResultsPending,
   targetResultsFeedback,
@@ -981,6 +984,7 @@ function JobRow({
   onOpenProject?: (projectId: string) => void;
   onOpenTargetResults: (jobId: string, trigger: HTMLElement) => void;
   onOpenCheckpointReview: (jobId: string, trigger: HTMLElement) => void;
+  onOpenBatchHistory: (jobId: string, trigger: HTMLElement) => void;
   onDownloadTargetResults: (jobId: string, trigger: HTMLElement) => Promise<void>;
   targetResultsPending: boolean;
   targetResultsFeedback: string | null;
@@ -1413,6 +1417,19 @@ function JobRow({
         page={artifactPage}
       />
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions" role="group">
+        {job.plan.kind === 'project-batch-v1' ? (
+          <button
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            disabled={pending !== null}
+            onClick={(event) => {
+              onRetireRowGesturePresentation();
+              onOpenBatchHistory(job.id, event.currentTarget);
+            }}
+            type="button"
+          >
+            {JOB_HISTORY_REVIEW_COPY.inspect}
+          </button>
+        ) : null}
         {job.status === 'queued' && job.notBeforeAt !== undefined ? (
           <button
             aria-busy={pending === 'start-now'}
@@ -1946,14 +1963,19 @@ export function AutomationJobsDialog({
   const recoveryOpenVisitRef = useRef<object | null>(null);
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
+  const historyReview = useAutomationJobHistoryReview(open, getTargetResultsVisit);
+  const retireHistoryReview = historyReview.retire;
+  const openHistoryReview = historyReview.openReview;
+  const JobHistoryWorkspace = historyReview.Workspace;
   const retireTargetResults = targetResults.retire;
   const openTargetResultsReview = targetResults.openReview;
   const downloadTargetResultsDirect = targetResults.downloadDirect;
   const checkpointDelivered = useCallback(() => {
     recoveryOpenVisitRef.current = null;
     retireTargetResults();
+    retireHistoryReview();
     onOpenChange(false);
-  }, [onOpenChange, retireTargetResults]);
+  }, [onOpenChange, retireHistoryReview, retireTargetResults]);
   const checkpointReview = useInteractiveRunCheckpointReview(
     open, jobs, getTargetResultsVisit, openInteractiveAgentRunRecovery, checkpointDelivered,
   );
@@ -1964,34 +1986,41 @@ export function AutomationJobsDialog({
       recoveryOpenVisitRef.current = null;
       retireTargetResults();
       retireCheckpointReview();
+      retireHistoryReview();
     }
     onOpenChange(nextOpen);
-  }, [onOpenChange, retireCheckpointReview, retireTargetResults]);
+  }, [onOpenChange, retireCheckpointReview, retireHistoryReview, retireTargetResults]);
   const handleOpenProject = useCallback((projectId: string) => {
     retireTargetResults();
     retireCheckpointReview();
+    retireHistoryReview();
     onOpenProject?.(projectId);
-  }, [onOpenProject, retireCheckpointReview, retireTargetResults]);
+  }, [onOpenProject, retireCheckpointReview, retireHistoryReview, retireTargetResults]);
   const handleOpenProjects = useCallback(() => {
     retireTargetResults();
     retireCheckpointReview();
+    retireHistoryReview();
     onOpenProjects?.();
-  }, [onOpenProjects, retireCheckpointReview, retireTargetResults]);
+  }, [onOpenProjects, retireCheckpointReview, retireHistoryReview, retireTargetResults]);
   const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
   const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
     recoveryRequestTokenRef.current = null;
     retireCheckpointReview();
+    retireHistoryReview();
     openTargetResultsReview(jobId, trigger);
-  }, [retireCheckpointReview, openTargetResultsReview]);
+  }, [retireCheckpointReview, retireHistoryReview, openTargetResultsReview]);
   const openCheckpointReview = useCallback((jobId: string, trigger: HTMLElement) => {
     recoveryRequestTokenRef.current = null;
     retireTargetResults();
+    retireHistoryReview();
     openInteractiveCheckpointReview(jobId, trigger);
-  }, [openInteractiveCheckpointReview, retireTargetResults]);
+  }, [openInteractiveCheckpointReview, retireHistoryReview, retireTargetResults]);
   const downloadTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
     retireCheckpointReview();
+    retireHistoryReview();
     return downloadTargetResultsDirect(jobId, trigger);
-  }, [retireCheckpointReview, downloadTargetResultsDirect]);
+  }, [retireCheckpointReview, retireHistoryReview, downloadTargetResultsDirect]);
+  useLayoutEffect(() => { retireHistoryReview(); }, [exactTargetRequestToken, retireHistoryReview]);
   const presentationOwnerRef = useRef<JobPresentationRequest | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
   const ordinaryHealthRefreshOwnerRef = useRef<{
@@ -2062,9 +2091,10 @@ export function AutomationJobsDialog({
   const requestCancel = useCallback(
     (jobId: string, copy: AutomationJobCancelCopy) => {
       retirePresentation();
+      retireHistoryReview();
       setCancelConfirmation({ copy, jobId });
     },
-    [retirePresentation],
+    [retireHistoryReview, retirePresentation],
   );
   useLayoutEffect(() => {
     retirePresentation();
@@ -2139,11 +2169,21 @@ export function AutomationJobsDialog({
     recoveryRequestTokenRef.current = null;
     retireTargetResults();
     retireCheckpointReview();
-  }, [retireCheckpointReview, retireRowGesturePresentation, retireTargetResults]);
+    retireHistoryReview();
+  }, [retireCheckpointReview, retireHistoryReview, retireRowGesturePresentation, retireTargetResults]);
   const controlOutcomes = useAutomationJobControlOutcomes(
     open, getTargetResultsVisit, retireControlGesturePresentation, announceDialog,
   );
   const retireControlPresentation = controlOutcomes.retirePresentation;
+  const openBatchHistory = useCallback((jobId: string, trigger: HTMLElement) => {
+    recoveryRequestTokenRef.current = null;
+    retireRowGesturePresentation();
+    retireControlPresentation();
+    retireTargetResults();
+    retireCheckpointReview();
+    setCancelConfirmation(null);
+    openHistoryReview(jobId, trigger);
+  }, [openHistoryReview, retireCheckpointReview, retireControlPresentation, retireRowGesturePresentation, retireTargetResults]);
   useLayoutEffect(() => {
     retireControlPresentation();
   }, [exactTargetRequestToken, retireControlPresentation]);
@@ -3322,6 +3362,7 @@ export function AutomationJobsDialog({
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
                                 onOpenTargetResults={openTargetResults}
                                 onOpenCheckpointReview={openCheckpointReview}
+                                onOpenBatchHistory={openBatchHistory}
                                 onDownloadTargetResults={downloadTargetResults}
                                 targetResultsPending={targetResults.downloadJobId === job.id}
                                 targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
@@ -3576,6 +3617,7 @@ export function AutomationJobsDialog({
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
                                 onOpenTargetResults={openTargetResults}
                                 onOpenCheckpointReview={openCheckpointReview}
+                                onOpenBatchHistory={openBatchHistory}
                                 onDownloadTargetResults={downloadTargetResults}
                                 targetResultsPending={targetResults.downloadJobId === job.id}
                                 targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
@@ -3620,6 +3662,21 @@ export function AutomationJobsDialog({
             onDownloadMatching={targetResults.downloadMatching}
             onRestoreFocus={() => targetResults.restoreReviewFocus(() => contentRef.current?.focus({ preventScroll: true }))}
           />
+          {open && historyReview.review ? JobHistoryWorkspace && !historyReview.review.loading && !historyReview.review.failed ? (
+            <JobHistoryWorkspace
+              key={historyReview.review.owner.key}
+              owner={historyReview.review.owner}
+              liveUpdatedAt={jobs.find((job) => job.id === historyReview.review?.owner.jobId
+                && job.plan.kind === 'project-batch-v1')?.updatedAt ?? null}
+              onRestoreFocus={() => historyReview.review?.owner.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
+            />
+          ) : (
+            <div className="shrink-0 space-y-2 border-t border-border p-3 text-[12px] text-secondary">
+              <p role="status">{historyReview.review.failed ? JOB_HISTORY_REVIEW_COPY.loadFailed : JOB_HISTORY_REVIEW_COPY.loading}</p>
+              <button className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
+                onClick={historyReview.review.owner.close} type="button">{JOB_HISTORY_REVIEW_COPY.returnToJobs}</button>
+            </div>
+          ) : null}
           <InteractiveRunCheckpointReview
             review={open ? checkpointReview.review : null}
             stale={checkpointReview.stale}
