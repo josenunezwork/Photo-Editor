@@ -15,6 +15,8 @@ import { boundedGradientRamp, gradientRampContextMatches, gradientRampOwnsState,
 import { GRADIENT_RAMP_REVIEW_COPY } from './gradientRampReviewCopy';
 import { boundedLevels, levelsContextMatches, levelsOwnsState, levelsEqual, sameLevelsReviewFields, type LevelsApplyResult, type LevelsReviewOwner } from './levelsReviewOwner';
 import { LEVELS_REVIEW_COPY } from './levelsReviewCopy';
+import { effectColorContextMatches, effectColorOwnsState, storedEffectColor, type EffectColorApplyResult, type EffectColorReviewOwner } from './effectColorReviewOwner';
+import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 
 type ToolbarAction = 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength' | 'toggle' | 'selected-toggle';
 interface BrowserContext {
@@ -525,6 +527,87 @@ export function useEffectStackBrowser(context: BrowserContext) {
     return result;
   }, [setMessage, undo]);
 
+  const applyReviewedColor = useCallback((owner: EffectColorReviewOwner, candidate: string, presented: () => boolean): EffectColorApplyResult => {
+    const before = useEditorStore.getState();
+    const original = owner.node.deref();
+    const originalLayer = findLayerById(before.document?.layers, owner.layerId);
+    if (!presented() || !contextRef.current.active || contextRef.current.selectedNodeId !== owner.sourceId
+      || !effectColorOwnsState(owner, before) || !original || !originalLayer || !storedEffectColor(original.params[owner.parameter])
+      || storedEffectColor(candidate) !== candidate) return 'refused';
+    if (storedEffectColor(original.params[owner.parameter]) === candidate) return 'unchanged';
+    let dispatched = false;
+    let interrupted = false;
+    let publishedDocument: Document | null = null;
+    let publishedHistory: typeof before.history | null = null;
+    const successor = (state: ReturnType<typeof useEditorStore.getState>) => {
+      const document = state.document;
+      const layer = findLayerById(document?.layers, owner.layerId);
+      const node = layer?.effects.find((effect) => effect.id === owner.sourceId);
+      return effectColorContextMatches(owner, state) && document !== null && layer !== undefined && node !== undefined && node !== original
+        // updateLayer owns the single revision; executeCommand publishes History afterward.
+        && document.revision === owner.revision + 1
+        && node.params[owner.parameter] === candidate
+        && document !== before.document && before.document !== null
+        && sameLevelsReviewFields(before.document, document, ['layers', 'revision'])
+        && sameLevelsReviewFields(originalLayer, layer, ['effects'])
+        && sameLevelsReviewFields(original, node, ['params'])
+        && sameLevelsReviewFields(original.params, node.params, [owner.parameter])
+        && document.layers.length === before.document.layers.length
+        && before.document.layers.every((entry, index) => entry === originalLayer ? document.layers[index] === layer : document.layers[index] === entry)
+        && layer.effects.length === originalLayer.effects.length
+        && originalLayer.effects.every((effect, index) => effect.id === owner.sourceId ? layer.effects[index] === node : layer.effects[index] === effect);
+    };
+    const available = (state: ReturnType<typeof useEditorStore.getState>) => effectColorOwnsState(owner, state)
+      || (dispatched && state.document === publishedDocument && successor(state)
+        && (state.history === before.history || state.history === publishedHistory));
+    const unsubscribe = useEditorStore.subscribe((next, previous) => {
+      if (next.document !== previous.document) {
+        if (!dispatched || publishedDocument || previous.document !== before.document
+          || previous.history !== before.history || next.history !== before.history || !successor(next)) interrupted = true;
+        else publishedDocument = next.document;
+      }
+      if (next.history !== previous.history) {
+        const command = next.history.undoStack[next.history.undoStack.length - 1];
+        const retained = next.history.undoStack.length - 1;
+        const offset = before.history.undoStack.length - retained;
+        if (!publishedDocument || publishedHistory || previous.history !== before.history
+          || previous.document !== publishedDocument || next.document !== publishedDocument
+          || !command || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
+          || next.history.redoStack.length !== 0 || offset < 0
+          || next.history.maxDepth !== before.history.maxDepth || next.history.maxMemoryBytes !== before.history.maxMemoryBytes
+          || !next.history.undoStack.every((entry, index) => index === retained || entry === before.history.undoStack[offset + index])) interrupted = true;
+        else publishedHistory = next.history;
+      }
+      if (!available(previous) || !available(next) || !available(useEditorStore.getState()) || !presented()) interrupted = true;
+    });
+    let result: EffectColorApplyResult = 'unconfirmed';
+    try {
+      const published = undo.observeMutation(() => {
+        const live = useEditorStore.getState();
+        if (interrupted || !presented() || !effectColorOwnsState(owner, live)
+          || contextRef.current.selectedNodeId !== owner.sourceId) return;
+        dispatched = true;
+        live.setEffectParam(owner.layerId, owner.sourceId, owner.parameter, candidate);
+      }, EFFECT_COLOR_REVIEW_COPY.undoLabel);
+      const after = useEditorStore.getState();
+      // The native command witness is installed only after document and History notifications return.
+      const command = commandPublishedForDocument(after.document);
+      result = !dispatched || (!interrupted && after.document === before.document && after.history === before.history
+        && effectColorOwnsState(owner, after)) ? 'refused'
+        : published && !interrupted && presented() && successor(after)
+          && after.document === publishedDocument && after.history === publishedHistory
+          && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+          && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command) ? 'applied' : 'unconfirmed';
+    } catch {
+      result = dispatched ? 'unconfirmed' : 'refused';
+    } finally {
+      unsubscribe();
+    }
+    if (result !== 'applied') undo.retire();
+    setMessage(EFFECT_COLOR_REVIEW_COPY[result]);
+    return result;
+  }, [setMessage, undo]);
+
   const changeQuery = useCallback((value: string) => {
     queryRef.current = value;
     setQuery(value);
@@ -560,5 +643,5 @@ export function useEffectStackBrowser(context: BrowserContext) {
     }
   };
 
-  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, applyReviewedRamp, applyReviewedLevels, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
+  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, applyReviewedRamp, applyReviewedLevels, applyReviewedColor, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
 }

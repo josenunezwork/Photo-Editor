@@ -18,9 +18,13 @@ import { GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
+import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
 
 interface ParamControlProps {
+  openColorReview?: OpenEffectColorReview;
+  isComposing?: () => boolean;
   createGesture: (paramName: string) => EffectGestureFactory<AdjustmentParamValue>;
   histogram: HistogramData | null;
   node: AdjustmentNode;
@@ -28,7 +32,7 @@ interface ParamControlProps {
   spec: ParamSpec;
 }
 
-export function ParamControl({ createGesture, histogram, node, setParam, spec }: ParamControlProps) {
+export function ParamControl({ createGesture, histogram, node, setParam, spec, openColorReview, isComposing }: ParamControlProps) {
   const value = node.params[spec.name];
 
   if (spec.kind === 'choice') {
@@ -59,16 +63,29 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec }:
     return (
       <div className="grid grid-cols-[78px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
-        <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-canvas px-2">
-          <input
-            aria-label={spec.label}
-            className="h-5 w-7 cursor-pointer rounded border border-border bg-transparent p-0"
-            onChange={(event) => setParam(spec.name, event.currentTarget.value)}
-            type="color"
-            value={hex}
-          />
-          <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
-        </label>
+        <div className="min-w-0 space-y-1">
+          <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-canvas px-2">
+            <input
+              aria-label={spec.label}
+              className="h-5 w-7 cursor-pointer rounded border border-border bg-transparent p-0"
+              onChange={(event) => setParam(spec.name, event.currentTarget.value)}
+              type="color"
+              value={hex}
+            />
+            <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
+          </label>
+          {openColorReview ? <button aria-label={EFFECT_COLOR_REVIEW_COPY.launchLabel(spec.label)}
+            className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onPointerDown={(event) => { if (isComposing?.()) { event.preventDefault(); event.stopPropagation(); } }}
+            onKeyDown={(event) => {
+              if (isComposing?.() || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                event.preventDefault(); event.stopPropagation();
+              }
+            }} onClick={(event) => {
+              if (isComposing?.()) return;
+              openColorReview(spec.name, new WeakRef(event.currentTarget));
+            }} type="button">{EFFECT_COLOR_REVIEW_COPY.launch}</button> : null}
+        </div>
       </div>
     );
   }

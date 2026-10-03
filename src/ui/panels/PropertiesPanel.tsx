@@ -152,6 +152,7 @@ import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
+import { EffectColorReviewLauncher, type OpenEffectColorReview } from './properties/EffectColorReviewLauncher';
 import { useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
@@ -1196,15 +1197,23 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <div className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] text-primary">
                   {EFFECT_WORKSPACE_COPY.missingLutHelp}
                 </div>
-              ) : <NodeEditor
-                admit={effectBrowser.admit}
-                histogram={histogram}
+              ) : <EffectColorReviewLauncher
+                active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
+                documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
                 key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
-                layerId={activeLayer.id}
-                node={selectedNode}
-                setEffectOpacity={setEffectOpacity}
-                setEffectParam={setEffectParam}
-              />}
+                previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
+                sectionRef={effectSectionRef}>
+                {(openColorReview) => <NodeEditor
+                  admit={effectBrowser.admit}
+                  histogram={histogram}
+                  key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+                  layerId={activeLayer.id}
+                  node={selectedNode}
+                  setEffectOpacity={setEffectOpacity}
+                  setEffectParam={setEffectParam}
+                  openColorReview={openColorReview}
+                />}
+              </EffectColorReviewLauncher>}
             </div>
           </>
         ) : null}
@@ -3772,6 +3781,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
 }
 
 interface NodeEditorProps {
+  openColorReview: OpenEffectColorReview;
   admit: () => boolean;
   histogram: HistogramData | null;
   layerId: string;
@@ -3781,6 +3791,7 @@ interface NodeEditorProps {
 }
 
 function NodeEditor({
+  openColorReview,
   admit,
   histogram,
   layerId,
@@ -3840,6 +3851,8 @@ function NodeEditor({
               histogram={histogram}
               key={spec.name}
               node={node}
+              openColorReview={openColorReview}
+              isComposing={() => rangeComposingRef.current}
               setParam={setParam}
               spec={spec}
             />
