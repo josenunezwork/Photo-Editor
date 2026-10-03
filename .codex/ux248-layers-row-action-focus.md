@@ -27,7 +27,7 @@ Header lock, context-menu portal actions, rename and range-anchor redesign are e
    existing-label commandPublishedForDocument witness reachable in current history.
    No-op/refusal/substitution/multiple publications decline; rethrow errors unchanged.
 3. One lifecycle layout effect owns one store subscription plus focusin, pointerdown,
-   window blur and visibilitychange listeners. Permit source and one expected post-doc
+   keydown, window blur and visibilitychange listeners. Permit source and one expected post-doc
    during execution; same-document history publication is not another mutation.
    Incompatible selection, epoch or document retirement is permanent for that claim.
 4. New input/focus/claim, explicit filter updates, rename/context-menu entry, window
@@ -37,16 +37,19 @@ Header lock, context-menu portal actions, rename and range-anchor redesign are e
    synchronous commit consumes and declines; outer return must not recreate it.
    Strict cleanup retires, setup cannot arm. Require exact post-doc/render/epoch,
    compatible selection/filter, detached source button+row and absent layer in view;
-   connected destination/list/panel, same DOM document, foreground visible document,
+   connected destination/panel, same DOM document, foreground visible document,
    fresh null/body focus, visible non-hidden/non-inert/non-aria-hidden ancestry, and
-   no OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR surface. Consume before preventScroll focus.
+   no OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR surface. Survivor handoff requires the same
+   connected captured list. Exact empty rendered results may use captured Filters with
+   detached captured list and null current list ref, because the empty branch unmounts
+   the treegrid. Keep all other ownership/focus guards. Consume before preventScroll focus.
 6. Choose nearest surviving row in captured displayed order, next before previous;
    otherwise same captured Filters control. No waiting/polling/frame or future retry.
    A surviving source row gets no handoff. Keep existing focusLayerRow/rename/navigation.
 
 ## Costs and limits
 
-One ref, two stable callbacks (run/retire), two layout effects, five subscriptions with
+One ref, two stable callbacks (run/retire), two layout effects, six subscriptions with
 cleanup, bounded claim allocation and short-lived old DOM/model/history/order refs.
 O(n) survivor work/style reads only for an eligible claim. Seven semantic render ports:
 model/query/color/displayed IDs and three node refs. Closed action/source/mutator are
@@ -71,3 +74,10 @@ nearest survivor/emptyfallback, reentry, refusal, multi-command, stale-render, S
 window/visibility/portal loss, speech/zoom/native fit and shared frozen npm run gate
 (typecheck/build/vitest/both Playwright suites/automation:check/
 automation:artifacts:check/docs:check). No new test material now; no runtime claim.
+
+> **DEVIATION (implementation, 2026-10-02): Indexed review finds LayersPanel's empty
+> result branch unmounts its treegrid/list ref, contradicting an unconditional connected
+> list requirement for Filters fallback. Separate exact-empty fallback eligibility from
+> survivor-list eligibility. Architecture also finds keyboard input without focus/store
+> change was not observed by the five subscriptions. Add document keydown retirement,
+> pricing six subscriptions. Both corrections precede source grant; renewed GOs follow.**

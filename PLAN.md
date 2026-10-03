@@ -7482,3 +7482,12 @@ APIs cannot prove safe restoration. Existing native gestures remain; new actions
 while an unsettled draft owns the document. Independent indexed reviews precede isolated
 source grant. UX244/245 engine and UX246 intake writers have returned whole checkouts;
 their products are frozen under actual source review. No testing/publication; main fixed.
+
+### 2026-10-02 — UX248 Pre-Grant Ownership Corrections 🔵
+
+Independent reviewers identify the empty Layers branch unmounting the captured list and
+keyboard input not covered by the proposed five subscriptions. Root records dated
+deviation before grant: exact-empty Filters fallback permits retired list/null ref;
+survivor handoff still needs same connected list; document keydown adds sixth retirement
+subscription. Renewed GOs required. UX247 actual Strict reader located in adapter reader;
+no new material. UX249 independent indexed reviews active. Main and tests remain unchanged.

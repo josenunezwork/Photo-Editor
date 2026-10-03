@@ -81,3 +81,10 @@ work/older finalizer, Strict reconnect, exact bitmap/URL release and native spee
 Run the one combined frozen npm run gate (typecheck/build/vitest/both Playwright suites/
 automation:check/automation:artifacts:check/docs:check and binding bundle limits).
 No new acceptance material now. Source review is not qualification; report all limits.
+
+## Indexed reader inventory
+
+Architecture, adversarial and UX review identify ProjectContextWorkspaceAdapter.test.tsx
+at153: real useProjectContextController under StrictMode, with reconnect and unmount
+revocation. Additional adapter readers cover withdrawal and assignment replacement.
+No sibling hook reader exists; no new reader is created during owner deferral.
