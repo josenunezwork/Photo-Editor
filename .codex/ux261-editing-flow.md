@@ -296,3 +296,42 @@ History and compositor clipping/group intermediates; no new raster callbacks or 
 retain small retired closures until settlement. Deferred readers/acceptance include middle splits,
 base merges/adjustments/groups, metadata parity/complete affected set, hidden/deep/duplicate/caps,
 locks/no-op/publication/reentry/Undo, focus/IME/speech, late/offline loading and budgets.
+
+## Accepted G — Inspect recorded batch history
+
+Source evidence: JobRow shows current aggregate/running/failure state, while the database retains
+numbered attempts and sampled events. Resume can reset current coarse phases; those phases cannot
+reconstruct earlier attempts. listEvents validates/orders native recorded events but has no current
+production caller. Add Inspect Batch History only to project-batch-v1 rows across Jobs sections.
+
+Open performs one explicit native job read. Present recorded attempts/status/reasons in native order,
+current captured execution phases, and a separately requested Load Recorded Events section with
+sequence paging. Explain interrupted can mean requested pause, events are sparse/sampled and lack
+attempt IDs, unreadable/omitted/truncated evidence is incomplete, and job/event reads have separate
+capture times. Never fabricate a unified per-attempt timeline or claim safe Resume/completed delivery.
+Refresh reads the job and events only if already requested. Failed portions retain prior captured
+projection with factual feedback. Return to Jobs/close/replacement/departure retires late publication.
+
+No new Resume/retry/Acknowledge/Cancel/export/recipe/source action, event writing, schema/storage,
+coordinator, provider, Cloud or execution/resource authority. Keep interactive recovery and Series
+outside this workflow. At most one outstanding native read per visit; no automatic refresh from
+live status. Parent live row changes are advisory only. Preserve foreign focus claimants and safe
+return if a row moves/disappears. Optional load failure keeps existing Jobs controls available.
+
+Writer owns AutomationJobsDialog row launcher, one shared review mount, mutual exclusion and
+focus/departure bindings only; useAutomationJobHistoryReview.ts/jobHistoryReviewCopy.ts;
+job-history-lazy/JobHistoryReview.tsx, useJobHistorySnapshot.ts, jobHistoryModel.ts and
+jobHistoryCopy.ts. Native database.load/listEvents, types/policy and existing ownership/display
+helpers are read-only; target filtering/control outcomes/other workflows unchanged. Root owns
+job-history first-use family/accounting and records. No protected parent expected.
+
+Price actual captures/state/refs; proposed resident2states/3refs and optional4states/3refs plus
+shared dialog machinery. No added subscriptions/polling/timers/global listeners/pixels/GPU/URLs/
+persistence. Compact scalar projections only:<=100attempts,<=1000events,<=50rendered rows and bounded
+text with explicit omitted/truncated evidence. Do not retain job plans/attachments/checkpoint graphs.
+Native getAll/read may allocate beyond UI caps: normal1000events×16KiB is15.6MiBserialized plus
+objects/decoding; imported/malformed rows are not preallocation-bounded. Reads/imports may settle
+after retirement and old/new compact projections overlap. Report resident/optional bytes unmeasured.
+Deferred readers/acceptance include queued/noattempt/repeatedpause/resume/failure/lease states,
+reset phases/sparsecorrupt events/missing jobs, partial refresh/close/late settlement, section moves,
+keyboard/focus/speech/narrow UI, offline load and memory/emitted budgets. Manual keeps evidence limits.
