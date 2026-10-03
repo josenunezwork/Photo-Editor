@@ -287,7 +287,7 @@ below, and the bar used to echo it in fragments cut mid-word.
   preset for that gesture.
 - **Alt** while drawing draws from the centre outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
-- **Enter** applies the crop. **Esc** cancels it.
+- **Enter** on the Canvas applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 
 **The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**

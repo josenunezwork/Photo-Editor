@@ -36,7 +36,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Crop completion (2026-10-03)
 
-- Enter on Cancel preserves the cancel action. Applying checks all four crop fields and keeps unfinished input editable.
+- Enter on Cancel and other focused buttons preserves their action while a Crop preview is active. Applying checks all four crop fields and keeps unfinished input editable.
 - Explicit completion from the crop bar returns focus to the Canvas workspace; Crop to Selection keeps its independent native path.
 
 ### Filtered History navigation (2026-10-03)

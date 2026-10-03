@@ -7652,7 +7652,7 @@ The broader Astra/Sol Fast improvement loop remains ACTIVE with consolidated rev
 
 ## UX251 — Parallel editor workflow improvements (2026-10-03)
 
-⚠️ **Seven packages implemented locally; combined source review pending.** Product baseline `da6c308e2ac541bae011d5080bb9aea56862afb1`; main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`. See [UX251](.codex/ux251-parallel-workflows.md). Seven independent discovery lanes cover owned effect gestures/recovery, document navigation/recovery, Library Open ownership, filtered History correspondence, Run History retention, Crop completion, and Color palette intake. Ready packages receive isolated whole-checkout writers with explicit returns and serial integration; root owns records and documentation. Only Astra/Sol with configured priority/Fast routes.
+⚠️ **Seven packages implemented and source-reviewed locally; executable qualification deferred.** Product baseline `da6c308e2ac541bae011d5080bb9aea56862afb1`; main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`. See [UX251](.codex/ux251-parallel-workflows.md). Seven independent discovery lanes cover owned effect gestures/recovery, document navigation/recovery, Library Open ownership, filtered History correspondence, Run History retention, Crop completion, and Color palette intake. Ready packages receive isolated whole-checkout writers with explicit returns and serial integration; root owns records and documentation. Only Astra/Sol with configured priority/Fast routes.
 
 All tests, quick/type/lint/docs/whitespace checks, scanners, builds, browsers, smoke tests, installs, new test material and landing gates remain owner-deferred. Source review and local commits cannot establish qualification or publication. Existing UX244–250 acceptance and reader debt remain open. No main integration or push.
 
@@ -7670,3 +7670,19 @@ No tests/checks/builds/browser/scanners/install or new test material ran. All ne
 recovery-source, exact-call, summary, palette-review and crop-control reader migrations are recorded
 in UX251, with UX244–250 and earlier debt retained. Type/runtime/native accessibility, emitted size,
 resource and final landing acceptance remain unqualified. Main remains b2ddd3c18; no publication.
+
+### UX251 final local checkpoint (2026-10-03) ⚠️
+
+Combined architecture review is SOURCE CLEAR after one cross-package keyboard correction:
+Crop's global Enter yields to native buttons, preserving Navigator, Hub recovery, captured-color
+and adjustment recovery activation. Product freeze `b67e822d6052b5a64e2b64515700860c362bd6b9`
+is 41 products +2689/-769 against `da6c308e2ac541bae011d5080bb9aea56862afb1`. All other A–G
+composition and authority/resource/lazy boundaries passed source review. Records/manual review
+cleared `07fa322f`; root then aligned the Crop guide and this final receipt. No product changes
+follow the guard. Seven isolated worktrees and the integration checkpoint are clean; primary main
+remains clean b2ddd3c18 and unchanged. No matching Photo Editor execution job was observed.
+
+Testing remains entirely deferred, including existing reader migrations and native focus/speech,
+throwing-subscriber/ownership recovery, persistence, resource accounting, formal captures and fixed
+bundle limits. Nothing was published. The broader tasteful Astra/Sol Fast improvement loop stays
+ACTIVE; this checkpoint does not mark the user's overall improvement round done.

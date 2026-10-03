@@ -472,3 +472,20 @@ action; bare Enter on the Canvas keeps preview completion. The existing Crop str
 rule, Escape, global keymap, transform and raw Crop to Selection are unchanged. No new listener,
 import, state, ref or closure binding. Add these combined native-keyboard paths to deferred acceptance.
 The other integrated A–G boundaries read source clear; only this changed guard needs targeted rereview.
+
+### Final local checkpoint (2026-10-03)
+
+Combined architecture/source review returns SOURCE CLEAR after the single Crop native-button guard
+in `b67e822d6052b5a64e2b64515700860c362bd6b9`. Final product delta is 41 files +2689/-769
+against `da6c308e2ac541bae011d5080bb9aea56862afb1`. No further product correction remains in this
+source review. Independent records review cleared `07fa322f` after the palette-scope wording fix;
+root then records the combined guard and aligns the Crop guide and Unreleased. These records never
+claim executable qualification. All seven writer checkouts and integration were clean at the local
+snapshot; primary main remained clean `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`. The process
+snapshot found no matching Photo Editor app server, test, build or browser job. Git mutations used
+disabled hooks. No test/check/scanner/build/browser/install, new test material, landing, fetch or
+publication ran. Only configured Fast/priority Astra and GPT-6.1 Sol agents worked this round.
+
+All deferred reader migrations and native/runtime/type/formal/emitted/resource acceptance above,
+plus inherited UX244–250 and earlier debt, remain open for the owner's authorized end gate. This is
+a source-reviewed local checkpoint; the broader improvement heartbeat remains active.
