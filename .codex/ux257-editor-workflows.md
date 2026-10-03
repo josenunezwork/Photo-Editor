@@ -50,8 +50,79 @@ within existing lazy/on-demand boundaries. Approved size budgets remain unchange
 
 ## Accepted packages
 
-Pending concrete discovery. Record each accepted contract before granting its writer, including
-evidence, visible outcome, exact ownership, native semantics, costs, reader obligations and manuals.
+### D — Project photo discovery and review sets
+
+Source evidence: ProjectDetail keeps one mutually exclusive DocumentCullFilter; its visible set is
+filterDocumentsByCull followed by sort. Existing local capture metadata supports camera/date display
+but no filtering; IMP17 records the date-filter omission. UX252 already owns Select Shown, retained
+hidden selections, Cull Selected and exact selected actions. Complete a project-local discovery
+workflow using those existing paths, without persistent subgroups or another batch coordinator.
+
+Own ProjectDetail discovery/projection/visible-set/reveal regions and detailModel affected copy
+helpers, plus new projectPhotoQueryModel.ts, useProjectPhotoQuery.ts, ProjectPhotoFilterBar.tsx and
+projectPhotoQueryCopy.ts under ui/projects. Title query, independent flag/rating, camera and inclusive
+local-day From/To criteria compose into one visible set. Keep compact disclosure and current sorting.
+Missing camera choice remains an explicit empty scope; invalid/inverted dates do not broaden results.
+Unknown capture facts stay explicit. Unrated/unflagged are metadata states, not proof of review.
+
+The same projection drives grid, counts, Select Shown, ordinary Cull and Export Shown. Selected
+actions still include retained hidden IDs. Reveal Hidden clears all criteria but retains sort;
+Hub hits clear obstructing criteria only when needed. Empty results cannot call openCull with an
+empty list (native interprets it as all). Remove Rejects remains visibly whole-project; narrowed
+removal uses existing Select Shown then exact Remove Selected confirmation. No native selection,
+Cull, Library store/DB, ingest/parser, save/export executor, sync, automation or canvas edits.
+
+Estimated cost: one scalar query state/disclosure Boolean, optional focus ref; title capped at 512
+UTF-16 units; transient O(N) references and K≤N camera choices, no pixel/file/handle/Blob copies.
+Filtering O(N × text comparison), native sort O(N log N), facets O(K log K). No new subscriptions,
+observers, timers or persistence. Hook/component estimates 6–10/8–12 captures; parent 4–8 added
+bindings, not an ADR0068 protected file. Estimated 3–5 kB gzip remains unmeasured within lazy detail.
+Deferred: compound/missing/stale criteria, local day/DST, project and Hub reveal, retained selection,
+empty Cull, whole-project removal disclosure, IME/focus/speech/layout, readers/types and size.
+Existing ProjectDetail interactions, detailModel, Hub/search and Library canary readers must be
+reconciled only at authorized closeout. Root manuals: Project Hub, accessibility, architecture.
+
+### G — Tailor ordinary Agent Run plans before approval
+
+Source evidence: DecisionRegion mounts PlanReviewCard without its existing edit bindings; pending
+review resolves only approve/decline and Workspace accepts original admission. UX27 explicitly
+records AX26 controls as inert pending integration. Existing prefix/posture algebra validates
+tightening, while card allowance/staging and the current OR-composed deferral need consistent
+integration. Complete ordinary reviewed local/provider plans only; Instant and Autopilot unchanged.
+
+Own AgentRunWorkspace pending review/admission/composed timing/reset bindings only; workspace/types;
+run/AgentRunDecisionRegion; plan/PlanReviewCard, PlanStepBoard, planPostureFilter and relevant plan
+copy functions; new plan/agentPlanReviewCandidate.ts, useAgentPlanReviewCandidate.ts and
+agentPlanReviewCandidateCopy.ts as needed. One candidate uses existing edit algebra and native
+admission, retained prefix and aligned preset resolutions, preserving original context/timestamp.
+Candidate allowance, exact-review choices, staging and both approval surfaces describe and consume
+that candidate once. Failed edits remain inspectable and refuse; never silently approve the whole
+proposal. Controls say Approve through this step without promising the entire run ends there.
+
+Selected exact review vetoes every ordinary mutation-deferral relief path, including a session
+allowlist, bound to the accepted run/action using the pre-advance cursor. Preserve Block/Ask,
+preset pins, drift teardown, checkpoint/proof/budget accounting. Scope edits retire old Canvas Reply
+and strength release before staging the admitted prefix through the existing owner. Consent stays
+explicit for the final reviewed candidate. No new preview resource or pixel-processing path.
+
+Retain immutable postures only for that plan and exact proven repair-cursor restoration in the
+same run. Clear, Stop, fresh preparation/run/continuation retire ownership. No grant/edit record
+enters persistence, history/receipt recovery, provider payloads or Jobs. Do not modify native plan
+algebra, execution engine, store, provider, repair ledger or persistence without returning a concrete
+blocking discovery to root. This exposes existing tightening semantics, not broader authority;
+Instant plan editing remains outside the package under ADR0070.
+
+Estimated metadata is O(8) under the existing plan limit: one candidate/original pair and approved
+posture record, at most one added ref beside existing pending ownership. No new global listener,
+polling/timer, images, Blobs, URLs, checkpoints or retained History commands. Satellite estimates
+6–10 edit/resolve and 4–7 retirement captures; protected Workspace run closure gains roughly 2–4
+bindings and bridge 4–8. Report actual manual seam pricing for ADR0068 before integration; no scanner.
+Estimated Agent-on-demand bytes 2–5 kB gzip are unmeasured, not budget headroom. Deferred: prefix and
+allowance, exact-review despite allowlist, both one-use approvals, preview/strength retirement,
+Stop/drift, repair/refund/cursor, fresh continuation, unchanged Instant/Autopilot, native resources/
+Undo/pixels, accessibility and size. Existing plan/step/posture/workspace/repair/train/preset/staging/
+region/consent/source-shape readers stay unchanged until testing is authorized. Root manuals: Agent
+Run, architecture, accessibility; record AX26 integration scope without rewriting historical claims.
 
 ## Deferred closeout
 
