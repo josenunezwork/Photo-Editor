@@ -161,7 +161,7 @@ describe('dialog titles are Title Case across the whole closed population', () =
     const offenders = titles
       .filter((entry): entry is DialogTitle & { value: string } => entry.value !== null)
       .map((entry) => ({ entry, word: firstLowercaseWord(entry.value) }))
-      .filter((candidate): candidate is { entry: DialogTitle; word: string } =>
+      .filter((candidate): candidate is { entry: DialogTitle & { value: string }; word: string } =>
         candidate.word !== null,
       )
       .map(

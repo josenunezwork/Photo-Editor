@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { createRef } from 'react';
+
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,13 +14,15 @@ afterEach(cleanup);
 const rect = { x: 12, y: 18, w: 80, h: 60 };
 
 function renderStrip() {
+  const canvasFocusRef = createRef<HTMLDivElement>();
   const onApply = vi.fn();
   const onCancel = vi.fn();
   const onCanvasKeyDown = vi.fn();
   render(
     <TooltipProvider>
-      <div id="canvas-workspace" onKeyDown={onCanvasKeyDown}>
+      <div ref={canvasFocusRef} id="canvas-workspace" tabIndex={-1} onKeyDown={onCanvasKeyDown}>
         <CropActionStrip
+          canvasFocusRef={canvasFocusRef}
           bottomControlsInsetPx={0}
           canvasSize={{ width: 320, height: 240, dpr: 1 }}
           documentSize={{ width: 200, height: 160 }}
