@@ -111,3 +111,30 @@ Root owns both returned checkouts and local commits. Serial UX241 import and com
 architecture/final records follow. Source review does not qualify native behavior,
 typing, formal captures, emitted cost or the end gate. All tests/checks/builds/browser
 work/installations/new test material remain owner-deferred. Main fixed; loop ACTIVE.
+
+## Local integration and freeze (2026-10-02)
+
+Root commits UX240 with root-owned manuals and receipts at
+20c85d066bc964abf06f1a02cc8de9bd41025645, then serially imports the already-cleared
+UX241 products at 2e2c51bff1a761d6d18b92042bbf5d97400a116c. Combined source/manual
+freeze is that latter commit: six products +59/−20 and two manuals +11/−8 against
+7934328266f0e7789dd3c0eabc9a6a5e6ccbc542. Exact four-product comparison to isolated
+History 03cb4c8044082bf17f4f505f2e2b29729ca06f6a is empty. All Git mutations disable
+hooks. Source-only aggregate metadata is 50 files +1197/−339 against 9de9f76d and
+46 +1171/−334 against 9250a7e1. These counts establish no runtime or bundle fit.
+Combined architecture and final records remain required before this checkpoint closes.
+
+## Combined source review (2026-10-02)
+
+/root/combined_source_architecture returns SOURCE CLEAR for immutable 2e2c51bff
+against 793432826: six products +59/−20 and two manuals +11/−8. Exact isolated/import
+History comparison is empty. No required correction, additional deviation or reader
+migration. Notice ownership remains presentation-only and cannot clear newer claims;
+the History leaf, unchanged Undo/resources and UX222 admission/fallback compose.
+Source/manual diff to the freeze remains empty. Independent final records follows;
+all executable/native/formal/emitted/end and publication qualification stays deferred.
+
+Final records /root/checkpoint_records_review returns RECORDS CLEAR for the frozen
+three-record +85/−0 delta over 2e2c51bff. No correction or new migration. Root records
+this receipt without product/manual changes; source-only checkpoint complete,
+broader loop ACTIVE and all owner-deferred acceptance remains open.

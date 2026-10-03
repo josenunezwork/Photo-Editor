@@ -7177,3 +7177,64 @@ future designs only, with their separate limitations above. Source review qualif
 neither native behavior nor types/formal/emitted/runtime/end acceptance. Every test,
 check, build, browser, install, new-material and landing/publication step stays
 owner-deferred. Main fixed and Fast mode retained; broader app loop ACTIVE.
+
+### 2026-10-02 — UX240–241 Local Integration and Freeze ⚠️
+
+After all actual role clearances, root commits Recent and required root-owned manuals/
+records at 20c85d066bc964abf06f1a02cc8de9bd41025645. Root commits exact isolated History
+products at 03cb4c8044082bf17f4f505f2e2b29729ca06f6a and imports serially as
+2e2c51bff1a761d6d18b92042bbf5d97400a116c. All four History products compare identically
+to the isolated commit. Hooks remain disabled for every mutation. Both worktrees are
+root-owned; intake is clean at 03cb4c80, engine source/manual is frozen at 2e2c51bff.
+
+Combined against 793432826: six products +59/−20 and two manuals +11/−8. Current
+source-only metadata against 9de9f76d is 50 files +1197/−339; broader against 9250a7e1
+is 46 +1171/−334. These are ordinary Git counts, not type/runtime/formal/emitted
+qualification. Combined architecture now reviews that immutable product/manual tree;
+independent final records follows. Four History reader files and prior UX226/236/229/
+213 obligations remain unmade. Existing future designs remain unindexed/ungranted/
+unimplemented; no new test material. Bounded process observation finds only its own
+shell/search, no owned test/build/server/install job. Primary main is clean and fixed
+at b2ddd3c18cad99ff3353c9f11f2af382e8aff411. No main integration or publication.
+All acceptance remains owner-deferred; Fast retained and broader app loop ACTIVE.
+
+### 2026-10-02 — UX240–241 Combined Source Review ⚠️
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+2e2c51bff1a761d6d18b92042bbf5d97400a116c against 793432826: six products +59/−20,
+two manuals +11/−8, isolated/import History comparison empty. No required source
+correction, additional deviation or reader migration. Recent ownership scopes only
+new feedback and leaves native open/picker behavior intact. History's import-free
+leaf and shared labels compose with unchanged clear/trim, anchors, Undo/disposal and
+UX222 admission/runtime fallback; the nine-code-unit hint increase retains its known
+near-cap consequence. Products/manuals remain untouched after freeze.
+
+Source aggregates remain 50 +1197/−339 against 9de9f76d and 46 +1171/−334 against
+9250a7e1. Final independent records covers both specs/index/PLAN/Unreleased/manuals,
+returned ownership, amended indexed and actual receipts, commit/import history,
+historical statuses and explicit end obligations. Four History migrations plus
+prior UX226/UX236/UX229/UX213 work remain unmade. Future Curves/Ask Context/Gradient/
+Run History/Jobs designs grant no implementation authority. Root owns both clean
+source checkouts; only three engine records are being closed. All acceptance and
+publication remain deferred; primary main fixed, Fast retained, broader loop ACTIVE.
+
+### 2026-10-02 — UX240–241 Final Records Checkpoint ⚠️
+
+Independent /root/checkpoint_records_review returns RECORDS CLEAR for the frozen
+three-record +85/−0 delta over 2e2c51bff. No required correction or added migration.
+Indexed/actual/combined receipts, prior dated manual deviation, historical statuses,
+returned ownership, serial commit/import, exact source comparison, both aggregate
+counts, index, Unreleased and manuals align. Root appends only this receipt and the
+two spec confirmations before coherent local records commit. Products/manuals remain
+immutable at 2e2c51bff: six products +59/−20 and two manuals +11/−8 against 793432826.
+
+Four History reader files still contain 12 old-label occurrences; required migrations
+and prior UX226/UX236/UX229/UX213 obligations remain unmade. Source inspection is the
+only implementation evidence; native, type, runtime, formal/emitted cost and shared
+end acceptance stay unqualified. Fresh status reads show primary main clean at
+b2ddd3c18cad99ff3353c9f11f2af382e8aff411 and intake clean at
+03cb4c8044082bf17f4f505f2e2b29729ca06f6a.
+Both checkouts remain root-owned. No main integration, publication, executable checks,
+browser work, installs or new test material. Curves, Ask Context, Gradient, terminal
+Run History and Jobs remain future designs. Fast configuration and ACTIVE heartbeat
+are retained; this bounded source checkpoint closes while the broader loop continues.

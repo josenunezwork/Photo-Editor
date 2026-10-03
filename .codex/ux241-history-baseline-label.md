@@ -118,3 +118,32 @@ when aligning literals at the authorized end. Prior UX226/UX236/UX229/UX213 work
 remains separate. Source-only review does not qualify native speech/search/fit,
 typing, formal/emitted cost, runtime, main or publication. Root owns local commit
 and serial import after UX240, then combined architecture and final records.
+
+## Local integration and freeze (2026-10-02)
+
+Root commits the exact four isolated products at
+03cb4c8044082bf17f4f505f2e2b29729ca06f6a, then imports them serially after UX240's
+20c85d066bc964abf06f1a02cc8de9bd41025645. Import and immutable combined source/manual
+freeze: 2e2c51bff1a761d6d18b92042bbf5d97400a116c. Isolated/import comparison of all
+four History products is empty. Combined against 7934328266f0e7789dd3c0eabc9a6a5e6ccbc542:
+six products +59/−20, two manuals +11/−8. Source aggregate metadata is 50 files
++1197/−339 against 9de9f76d and 46 +1171/−334 against 9250a7e1. All Git mutations
+disable hooks; all prior and four History reader migrations remain deferred.
+Combined architecture and independent final records follow this source-only freeze.
+
+## Combined source review (2026-10-02)
+
+/root/combined_source_architecture returns SOURCE CLEAR for immutable 2e2c51bff
+against 793432826. Six-product +59/−20 and two-manual +11/−8 scope, exact isolated/
+import comparison and source/manual freeze are confirmed. No correction, additional
+deviation or migration beyond the four declared History readers and prior UX226/
+UX236/UX229/UX213 work. The import-free leaf has no back edge; baseline wording leaves
+clear/trim, anchors, Undo/disposal and UX222 admission/runtime fallback intact. Hint
+growth still may trigger runtime-only fallback. Independent final records remains;
+native/type/formal/emitted/runtime/end acceptance is owner-deferred.
+
+Final records /root/checkpoint_records_review returns RECORDS CLEAR for the frozen
+three-record +85/−0 delta over 2e2c51bff. No correction or new migration; the four
+History reader files retain 12 old-label occurrences for the authorized end. Root
+records this receipt without source/manual changes. Local source-only checkpoint
+complete; broader loop ACTIVE and executable/end qualification remains deferred.
