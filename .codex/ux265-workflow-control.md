@@ -166,3 +166,118 @@ No new observer/listener/timer/frame-loop/controller/storage read/image/URL/pixe
 Context lifetime remains. Defer exact stale/deleted/resolved/project/draft/navigation/focus/IME/
 zero-mutation/provider/routing acceptance and Context/Host/Activity source readers.
 
+### A — Preview and connect straight native paint strokes
+
+Evidence: beginPaint begins each press at its pointer; Shift is not handled for Brush/Pencil/Eraser.
+Native extendBrushStroke already interpolates dabs; finishPaint owns tile/full-backup publication.
+Add Shift+primary mouse/pen segment from the last confirmed endpoint, with pointer-transparent
+preview and one native Undo per segment. Native brush interpolation, pressure/tip/symmetry/selection/
+mask math stay unchanged. Use current pressure, bypass only freehand smoothing. Movement during
+the admitted click cannot append freehand points. Quick Mask and touch keep their existing routes.
+
+Own useCanvasInteraction only paint outcome/segment/retirement forwarding, interactionTypes optional
+discriminator, new useStraightPaintGesture and overlay/StraightPaintPreview/copy, CanvasView only
+gesture wiring/overlay mount, toolHints paint hint. Preserve Zoom and other interactions; Canvas
+recovery sections belong to F. Existing store, kernels, resources, drawable admission and tool
+registry are read-only. Propagate existing native publication witnesses through local adapters;
+cleared refs or labels cannot establish successful publication. Keep anchor only after exact
+publication; no-op/refused/uncertain does not advance. Tool/doc/epoch/target/selection/geometry/
+foreign edits/replay/departure retire it; camera navigation may preserve document-coordinate anchor.
+Escape respects active cancellation precedence then clears idle anchor. Current colors/settings may
+change. Cancellation restores through native paths; no new coverage/backup allocation.
+
+Budget: one scalar anchor/previewstate, about2refs/lifecycle, scoped owner observation as needed,
+existing pointer/key dispatch. No polling/global listener/pixel preview/storage/URL. Native coverage
+Float32(width×height), scratch/full GPU backup/tile pairs or fallback remain real per-stroke costs.
+Eager satellite and protected captures require root pricing. Defer exact pressure/symmetry/masks/
+transforms/channels/Undo/no-op/cancel/foreign edit/touch/focus/IME/preview/routing acceptance and
+paint flush/pressure/QuickMask/source-reader reconciliation. Arbitrary segment keyboard parity must
+be honestly recorded rather than claimed.
+
+### B — Find layers by exact type and state
+
+Evidence: current LayerTreeFilter supports text/label only; mixed layerSearchText lets misleading
+names match metadata and clipping text match mask terms. Existing Select/Add Matches provides exact
+selection after projection. Add typed Type/Visibility/Lock/Mask facets combined with search+label
+by AND. Own eye flag differs from ancestor visibility; stored-mask predicates require hasMask;
+native layerTypeLabel precedence governs text/vector/Smart Object classification.
+
+Own model/Document filter input/predicate/fast-path only, new lib/layer/layerWorkflowFilters,
+panels/LayerWorkflowFilters/copy, LayersPanel filter/projection/reset/empty-state/workflow forwarding,
+layerMeta empty-state input, layerSelectionWorkspaceCopy, useLayerDragWorkflow and
+useLayerRowActionFocus complete filter identity. Also own narrow origin-field/comparison forwarding
+in layerMaskReviewStore/LayerMaskReviewDialogHost and layerUngroupReviewStore/LayerUngroupDialogHost
+to complete this same package; preserve MenuBar origins. No store mutation algorithms/Inspector/
+History changes. Do not conceal facets in the search DOM attribute; add a complete scalar filter key.
+All naming/grouping/selection/mask/ungroup/focus retirement consumers share it. Facets prohibit
+reordering just as search does. Filtering never changes selection; actions may remove visible matches
+while explicit selection survives. Clear Filters resets all, clear-search resets only query.
+
+Budget: aggregate4enumstate/key; no application observer/ref/timer/resource. Four Select controls
+inherit4state/28refs/4IDs/8effects/Radix while mounted. Constant predicates per visitedlayer plus
+existing tree/text/group costs; pure model dependency can affect boot. Defer misleading-name/type/
+mask/ancestor/context/selection/Undo/filter-retirement/IME/layout/budgets and Document/Layers/
+mask/Ungroup origin fixture readers.
+
+### E — Review and export a bounded format set
+
+Evidence: ExportSubmission/Run share one format and MenuBar loops common settings, although native
+composite export accepts settings per file. Extend selected sizes with PNG/JPEG/WebP companions,
+default primary only, in existing Export graph. Plan in full size-queue order then primary/companions;
+resolve full-queue names before inclusion. Refuse zero selections, collisions or more than8files;
+never truncate. Other formats and native16-bit TIFF retain existing workflow.
+
+Own ExportDialog, exportWorkspaceModel, ExportRunManifest, exportWorkspaceCopy, new
+ExportFormatSetPanel/Model/Copy; additionally own MenuBar submitExport forwarding only as part of
+this same typed package. Coordinate no generic change to CanvasActions. Each frozen per-file
+descriptor carries format/quality applicability/matte/metadata/byte-limit. Primary preview remains
+primary and format selection alone performs no encode. Show exact planned filenames/dimensions/
+settings. JPEG resolves authored transparency to white; PNG/WebP preserve authored transparency;
+native metadata eligibility remains binding. Shared lossy quality appears if any planned companion
+uses it. Fresh visits/presets/primary changes reset companions with clear copy.
+
+Run fingerprint/receipts/Remaining index correspondence include frozen per-file settings; changed
+format set invalidates Remaining, retained history stays factual. Stop/delivery-uncertain decisions
+continue per file; no implicit download on selection. No encoder/naming-helper/store/Library/Save/
+authority change. No new command ID.
+
+Budget: one bounded state and derived scalar plan; at most24 temporary fullqueue descriptors and
+8admitted files/receipts. No new application ref/observer/timer/resource; native sequential capture/
+encode occurs per admittedfile, bytecap does not bound encoding memory. Menu forwarding retains
+actions; root prices captures. Defer exact filenames/order/matte/metadata/quality/primarypreview/
+reset/Stop/remaining/uncertain/byte refusal/keyboard/TIFF/resources and ExportDialog/MenuBar/QR1/
+vectorIO readers; approved caps unchanged.
+
+### G — Reclaim exact Agent recovery checkpoints
+
+Evidence: createInteractiveRunJob refuses at100, deleteInteractiveRunJob(jobId,expectedDigest)
+already atomically removes exact checkpoint/job/owned ledgers but has no production caller.
+Workspace's missing locator currently keeps refusing future saves. Expose deliberate deletion in
+existing checkpoint review and explicit replacement only after typed missing.
+
+Own jobs/useInteractiveRunCheckpointReview, InteractiveRunCheckpointReviewPanel,
+interactiveRunCheckpointReviewCopy, AutomationJobsDialog review forwarding/refresh/focus only;
+AgentRunWorkspace section9 checkpoint settlement/replacement/settings forwarding only;
+hooks/useInteractiveCheckpointScheduler replacementserialization,
+run/AgentRunSettingsDisclosure and workspace/copy. Database/schema/parser/accounting/recovery bridge/
+coordinator/Ask stay read-only.
+
+Suggested design: inline exact captured checkpoint confirmation; explain metadata/job-history
+deletion and preserved document edits. Exclude Refresh/Open Recovery while pending, retain factual
+deleted/missing/conflict/corrupt/unconfirmed outcomes. Conflict needs refresh and new confirmation;
+explicit post-rejection read can prove currentabsence, never retrospectively claim this attempt's
+delete. Refresh Jobs using existing mechanism while keeping terminal review visible.
+Foreground typed missing retains owner-bound reason and Save New Recovery Checkpoint action.
+Only an explicit one-use non-coalescible replacement uses current safe journal/bindings/counters/
+native builder/create. Same physical writer slot serializes all writes. Autosave/Park cannot inherit
+replacementintent or silently recreate deleted data. Recheck owner/missing pair at dispatch;
+install newlocator only after exact creation/deduplication evidence. Stop/Clear/hydration/owner
+replacement/unmount retire intent. Conflict/corrupt/uncertain/overflow never authorize replacement.
+Park still requires currentcoverage. No journalcap/schema/provider/execution/consent change.
+
+Budget: scalar deletionresult/attempt and missing/replacementowner; about2refs/1–2states with
+existing scheduler/review ownership. No observer/timer/resource addition; native transactions,
+hashing/checkpoint serialization remain. Keep100record/48journal bounds. Defer capacity/digestraces/
+heldwrites/uncertain/Stop/unmount/Park/quarantine/focus/speech/budget and Jobs/database/Workspace/
+settings/copy readers. Price actual captures before import.
+
