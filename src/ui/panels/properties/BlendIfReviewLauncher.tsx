@@ -14,7 +14,8 @@ export function BlendIfReviewLauncher(context: BlendIfReviewContext) {
         void review.open(new WeakRef(event.currentTarget));
       }} type="button">{COPY.launch}</button>
     {!Body && review.message ? <p className="text-[12px] text-secondary" role="status">{review.message}</p> : null}
-    {review.visit && !Body ? <button className="focus-ring rounded border border-border px-2 py-1 text-[12px] text-primary hover:bg-hover"
+    {review.visit && !Body ? <button ref={review.closeLoadingRef} data-blend-if-loading-visit={review.visit.owner.token}
+      className="focus-ring rounded border border-border px-2 py-1 text-[12px] text-primary hover:bg-hover"
       onClick={review.close} type="button">{COPY.closeLoading}</button> : null}
     {Body && review.visit ? <Body available={review.available} dispatch={review.dispatch} message={review.message}
       onClose={review.close} onPresent={review.present} opener={review.visit.opener} original={review.visit.original} owner={review.visit.owner} /> : null}

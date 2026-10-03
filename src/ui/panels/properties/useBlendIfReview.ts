@@ -97,7 +97,7 @@ function settleBlendIfAdmission(context: BlendIfReviewContext, opener: WeakRef<H
   return { owner, original: owner.original, panel: new WeakRef(panel), opener, retired: false, applying: false, consumed: false, presented: false };
 }
 
-function observeBlendIfVisit(visit: Visit, validate: () => void, retire: () => void): Observation {
+function observeBlendIfVisit(visit: Visit, closeLoadingRef: RefObject<HTMLButtonElement>, validate: () => void, retire: () => void): Observation {
   const drawerElement = visit.panel.deref()?.closest('[data-narrow-panel-sheet]');
   const drawer = drawerElement ? new WeakRef(drawerElement) : null;
   const observer = new MutationObserver((records) => {
@@ -109,7 +109,9 @@ function observeBlendIfVisit(visit: Visit, validate: () => void, retire: () => v
   const focus = (event: FocusEvent) => {
     const target = event.target;
     const review = ownReview(visit.owner.token);
-    if (target === visit.opener.deref() || (target instanceof Element && review
+    if (target === visit.opener.deref()
+      || (target === closeLoadingRef.current && closeLoadingRef.current?.dataset.blendIfLoadingVisit === visit.owner.token)
+      || (target instanceof Element && review
       && (target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)?.contains(review) || target.hasAttribute('data-radix-focus-guard')))) return;
     retire();
   };
@@ -150,6 +152,8 @@ export function useBlendIfReview(context: BlendIfReviewContext) {
   const visitRef = useRef<Visit | null>(null);
   const observationRef = useRef<Observation | null>(null);
   const openingRef = useRef(false);
+  const closeLoadingRef = useRef<HTMLButtonElement>(null);
+  const focusFrameRef = useRef<number | null>(null);
   const [review, setReview] = useState<ReviewState>({ visit: null, Body: null, message: '' });
 
   const stopObservation = useCallback(() => {
@@ -159,10 +163,29 @@ export function useBlendIfReview(context: BlendIfReviewContext) {
     observation?.stop();
   }, []);
   const close = useCallback(() => {
-    if (visitRef.current) visitRef.current.retired = true;
+    const visit = visitRef.current;
+    const ownedPendingFocus = visit && !visit.presented && (globalThis.document.activeElement === visit.opener.deref()
+      || (globalThis.document.activeElement === closeLoadingRef.current
+        && closeLoadingRef.current?.dataset.blendIfLoadingVisit === visit.owner.token));
+    if (visit) visit.retired = true;
     visitRef.current = null;
     stopObservation();
     setReview({ visit: null, Body: null, message: '' });
+    if (focusFrameRef.current !== null) { cancelAnimationFrame(focusFrameRef.current); focusFrameRef.current = null; }
+    if (!visit || !ownedPendingFocus) return;
+    focusFrameRef.current = requestAnimationFrame(() => {
+      focusFrameRef.current = null;
+      const active = globalThis.document.activeElement;
+      if (visitRef.current || globalThis.document.visibilityState !== 'visible' || !globalThis.document.hasFocus()
+        || (active instanceof HTMLElement && active.isConnected && active !== globalThis.document.body
+          && active !== globalThis.document.documentElement && !active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]'))) return;
+      const target = visit.opener.deref();
+      const panel = visit.panel.deref();
+      if (target?.isConnected && panel?.contains(target) && panelPresented(panel) && target.getClientRects().length > 0
+        && getComputedStyle(target).visibility === 'visible' && !target.closest('[hidden], [inert], [aria-hidden="true"]')) {
+        target.focus({ preventScroll: true });
+      }
+    });
   }, [stopObservation]);
   const retire = useCallback(() => {
     const visit = visitRef.current;
@@ -207,6 +230,7 @@ export function useBlendIfReview(context: BlendIfReviewContext) {
     if (visitRef.current) visitRef.current.retired = true;
     visitRef.current = null;
     stopObservation();
+    if (focusFrameRef.current !== null) { cancelAnimationFrame(focusFrameRef.current); focusFrameRef.current = null; }
   }, [stopObservation]);
 
   const open = useCallback(async (opener: WeakRef<HTMLElement>) => {
@@ -217,10 +241,11 @@ export function useBlendIfReview(context: BlendIfReviewContext) {
     catch { visit = null; }
     finally { openingRef.current = false; }
     if (!visit) { setReview({ visit: null, Body: null, message: COPY.unavailable }); return; }
+    if (focusFrameRef.current !== null) { cancelAnimationFrame(focusFrameRef.current); focusFrameRef.current = null; }
     visitRef.current = visit;
     const ownedVisit = visit;
     try {
-      observationRef.current = observeBlendIfVisit(ownedVisit, validate, retire);
+      observationRef.current = observeBlendIfVisit(ownedVisit, closeLoadingRef, validate, retire);
       setReview({ visit: ownedVisit, Body: null, message: COPY.loading });
       const loaded = await import('@/ui/panels/blend-if-review-lazy/BlendIfReview');
       validate();
@@ -259,5 +284,5 @@ export function useBlendIfReview(context: BlendIfReviewContext) {
     return result;
   }, [presented, stopObservation]);
 
-  return { ...review, open, close, dispatch, present, available: Boolean(review.visit && !review.visit.retired && !review.visit.consumed) };
+  return { ...review, open, close, closeLoadingRef, dispatch, present, available: Boolean(review.visit && !review.visit.retired && !review.visit.consumed) };
 }
