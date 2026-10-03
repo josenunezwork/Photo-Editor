@@ -89,9 +89,9 @@ showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `G
 The card keeps the selected effect close to its controls:
 
 1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
-2. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
-3. **Selected effect** — its position, move/duplicate/delete controls, **Reset Strength**,
+2. **Selected effect** — its position, move/duplicate/delete controls, **Reset Strength**,
    **Full Reset**, and the parameter editor. **Back to effect stack** returns to its row or search.
+3. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
 4. **Search and stack** — search the effects already installed on this layer. Rows keep their
    original stack positions, with a selection button and an eye for each effect.
 5. **Looks** — a collapsible disclosure of preset stacks.

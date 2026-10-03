@@ -7617,3 +7617,34 @@ unchanged. The ACTIVE loop continues with larger independently owned workflow pa
 and consolidated review. Native effect-draft token/settlement architecture is reserved
 for a later complete packet spanning native state, Inspector gestures and save/transition
 recovery; the design is not an implemented fix or a reason to add an unused core API.
+
+### 2026-10-02 — UX244–250 Combined Source Review ⚠️
+
+Independent combined_source_architecture returns product SOURCE CLEAR for immutable
+f5d4afcdcb302caa1ef0aaba540e3e58fd4392c1, products last changed e47cdba68.
+The combined delta against e35d93bf9 is 23 products +1872/-651. No further product
+correction or reader migration. Undo, exact owner/resource fences, lazy entry points,
+schemas and authority boundaries remain intact by source inspection. Root corrects the
+one manual mismatch: selected-effect toolbar/editor precedes Solo help in adjustments.md.
+No product changes follow the frozen review.
+
+Final records audit verifies specs/index/Unreleased, historical notes, dated deviations,
+all five isolated/import product comparisons and deferred debt; it awaits only this
+small manual/receipt delta. All six work checkouts are clean before this root-only
+correction, and primary main remains clean b2ddd3c18. The observed build/browser work
+belongs to Stock Market Watcher. No Photo Editor test/check/build/browser/server/install,
+new test material, landing or publication occurred. Fast/priority remains configured;
+only Astra/Sol routes are used. Automation remains ACTIVE, now explicitly requiring
+complete workflow packages, consolidated risk-based review and no repeat approval
+rounds for unchanged plans or routine implementation details. Native/runtime, formal
+captures, emitted sizes and all deferred readers remain end-round obligations.
+
+### 2026-10-02 — UX244–250 Final Records Checkpoint ⚠️
+
+Independent checkpoint_records_review returns RECORDS CLEAR after the manual item swap:
+PLAN +21 and adjustments +2/-2, with no required correction. The 23-product source freeze
+remains unchanged, all five isolated/import comparisons are empty, and the seven specs,
+index, Unreleased, manuals, source receipts and deferred reader debt align. Root adds
+this receipt only and commits the local checkpoint. All executable/native/formal/emitted
+qualification and reader changes remain owner-deferred; main b2ddd3c18 is unchanged.
+The broader Astra/Sol Fast improvement loop remains ACTIVE with consolidated reviews.
