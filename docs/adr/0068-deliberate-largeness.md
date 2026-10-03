@@ -837,7 +837,9 @@ zero props) to follow.
 
 > **Addendum (2026-10-03, UX258 effect drag and tab observation).** Effect drag replaces two parent
 > state cells with one owned state, three refs and two layouts. Manual reads: protected mount6+1
-> module, row callbacks2, reorder3+8 modules, nested native dispatch6+2, start9+8, over3+8, drop7+8.
+> module, row callbacks2, corrected reorder5+9 modules, nested native dispatch6+2, start9+8, over3+8, drop7+8.
+> Drag-completion retirement adds one ref with two weak witnesses; two message callbacks read2
+> locals and the existing observer reads4locals+2modules, with no additional subscription.
 > Admission and publication add brief store observations around the active drag observer and native
 > Undo witness. Eight scoped native listeners and a sequential drawer observer retire departed
 > gestures. Weak witnesses and scalar identity retain no added pixel/LUT resources, captures, URLs,

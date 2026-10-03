@@ -466,3 +466,14 @@ refs, timers, snapshots or preparation work. The actual selected-result copy liv
 projectDetailCopy.ts, already within ownership. Pending/terminal guidance now separates Stop from
 Downloads, progress wraps long titles, and unrequested counts describe stopped download requests
 without claiming preparation never began. A and D/E bounded readbacks are pending.
+
+### Integration progress
+
+D/E's bounded Astra readback resolved all four findings. Its isolated `2ac57cb8` integrates as
+`607a21bfe`. A's bounded Astra readback resolved admitted Close-source continuity; isolated
+`aa0e8de3` is ready for serial integration. C's correction retains one record/ref with two weak
+Document/command witnesses, layer ID and epoch; no additional observation or native resources.
+Existing notification checks validate at most three O(1) witnesses. Contextual Undo clears before
+dispatch and ordinary messages clear synchronously. Manual message callbacks2; observer4locals+
+2modules; reorder5locals+9modules. Layer IDs remain uncapped; constant record count is not a byte
+limit. C readback is pending. B remains with its isolated writer.
