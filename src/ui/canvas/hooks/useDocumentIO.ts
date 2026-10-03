@@ -62,7 +62,8 @@ import {
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, recentAccessFallbackMessage, unsupportedDropMessage } from './openImportCopy';
-import { LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
+import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
+import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
@@ -129,6 +130,12 @@ export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
 interface DocumentTabFailureFeedback {
   reported: boolean;
+}
+
+class LayeredExportPreflightRefusal extends Error {
+  constructor(message: string, readonly notificationTone: 'info' | null = 'info') {
+    super(message);
+  }
 }
 
 interface OpenProjectRuntimeOptions {
@@ -390,6 +397,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // may be pending globally. Per-tab guards still let a different tab replace
   // its resolver and strand the first caller.
   const closeInFlightRef = useRef(false);
+  const layeredExportAttemptRef = useRef<object | null>(null);
   const releaseTabBusy = useCallback(() => {
     // Each facade setter can synchronously notify Zustand subscribers. Attempt
     // every inverse projection even when an earlier one throws, then surface
@@ -2536,122 +2544,156 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
-  const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
+  // This scope ends before review waits, releasing source and readback references.
+  const prepareLayeredExport = useCallback(async (mode: LayeredExportMode, requestedFileName: string | undefined,
+    reviewed: boolean, signal?: AbortSignal): Promise<Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }>> => {
     const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      if (currentDocument) {
-        try {
-          showToast(LAYERED_EXPORT_UNAVAILABLE_COPY, 'info');
-        } catch {
-          // The refused export stays resolved when notification delivery throws.
-        }
-      }
-      return;
-    }
-
+    const initial = useEditorStore.getState();
+    const sourceDocument = initial.document;
+    const sourceEpoch = initial.documentReplacementEpoch;
+    const sourceTabId = activeDocumentTabIdRef.current;
+    if (!sourceDocument) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.noDocument, null);
+    if (!compositor || compositor.isContextLost()) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_UNAVAILABLE_COPY);
+    if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
+    if (initial.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked);
+    if (sourceDocumentEditIsActive()) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.activeEdit);
+    if (deferHeavyWorkRef.current.size > 0) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.pending);
+    if (tabOperationBusyRef.current) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.busy);
+    let transitionToken: DocumentTransitionToken | null = null;
+    let editFenceHeld = false;
+    let cleanupFailed = false;
+    let preparationError: unknown = null;
+    let prepared: Readonly<{ blob: Blob; details: LayeredExportDetails; warningSummary: string | null }> | null = null;
     try {
-      const { createOpenRasterArchive, openRasterWarningSummary } = await import('@/lib/project/openRaster');
-      const result = await createOpenRasterArchive({
-        document: currentDocument,
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
-      });
-      const fileName = requestedFileName
-        ? requestedFileName.trim().replace(/(?:\.ora)+$/i, '') + '.ora'
-        : openRasterDownloadName(currentDocument);
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
-        fileName,
-      );
-      rememberRecentFile(fileName, 'export');
-      const warningSummary = openRasterWarningSummary(result.warnings);
-      showToast(
-        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
-        warningSummary ? 'info' : 'success',
-      );
-    } catch (error) {
-      showToast(errorMessage(error, 'OpenRaster export failed.'), 'error');
-    }
-  }, [compositorRef, rememberRecentFile, showToast]);
-
-  const exportFlattenedOpenRaster = useCallback(async (requestedFileName?: string) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      if (currentDocument) {
-        try {
-          showToast(LAYERED_EXPORT_UNAVAILABLE_COPY, 'info');
-        } catch {
-          // See exportOpenRaster for the notification guard contract.
-        }
+      transitionToken = initial.acquireDocumentTransition();
+      editFenceHeld = true;
+      acquireTabBusy();
+      const assertSource = () => {
+        const current = useEditorStore.getState();
+        if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
+        if (current.effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
+        if (current.document !== sourceDocument || current.documentReplacementEpoch !== sourceEpoch
+          || activeDocumentTabIdRef.current !== sourceTabId || compositorRef.current !== compositor || compositor.isContextLost()
+          || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0
+          || !tabOperationBusyRef.current || !tabTransitionRef.current) throw new Error(LAYERED_EXPORT_COPY.changed);
+      };
+      assertSource();
+      const readLayerPixels = (layer: Layer) => {
+        assertSource();
+        const pixels = compositor.readLayerPixelsSrgb(layer);
+        assertSource();
+        return pixels;
+      };
+      const readMaskPixels = (layer: Layer) => {
+        assertSource();
+        const pixels = compositor.readMaskPixelsSrgb(layer);
+        assertSource();
+        return pixels;
+      };
+      const readMergedPixels = () => {
+        assertSource();
+        const pixels = compositor.readCompositePixelsSrgb(sourceDocument);
+        assertSource();
+        return pixels;
+      };
+      let encoded: { data: Uint8Array; fileName: string; mimeType: string; fidelity: 'full' | 'lossy'; warnings: readonly LayeredExportWarning[]; warningSummary: string | null };
+      if (mode === 'photoshop') {
+        const photoshop = await import('@/lib/project/photoshop');
+        assertSource();
+        const result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels });
+        const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
+        encoded = { data: result.data, fileName: photoshop.photoshopDownloadName({ name: requestedBaseName || sourceDocument.name }),
+          mimeType: photoshop.PHOTOSHOP_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: photoshop.photoshopWarningSummary(result.warnings) };
+      } else {
+        const openRaster = await import('@/lib/project/openRaster');
+        assertSource();
+        const result = mode === 'flattened-openraster'
+          ? await openRaster.createFlattenedOpenRasterArchive({ document: sourceDocument, readMergedPixels })
+          : await openRaster.createOpenRasterArchive({ document: sourceDocument, readLayerPixels, readMergedPixels });
+        const requestedBaseName = requestedFileName?.trim().replace(/(?:\.ora)+$/i, '');
+        const fileName = mode === 'flattened-openraster'
+          ? `${sanitizeFileName(requestedBaseName || `${sourceDocument.name || 'Untitled'}-flattened`)}.ora`
+          : requestedFileName ? `${requestedBaseName}.ora` : openRasterDownloadName(sourceDocument);
+        encoded = { data: result.archive, fileName, mimeType: OPEN_RASTER_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: openRaster.openRasterWarningSummary(result.warnings) };
       }
-      return;
-    }
-
-    try {
-      const { createFlattenedOpenRasterArchive } = await import('@/lib/project/openRaster');
-      const result = await createFlattenedOpenRasterArchive({
-        document: currentDocument,
-        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
+      assertSource();
+      if (reviewed && encoded.data.byteLength > MAX_REVIEWED_LAYERED_EXPORT_BYTES) throw new Error(LAYERED_EXPORT_COPY.tooLarge);
+      const blob = new Blob([uint8ArrayToArrayBuffer(encoded.data)], { type: encoded.mimeType });
+      const details: LayeredExportDetails = Object.freeze({
+        documentId: sourceDocument.id, documentName: sourceDocument.name, documentRevision: sourceDocument.revision,
+        mode, fileName: encoded.fileName, width: sourceDocument.width, height: sourceDocument.height, bytes: blob.size,
+        fidelity: encoded.fidelity, warnings: Object.freeze(encoded.warnings.map(warning => Object.freeze({ ...warning }))),
       });
-      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.ora)+$/i, '');
-      const defaultBaseName = `${currentDocument.name || 'Untitled'}-flattened`;
-      const fileName = `${sanitizeFileName(requestedBaseName || defaultBaseName)}.ora`;
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
-        fileName,
-      );
-      rememberRecentFile(fileName, 'export');
-      showToast(`Exported ${fileName} · appearance preserved in one raster layer; source editability was intentionally flattened`, 'info');
+      prepared = Object.freeze({ blob, details, warningSummary: encoded.warningSummary });
     } catch (error) {
-      showToast(errorMessage(error, 'Flattened OpenRaster export failed.'), 'error');
-    }
-  }, [compositorRef, rememberRecentFile, showToast]);
-
-  const exportPhotoshop = useCallback(async (requestedFileName?: string) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      if (currentDocument) {
-        try {
-          showToast(LAYERED_EXPORT_UNAVAILABLE_COPY, 'info');
-        } catch {
-          // See exportOpenRaster for the notification guard contract.
-        }
+      preparationError = error;
+    } finally {
+      // Keep native admission closed while observable busy flags are released.
+      if (editFenceHeld) {
+        try { releaseTabBusy(); }
+        catch { cleanupFailed = true; }
       }
-      return;
+      if (transitionToken) {
+        try { useEditorStore.getState().releaseDocumentTransition(transitionToken); }
+        catch { cleanupFailed = true; }
+      }
     }
+    if (cleanupFailed) throw new Error(LAYERED_EXPORT_COPY.cleanup);
+    if (!prepared) throw preparationError ?? new Error(LAYERED_EXPORT_COPY.failed);
+    return prepared;
+  }, [acquireTabBusy, activeDocumentTabIdRef, compositorRef, deferHeavyWorkRef, releaseTabBusy,
+    sourceDocumentEditIsActive, tabOperationBusyRef, tabTransitionRef]);
 
+  const exportLayered = useCallback(async (mode: LayeredExportMode, requestedFileName?: string,
+    options: LayeredExportOptions = {}): Promise<LayeredExportResult> => {
+    if (layeredExportAttemptRef.current) return { status: 'not-requested', reason: LAYERED_EXPORT_COPY.busy };
+    const { reviewPrepared, signal } = options;
+    const attempt = {};
+    layeredExportAttemptRef.current = attempt;
     try {
-      const photoshop = await import('@/lib/project/photoshop');
-      const result = photoshop.createPhotoshopDocument({
-        document: currentDocument,
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
-      });
-      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
-      const fileName = photoshop.photoshopDownloadName({
-        name: requestedBaseName || currentDocument.name,
-      });
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(result.data)], { type: photoshop.PHOTOSHOP_MIME_TYPE }),
-        fileName,
-      );
-      rememberRecentFile(fileName, 'export');
-      const warningSummary = photoshop.photoshopWarningSummary(result.warnings);
-      showToast(
-        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
-        warningSummary ? 'info' : 'success',
-      );
-    } catch (error) {
-      showToast(errorMessage(error, 'Photoshop export failed.'), 'error');
+      let prepared: Awaited<ReturnType<typeof prepareLayeredExport>>;
+      try {
+        prepared = await prepareLayeredExport(mode, requestedFileName, !!reviewPrepared, signal);
+      } catch (error) {
+        if (signal?.aborted) return { status: 'discarded' };
+        const reason = errorMessage(error, LAYERED_EXPORT_COPY.failed);
+        const tone = error instanceof LayeredExportPreflightRefusal ? error.notificationTone : 'error';
+        if (tone) {
+          try { showToast(reason, tone); } catch { /* Notification cannot change the native refusal. */ }
+        }
+        return { status: 'not-requested', reason };
+      }
+      if (signal?.aborted) return { status: 'discarded' };
+      if (reviewPrepared) {
+        let decision: 'download' | 'discard';
+        try { decision = await reviewPrepared(prepared.details); }
+        catch { return { status: 'not-requested', reason: LAYERED_EXPORT_COPY.reviewFailed }; }
+        if (decision !== 'download' || signal?.aborted) return { status: 'discarded' };
+      }
+      // Crossing the browser request boundary is not evidence of a disk write.
+      let status: 'download-requested' | 'download-unconfirmed' = 'download-unconfirmed';
+      try {
+        downloadBlob(prepared.blob, prepared.details.fileName);
+        status = 'download-requested';
+      } catch { /* The request may have started before the browser threw. */ }
+      if (status === 'download-requested') {
+        try { rememberRecentFile(prepared.details.fileName, 'export'); } catch { /* Recents cannot downgrade an issued request. */ }
+      }
+      try {
+        showToast(status === 'download-requested' ? LAYERED_EXPORT_COPY.requested(prepared.details.fileName, reviewPrepared ? null : prepared.warningSummary)
+          : LAYERED_EXPORT_COPY.unconfirmed(prepared.details.fileName), 'info');
+      } catch { /* Outcome metadata survives a notification failure. */ }
+      return { status, details: prepared.details };
+    } finally {
+      if (layeredExportAttemptRef.current === attempt) layeredExportAttemptRef.current = null;
     }
-  }, [compositorRef, rememberRecentFile, showToast]);
+  }, [prepareLayeredExport, rememberRecentFile, showToast]);
+  const exportOpenRaster = useCallback((fileName?: string, options?: LayeredExportOptions) =>
+    exportLayered('openraster', fileName, options), [exportLayered]);
+  const exportFlattenedOpenRaster = useCallback((fileName?: string, options?: LayeredExportOptions) =>
+    exportLayered('flattened-openraster', fileName, options), [exportLayered]);
+  const exportPhotoshop = useCallback((fileName?: string, options?: LayeredExportOptions) =>
+    exportLayered('photoshop', fileName, options), [exportLayered]);
 
   return {
     captureLiveDocumentTab,

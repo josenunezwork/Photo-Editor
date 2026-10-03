@@ -1,3 +1,5 @@
+import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
+import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
@@ -153,6 +155,7 @@ const LocalAgentRunShortcut = __AGENT_RUNS__
 // its module graph stays out of the entry chunk. Once mounted it stays mounted
 // (Radix keeps close animations and focus return intact that way).
 const ExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }));
+const LayeredExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }));
 
 // The palette remains a normal standalone install asset: this boundary removes
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
@@ -608,6 +611,8 @@ export function MenuBar() {
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [layeredExportRequest, setLayeredExportRequest] = useState<LayeredExportDialogRequest | null>(null);
+  const [layeredExportMounted, setLayeredExportMounted] = useState(false);
   // Latches on first open so the lazy dialog module only loads on demand, then
   // stays mounted for Radix close animations and focus return.
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
@@ -1025,6 +1030,14 @@ export function MenuBar() {
       setExportDialogOpen(true);
     }
   }, [exportFormat]);
+
+  const openLayeredExport = useCallback((mode: LayeredExportMode) => {
+    const source = useEditorStore.getState().document;
+    if (!source) return;
+    setLayeredExportRequest({ mode, fileName: mode === 'flattened-openraster' ? `${source.name || 'Untitled'}-flattened` : source.name || 'Untitled' });
+    setLayeredExportMounted(true);
+  }, []);
+  const closeLayeredExport = useCallback(() => setLayeredExportRequest(null), []);
 
   const openNewLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -2356,9 +2369,9 @@ export function MenuBar() {
           {
             label: 'Layered Interchange',
             children: [
-              { label: 'Export OpenRaster (.ora)', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.exportOpenRaster() },
-              { label: 'Export OpenRaster — Flattened (.ora)', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.exportFlattenedOpenRaster() },
-              { label: 'Export Photoshop (.psd)', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.exportPhotoshop() },
+              { label: 'Export OpenRaster (.ora)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
+              { label: 'Export OpenRaster — Flattened (.ora)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
+              { label: 'Export Photoshop (.psd)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
             ],
           },
           { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
@@ -3490,7 +3503,7 @@ export function MenuBar() {
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
-    openExportDialog, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
+    openExportDialog, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     quickMaskActive,
@@ -4358,6 +4371,11 @@ export function MenuBar() {
           open={true}
           title={pendingFlattenImage.title}
         />
+      ) : null}
+      {layeredExportMounted ? (
+        <Suspense fallback={null}>
+          <LayeredExportDialog request={layeredExportRequest} onClose={closeLayeredExport} />
+        </Suspense>
       ) : null}
       {exportDialogMounted ? (
         <Suspense fallback={null}>

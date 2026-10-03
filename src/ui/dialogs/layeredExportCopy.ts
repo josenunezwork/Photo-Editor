@@ -1,0 +1,38 @@
+import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const LAYERED_EXPORT_DIALOG_COPY = {
+  title: 'Layered Export',
+  description: 'Prepare a file from the current document, review its format changes, then choose whether to download it.',
+  fileName: 'File name',
+  prepare: 'Prepare Export',
+  prepareAgain: 'Prepare Again',
+  download: 'Download Export',
+  cancel: 'Cancel',
+  discard: 'Discard Export',
+  done: 'Done',
+  preparing: 'Preparing the export. Closing this review cancels delivery; preparation will release its document controls before finishing.',
+  ready: 'Ready to review. Later document edits will not change this prepared file.',
+  requesting: 'Requesting the download…',
+  requested: 'Download requested. Check your browser downloads; saving to disk is not confirmed.',
+  unconfirmed: 'The download request could not be confirmed. Check your browser downloads before preparing another export.',
+  discarded: 'Prepared export discarded. No download was requested.',
+  notRequested: 'No download was requested.',
+  failed: 'The export could not be prepared. No download was requested.',
+  unavailable: 'The canvas export action is unavailable. Close this review and try again when the canvas is ready.',
+  invalidName: 'Enter a file name before preparing the export.',
+  capturedSource: 'Captured source',
+  preparedFile: 'Prepared file',
+  format: 'Format',
+  dimensions: 'Dimensions',
+  fileSize: 'File size',
+  fidelity: 'Format fidelity',
+  full: 'No format loss reported',
+  lossy: 'Format changes reported',
+  noWarnings: 'The encoder reported no format warnings.',
+  warnings: (count: number) => countNoun(count, 'format warning'),
+  capturedRevision: (revision: number) => `Captured revision ${revision.toString()}`,
+  formatName: (mode: LayeredExportMode) => mode === 'photoshop' ? 'Photoshop (.psd)'
+    : mode === 'flattened-openraster' ? 'OpenRaster — Flattened (.ora)' : 'OpenRaster (.ora)',
+  flattened: 'This export preserves the rendered appearance in one raster layer. Editable source structure is intentionally flattened.',
+} as const;

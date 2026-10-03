@@ -1,3 +1,4 @@
+import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -317,9 +318,9 @@ export interface CanvasActions extends AutomationCanvasActions {
    * the user's disk. Optional, so the menu and the Cmd+S binding are unchanged.
    */
   saveProject: (fileName?: string, onRefusal?: (reason: string) => void) => Promise<boolean>;
-  exportOpenRaster: (fileName?: string) => Promise<void>;
-  exportFlattenedOpenRaster: (fileName?: string) => Promise<void>;
-  exportPhotoshop: (fileName?: string) => Promise<void>;
+  exportOpenRaster: LayeredExportAction;
+  exportFlattenedOpenRaster: LayeredExportAction;
+  exportPhotoshop: LayeredExportAction;
   exportComposite: (request: ExportRequest) => Promise<void>;
   exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<void>;
   /** True when the engine can produce the 16-bit deep-color export (ADR 0017). */

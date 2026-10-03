@@ -1,1 +1,15 @@
 export const LAYERED_EXPORT_UNAVAILABLE_COPY = 'The canvas is not ready for export. Check the canvas before trying again.';
+export const LAYERED_EXPORT_COPY = {
+  noDocument: 'Open or create a document before exporting a layered file.',
+  busy: 'Wait for the current export review or document operation before preparing another layered export.',
+  activeEdit: 'Finish or cancel the active edit before preparing a layered export.',
+  pending: 'Wait for the pending editor operation before preparing a layered export.',
+  changed: 'The source changed while preparing the export. Prepare it again from the current document.',
+  retired: 'This export preparation was cancelled. No download was requested.',
+  cleanup: 'Export preparation could not release its document controls cleanly. No download was requested.',
+  tooLarge: 'This prepared file exceeds the 512 MiB review limit. Reduce the document size before preparing it again.',
+  failed: 'Layered export preparation failed. No download was requested.',
+  reviewFailed: 'The export review could not finish. No download was requested.',
+  requested: (fileName: string, warningSummary?: string | null) => `Download requested for “${fileName}”. Check your browser downloads; saving to disk is not confirmed.${warningSummary ? ` ${warningSummary}` : ''}`,
+  unconfirmed: (fileName: string) => `The download request for “${fileName}” could not be confirmed. Check your browser downloads before preparing another export.`,
+} as const;
