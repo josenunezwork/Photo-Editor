@@ -58,8 +58,8 @@ native smoke acceptance. Add exact package scenarios below. No gate or runtime c
 
 ## Current disposition
 
-All eight workflows have implementations. D/H/G/F/B are integrated locally after independent source
-review. A and combined C/E are frozen except for isolated corrections from their package reviews;
+All eight workflows have implementations. D/H/G/F/B/A are integrated locally after independent source
+review. Combined C/E is frozen after its corrections and awaits independent bounded readback;
 routing support is committed separately for serial integration with those consumers. Documentation
 describes the intended combined behavior and remains subject to frozen-source reconciliation.
 No executable qualification or publication has occurred.
@@ -373,7 +373,9 @@ The isolated Sol correction rejects live transient/History preview markers at op
 action-time presentation checks, retaining mutation-record retirement. A dedicated shared numeric
 helper keeps focus on Enter and draft Escape, allows settled Escape to dismiss, guards composition,
 and commits blur before Apply. A scalar per-visit outcome sequence provides distinct factual status
-text in both mounted live regions. Bounded independent readback is pending.
+text in both mounted live regions. Independent Astra bounded readback found all three P2s resolved
+with no remaining source blockers in that scope. A is integrated as `dd136bd49` from isolated
+`29fa475ff`; the shared Canvas and MenuBar hunks merged alongside D and H without conflicts.
 
 > **DEVIATION (implementation, 2026-10-03):** A requires four scoped store subscriptions because
 > Editor, document tabs, Ask and Studio notify independently. All retire with the visit. One
