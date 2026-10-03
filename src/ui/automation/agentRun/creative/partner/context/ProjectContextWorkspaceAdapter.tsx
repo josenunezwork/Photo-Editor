@@ -4,6 +4,7 @@ import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/ag
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
 import { ReferenceTray } from '@/ui/automation/agentRun/creative/references/ReferenceTray';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import type { AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { AskContextFreshAction, AskContextPanel } from './AskContextPanel';
@@ -18,6 +19,7 @@ import { useProjectContextController } from './useProjectContextController';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
 import { useProjectContextSelectionReview } from './useProjectContextSelectionReview';
+import { SavedContextDraftAction } from './SavedContextDraftAction';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
@@ -33,6 +35,9 @@ export interface ProjectContextWorkspaceAdapterProps {
   readonly allowProjectForget?: boolean;
   /** Current live request action; no durable record or generalized preference is implied. */
   readonly onUseWrittenIntentionForEdit?: (text: string) => boolean;
+  /** Copies only inspected written words; submission and context inclusion stay separate. */
+  readonly onUseWrittenIntentionAsDraft?: (text: string, owner: HTMLButtonElement) => AskRequestDraftResult;
+  readonly requestDraftDisabledReason?: AskRequestDraftRefusal | null;
   /** Inert, unsaved fields retained by the Ask host for this selected project only. */
   readonly localDraft?: ProjectContextLocalDraft;
   readonly onLocalDraftChange?: (draft: ProjectContextLocalDraft) => void;
@@ -267,7 +272,8 @@ export function ProjectContextWorkspaceAdapter(props: ProjectContextWorkspaceAda
 }
 
 function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
-  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner }:
+  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit,
+  onUseWrittenIntentionAsDraft, requestDraftDisabledReason = null, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner }:
   ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection; readonly handoffReview?: ReactNode; readonly selectionOwner?: object }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
@@ -647,6 +653,13 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
         disabled={state.busy || formOpen}
         onClick={() => { const text = 'text' in inspected.payload ? inspected.payload.text : '';
           setSavedIntentionFailure(onUseWrittenIntentionForEdit(text) !== true); }}>{COPY.useForThisEdit}</button>}
+      {'text' in inspected.payload && onUseWrittenIntentionAsDraft && state.inventory?.code === 'ready'
+        && state.dependencies[inspected.id] && <SavedContextDraftAction key={`${inspected.id}:${inspected.revision}`}
+          controller={controller} projectId={projectId} projectRevision={state.inventory.projectRevision}
+          dependency={state.dependencies[inspected.id]} text={inspected.payload.text}
+          disabledReason={state.busy ? COPY.contextBusy : formOpen ? COPY.savedDraftFormOpen
+            : requestDraftDisabledReason ? COPY.savedDraftRefusal[requestDraftDisabledReason] : null}
+          onStage={onUseWrittenIntentionAsDraft} />}
       {inspected.payload.kind === 'unresolved-choice' && inspected.payload.status === 'unresolved' && <button type="button" className={ASK_CONTROL_CLASS}
         disabled={state.busy || formOpen} onClick={() => { const dependency = state.dependencies[inspected.id];
           if (dependency) void controller.resolveUnresolvedChoice(dependency); }}>{COPY.markResolved}</button>}

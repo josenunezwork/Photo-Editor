@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -26,6 +26,15 @@ export interface AskMessage {
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
 export type AskRequestDraftResult = Readonly<{ code: 'staged' }> | Readonly<{ code: 'refused'; reason: AskRequestDraftRefusal }>;
+
+/** One successful staging gesture; the presentation consumes it at the next layout. */
+export interface AskDraftFocusHandoff {
+  readonly draft: AskDraft;
+  readonly owner: HTMLButtonElement;
+  readonly priorFocus: Element | null;
+  readonly presentation: AskPresentation;
+  readonly isCurrent: () => boolean;
+}
 
 /**
  * A displayed full-resolution draft whose exact proof is still running (CP1 §7
@@ -80,6 +89,9 @@ export interface AskExperienceProps {
   /** Stages captured words only; the host supplies fresh context and admission guards. */
   readonly onUseRequestAsDraft?: (messageId: string) => AskRequestDraftResult;
   readonly requestDraftDisabledReason?: AskRequestDraftRefusal | null;
+  /** Shares synchronous IME admission with host-owned draft actions. */
+  readonly onComposerCompositionChange?: (composing: boolean) => void;
+  readonly draftFocusHandoff?: MutableRefObject<AskDraftFocusHandoff | null>;
   readonly slots?: AskSlots;
   readonly composerRef?: Ref<HTMLTextAreaElement>;
 }

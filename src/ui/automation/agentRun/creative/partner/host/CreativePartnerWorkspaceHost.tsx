@@ -18,7 +18,7 @@ import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/act
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import type { AskBodyView, AskDraft, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { peekSeriesReviewController, SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
@@ -205,6 +205,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
    */
   const canAdmitCurrentPhoto = currentDocumentName !== null && !checking;
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerCompositionRef = useRef(false);
+  const [composerComposing, setComposerComposing] = useState(false);
+  const changeComposerComposition = useCallback((value: boolean) => {
+    composerCompositionRef.current = value;
+    setComposerComposing(value);
+  }, []);
+  const draftFocusHandoff = useRef<AskDraftFocusHandoff | null>(null);
   const mounted = useRef(true);
   const startSequence = useRef(0);
   const sourceLabel = useRef(COPY.currentPhoto as string);
@@ -212,20 +219,46 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
   const requestDraftRefusal = (): AskRequestDraftRefusal | null => {
     if (!mounted.current || !active || !sessionRef.current) return 'unavailable';
+    if (composerCompositionRef.current || composerComposing) return 'composing';
     if (checkingRef.current) return 'checking-source';
     const ingress = useAskWorkspaceDraftStore.getState();
     if (ingress.pending !== null) return 'pending-ingress';
     if (draftRef.current.text.length > 0 || ingress.composerOccupied) return 'unsent-words';
     return null;
   };
-  const useRequestAsDraft = (messageId: string): AskRequestDraftResult => {
+  const stageRequestDraft = (text: string): AskRequestDraftResult => {
     const refusal = requestDraftRefusal();
     if (refusal) return { code: 'refused', reason: refusal };
-    const message = messages.find(entry => entry.id === messageId && entry.role === 'user');
     const live = sessionRef.current;
-    if (!message || !live) return { code: 'refused', reason: 'unavailable' };
-    changeDraft({ text: message.text, context: live.client.getView().inputContext });
+    if (!live || live !== session) return { code: 'refused', reason: 'unavailable' };
+    const current = live.client.getView();
+    if (!view || current.sessionId !== view.sessionId || current.assignmentId !== view.assignmentId) {
+      return { code: 'refused', reason: 'unavailable' };
+    }
+    changeDraft({ text, context: current.inputContext });
     return { code: 'staged' };
+  };
+  const useRequestAsDraft = (messageId: string): AskRequestDraftResult => {
+    const message = messages.find(entry => entry.id === messageId && entry.role === 'user');
+    return message ? stageRequestDraft(message.text) : { code: 'refused', reason: 'unavailable' };
+  };
+  const useWrittenIntentionAsDraft = (text: string, owner: HTMLButtonElement): AskRequestDraftResult => {
+    if (body !== 'context' || peekRequested || presentation === 'sheet-peek' || presentation === 'editor-panels') {
+      return { code: 'refused', reason: 'unavailable' };
+    }
+    const priorFocus = owner.ownerDocument.activeElement;
+    const result = stageRequestDraft(text);
+    if (result.code === 'refused') return result;
+    const staged = draftRef.current;
+    const current = sessionRef.current?.client.getView();
+    const sessionId = current?.sessionId, assignmentId = current?.assignmentId;
+    draftFocusHandoff.current = { draft: staged, owner, priorFocus, presentation, isCurrent: () => {
+      const live = sessionRef.current?.client.getView();
+      return mounted.current && draftRef.current === staged && live !== undefined
+        && live.sessionId === sessionId && live.assignmentId === assignmentId && live.inputContext === staged.context;
+    } };
+    setBody('conversation');
+    return result;
   };
 
   useLayoutEffect(() => {
@@ -268,6 +301,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     mounted.current = true;
     return () => {
       mounted.current = false;
+      draftFocusHandoff.current = null;
       startSequence.current += 1;
       sessionRef.current?.dispose();
       sessionRef.current = null;
@@ -526,6 +560,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       </div> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
+        onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         onKeep={async review => {
@@ -572,6 +607,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedManifest={consumedContext?.manifest ?? null}
             consumedDependencies={consumedContext?.dependencies ?? []}
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
+            onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <><ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} />

@@ -26,7 +26,8 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
-    progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null } = props;
+    progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
+    onComposerCompositionChange, draftFocusHandoff } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -46,15 +47,38 @@ export function AskExperience(props: AskExperienceProps) {
   const decisionId = view.decision?.decisionId;
 
   useLayoutEffect(() => {
+    onComposerCompositionChange?.(composingRef.current);
+    return () => {
+      if (draftFocusHandoff) draftFocusHandoff.current = null;
+      onComposerCompositionChange?.(false);
+    };
+  }, [draftFocusHandoff, onComposerCompositionChange]);
+
+  useLayoutEffect(() => {
+    const handoff = draftFocusHandoff?.current;
+    if (draftFocusHandoff) draftFocusHandoff.current = null;
+    const input = inputRef.current;
     const returning = (priorPresentation.current === 'sheet-peek' || priorPresentation.current === 'editor-panels')
       && presentation !== 'sheet-peek' && presentation !== 'editor-panels';
-    if (returning) (decisionId ? decisionHeadingRef.current : inputRef.current)?.focus({ preventScroll: true });
+    if (handoff) {
+      const document = handoff.owner.ownerDocument;
+      const focused = document.activeElement;
+      // Staging owns this one return; ordinary body navigation must not focus over it.
+      if (activeBody === 'conversation' && presentation === handoff.presentation
+        && presentation !== 'sheet-peek' && presentation !== 'editor-panels'
+        && handoff.draft === draft && handoff.isCurrent() && !composingRef.current
+        && handoff.owner.isConnected && input?.isConnected && input.ownerDocument === document
+        && input.value === draft.text && !document.hidden && document.hasFocus()
+        && !input.closest('[hidden], [inert], [aria-hidden="true"]')
+        && (focused === handoff.owner || focused === handoff.priorFocus
+          || focused === document.body && handoff.priorFocus === handoff.owner)) input.focus({ preventScroll: true });
+    } else if (returning) (decisionId ? decisionHeadingRef.current : input)?.focus({ preventScroll: true });
     else if (priorBody.current !== activeBody) {
       if (activeBody === 'conversation') conversationButtonRef.current?.focus({ preventScroll: true });
       else bodyHeadingRef.current?.focus({ preventScroll: true });
     }
     priorBody.current = activeBody; priorPresentation.current = presentation;
-  }, [activeBody, decisionId, presentation]);
+  }, [activeBody, decisionId, draft, draftFocusHandoff, presentation]);
 
   const publishFailure = (message: string) => {
     const eventId = ++failureSequence.current;
@@ -251,6 +275,8 @@ export function AskExperience(props: AskExperienceProps) {
         submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
         onSubmit={submit} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
-        onCompositionChange={value => { composingRef.current = value; setComposing(value); }} />
+        onCompositionChange={value => {
+          composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
+        }} />
     </>} />;
 }
