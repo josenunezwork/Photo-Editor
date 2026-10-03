@@ -533,3 +533,22 @@ Root repaired navigation fixtures (129 focused cases passed), then imported Libr
 (353 focused cases plus one persistence case) and Ask `18f298da` (390 focused cases).
 The saved-selection native replay boundary and masked-group Undo resource findings remain under
 repair; no final gate, main update or publication is claimed.
+
+
+### Repairs integrated and budget authorization (2026-10-03)
+
+All ten closeout repair packages are integrated serially. Native saved-selection replay retains
+logical checkpoints across sanctioned focus/resource wrappers while Save keeps exact identity.
+Masked Ungroup now bills, restores and retires its one backup, restores the edit target and
+cleans partial allocations; uncertain cleanup retains History and enters quarantine. Independent
+source review cleared the final cleanup at `618b19a1`, imported as `18612fd8f`.
+
+The owner subsequently authorized justified size increases. Independent install and Agent audits
+found workflow code rather than a new vendor dependency or duplicated module. Diagnostic builds
+measure installed JavaScript at 1198.703 kB standalone / 1199.39 kB Agentic and Agent family at
+657.256 / 691.64 kB. Approved caps are 1220 installed and 675 / 710 Agent family. Entry, boot,
+non-Agent, WASM, source-shape and privacy limits stay fixed; see fence history § 5. This supersedes
+the earlier closeout's fixed-size restriction only. No new feature work is admitted.
+
+All previously deferred test fixtures have received their owned repair passes. Final combined
+qualification and publication remain pending; individual focused results are diagnostic evidence.

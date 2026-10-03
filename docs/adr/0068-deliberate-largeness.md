@@ -835,3 +835,25 @@ already landed before this ADR was written down as open — the raster session-m
 (`a31c8469`, QR1d), MenuBar's five lazy dialogs and Color Range (`3b7f84e4`, QR1c), and the
 VectorSection extraction (`5c07af8e`, QR2). The decision stands; the maps in the files are the
 current index and §2 is the rationale.
+
+
+### Final native resource correction (2026-10-03)
+
+The closeout supersedes the earlier UX254 qualification debt for missing Ungroup resource
+callbacks at the implementation level. A masked group now retains one mask backup billed to
+its native History command, releases the removed group's drawable/mask on Do and Redo, restores
+it on Undo, and disposes the backup when the command is retired. A failed restore releases the
+partial owner; failed cleanup enters the existing replay quarantine with source history and
+backup retained. The closure retains the pre-edit document already held by the command and the
+captured resource bridge; it adds no readback, new registry or second mask backup.
+
+Saved-selection replay uses a weak document-to-logical-checkpoint relation, separate from exact
+Save identity. Native focus wrappers and resource Undo may preserve a checkpoint; arbitrary
+clones and previews cannot obtain replay authority. The key is weak and the value is a scalar
+identity; no pixel buffer or document list is added. Native command target capture stores the
+small before/after edit-target descriptors so Undo restores the appropriate editing target.
+
+Focused native replay and simulated resource-failure tests pass. They do not prove GPU allocation
+failure behavior on actual hardware; the combined gate and browser acceptance remain separate.
+The measured bundle attribution and owner-approved policy change are in
+`docs/plan/18-bundle-fence-history.md` § 5.

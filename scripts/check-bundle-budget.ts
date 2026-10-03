@@ -113,57 +113,18 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // Prior values (520 -> 521 -> 522 -> 524 -> 528 -> 531) and their arguments:
 // docs/plan/18-bundle-fence-history.md § 1.
 export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
-// Repriced 1124 -> 1126 kB (owner decision, 2026-09-01) against a measured 1124.68 kB.
-// **This is the SECOND reprice in one day** (1122 -> 1124 -> 1126, +4 kB), recorded here
-// deliberately so the next one is visibly the third and has to justify a trend rather than an
-// increment. What bought it: IMP62 wave 4b — the Curves keyboard route (a keyboard-only user
-// could previously never create a control point), the Layers treegrid honouring the Left/Right/
-// Home/End contract its own markup advertises to assistive tech, the history timeline's roving
-// tab stop (also removing 121 focus-triggered full-canvas previews), the trust dial no longer
-// promising authority the saved operation policy overrides, the status bar telling the truth in
-// Quick Mask, and the inline text editor no longer showing two texts at once. 1.29 kB gzip.
-// Eviction was investigated and rejected as unavailable, not skipped: no new precached chunk
-// appeared, the growth is boot-resident (statusBar, CanvasView, panel keyboard handlers), and
-// AgentTrustDial already lives in agent-lazy. If a third reprice is proposed, do the eviction
-// lane first — a ceiling that only ever rises is not a budget.
-// Prior values (1050 -> 1080 -> 1115 -> 1116 -> 1118 -> 1120 -> 1122 -> 1124) and their
-// arguments: docs/plan/18-bundle-fence-history.md § 2.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
-// Two rules every reprice of this fence has restated, and none relaxes: a lane measuring more
-// than 2 kB gzip on any fence stops and escalates to the orchestrator before landing, whatever
-// headroom this constant reports (docs/agents/bundle-audit.md § 5.2); and the fence having
-// room is not permission.
-//
-// Creative Partner wave 3, 2026-09-07: 637 -> 642 kB. Owner decision (“reprice
-// to 642”) after the wave-3 gate on c290711e measured Agent 639.16 kB gzip
-// (agent-lazy 575.69; the other five Agent chunks unchanged). Read-only
-// sourcemap attribution against the last push 07524bb1
-// (.codex/cp-execution-ledger.md § Wave 3 landed and final gate, finding R90):
-// +5.48 kB gzip-scaled, 489 -> 492 modules, zero removed,
-// zero duplicated — three new modules for the protected-area controls, copy
-// and registry (1.91), the canvas host’s protection and retained-draft wiring
-// (1.32), and the rest spread over the Ask surface and the Creative Partner
-// library (coverage preflight, stage composition, registry per-path admission,
-// proof accounting, series settlement). All of it is fetched only when Ask
-// opens. The one dormant candidate — the W1 raster-carrier native strategy
-// made unreachable by the masked-row promotion — is a source removal for a
-// follow-up lane, not a fence argument. Accept ceil(639.16 + 2.5) = 642 with
-// the same churn margin as the 487 -> 637 reprice. Entry (green), boot (green),
-// install, non-Agent and WASM budgets remain unchanged. Evidence:
-// .codex/cp-execution-ledger.md § Wave 3 landed and final gate.
-// Prior values (300 -> 355 -> 430 -> 487 -> 637) and their arguments:
-// docs/plan/18-bundle-fence-history.md § 3.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 642 * KB;
-// Agentic builds retain the same first-use roots and accounting as the offline
-// artifacts, but their reviewed browser-responder surface has a measured mode
-// premium. A169's unchanged Agentic baseline measured 661.55 kB, already
-// above the common 642 kB fence. RF1 snapshot 085f72fb measured 663.79 kB:
-// +2.24 kB from the refactor. The owner authorized repricing on 2026-09-08.
-// A169 standalone had 642 - 638.23 = 3.77 kB of headroom; preserving that
-// margin gives ceil(663.79 + 3.77) = 668, with 4.21 kB measured headroom.
-// Select solely from the built artifact's exact CSP markers below, never
-// from build-time environment state.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
+// Install cost includes all service-worker JavaScript, even deferred editor surfaces.
+// The owner-approved attribution and current headroom are recorded in
+// docs/plan/18-bundle-fence-history.md § 5; moving bytes between families does not
+// exempt them from their source-shape, privacy or first-use requirements.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1220 * KB;
+// The Agent family remains a first-use fetch with its own aggregate ceiling.
+// Per-lane escalation still applies independently of available headroom; see
+// docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 675 * KB;
+// Agentic browser-responder code pays its measured mode premium. Selection uses
+// the built artifact's exact CSP markers, never ambient build-time variables.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 710 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

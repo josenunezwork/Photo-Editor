@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Final workflow repairs (2026-10-03)
+
+- Saved-selection Undo and Redo remain available after changing layer focus or undoing a paint operation, while Save still follows the exact document state.
+- Ungroup Undo restores the group mask and editing target. Failed mask restoration releases partial resources, and uncertain cleanup blocks further edits until recovery.
+- Unavailable effect and export actions explain their requirements to keyboard and assistive-technology users.
+
 ### Captured styles, exports and snapshot intent (2026-10-03)
 
 - Saving, replacing and deleting named selections become reversible document edits with unsaved-state tracking. Project Save follows the exact stored records, and opening refuses an over-capacity set instead of silently truncating it.

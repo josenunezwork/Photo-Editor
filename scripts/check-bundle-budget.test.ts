@@ -691,7 +691,8 @@ describe('evaluateBundleBudget', () => {
     // Second reprice of 2026-09-01 (owner decision), 1124 -> 1126 kB against a
     // measured 1124.68 kB for IMP62 wave 4b. The constant carries the trend
     // note: a third reprice must do eviction work first.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1126 * KB);
+    // Current owner-approved measurement and reduction audit: fence history § 5.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1220 * KB);
     // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
     // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
     // which is already-written unmounted code whose weight arrives with its
@@ -715,8 +716,8 @@ describe('evaluateBundleBudget', () => {
     // root accepted ceil(actual + 2.5 kB churn) under delegated owner authority.
     // The constant records all five deltas, the no-duplication/source-boundary
     // audit and the unchanged entry/boot/install/non-Agent fences.
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(642 * KB);
-    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(668 * KB);
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(675 * KB);
+    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(710 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
@@ -794,7 +795,7 @@ describe('evaluateBundleBudget', () => {
 describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
-      onDemandGzipBytes: 642 * KB,
+      onDemandGzipBytes: 675 * KB,
       nonAgentOnDemandGzipBytes: 356 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
@@ -806,11 +807,11 @@ describe('optionalAggregateBudgetForMode', () => {
     process.env.VITE_AGENTIC_BUILD = 'true';
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
-        onDemandGzipBytes: 642 * KB,
+        onDemandGzipBytes: 675 * KB,
         nonAgentOnDemandGzipBytes: 356 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
-        onDemandGzipBytes: 668 * KB,
+        onDemandGzipBytes: 710 * KB,
         nonAgentOnDemandGzipBytes: 357 * KB,
       });
     } finally {
@@ -822,7 +823,7 @@ describe('optionalAggregateBudgetForMode', () => {
   it('uses the selected values in the evaluator and CLI diagnostics', () => {
     const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
     const atThreshold = cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 668 * KB } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 710 * KB } },
       nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 357 * KB } },
     });
     expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
@@ -832,13 +833,13 @@ describe('optionalAggregateBudgetForMode', () => {
         expect.stringContaining('Non-Agent on-demand JavaScript'),
       ]);
     expect(evaluateBundleBudget(cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 668 * KB + 1 } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 710 * KB + 1 } },
       nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 357 * KB + 1 } },
     }), agenticBudget, 'agentic')).toEqual([
       expect.stringContaining('On-demand Agent Run JavaScript'),
       expect.stringContaining('Non-Agent on-demand JavaScript'),
     ]);
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 668.00 kB');
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 710.00 kB');
     expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 357.00 kB');
   });
 });

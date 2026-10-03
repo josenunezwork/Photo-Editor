@@ -707,3 +707,42 @@ measured stack, by the same rule (N = ceil(348.01 + 2.5) = 351): headroom-neutra
 for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
 Prior values (201 -> 220 -> 232 -> 240 -> 348) and their arguments, including the two
 install-precache relocations that produced them: docs/plan/18-bundle-fence-history.md § 4.
+
+
+## 5. Final workflow closeout: measured owner-approved repricing (2026-10-03)
+
+The owner explicitly authorized increasing size budgets where justified. Independent source-map
+reviews found reachable editor, recovery, job-review and Ask workflows behind the growth, with
+no new vendor dependency or duplicated emitted module. No chunk routing, exclusion category,
+compression setting or offline behavior changes accompany this policy update.
+
+| Fence | Previous cap | Diagnostic standalone | Diagnostic Agentic | New cap |
+|---|---:|---:|---:|---:|
+| Installed JavaScript | 1126 kB | 1198.703 kB | 1199.39 kB | 1220 kB |
+| Agent family | 642 / 668 kB | 657.256 kB | 691.64 kB | 675 / 710 kB |
+| Entry | 340 kB | 227.885 kB | Within existing cap | 340 kB |
+| Boot | 700 kB | 571.712 kB | Within existing cap | 700 kB |
+
+All values are gzip decimal kB. Standalone was built at `64b3f30a6`, Agentic at `f96a59737`,
+with Node 26.3.0 and zlib 1.2.12. These are diagnostic measurements before the last native
+resource cleanup repair; final frozen-tree gate measurements supersede them as landing proof.
+Receipts: `/private/tmp/photo-editor-closeout-20261003/build-diagnostic-2.log`,
+`bundle-diagnostic.log`, `build-agentic-diagnostic.log` and `bundle-agentic-diagnostic.log`.
+
+The install cap leaves about 20.6 kB after the larger diagnostic. Editor chrome, entry, Jobs,
+tool/store state, Project detail and export account for most attributed growth. An old main
+artifact provides supporting attribution only because its exact build provenance was not
+recorded. Full startup residency grew too; unchanged entry and boot limits do not mean unchanged
+startup performance. Moving this cost into another optional aggregate would exhaust its roughly
+6.2 kB headroom and only relocate the cost.
+
+The Agent caps leave about 17.7 kB standalone and 18.4 kB Agentic. The standalone Agent family
+contains 536 distinct source modules across eight chunks, with no third-party modules or
+repeated module. Workspace, context adapters and explicit review/retention controls explain the
+largest growth. No safe measured removal covers the overage without removing shipped workflow
+behavior. Agentic is measured separately rather than inheriting an outdated fixed mode premium.
+
+Entry, boot, non-Agent aggregates (356 / 357 kB), source-shape rules, privacy boundaries and
+WASM/resource budgets remain fixed. Literal policy pins and over-cap rejection tests move
+with the authorized constants. This grants bounded allowance for the accumulated workflows;
+it does not qualify behavior or authorize further feature work.
