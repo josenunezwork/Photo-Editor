@@ -53,4 +53,52 @@ publication. These checks remain unrun in this improvement batch.
 
 ## Selected packages
 
-Discovery is in progress. No product implementation is admitted by this initial record.
+### C — Edit color adjustments by range
+
+NodeEditor renders each registry parameter independently; ArraySliderControl renders all indices
+in a parameter block. Selective Color therefore separates four controls for one color across 36
+rows; Hue-Saturation separates three controls across 21, and Color Balance separates three across
+nine. Provide a range selector followed by the related three/four controls. Hue-Saturation's
+Overlap, Color Balance's Preserve Luminosity and Selective Color's Method stay visible and clearly
+effect-wide. Switching ranges changes only presentation; edits retain native live preview and Undo.
+
+Own PropertiesPanel.tsx NodeEditor dispatch/settlement only, properties/ParamControl.tsx extraction
+of the existing indexed-array control, and new properties/RangeAdjustmentEditor.tsx plus small
+copy/config module. Reuse exact registry bounds/defaults/order and existing input/scrub/gesture
+behavior. Keep generic fallback for unsupported shapes. Native store/registry/shaders/algorithms,
+automation and UX263 Levels remain read-only. Settle active text/gesture through existing Inspector
+admission before switching; composition/refusal must preserve the current fields. Key fields by
+range/parameter in the exact existing document/layer/effect owner. Replace only the chosen array
+index; preserve all other ranges and node fields. No extra Apply or confirmation dialog.
+
+Suggested budget one range state, at most nine choices, three/four existing entry controls, copies
+of at most nine numbers per edit. No new global subscription/listener/timer/pixel/persistence
+machinery. Keep in the existing lazy Properties graph unless actual scope becomes heavy. Disclose
+all actual parent/satellite captures before import. Runtime range/Undo/untouched-array/switching/
+IME/Escape/scrub/focus/owner/departure/narrow-layout and existing ParamControl/Properties readers
+remain deferred. Root owns manuals, ADR prices, routing, Git and integration.
+
+### G — Retain newer safe checkpoint progress
+
+saveInteractiveCheckpoint rejects while checkpointWritingRef is true, yet its successful write
+explicitly leaves appended journal entries in memory. A later safe autosave request can therefore
+be lost during an earlier write; clearing the writing ref does not retrigger the autosave effect,
+and existing success copy can overstate coverage. Preserve one coalesced pending request for newer
+safe progress. After successful settlement, re-evaluate exact current ownership and safety through
+the existing writer. Do not automatically retry failed/refused writes or retain checkpoint graphs.
+
+Own a new focused hooks/useInteractiveCheckpointScheduler.ts (name may follow existing conventions),
+AgentRunWorkspace.tsx section 9 checkpoint/autosave/Park forwarding only, and checkpoint status copy
+in workspace/copy.ts. Preserve UX258 recovery outcomes/listener, exact captured-prefix removal,
+epoch/binding checks, native builder/create/update APIs and Park's current-coverage requirement.
+Database/schema/parser/journal accounting/execution/Jobs/Ask/provider boundaries remain read-only.
+Stop/Clear/source change/hydration/unmount retire pending work; late completion cannot revive it or
+overwrite newer status. Recheck safe-boundary admission at actual dispatch, never capture execution.
+Success wording describes confirmed saved coverage honestly without adding focus or confirmation.
+
+Budget one in-flight writer and one O(1) pending scalar/identity marker, a current callback ref and
+bounded completion signal only if necessary. No second journal/document/command/checkpoint graph,
+polling/timer/listener/worker/pixel/Blob/schema. Existing serialization/digest/storage costs remain.
+Small satellite stays in existing Agent family; root records actual protected closure costs before
+integration. Defer held-write/coalescing/counters/journal/refusal/epoch/Stop/unmount/Park/consent/
+status and existing Workspace Park/checkpoint/database/dependency-reader acceptance.
