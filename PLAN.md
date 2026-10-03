@@ -7941,3 +7941,14 @@ Final product snapshot is `018571ed71301f49db062c6f7954c445499e73b2`. Manuals, A
 package receipts accompany this locally complete batch; source review provides no runtime qualification.
 All tests, checks, builds, browsers, scanners, new test material, measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this work is local and not runtime-qualified.
+
+## UX262 — Everyday workflow continuity (2026-10-03)
+
+🔵 [UX262](.codex/ux262-everyday-workflows.md) starts at clean local `83721a10a`.
+Eight independent normal/default Sol/Astra discoveries have returned, with isolated writers now
+owning tool-rail exploration, exact layer-opacity gestures, numeric color intent, rating/flag
+continuity, export-preset recovery, repeated saved-selection use, retained job acknowledgement
+and cancellable first-request Ask preparation. The accepted contracts preserve native algorithms
+and authority. Independent source review and serial integration follow each frozen return.
+All tests, checks, builds, browsers, scanners, test material and qualification remain owner-deferred.
+Published main remains `94eb32eaf`; no runtime or emitted-size claims apply to this round.
