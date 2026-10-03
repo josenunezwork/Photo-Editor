@@ -193,7 +193,7 @@ being placed. Try again.`).
 ## Document tabs
 
 The tab strip sits above the canvas. Its parts, left to right: a **Back to the Project Hub** home
-button, the tab list, and the **+** new-tab button.
+button, the tab list, **Open Documents**, and the **+** new-tab button.
 
 Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
 unsaved changes. Hovering a tab shows its live-session size, for example `Untitled · 12.3 MB live
@@ -202,6 +202,12 @@ session`.
 When tabs extend beyond the available width, previous/next controls reveal more of the row.
 The active tab stays visible when another editor action selects it without taking keyboard focus
 away from that action. Reduced-motion preferences apply to tab scrolling.
+
+**Open Documents** lists full names, original tab positions, current/unsaved state and retained
+memory. Search by name or choose **Unsaved only** to narrow the list. Filtering keeps each tab's
+original position number. Selecting a result closes the navigator only after that tab becomes
+active; a refused switch leaves the list available. The same navigator is available in the Hub.
+Its **Review Recovery Checkpoints** action also works when no document is open.
 
 ### Limits
 
@@ -636,18 +642,23 @@ Image** (Cmd/Ctrl+V) brings a clipboard image back in.
 ## Automatic session recovery
 
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
-couple of seconds after you pause editing. On the next load with no document open, it offers
-**Restore Previous Tabs?**, showing how many dirty tabs were found and stating plainly: *Recovery
-checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
-precision.* (The checkpoint also restores each tab's viewport and document metadata.) The buttons
-are **Discard** and **Restore Tab** / **Restore All Tabs**. The prompt also says that closing it
-keeps the checkpoints on this device, and that only **Discard** deletes them.
+couple of seconds after you pause editing. On the next load with no document open, **Review Recovery
+Checkpoints** offers eligible checkpoints. Open the same review at any time from **Open Documents**
+or the Project Hub, including while another document is open.
 
-After a restore you get `Recovered N of M dirty tabs from 8-bit crash checkpoints. Undo history is
-unavailable and float precision may have been reduced.` If a tab could not be opened, the toast adds
-how many checkpoints were kept and says they are offered again the next time GIMPshop Web opens with
-no document. When nothing could be restored it reads `No recovery tabs could be restored.` with the
-same kept-checkpoint sentence.
+Each row names its saved document state and age. The review states the boundary plainly: recovery
+preserves visible 8-bit pixels, masks and selection, but not undo history or full float precision.
+It also restores viewport and document metadata. Checkpoints belonging to currently open tabs are
+excluded. Choose **Restore All** or **Discard** for the offered rows. Closing leaves undecided
+checkpoints stored; it does not stop a Restore or Discard already started.
+
+The review keeps an inline count of actual restored or discarded checkpoints. Rows that could not
+be handled stay available to retry, including with a document open. Restoring also reports that
+Undo history is unavailable and float precision may have been reduced. A restored document is
+usable even if deleting its older checkpoint later fails; the cleanup warning describes that
+separate result. Recently handled identities stay suppressed during this editor session through
+failed inventory reads. This cache keeps 24 record keys, so an older undeleted checkpoint can be
+offered again after eviction; legacy checkpoint matching is best effort.
 
 Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
 24 session records), it normally clears when you save that tab's project or close its tab, and it

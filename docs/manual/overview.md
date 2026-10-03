@@ -360,12 +360,12 @@ whose status bar read Not protected has none. A restored tab uses 8-bit pixels a
 undo history. Copy the diagnostic details for a bug report, then reload."
 It offers **Copy diagnostic details** and **Reload**. The diagnostics are local; nothing is sent.
 
-**The previous session ended with unsaved tabs.** On the next boot a **Restore Previous Tabs?**
-prompt appears over the hub. It states plainly that "Recovery checkpoints preserve visible 8-bit
-pixels, masks, and selection, but not undo history or full float precision," and offers **Discard**
-or **Restore All Tabs**. Restoring takes you into the editor; dismissing keeps you on the hub.
-Dismissing does not delete anything: the prompt says so, and the checkpoints are offered again the
-next time GIMPshop Web opens with no document.
+**The previous session ended with unsaved tabs.** On the next boot, **Review Recovery Checkpoints**
+offers eligible stored checkpoints over the Hub. It explains that visible 8-bit pixels, masks and
+selection survive, while Undo history and full float precision do not. Choose **Restore All** or
+**Discard**; partial failures stay available in the review. You can reopen it from **Open Documents**
+or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop
+a Restore or Discard already started.
 
 **A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
 is available." with a **Reload** button. Nothing is applied until you click it.

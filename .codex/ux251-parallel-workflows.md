@@ -377,3 +377,25 @@ new persistence schema or deletion authority. This correction precedes repair an
   explicit review/Apply while preserving palette and Undo assertions. Row-width behavior and
   UX213 mocked-blur debt are unchanged. Formal bounds, native speech/focus and emitted fit await
   end-round acceptance. Root aligned Color, accessibility, Library and Run History manuals.
+
+### B source receipt (2026-10-03)
+
+Nine products +516/-137, local `7f601cf4` imported as `c391fe57e` after ADR0068 pricing.
+Actual architecture and UX reviews first held inventory-absence pruning, false dismissal promises,
+missing inline completed outcomes and Clear losing its focus seat. The sole writer repaired these
+in one package; targeted independent reviews returned source clear. Handled suppression keeps the
+24 most recent record keys through omitted/failed inventories and retires an observed changed
+same-key identity. Eviction can reoffer an older undeleted checkpoint; legacy identity is best effort.
+The native callback's public optional name is `reviewRecoveryCheckpoints`; the gateway's existing
+projection forwards it without a new gateway product or automation command. Native Store/I/O are
+unchanged by B. Root aligned documents/files, privacy, Hub and overview manuals and Unreleased.
+
+Recovery controller manual whole closure is eighteen runtime symbols, review ten, handled observer
+three and runner ten. Dialog takes seven props; navigator five props, five state cells, four refs
+and one layout effect. Offered payloads release on Close/unmount, with admitted native work retaining
+its own batch until settlement. No new listener/subscription/timer/readback/schema. Deferred readers:
+`recoverySessionDismissal.test.ts` removed anchors, partial copy/counts and revised dismissal;
+`ProjectHub.continue.test.tsx` exact active identity/refusal/retired destination; `DocumentTabStrip.test.tsx`
+TooltipProvider and native tab inventory; gateway busy/focus/proxy and cleanup/discard suites. Cache
+omission/eviction, native modal focus/speech, touch/narrow/zoom layout, type/formal prices and emitted
+fit remain unqualified. No test material changed.

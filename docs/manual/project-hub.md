@@ -23,12 +23,16 @@ least one project you land on **Projects**; with no projects yet you land on **S
 That choice is made once, when the library cache first loads, and only if you have not
 already clicked a section yourself.
 
-If the previous session left unsaved tabs, a **Restore Previous Tabs?** dialog appears over
-the hub. It reports how many dirty tabs were recovered and warns that recovery checkpoints
-"preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
-precision." **Restore Tab** / **Restore All Tabs** brings them back **and** takes you straight
-into the editor; **Discard** throws the checkpoints away and leaves you on the hub. (On a
-first-run profile the layered sample stays one click away on **Start**.)
+If the previous session left unsaved tabs, **Review Recovery Checkpoints** offers eligible stored
+checkpoints over the Hub. It warns that recovery preserves visible 8-bit pixels, masks and selection,
+but not Undo history or full float precision. **Restore All** opens the offered documents; **Discard**
+deletes their checkpoints. Partial failures remain available to retry. Closing the review leaves
+undecided checkpoints stored and does not stop a Restore or Discard already started.
+
+**Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
+position, current state and retained memory. Choosing a tab enters the editor after that tab becomes
+active. A refused switch leaves your Hub view available. **Review Recovery Checkpoints** remains
+available here even without an open document, so recovery does not require restarting the app.
 
 Four ways to return to the hub from the editor, all of which keep every open tab:
 

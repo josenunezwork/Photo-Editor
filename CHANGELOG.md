@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Open documents and recovery review (2026-10-03)
+
+- Search full open-document names and filter unsaved tabs from the editor or Hub while retaining original tab positions and memory details.
+- Revisit recovery checkpoints with documents open. Restore and Discard retain actual outcome counts and retryable rows, and Close explains when admitted work continues.
+
 ### Palette review and captured colors (2026-10-03)
 
 - Review panel palette additions, final ordering and displaced colors before Apply. Delayed clipboard reads and changed palettes keep an explicit recovery path.

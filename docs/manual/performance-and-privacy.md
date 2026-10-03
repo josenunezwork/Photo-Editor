@@ -325,14 +325,18 @@ plainly:
 > {N} dirty tabs were recovered from the last session. Recovery checkpoints preserve visible 8-bit
 > pixels, masks, and selection, but not undo history or full float precision.
 
-The dialog is titled **Restore Previous Tabs?** and offers **Discard** or **Restore All Tabs**
-(**Restore Tab** for one). It appears on load when no document is open and dirty tabs were found. If
-a tab cannot be reopened, its checkpoint stays on the list. The dialog comes back whenever no
-document is open, so you can try again without relaunching GIMPshop Web. A checkpoint that another
-open window is editing right now is not listed, so a second window can no longer offer — or discard
-— work that is still live somewhere else. If GIMPshop Web cannot tell (an older browser without the
-Web Locks API, for instance), the checkpoint is still listed: the app would rather show you a stale
-entry than hide a real one.
+**Review Recovery Checkpoints** appears on load when no document is open and eligible checkpoints
+are found. You can reopen it from **Open Documents** or the Hub while documents are open. **Restore
+All** attempts the offered rows; **Discard** deletes them. Partial failures remain available in
+the review, with an inline result count. Closing leaves undecided checkpoints stored and does not
+stop an operation already admitted. Successful Restore and checkpoint cleanup are separate outcomes.
+
+Checkpoints for currently open tabs are excluded. A checkpoint held by another live window is also
+excluded when the browser can establish that ownership. Without that capability, such as in an
+older browser without Web Locks, a stored checkpoint may still be offered. Handled checkpoint
+suppression keeps the 24 most recent record keys in memory and survives failed inventory reads;
+eviction can make an older undeleted checkpoint eligible again. No extra pixels are retained by
+this metadata cache. Legacy identities remain best effort.
 
 A separate, exact raw WebGL checkpoint restores live texture precision and GPU-backed history after
 a WebGL context loss — but only while its state signature still matches the live tabs.
