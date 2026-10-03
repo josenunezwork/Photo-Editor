@@ -26,6 +26,7 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 import { Select } from '@/ui/primitives/Select';
+import { BlendIfReviewLauncher } from './BlendIfReviewLauncher';
 
 const CHANNEL_OPTIONS = BLEND_IF_CHANNELS.map((channel) => ({
   value: channel,
@@ -271,7 +272,13 @@ function BlendIfBandTrack({
   );
 }
 
-export function BlendIfWidget({ layer }: { layer: Layer }) {
+export function BlendIfWidget({ layer, active = false, documentId = null, previewConflict = () => false }: {
+  layer: Layer;
+  active?: boolean;
+  documentId?: string | null;
+  previewConflict?: () => boolean;
+}) {
+  const sectionRef = useRef<HTMLDivElement | null>(null);
   const setLayerBlendIf = useEditorStore((state) => state.setLayerBlendIf);
   // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
   // command's undo target, so a whole drag collapses to one history entry that returns to the
@@ -317,7 +324,7 @@ export function BlendIfWidget({ layer }: { layer: Layer }) {
   }, []);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" ref={sectionRef}>
       <div className="grid grid-cols-[1fr_110px] items-center gap-2">
         <span className="text-[11px] text-secondary">Blend If</span>
         <Select
@@ -337,6 +344,7 @@ export function BlendIfWidget({ layer }: { layer: Layer }) {
           onCommit={commit}
         />
       ))}
+      <BlendIfReviewLauncher active={active} documentId={documentId} layerId={layer.id} previewConflict={previewConflict} sectionRef={sectionRef} />
       <button
         className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
         disabled={isDefaultBlendIf(layer.blendIf)}

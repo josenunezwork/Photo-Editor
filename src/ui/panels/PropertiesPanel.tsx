@@ -1454,7 +1454,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         summary={blendIfSummary(activeLayer.blendIf)}
         title="Blend If"
       >
-        <BlendIfWidget layer={activeLayer} />
+        <BlendIfWidget active={active} documentId={document?.id ?? null} layer={activeLayer}
+          previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)} />
       </InspectorDisclosure>
 
       {activeLayer.type === 'raster' ? (
