@@ -81,3 +81,12 @@ automation:artifacts:check/docs:check). No new test material now; no runtime cla
 > survivor-list eligibility. Architecture also finds keyboard input without focus/store
 > change was not observed by the five subscriptions. Add document keydown retirement,
 > pricing six subscriptions. Both corrections precede source grant; renewed GOs follow.**
+
+> **DEVIATION (implementation, 2026-10-02): Actual source review finds the consuming
+> layout effect reads13 bindings despite seven semantic inputs. Honor the satellite
+> capture budget by moving its existing eligibility/destination body into an explicit
+> argument-based module helper; keep claim drain in the effect before the helper call.
+> This changes the seam only, not focus behavior. Report actual captures before commit.
+> History proof also costs O(H) with temporary stack arrays/Set, beyond the originally
+> described O(N) survivor work. Run is memoized over fresh displayed IDs, not invariant
+> across renders; the stable retire callback still owns lifecycle subscriptions.**
