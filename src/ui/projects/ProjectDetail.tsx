@@ -100,6 +100,9 @@ import { useProjectDocumentSelection, type ProjectSelectionExport } from './useP
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectSnapshotOpenWorkflow } from './useProjectSnapshotOpenWorkflow';
+import { useProjectVersionReviewWorkflow } from './useProjectVersionReviewWorkflow';
+import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
+import type { VersionReviewTarget } from '@/ui/projects/version-review-lazy/versionReviewModel';
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { useProjectSourceRecoveryWorkflow } from './useProjectSourceRecoveryWorkflow';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
@@ -412,7 +415,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const [versionsPopover, setVersionsPopover] = useState<{ projectId: string; refId: string } | null>(null);
   const versionsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
-    active: boolean; focusOwner?: Element | null } | null>(null);
+    active: boolean; focusOwner?: Element | null; reviewTarget?: VersionReviewTarget } | null>(null);
   const [flattenedAddPending, setFlattenedAddPending] = useState<{
     document: EditorDocument;
     documentId: string;
@@ -485,7 +488,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const document = visit.trigger.ownerDocument;
     if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
   }, [restoreTarget, working, isCurrentSelectionView]);
-  const versionInspectionBlocked = snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+  const versionReview = useProjectVersionReviewWorkflow(project.id, {
+    reserve: selection.reserveWork,
+    open: resolved => { void handleOpenVersionCopy(resolved.ref, resolved.version, resolved.description, resolved.project); },
+    restore: (resolved, target) => beginRestoreVersion(resolved.ref, resolved.version, resolved.description, target),
+  });
+  const VersionReviewBody = versionReview.view?.Body;
+  const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
     || rejectRemovalResult !== null || selection.removal !== null;
   const tileCull = useProjectTileCullWorkflow({
@@ -619,8 +628,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, sourceRecovery.presentation, snapshotOpen.view, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -913,10 +922,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
   };
 
-  const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string) => {
+  const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string, reviewTarget?: VersionReviewTarget) => {
     if (documentWorkRef.current || restoreVisitRef.current?.active || !selection.isCurrentView()) return;
     const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description };
-    restoreVisitRef.current = { target, trigger: versionsTriggerRef.current, active: true };
+    restoreVisitRef.current = { target, trigger: versionsTriggerRef.current, active: true, ...(reviewTarget ? { reviewTarget } : {}) };
     setVersionsPopover(null);
     setRestoreTarget(target);
   };
@@ -930,6 +939,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const confirmRestoreVersion = async (target: ProjectVersionRestoreTarget): Promise<ProjectVersionRestoreOutcome> => {
     const visit = restoreVisitRef.current;
     if (!visit?.active || visit.target !== target) return { status: 'retired' };
+    if (visit.reviewTarget && !versionReview.isSourceCurrent(visit.reviewTarget)) return { status: 'not-restored' };
     const request = selection.reserveWork();
     if (!request) return { status: 'busy' };
     const projectId = target.projectId;
@@ -1784,6 +1794,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           onClick={() => { if (subset.view) subset.close(subset.view); }} type="button">{PROJECT_SUBSET_COPY.return}</button>
       </Dialog> : null}
       {versionInspectionNotice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionInspectionNotice}</p> : null}
+      {versionReview.notice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionReview.notice}</p> : null}
       {selection.inspecting ? <ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}
@@ -2048,13 +2059,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                             if (!documentWorkRef.current && selection.isCurrentView()) setVersionsPopover({ projectId: project.id, refId: ref.id });
                           } else setVersionsPopover(current => current?.projectId === project.id && current.refId === ref.id ? null : current);
                         }}>
-                        <Tooltip content="Version history" side="top">
+                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Version history'} side="top">
                           <Popover.Trigger asChild>
                             <button
-                              aria-label={`Versions of ${ref.title} (${versions.length.toString()})`}
-                              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                              aria-disabled={working}
+                              aria-label={refusedProjectControlName(`Versions of ${ref.title} (${versions.length.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
+                              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                               data-doc-versions={ref.id}
-                              disabled={working}
                               onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
                               ref={element => {
                                 if (versionsOpen) versionsTriggerRef.current = element;
@@ -2072,7 +2083,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                             aria-label={versionHistoryLabel(ref.title)}
                             className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
                             data-doc-versions-popover={ref.id}
-                            onCloseAutoFocus={event => { if (restoreVisitRef.current?.active) event.preventDefault(); }}
+                            onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                             onPointerDown={(event) => event.stopPropagation()}
                             sideOffset={6}
                           >
@@ -2080,6 +2091,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                               <History aria-hidden="true" className="h-3.5 w-3.5" />
                               Versions
                             </div>
+                            {versions.length > 0 ? <button
+                              className="focus-ring mb-2 min-h-8 w-full rounded border border-border bg-input px-2 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-50"
+                              data-doc-versions-review={ref.id} disabled={working || versionInspectionBlocked || restoreTarget !== null}
+                              onClick={() => {
+                                if (versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
+                                if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
+                              }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
                             {versions.length === 0 ? (
                               <p
                                 className="rounded border border-dashed border-border bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
@@ -2421,6 +2439,20 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           result={rejectRemovalResult}
         />
       ) : null}
+
+      {versionReview.view ? <Dialog description={PROJECT_VERSION_REVIEW_COPY.description}
+        initialFocusRef={versionReview.closeRef} onOpenChange={open => { if (!open) versionReview.close(); }} open
+        surfaceWidthClass="w-[min(900px,calc(100vw-2rem))]" title={PROJECT_VERSION_REVIEW_COPY.title}>
+        {VersionReviewBody ? <VersionReviewBody target={versionReview.view.target} current={versionReview.view.current}
+          prepare={versionReview.view.prepare} openCopy={versionReview.view.openCopy} restore={versionReview.view.restore} />
+          : <p className="mt-3 text-[12px] leading-5 text-secondary" role={versionReview.view.failed ? 'alert' : 'status'}>
+            {versionReview.view.failed ? PROJECT_VERSION_REVIEW_COPY.unavailable : PROJECT_VERSION_REVIEW_COPY.loading}
+          </p>}
+        <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex justify-end border-t border-border bg-panel px-4 py-3">
+          <button className={'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
+            onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
+        </div>
+      </Dialog> : null}
 
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
