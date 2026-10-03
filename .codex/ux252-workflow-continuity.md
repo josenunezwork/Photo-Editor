@@ -93,3 +93,34 @@ Deferred: database ledger/corruption/lease/uncertain export readers, target CSV 
 readers, Jobs focus/source and automation-jobs.home-library direct-CSV readers, CR8 and UX120–129
 refresh ownership. Preserve UX244 copy and UX251 append-feedback debt. Root updates automation-recipes
 Jobs recovery/reports guidance. Rollback is product removal, with no durable repair/backfill.
+
+## B. Ask request revision and explicit navigation
+
+Evidence: Host.recordSubmission (baseline289) records accepted/queued words then clears its matching
+composer, while AskConversation46 renders requests read-only. AskExperience171 intentionally keeps
+its scrollable body/read position but offers no latest-request destination. The manual says send or
+clear unsent words before ingress, but AskComposer33 lacks an explicit Clear action.
+
+Deliver find request → Use as Draft → revise → explicitly Send. Show stable session request ordinals
+and exact text; use only captured wording, never historical authority/context/resources. Reuse refuses
+any nonempty composer with an accessible explanation. Stage through a host-owned callback, capture
+current input context as fresh typing does, and synchronously mark occupation using askWorkspaceDraft.
+The existing checkingRef blocks reuse while asynchronous initial source admission is pending, so older
+same-word completion cannot clear a newly reused draft. An already pending palette ingress takes
+precedence. Ordinary typing remains available. Live guards must agree with visible disabled reasons.
+
+Add a mounted Clear Unsent Words control, unavailable when empty/IME, explicit gesture returns to the
+same textarea while focus ownership holds. Clearing does not cancel admitted input or discard pending
+ingress. Latest Request navigates only by explicit gesture in the existing Conversation container to
+a meaningful request destination. Append/completion/context/activity returns retain scroll and focus.
+Preserve Show Me/Change Direction/Reply, stale-context/source eligibility and Use on Current Draft.
+No onInput/provider/Keep/Stop/context install/resource cleanup may run from draft or navigation controls.
+
+Sole products in `src/ui/automation/agentRun/creative/partner/`: AskConversation.tsx, AskComposer.tsx,
+AskExperience.tsx, askCopy.ts, askPresentationTypes.ts and host/CreativePartnerWorkspaceHost.tsx.
+No new store/schema/dependency/timer/global listener. Reuse message/draft/textarea/composition state;
+linear retained-message rendering and one request action per user entry. Report actual props/captures
+and any new ref/hook cost. Root owns ask.md, changelog and records. Deferred existing readers:
+AskConversation/Composer/Experience/Host suites and cp-host-context-actions browser case, preserving
+exact words, clause withdrawal, textarea/caret/IME, source admission, ingress and scroll continuity.
+No test material now; possible prop adapters and native focus/speech/layout remain unqualified.
