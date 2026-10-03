@@ -59,3 +59,37 @@ GPU/persistence behavior, native accessibility, durability or publication.
 Every implementation/review return includes outcome, exact paths/symbol evidence, changes and costs,
 source commands used, all unrun acceptance and unknowns. Only root closes PLAN with a warning status
 for an unqualified local checkpoint. The broader heartbeat remains active until the owner says stop.
+
+## A. Durable Target Results review
+
+Evidence: jobs coordinator marks an after-dispatch target uncertain (`coordinator.ts:1012`), while
+`database.ts:1693` retains exact item evidence but clears activeOrdinal. Jobs view-model recovery
+copy cannot name the target; CSV is the only per-target handoff, and Pixel Checks requires processed
+> 0. A first-target interruption asks users to inspect the project without identifying the photograph.
+
+Deliver a reachable readonly Target Results review for ordinary batches and a consistent CSV handoff.
+Add one readonly IndexedDB transaction across jobs/items returning available/missing/corrupt-job/
+unsupported. Project only compact captured name, ordinal, state/reason/download-request count and
+explicit missing/corrupt/mismatched evidence; match job ID, ordinal, attachment and document ref before
+naming an outcome. Unavailable evidence never implies pending/skipped/success. Keep serializers'
+formula neutralization and requested-download honesty. Direct CSV stays direct and uses the same
+snapshot reader with originating visit/job/request ownership; departure must retire late downloads.
+
+Review opens explicitly even with zero processed targets, provides All/Needs Review with stable
+ordinals and at most fifty rendered rows/page. A changed durable updatedAt marks a captured snapshot
+stale; explicit Refresh replaces it. Never poll/reread on each progress event. Own reads by exact
+job/request/open/mount lifetime; close releases compact metadata. Keep Resume, Cancel, Open Project,
+uncertainty/leases/Stop/consent/native admission unchanged. No target retry/skip/mark-safe authority,
+source/file/provider access, schema/backfill, pixels/critic payload/recipe/output-byte retention.
+
+Sole products: `src/lib/automation/project/jobs/database.ts`, new sibling
+`targetResultsSnapshot.ts`; `src/ui/automation/jobs/AutomationJobsDialog.tsx`, existing
+`automationJobTargetResults.ts`, new siblings `AutomationJobTargetResults.tsx`,
+`useAutomationJobTargetResults.ts`, `automationJobTargetResultsCopy.ts`. Reuse current lazy Jobs graph.
+Metadata projection is bounded by existing 10,000-target ceiling; price actual retained arrays,
+transactions, hooks and closure bindings. No new polling/timer/listener or hydration scan.
+
+Deferred: database ledger/corruption/lease/uncertain export readers, target CSV order/reason/formula
+readers, Jobs focus/source and automation-jobs.home-library direct-CSV readers, CR8 and UX120–129
+refresh ownership. Preserve UX244 copy and UX251 append-feedback debt. Root updates automation-recipes
+Jobs recovery/reports guidance. Rollback is product removal, with no durable repair/backfill.
