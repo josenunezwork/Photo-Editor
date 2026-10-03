@@ -39,6 +39,7 @@ import type {
   DisplayedTransientFrameV1,
 } from './agent/agentDisplayedTransientFrameInspection';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
@@ -245,8 +246,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Autopilot-only native output boundary; absent from automation/provider tools. */
   prepareAgentAutopilotOutputV1: (input: AgentAutopilotOutputInputV1) => Promise<AgentAutopilotOutputResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
-  switchDocumentTab: (tabId: string) => Promise<void>;
-  closeDocumentTab: (tabId: string) => Promise<void>;
+  switchDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
+  closeDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
   openFilePicker: () => Promise<void>;

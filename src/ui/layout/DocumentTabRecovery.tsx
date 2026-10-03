@@ -1,0 +1,41 @@
+import { DOCUMENT_TAB_RECOVERY_COPY as COPY } from './documentTabRecoveryCopy';
+import type { DocumentTabRecoveryView } from './useDocumentTabRecovery';
+
+export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
+  view: DocumentTabRecoveryView | null;
+  onRetry: (view: DocumentTabRecoveryView, origin: HTMLButtonElement) => void;
+  onDismiss: (view: DocumentTabRecoveryView) => void;
+}) {
+  return (
+    <div className="pointer-events-none absolute inset-x-2 top-full z-20 flex justify-center pt-2">
+      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+        {view && !view.pending ? `${view.heading}. ${view.reason}` : ''}
+      </span>
+      {view ? (
+        <section aria-label={COPY.label} data-document-tab-recovery
+          className="pointer-events-auto max-h-[min(50vh,20rem)] w-full max-w-lg overflow-y-auto rounded border border-warn-border bg-panel px-3 py-2 text-xs text-primary shadow-xl shadow-black/30"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+              event.preventDefault(); event.stopPropagation(); onDismiss(view);
+            }
+          }}>
+          <p className="break-words font-medium">{view.heading}</p>
+          <p className="mt-1 break-words text-secondary">{view.reason}</p>
+          {view.disposition === 'refused' && view.action === 'close' ? <p className="mt-1 text-secondary">{COPY.closeHint}</p> : null}
+          {view.blocked && view.disposition === 'refused' ? <p className="mt-1 text-secondary">{COPY.busy}</p> : null}
+          <div className="mt-2 flex flex-wrap justify-end gap-2">
+            {view.disposition === 'refused' ? (
+              <button aria-disabled={view.pending || view.blocked}
+                className="focus-ring min-h-7 rounded border border-control px-2 text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                onClick={(event) => { if (!view.pending && !view.blocked) onRetry(view, event.currentTarget); }} type="button">
+                {view.pending ? COPY.retrying : COPY.retry}
+              </button>
+            ) : null}
+            <button className="focus-ring min-h-7 rounded border border-control px-2 text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              onClick={() => onDismiss(view)} type="button">{COPY.dismiss}</button>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}

@@ -8,6 +8,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 import { DocumentNavigator } from './DocumentNavigator';
+import { DocumentTabRecovery } from './DocumentTabRecovery';
+import { useDocumentTabRecovery } from './useDocumentTabRecovery';
 
 // A missing Canvas host has one stable empty tab inventory; keeping the
 // fallback at module scope prevents needless keyboard callback churn.
@@ -22,6 +24,7 @@ function scrollBehavior(): ScrollBehavior {
 
 export function DocumentTabStrip() {
   const actions = useCanvasActions();
+  const recovery = useDocumentTabRecovery();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
@@ -118,7 +121,9 @@ export function DocumentTabStrip() {
       ? tabRefs.current.get(committedActive)
       : undefined;
 
-    if (mayRestoreFocus && target) {
+    const recoveryStillOwnsFocus = focusOrigin?.isConnected && focusedElement === focusOrigin
+      && Boolean(focusOrigin.closest('[data-document-tab-recovery]'));
+    if (mayRestoreFocus && target && !recoveryStillOwnsFocus) {
       target.focus();
       target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
     }
@@ -161,7 +166,7 @@ export function DocumentTabStrip() {
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (transitionBusy || !actions || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (transitionBusy || !actions || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
         return;
       }
 
@@ -190,12 +195,12 @@ export function DocumentTabStrip() {
       event.preventDefault();
 
       if (action.type === 'activate') {
-        void runStripOperation(() => actions.switchDocumentTab(action.tabId));
+        void runStripOperation(() => recovery.run('switch', action.tabId, (observer) => actions.switchDocumentTab(action.tabId, observer)));
       } else {
-        void runStripOperation(() => actions.closeDocumentTab(action.tabId));
+        void runStripOperation(() => recovery.run('close', action.tabId, (observer) => actions.closeDocumentTab(action.tabId, observer)));
       }
     },
-    [actions, activeTabId, runStripOperation, tabs, transitionBusy],
+    [actions, activeTabId, recovery, runStripOperation, tabs, transitionBusy],
   );
 
   const memoryStatus = DOCUMENT_TAB_STRIP_COPY.status(
@@ -211,7 +216,7 @@ export function DocumentTabStrip() {
   return (
     <nav
       aria-label="Open documents"
-      className="flex h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12"
+      className="relative flex h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12"
       data-document-tabs-busy={transitionBusy ? 'true' : 'false'}
     >
       <div className="flex shrink-0 items-center border-r border-strong px-1">
@@ -266,11 +271,11 @@ export function DocumentTabStrip() {
                 onAuxClick={(event) => {
                   if (event.button === 1) {
                     event.preventDefault();
-                    if (actions) void runStripOperation(() => actions.closeDocumentTab(tab.id), event.currentTarget);
+                    if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                   }
                 }}
                 onClick={(event) => {
-                  if (actions) void runStripOperation(() => actions.switchDocumentTab(tab.id), event.currentTarget);
+                  if (actions) void runStripOperation(() => recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 ref={(node) => {
                   if (node) {
@@ -295,7 +300,7 @@ export function DocumentTabStrip() {
                 className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
                 disabled={transitionBusy}
                 onClick={(event) => {
-                  if (actions) void runStripOperation(() => actions.closeDocumentTab(tab.id), event.currentTarget);
+                  if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 tabIndex={-1}
                 title={tab.dirty ? 'Close tab (confirmation required)' : 'Close tab'}
@@ -332,6 +337,7 @@ export function DocumentTabStrip() {
       <div className="flex shrink-0 items-center border-l border-strong px-1">
         <DocumentNavigator activeTabId={activeTabId} busy={transitionBusy} tabs={tabs}
           onActivate={async (tabId) => {
+            recovery.dismiss();
             const nativeTabs = useDocumentTabsStore.getState();
             if (!actions || nativeTabs.busy || !nativeTabs.tabs.some((tab) => tab.id === tabId)) return false;
             await actions.switchDocumentTab(tabId);
@@ -343,7 +349,10 @@ export function DocumentTabStrip() {
           aria-label="Create a new blank document tab"
           className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           disabled={!actions || transitionBusy || !actions.canAddDocumentTab}
-          onClick={() => void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
+          onClick={() => {
+            recovery.dismiss();
+            void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' });
+          }}
           title={actions?.canAddDocumentTab === false ? 'Document tab limit reached' : 'New blank document tab'}
           type="button"
         >
@@ -356,6 +365,16 @@ export function DocumentTabStrip() {
           {status}
         </span>
       </div>
+      <DocumentTabRecovery view={recovery.view}
+        onRetry={(view, origin) => {
+          if (!actions || transitionBusy) return;
+          void runStripOperation(() => recovery.run(view.action, view.targetId,
+            (observer) => view.action === 'close' ? actions.closeDocumentTab(view.targetId, observer)
+              : actions.switchDocumentTab(view.targetId, observer), view.attempt), origin);
+        }}
+        onDismiss={(view) => {
+          if (recovery.dismiss(view.attempt)) tabRefs.current.get(activeTabIdRef.current)?.focus();
+        }} />
     </nav>
   );
 }
