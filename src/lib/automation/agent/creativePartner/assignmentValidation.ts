@@ -195,7 +195,8 @@ function input(value: unknown): boolean {
     case 'accept-demonstration': return fields(value, 'type reviewId context') && id(value.reviewId) && inputContext(value.context) && (value.context as Data).decisionId === value.reviewId;
     case 'view-taste': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'finish-taste': return fields(value, 'type decisionId context') && id(value.decisionId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
-    case 'start-taste': return fields(value, 'type context') && inputContext(value.context);
+    case 'start-taste': return fields(value, 'type context', 'instanceId') && inputContext(value.context)
+      && (!Object.prototype.hasOwnProperty.call(value, 'instanceId') || id(value.instanceId));
     case 'answer-taste': return fields(value, 'type decisionId answer context') && id(value.decisionId) && oneOf(value.answer, 'prefer-a|prefer-b|neither|too-similar') && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'choose-direction': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'accept-region': return fields(value, 'type region context') && region(value.region) && inputContext(value.context);

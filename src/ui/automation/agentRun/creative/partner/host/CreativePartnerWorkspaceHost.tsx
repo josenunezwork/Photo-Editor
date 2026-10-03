@@ -33,6 +33,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { ProjectContextSelectionV1 } from '@/lib/library/creativeContinuityDb';
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard';
+import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
@@ -529,11 +530,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedDependencies={consumedContext?.dependencies ?? []}
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <ProtectedAreaControls controls={session.protection} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
-          onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <><button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
-          aria-describedby={!view.actions['start-taste'].enabled ? `${askIds}-compare-reason` : undefined}
-          onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>
-          {!view.actions['start-taste'].enabled
-            ? <p id={`${askIds}-compare-reason`} className="text-[11px] leading-4 text-secondary">{COPY.compareUnavailable}</p> : null}</> : null}
+          onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <TasteComparisonLauncher view={view}
+          onStart={(binding, instanceId) => {
+            if (!session || sessionRef.current !== session || !tasteComparisonBindingMatchesView(binding, session.client.getView())) {
+              return { code: 'refused', reason: 'stale-attempt' };
+            }
+            return session.client.dispatch({ type: 'start-taste', context: binding.context, instanceId });
+          }} /> : null}
           {view.publication === 'committed' ? <div className="grid gap-1">
             <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.seriesFromKept}</button>
             <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,

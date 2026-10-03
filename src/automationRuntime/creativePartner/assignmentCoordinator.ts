@@ -20,7 +20,7 @@ import type {
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentPresentationV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createTasteActivityV1, offerTasteQuestionV1, answerTasteQuestionV1, widenTasteActivityV1, finishTasteActivityV1, type TasteAnswerV1, type TasteActivityV1 } from '@/lib/automation/agent/creativePartner/taste/tasteDecision';
-import { createTasteExperimentV1, refineTasteExperimentV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
+import { createTasteExperimentV1, eligibleTasteCoordinatesV1, refineTasteExperimentV1, widenTasteExperimentV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { refineCreativeAssignmentTasteClauseV1 } from '@/lib/automation/agent/creativePartner/taste/tasteClauseRefinement';
 import { assignmentAttemptsMatchV1, assignmentSourcesMatchV1, createAssignmentInterruptionV1 } from './assignmentInterruption';
 import {
@@ -717,7 +717,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
     }
   }
-  async function runTaste(base: RetainedCandidate, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal): Promise<void> {
+  async function runTaste(base: RetainedCandidate, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, instanceId: string): Promise<void> {
     let favorite = base;
     let preferred = false;
     let tasteRefusal: CreativeAssignmentRefusalV1 | null = null;
@@ -726,10 +726,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const renderedAttempts: CreativeAssignmentAttemptV1[] = [];
     try {
       if (!local || !state.view.brief) return;
-      const eligible = base.draft.graph.operations.filter((item) => item.scope.kind === 'whole-photo'
-        && (item.kind === 'exposure' || item.kind === 'temperature' && item.tintPermille === 0));
-      const operation = eligible.find((item) => item.kind === 'temperature') ?? eligible[0];
-      let experiment = operation ? createTasteExperimentV1(base.draft, operation.instanceId) : null;
+      let experiment = createTasteExperimentV1(base.draft, instanceId);
       let activity = createTasteActivityV1(`${attempt.attemptId}:taste`, base.draft.branchId);
       if (!experiment || !activity) { stageRefused('unsupported'); return; }
       const variedInstanceId = experiment.instanceId;
@@ -880,9 +877,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (current(lease.attempt)) { stageRefused('proof-unavailable'); resumeTaste?.(null); resumeTaste = null; }
     }
   }
-  function startTaste(): CreativeAssignmentDispatchResultV1 {
+  function startTaste(instanceId?: string): CreativeAssignmentDispatchResultV1 {
     const base = state.view.currentDraft && retained.get(state.view.currentDraft.branchId);
     if (!base || !options.taste || !options.stages.showRetained || !state.view.source || interruption.hasPending()) return refused('proof-unavailable');
+    const eligible = eligibleTasteCoordinatesV1(base.draft.graph);
+    const operation = instanceId === undefined
+      ? eligible.find(item => item.kind === 'temperature') ?? eligible[0]
+      : eligible.find(item => item.instanceId === instanceId);
+    if (!operation) return refused('unsupported');
     const attempt = parseCreativeAssignmentAttemptV1({ ...base.attempt, attemptId: `attempt-${++attemptSerial}`,
       source: { ...state.view.source }, workEpoch: state.workEpoch, intentRevision: state.intentRevision,
       parentBranchId: base.draft.branchId, origin: 'local' });
@@ -892,7 +894,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     presentationDismissed = false;
     update({ execution: 'rendering', decision: null, publicationReview: null, publication: 'none', refusal: null, announcement: announce('working') });
     tasteLease = Object.freeze({ attempt, signal });
-    void runTaste(base, attempt, signal);
+    void runTaste(base, attempt, signal, operation.instanceId);
     return Object.freeze({ code: 'accepted' });
   }
   function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null): void {
@@ -1048,7 +1050,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       case 'start-taste':
         if (!assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
-        return startTaste();
+        return startTaste(input.instanceId);
       case 'view-taste': {
         if (!resumeTaste || !tasteActivity?.question || state.view.decision?.decisionId !== input.decisionId
           || !assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');

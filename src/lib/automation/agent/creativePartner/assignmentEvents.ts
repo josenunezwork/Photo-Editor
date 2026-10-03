@@ -10,7 +10,7 @@ export type CreativeAssignmentInputV1 =
   | Readonly<{ type: 'accept-demonstration'; reviewId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'view-taste'; decisionId: string; branchId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'finish-taste'; decisionId: string; context: CreativeAssignmentInputContextV1 }>
-  | Readonly<{ type: 'start-taste'; context: CreativeAssignmentInputContextV1 }>
+  | Readonly<{ type: 'start-taste'; context: CreativeAssignmentInputContextV1; instanceId?: string }>
   | Readonly<{ type: 'answer-taste'; decisionId: string; answer: 'prefer-a' | 'prefer-b' | 'neither' | 'too-similar'; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'choose-direction'; decisionId: string; branchId: string; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'accept-region'; region: CreativeAssignmentRegionV1; context: CreativeAssignmentInputContextV1 }>

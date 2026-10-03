@@ -1,4 +1,12 @@
 export const TASTE_COPY = Object.freeze({
+  compare: 'Compare Two Treatments', compareExposure: 'Compare Exposure', compareWarmth: 'Compare Warmth',
+  chooseProperty: 'Choose a Property to Compare', closeChooser: 'Close Property Choices',
+  propertyMeaning: 'Compare one whole-photo property while keeping the other settings fixed. Keep remains a separate action.',
+  comparisonUnavailable: 'Show an exact draft with whole-photo exposure or warmth and no protected appearance to compare treatments.',
+  staleChoice: 'Ask has changed since these choices were opened. Close these choices and open them again to compare the current draft.',
+  startUnconfirmed: 'The comparison could not be confirmed. Review the current Ask activity before trying again.',
+  currentExposure: (value: number) => `Whole-photo exposure: ${value / 1000} EV`,
+  currentWarmth: (value: number) => `Whole-photo warmth: ${value / 1000}`,
   warmth: 'Choose the Warmth', light: 'Choose the Light',
   description: 'Compare the treatments, then choose what feels closer',
   preferA: 'Prefer A', preferB: 'Prefer B', neither: 'Neither', similar: 'Too Similar',

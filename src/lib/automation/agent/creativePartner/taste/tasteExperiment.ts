@@ -14,6 +14,13 @@ export interface TasteExperimentV1 {
   readonly probes: readonly TasteProbeV1[];
 }
 
+/** Eligibility for an explicit local comparison; protection forbids every coordinate. */
+export function eligibleTasteCoordinatesV1(graph: CreativeAssignmentGraphV1): readonly TasteCoordinateV1[] {
+  if (graph.protection !== null) return [];
+  return graph.operations.filter((operation): operation is TasteCoordinateV1 => operation.scope.kind === 'whole-photo'
+    && (operation.kind === 'exposure' || operation.kind === 'temperature' && operation.tintPermille === 0));
+}
+
 /** No absent-slot inference, tint change, regional editing or protection reinterpretation. */
 export function tasteCoordinateV1(graph: CreativeAssignmentGraphV1, instanceId: string): TasteCoordinateV1 | null {
   const operation = graph.operations.find(item => item.instanceId === instanceId);

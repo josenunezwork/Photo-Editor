@@ -5,6 +5,7 @@ import type {
   CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSourceV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { isAssignmentStageActiveV1 } from './assignmentScheduling';
+import { eligibleTasteCoordinatesV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 
 export type AssignmentWorkInputV1 = Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>;
 
@@ -76,8 +77,7 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
     if (id === 'withdraw-clause') return view.brief && view.brief.clauses.length > 0 ? { enabled: true } : refused('invalid-input');
     if (id === 'answer-taste' || id === 'view-taste' || id === 'finish-taste') return view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed ? { enabled: true } : refused('needs-clarification');
     if (id === 'start-taste') return !view.decision && view.currentDraft && view.displayedFrame?.quality === 'exact' && view.presentation === 'exact-draft'
-      && view.currentDraft.graph.protection === null && view.currentDraft.graph.operations.some((item) => item.scope.kind === 'whole-photo'
-        && (item.kind === 'exposure' || item.kind === 'temperature' && item.tintPermille === 0)) ? { enabled: true } : refused('proof-unavailable');
+      && eligibleTasteCoordinatesV1(view.currentDraft.graph).length > 0 ? { enabled: true } : refused('proof-unavailable');
     if (id === 'keep') return view.publicationReview !== null && view.currentDraft !== null && view.displayedFrame?.quality === 'exact'
       && view.presentation === 'exact-draft' && view.publication !== 'committed'
       && (!view.decision || view.decision.kind === 'keep-review' || view.decision.kind === 'partial')
