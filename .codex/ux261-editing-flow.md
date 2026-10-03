@@ -335,3 +335,70 @@ after retirement and old/new compact projections overlap. Report resident/option
 Deferred readers/acceptance include queued/no-attempt/repeated-pause/resume/failure/lease states,
 reset phases/sparse or corrupt events/missing jobs, partial refresh/close/late settlement, section moves,
 keyboard/focus/speech/narrow UI, offline load and memory/emitted budgets. Manual keeps evidence limits.
+
+## Accepted H — Return to reviewed Ask areas
+
+Source evidence: Ask exposes Use Whole Photo but no route back to an accepted area, despite existing
+regional set-scope and three retained graph bindings. Users otherwise repeat adoption and can exhaust
+the allowance. Add Reviewed Areas beside source actions, with authoritative current-graph order,
+identity/provenance/current-target metadata, approximate coverage inspection and explicit Use for
+Next Correction. Row selection only inspects. No provider call, adoption/Keep/editor mutation,
+protection change, persistence, semantic detection or automatic correction.
+
+A bounded independent Astra architecture review resolves the native boundary. Add a detached frozen
+getReviewedRegions projection from coordinator state.graph, including copied nested metadata and
+session/assignment/view revision/source/context/scope, at most three bindings, null after disposal.
+CurrentDraft can lag acceptance; historical graph unions and all adapter registry entries are not
+this inventory. Add one private accepted-region inspection handle with isCurrent/copyCoverage/release.
+It captures the exact mask-map entry plus current source/anchor, checks native anchor residency,
+no resource transition, exact expected current source, full canonical binding and dimensions/mapping.
+Release clears private references permanently. No writable native storage escapes.
+
+Keep advances current source/anchor while retaining accepted masks. It retires the open inspection;
+a fresh gesture may inspect the same accepted binding after Keep through existing native continuity.
+Never demand historical region source/frame/branch equality with current source, and never require
+an already committed adjustment for a newly accepted binding. Undo/replacement/resource loss uses
+existing anchor refusal. The canvas facade checks exact live snapshot/inventory/context and rejects
+publishing/recovery/region review/non-idle work; existing set-scope availability remains mandatory.
+
+Use validates foreground presentation/session, consumes once, synchronously releases preview, then
+calls existing onInput set-scope once. Confirm accepted plus exactly one revision increment, requested
+scope, unchanged context/source/assignment/inventory, native continuity and foreground ownership.
+Extra revisions, including away/back reentry, are unconfirmed and show current target; no rollback
+or retry. Active target is a validated no-op. Guard existing composer-context update with the same
+settlement witness; preserve text/caret/native text Undo. A confirmed switch may retain the chooser
+with a fresh snapshot; further inspection is another gesture.
+
+Coverage is detached alpha presentation capped at256×256, aspect-preserving, no upscale. Compute
+bucket mean with scalar accumulators and count nonzero source pixels in one O(N+P) traversal,
+N<=3MP/P<=65,536. Do not call creativePartnerRegionSnapshotV1, which clones full alpha. No full mask
+clone/accumulator plane, photographic readback, hash, encode, URL/GPU resource. Label approximate
+coverage/polarity, never appearance/preservation proof. Preview bytes never enter native execution.
+
+Before allocation call unchanged creativePreservationAllocationBudgetV1 with conservative-default
+and additionalRetainedBytes = 4N +32MiB +589,824. This charges one alpha plus RGBA ImageData plus
+nominal canvas backing (P+4P+4P); architect's source-derived total at3MP float is517,144,256 against
+536,870,912, not a runtime measurement. Existing scratch assumption carries browser overhead and
+needs later qualification. Only one preview may be held; synchronously clear old backing/arrays
+before replacement. Paint then discard alpha/ImageData, retaining only canvas. Release before any
+session work/publication entry and at the start of the existing runtime observer before reentrant
+callbacks, plus close/departure/Stop/disposal. React-effect-only cleanup is insufficient. Allocation
+refusal keeps exact metadata/use available with truthful preview-unavailable guidance.
+
+Writer owns assignmentPorts.ts and assignmentCoordinator.ts getter only; candidate adapter narrow
+inspection/accounting plus focused sibling creativePartnerReviewedRegionInspection.ts if needed;
+creativePartnerCanvasTypes.ts/creativePartnerCanvasHost.ts facade and synchronous cleanup forwarding;
+CreativePartnerWorkspaceHost.tsx launcher/subscription forwarding and guarded scope context; new
+regions/ReviewedAreasLauncher.tsx, reviewedAreasCopy.ts and focused types; reviewed-areas-lazy/
+ReviewedAreasReview.tsx and reviewedAreaPreview.ts plus focused copy if needed. Native set-scope/
+accept-region dispatch, compiler/mask algorithms/adoption/resources/protection/source proof/provider/
+Stop/consent/editorStore/CanvasView remain read-only. No new native execution authority.
+
+Root owns source routing before the broad Agent prefix: an explicit agent-reviewed-areas first-use
+chunk within the existing agent-run-lazy family and unchanged Agent aggregate. Small forwarding
+remains Agent-resident. Price actual captures/state/ref/lifecycle: proposed launcher2states/4refs,
+optional1selection/canvasref, three metadata rows and one native inspection. Reuse existing
+subscriptions; no polling/timer/worker/global listener/storage. Pending imports retain bounded
+metadata/weak witnesses only. Deferred readers and acceptance include client/coordinator/canvas
+mocks, immediate acceptance/A→Whole→A/A↔B/threebindings, branch/Keep/Undo/source/Stop/reentry,
+protection/composer/focus/IME, synchronous release/allocation peaks, offline loading and bytes.
