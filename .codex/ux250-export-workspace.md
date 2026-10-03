@@ -116,3 +116,23 @@ GPU/deepTIFF, focus/zoom/speech/narrow layout; fixed bundle/type/lint and one co
 frozen npm run gate (typecheck/build/vitest/bothPlaywright/automation:check/
 automation:artifacts:check/docs:check). Rollback source/docs as one package; compatible
 preset schema needs no migration, prior downloads/replacements remain external outcomes.
+
+> **DEVIATION (implementation, 2026-10-02): Actual architecture finds preview loading
+> relabels old capture dimensions with a new requested scope; preset application can
+> therefore expose wrong dimensions before capture. Preserve settled capture scope on
+> loading and bind scoped dimensions to captured document ID/revision as scalar fields
+> of existing preview state; stamp only actual publication. Same-source quality/scale
+> refreshes retain valid dimensions, current Document dimensions still use document
+> props. Actual partial eligibility also expanded to single/zero-completed failures;
+> retain the former stopped-incomplete OR failed-multifile-positive-prefix eligibility
+> while showing the richer manifest independently. No native export change.**
+
+> **DEVIATION (implementation, 2026-10-02): Actual UX review finds valid scoped capture
+> gaps still show Open a document/Fix retained queue errors beside honest Unavailable
+> fields. Present factual pending/capture-unavailable guidance throughout, preserving
+> duplicate/oversize errors and blocked submission. User copy uses Export details and
+> chosen/current settings, not internal admission terminology or incorrect below/above
+> wording. Removal focus must retire permanently on intervening intent/foreground loss,
+> prove connected dialog/panel/destination and consume before focus; the passive effect's
+> final body-focus check alone cannot establish that. Repair within existing seven-file
+> scope; report actual pending-listener/closure costs. Renew actual review after return.**
