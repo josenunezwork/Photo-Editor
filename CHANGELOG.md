@@ -25,7 +25,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Keep newer safe checkpoint requests while earlier saves settle, with honest coverage for Park.
 - Adapt saved written Ask context into an editable draft before sending it.
 
-Integration and independent source review are in progress. Tests, runtime qualification, emitted
+The eight packages are integrated locally after independent source review. Tests, runtime qualification, emitted
 measurements and publication remain deferred until the owner authorizes closeout.
 
 ### Workflow clarity and reach (2026-10-03, UX263)

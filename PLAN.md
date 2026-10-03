@@ -7989,4 +7989,9 @@ History states, newer-safe-checkpoint scheduling and saved-context Ask drafts. E
 writers own complete bounded packages; root registers one optional naming family without raising
 caps. All testing and new test material remain owner-deferred; qualified main stays `94eb32eaf`.
 Source review provides no runtime qualification. Costs and material deviations are recorded before
-serial integration in the spec.
+serial integration in the spec. All eight packages are now integrated through `eb551cd02` after
+independent package review and focused corrections for tree order, touch ownership, composition,
+chooser dismissal, recovery wording and checkpoint wake-ups. Astra's focused checkpoint readback
+found no remaining actionable issue. Root has recorded actual costs, updated manuals/architecture
+and preserved reader debt. The combined tree is frozen for independent integration/routing and
+UX/manual source review. Runtime, emitted/offline and all other qualification remain deferred.

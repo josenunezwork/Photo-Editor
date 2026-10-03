@@ -245,7 +245,7 @@ status and existing Workspace Park/checkpoint/database/dependency-reader accepta
 
 ## Routing and integration record
 
-All eight discovery reports returned concrete independent packages, now assigned to eight isolated
+All eight discovery reports returned concrete independent packages, assigned to eight isolated
 writers. A owns both narrow Canvas/interaction seams; B owns its additive native naming seam;
 the remaining product ownership sets do not overlap. Root registers the new layer-naming-lazy
 family across Vite pins/emission, chunk resolver, service-worker enumeration/exclusion and
@@ -272,7 +272,7 @@ C source review found a separate Radix click activation path outside the composi
 added the same local capture-phase guard for click after writer ownership return and read back the
 changed block. E review found only the adjacent recovery-copy mismatch already corrected by root.
 F's independent Astra review found no actionable changed-scope defect. These three packages were
-committed with testing deferral and imported serially as0e917c449,91e804e47 and5781149fa.
+committed with testing deferral and imported serially as `0e917c449`, `91e804e47` and `5781149fa`.
 
 A, B, G and H also returned frozen. A needs two gesture-scoped observers because tab busy state is
 independent of Editor, plus a retired-pointer scalar/stable port. B retains weak command witnesses
@@ -281,28 +281,28 @@ requires public-surface reader reconciliation at closeout. G adds exact capped-j
 post-goal-await Park coverage, synchronous stage/generation admission, and existing transient review
 branch exceptions. Its native database/accounting/schema stay unchanged. H adds host composition
 state and bounded owned focus handoff. Actual protected costs are priced in ADR0068 before import.
-Independent review remains in progress for these four and D is still implementing.
+These packages then entered independent review while D finished implementation.
 
 D has now returned its five-file package and entered independent review. Its four resident selectors
 and three scoped observers/four departure listeners exceed the initial estimate and are priced in
 ADR0068. Origin-link registry producers rely on their existing later publications; no new registry
 notification seam is introduced. H's source review found no actionable defect and it was imported
-asd02583793.
+as `d02583793`.
 
 B review caught reverse flat-storage order differing from visible tree order for selected groups
 and children. Its correction reuses native top-down traversal with collapsed groups expanded in a
 temporary projection, retaining original metadata and refusing incomplete traversal. Root read the
 correction and priced its temporary storage/superlinear traversal cost before import. A review found
-touch capture could be released while native pinch still retained the first finger; focused correction
-is underway. G review identified lost fresh-owner requests behind retired writers and lost pending
-requests during temporary source isolation; its writer is correcting bounded wake-up handling without
+touch capture could be released while native pinch still retained the first finger. G review identified
+lost fresh-owner requests behind retired writers and lost pending requests during temporary source
+isolation. Their writers made focused lifecycle corrections without
 retrying failed/refused work. Runtime reproduction remains deferred for every finding.
 
 A correction restricts framing to mouse/pen at both interaction admission and the hook's first
 entry, before allocation/cancellation/capture. Touch retains native map/capture ownership and pinch
 handling. Product hints/manual disclose this boundary. Two pointer-type guards and copy add no new
 state/lifecycle/resource cost; root read both guarded paths. B's corrected package was imported
-as55f307fb4. A/B corrections remain included in the final frozen combined source review.
+as `55f307fb4`. A/B corrections remain included in the final frozen combined source review.
 
 D review found that reactivating an open Continue Editing trigger replaced its visit before Radix
 could close it. Root preserves that existing chooser visit on trigger reactivation, leaving Radix's
@@ -314,4 +314,45 @@ Workspace renders wake only retained idle requests; no new observer/timer/state 
 refused or unconfirmed exact requests are removed, while a distinct explicitly queued request may
 continue. Park overlapping retired A may return unavailable while B autosaves. The request closure
 now reads seven external bindings; ADR0068 records the extra admission work. Focused Astra source
-readback is pending before import. The inherited48-entry journal capacity is unchanged.
+readback found no remaining actionable finding in the correction scope. The inherited 48-entry
+journal capacity is unchanged and remains an explicit recovery limitation.
+
+## Frozen combined source-review handoff
+
+All eight product packages are integrated serially and all writers returned ownership. Root holds
+the only integration checkout. Local product integration ends at `eb551cd02`; no main or remote
+publication occurs. A new frozen combined source review covers cross-package/native/routing seams
+and UX/manual consistency, including the focused A/B/C/D corrections. Source review is not a gate.
+
+| Package | Integrated commit | Independent source result |
+|---|---|---|
+| A — Zoom region | `d46a45cb6` | Sol touch-ownership finding corrected by mouse/pen admission |
+| B — Batch names | `55f307fb4` | Astra tree-order finding corrected with native traversal |
+| C — Color ranges | `0e917c449` | Sol composition click-path finding corrected locally |
+| D — Library continuation | `95f66006f` | Sol chooser toggle finding corrected without replacing visit |
+| E — Export subset | `91e804e47` | Sol adjacent recovery copy finding corrected by root |
+| F — Retained History names | `5781149fa` | Astra found no actionable changed-scope defect |
+| G — Checkpoint requests | `eb551cd02` | Astra findings corrected; focused Astra readback cleared |
+| H — Saved Ask draft | `d02583793` | Sol found no actionable changed-scope defect |
+
+Temporary leaf reports live in `/private/tmp/photo-editor-ux264/`; this record preserves their
+material findings/corrections and costs beyond that scratch lifetime. Every leaf route explicitly
+selected GPT-6.1 Sol or GPT-6 Astra and `service_tier="default"`. No recursion, global configuration
+change or priority-only collaboration route was used.
+
+### Unrun acceptance and practical limits
+
+No tests, quick/type/lint/docs/whitespace checks, builds, browser/app execution, installs, scanners,
+new test material or landing gates ran. Existing reader changes are deferred, including Zoom copy,
+public store-surface membership, export inclusion/run fields and labels, History refresh expectations,
+and the previously stale dialog action count. Preserve all UX255–UX263 acceptance as well.
+
+At closeout, exercise real mouse/pen capture and native pinch; layer group/child order, names/Undo
+and large stacks; color-range numeric/scrub/IME/refusal; Library active/multiple/dirty/full-capacity
+sessions and delayed focus; export suffix/subset/preset/recovery/Stop/bytes; History trim/branch/
+baseline/Redo/metadata persistence; held checkpoint writes, source isolation, fresh owners, failures,
+capped journals and Park; Ask exact text, composition, ingress, focus and zero staging authority.
+Then run the shared frozen-tree gate with separate runtime, accessibility, persistence/resources,
+emitted/offline, provider and publication receipts. Arbitrary Zoom rectangles remain pointer-only;
+Library link freshness still relies on existing producer publication; History names are session
+anchors, not image archives. No emitted/runtime success is claimed.
