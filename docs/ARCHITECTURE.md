@@ -334,6 +334,20 @@ ref-shares tiles) so no version bytes orphan when a project or document is delet
 **local-only**: history-class data never leaves the device, so unlike `rating`/`flag` they are never part of
 any upload.
 
+`useProjectSubsetWorkflow` captures ordered selected references for an explicit collection review.
+The first-use `organization-lazy` dialog and planner create a local project through
+`createProjectSubsetWithTileIntegrity`: source incarnation, complete membership, metadata and every
+shared head/version's maintenance state are checked inside the existing transaction. Fresh project
+and reference identities share sources without inheriting project-level notes, decisions or sync.
+Uncertain creation reads the preallocated destination identity once; it never repeats insertion.
+
+`useProjectVersionSaveWorkflow` owns assessment, separately consented flattened capture and attachment
+presentation. A changed native row pointing at the captured tile is the success witness; missing,
+refused and uncertain outcomes remain distinct. `projectVersionInspectionRequest` is a one-use,
+current-cache navigation handoff to ProjectDetail, preserving selection while disclosing cleared
+filters. It grants no capture, restore, provider or Cloud authority. Native version attachment retains
+its existing concurrency limits; the UI does not add an expected-head transaction.
+
 The sync-boundary widening is deliberate and confined to `src/lib/hosted`. `rating` and `flag` are editorial
 metadata exactly like `notes`/`colorTag`, so culling decisions survive a device move; the allowlist types
 (`SyncableProjectDocument`/`RemoteDocumentMeta`) and the `remoteRowFromProject`/`validateRemoteDocument`
@@ -1203,6 +1217,12 @@ not replace the selected Essentials tab. Window commands keep stable semantic id
 workspace summaries/reset drift report the mode-appropriate model instead of deriving a fictitious accordion
 state for Essentials.
 
+`usePanelNavigation` gives Window and Search Commands eight view-only destinations. It reveals and
+focuses the requested dock surface through existing store actions and exact focus acknowledgements
+while preserving sibling panels, Automation, widths and splits. Pro-only destinations explicitly
+promote Essentials. Pending drawer observation retires on acknowledgement or departure; existing
+Show/Hide and Focus commands retain their distinct behavior.
+
 The shared command and automation surfaces must not be filtered by workspace experience. Menu commands,
 shortcuts, command-palette entries, semantic command ids, and `AutomationBridge` stay registered and mounted
 in both modes. A command that targets a Pro-only Scopes or Navigator panel may switch to Pro before revealing
@@ -1331,6 +1351,31 @@ prove disk delivery or retain a batch pixel snapshot. Export neither resizes the
 Preset replacement is explicit, and new presets refuse capacity rather than evict an existing preset.
 
 ### Reviewed workflow ownership
+
+Selection refinement is a human-only CanvasActions launcher with an eager owner and mount, a
+first-use panel, and an explicitly loaded installed compact fallback. The owner keeps four radii
+and weak exact document/selection/History/presentation witnesses. Each Apply consumes one decision;
+continuation requires a selection-only native successor and command-publication evidence, including
+legitimate History trimming. Foreign edits or presentation changes retain inert settings until an
+explicit new review. Save hands the current result to the existing saved-selection review. Native
+masks, algorithms, retained resources and Undo are unchanged.
+
+`useVectorStyleTarget` binds the Inspector's appearance controls to a chosen shape ordinal and exact
+content visit, independently of anchor selection. Full-content cloning and native validation remain
+necessary. A preflight comparison refuses normalization of untouched authored fields; own publication
+must be proven before the target continues. Whole-layer Rasterize and Path to Selection retain their
+existing scope.
+
+`useProposalFeedbackDraft` owns bounded unsent feedback above disposable inspection. The same native
+textarea remains mounted while hidden so its text Undo and caret survive Preview and Compare Options.
+An opaque review/version witness separates unchanged inspection from proposal substitution, which
+requires deliberate reuse or editing. Composition compares its final admitted text with its starting
+text. Existing submission policy and run/Stop retirement remain authoritative.
+
+The Series comparison controller captures at most23 displayed, inspectable target IDs in manifest
+order. Previous/Next runs one existing source inspection per explicit action, without prefetch or
+queuing. Selection uses the existing ordered chooser, separate from exact Keep review. Subscription
+departure, filter or manifest replacement retires navigation; no additional image cache is retained.
 
 DocumentTabStrip optionally observes native switch/close outcomes through a UI-neutral contained
 observer. Native publication, Save, cleanup and quarantine ordering remains in useDocumentIO. A

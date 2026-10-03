@@ -58,7 +58,11 @@ native smoke acceptance. Add exact package scenarios below. No gate or runtime c
 
 ## Current disposition
 
-Read-only discovery is active. Accepted packages below can proceed in isolated checkouts.
+All eight workflows have implementations. D/H/G/F/B are integrated locally after independent source
+review. A and combined C/E are frozen except for isolated corrections from their package reviews;
+routing support is committed separately for serial integration with those consumers. Documentation
+describes the intended combined behavior and remains subject to frozen-source reconciliation.
+No executable qualification or publication has occurred.
 
 ## Accepted package A — Continuous selection refinement
 

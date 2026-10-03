@@ -477,6 +477,17 @@ Selected actions include hidden selected documents. **Cull Selected** reviews th
 sort order. **Export Selected** makes the same individual browser download requests as Export Shown.
 You can apply or clear a rating, set Pick or Reject, or clear flags across the set.
 
+**Create Project from Selected…** turns the captured selection, including hidden members, into a
+named local collection. Review the count and name before **Create Project**. The new project shares
+the stored snapshots, retained versions and linked files; it is not an independent backup. Member
+ratings and flags are kept. Project notes, briefs, decisions and Cloud backup settings are not copied.
+All captured members must still be available locally when the project is created. Missing or
+unavailable members cause the request to be refused without creating a partial collection.
+
+After creation, **Open Project** is a separate choice. If creation is unconfirmed, inspect the Library
+before trying again; an admitted write may finish after leaving the view. A display failure after a
+confirmed save does not mean that another copy needs to be created.
+
 **Remove Selected** first lists the captured targets and explains which stored snapshots will be
 deleted and which linked files will remain on your device. Results distinguish confirmed changes,
 unchanged or absent entries, unconfirmed outcomes and work not attempted. Retry is limited to the
@@ -558,8 +569,13 @@ The capture is *editable* by default. If it will not fit the transient or durabl
 budget but a rendered capture will, the same **Save Flattened Snapshot?** confirmation appears
 (it never downgrades automatically); confirming saves one
 rendered layer, and its layers, masks, and effects are no longer separately editable in
-that version. After a successful save a toast reports how many versions survived pruning:
-*"Version saved · 3 kept."*
+that version. The panel retains the outcome with the captured document revision, fidelity and count
+of earlier versions retained. A captured snapshot that was not attached and an unconfirmed attachment
+have distinct explanations. Inspect Versions before repeating an unconfirmed save.
+
+**View Versions** opens the target's current cached Library list. It clears photo filters to reveal
+the target while preserving selected documents, and performs no save or restore. If the target is
+missing or busy, the notice explains that Versions could not be opened.
 
 Each document keeps **up to five** versions; saving a sixth evicts the oldest.
 

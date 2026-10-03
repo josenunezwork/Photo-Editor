@@ -190,6 +190,19 @@ none importing the store back.
 
 ### `src/ui/canvas/CanvasView.tsx` — better big
 
+> **Addendum (2026-10-03, UX259 selection refinement).** One human-only launcher, satellite hook
+> and mount replace the four adjustment-dialog visits. Canvas registration and mount share one new
+> local binding; hook callbacks manually read1–4 hook locals. MenuBar's launcher reads only actions.
+> The workflow/mount retain two state cells/four refs, four scalar radii, copied display facts and
+> weak document/selection/History/bridge/DOM witnesses; the owned numeric helper has a local draft.
+> Four scoped store subscriptions and one attribute-filtered observer retire stale presentation.
+> Opening uses four temporary gesture listeners and at most one cancellable focus frame. No masks,
+> command objects, images or second preview algorithm are retained. The hook and shell add eager
+> bytes; controls use the explicit selection-refinement first-use family and the compact fallback
+> uses the installed dialog route. Native mask work and History traversal remain real costs.
+> Final numeric/outcome correction costs are recorded in UX259. Formal closure measurements,
+> reader migrations, native accessibility/resources, emitted boundaries and budgets remain deferred.
+
 > **Addendum (2026-10-03, UX259 selected recovery deletion).** CanvasView forwards four new
 > presentation props with no new lexical binding. The recovery hook's manual outer reads grow
 > 19→23; new review/leave/confirm callbacks read4/3/7. One existing state/controller ref retains
@@ -704,6 +717,12 @@ transaction every mutator shares (:1794–1797 et al.), and canary-review-approv
 to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
+
+> **Addendum (2026-10-03, UX259 refinement launch).** Four existing adjustment command IDs call
+> the CanvasActions human launcher through one captured actions binding. Parent dialog/radius state,
+> native submission and the old host are replaced by the Canvas-owned visit described above. This
+> adds no automation projection and does not move selection algorithms or History. The new
+> CanvasActions property requires existing fixture reconciliation at the deferred combined closeout.
 
 > **Addendum (2026-10-03, UX259 panel navigation).** Eight view-only menu entries call one
 > satellite; manual factory/item reads3/2, main action12, current-owner predicate8, editor

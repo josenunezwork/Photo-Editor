@@ -16,6 +16,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Broader editing and recovery workflows (2026-10-03, UX259)
 
+- Refine a selection through several explicit adjustments in one panel, then save the result through the existing naming review.
+- Create a named local project from a chosen set, including hidden members, while sharing its existing stored sources.
+- Retain Save Version outcomes and open the target's Versions list after confirmed or uncertain attachment.
 - Review and delete selected recovery checkpoints while retaining unselected and unsupported records.
 - Go directly to a panel from Window or Search Commands while keeping the rest of the workspace open.
 - Compare Series drafts with Previous/Next and choose them beside their images before separate Keep review.
