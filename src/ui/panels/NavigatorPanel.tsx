@@ -24,6 +24,8 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Slider, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
+import { NavigatorViewMemory } from './NavigatorViewMemory';
+
 const MINIMAP_WIDTH = 240;
 const MINIMAP_HEIGHT = 150;
 const SAMPLE_MAX_EDGE = 240;
@@ -489,6 +491,7 @@ export function NavigatorPanel() {
               <span className="truncate">Layer</span>
             </NavigatorActionButton>
           </div>
+          <NavigatorViewMemory />
           {summary ? (
             // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
             // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
