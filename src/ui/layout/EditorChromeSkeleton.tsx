@@ -36,10 +36,11 @@ export type EditorChromeSeat = 'dock' | 'options' | 'rail' | 'status' | 'tabs';
  *
  * - `options` → `ToolOptionsBar.tsx`'s `<section>`: `h-optionsbar`, `border-b`, `bg-panel-raised`.
  * - `rail`    → `Toolbar.tsx`'s `<aside>`:          `w-toolbar`, `border-r`, `bg-panel`.
- * - `tabs`    → `DocumentTabStrip.tsx`'s `<nav>`:   `h-8 min-h-8`, `border-b`, `bg-app`.
+ * - `tabs`    → `DocumentTabStrip.tsx`'s `<nav>`:   32px, or 48px for a coarse pointer,
+ *               with `border-b` and `bg-app`.
  *               The strip is the one seat NO track reserves — it is a flex child
  *               of the canvas stage — so its height has to be stated here or the
- *               canvas grows 32px and shrinks again on mount.
+ *               canvas grows by that height and shrinks again on mount.
  * - `dock`    → `PanelDock.tsx`'s `<aside>`:        `border-l`, `bg-panel`, and NO width.
  *               The dock's column is `panelWidth`px, which the person can drag
  *               anywhere between `PANEL_DOCK_MIN_WIDTH` and `PANEL_DOCK_MAX_WIDTH`;
@@ -54,7 +55,7 @@ const EDITOR_CHROME_SEAT_CLASS: Record<EditorChromeSeat, string> = {
   options: 'h-optionsbar border-b border-strong bg-panel-raised',
   rail: 'w-toolbar border-r border-strong bg-panel',
   status: 'h-statusbar border-t border-strong bg-app',
-  tabs: 'h-8 min-h-8 border-b border-strong bg-app',
+  tabs: 'h-8 min-h-8 border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12',
 };
 
 export interface EditorChromeSkeletonProps {

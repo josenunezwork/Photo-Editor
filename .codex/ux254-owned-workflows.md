@@ -557,8 +557,8 @@ qualification and publication remain pending; individual focused results are dia
 
 The first complete combined gate at `43496363` passed verify and all 1,567 unit files
 (20,148 passing tests, 32 skipped), then stopped with eight default-browser failures.
-Its later Agent browser, census and bundle stages did not run. The failures exposed
-six stale readers and two focus defects; they were repaired without changing retries,
+Its later Agent browser, census and bundle stages did not run. Browser triage exposed
+stale readers and focus defects; they were repaired without changing retries,
 timeouts, byte assertions, consent or resource limits.
 
 Dialog focus restoration now distinguishes marked closing focus layers from ordinary
@@ -591,3 +591,26 @@ push: normal/default processing, GPT-6.1 Sol and GPT-6 Astra only, with testing 
 again. This future direction does not suspend current qualification. Both models have
 successful route probes through the app-bundled CLI with `service_tier="default"`;
 the collaboration tool's priority-only routes are unsuitable for that next loop.
+
+### Census repair (2026-10-03)
+
+The gate at `2334bdd69306c5530c78d0c76fdf39dcb3934e22` passed verify, all 1,567 unit
+files (20,154 passing tests, 32 skipped), all 203 editor browser cases and all 282
+Agent browser cases. The five-viewport census then refused ten clipping regressions;
+bundle qualification did not run. Eight findings were the same 44px document finder
+inside a 32px coarse-pointer tab strip. Two were the empty-Library project button
+below the phone's first screen after the fixed recovery row gained space.
+
+The live tab strip and its lazy skeleton now reserve 48px on coarse pointers, keeping
+the finder at 44 × 44px. Fine-pointer height remains 32px. Narrow Start tiles place
+their icon beside both text lines; wide cards retain their prior layout, and Open
+File stays first. All actions, copy and keyboard order are preserved. Independent
+Sol source review cleared the three product files with normal/default processing.
+
+Three document-tab browser cases pass, including native touch activation, full target
+containment and keyboard focus return at 375px and 1024px. The existing overflow case
+still passes. All 82 related unit tests, scoped lint and scripts types pass. A full
+five-viewport census passes with its original limits. The phone screenshot shows the
+entire project button above the fold without Jobs overlap. Existing Color-panel and
+phone contrast improvements will lower their baseline; no counter limit is raised.
+The combined gate is rerun after these source changes before publication.

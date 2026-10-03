@@ -211,7 +211,7 @@ export function DocumentTabStrip() {
   return (
     <nav
       aria-label="Open documents"
-      className="flex h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app"
+      className="flex h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12"
       data-document-tabs-busy={transitionBusy ? 'true' : 'false'}
     >
       <div className="flex shrink-0 items-center border-r border-strong px-1">

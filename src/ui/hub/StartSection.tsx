@@ -123,11 +123,11 @@ export function StartSection({
           <Tooltip content={openMeta.tooltip} side="top">
             <button
               aria-label={openMeta.ariaLabel}
-              className="group focus-ring rounded border border-action-border bg-action px-3 py-3 text-left shadow-sm shadow-black/20 transition-[background,border,color,box-shadow] duration-150 ease-pro hover:border-accent-hover hover:bg-action-hover hover:shadow-md hover:shadow-black/30"
+              className="group focus-ring grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 rounded border border-action-border bg-action px-3 py-3 text-left shadow-sm shadow-black/20 transition-[background,border,color,box-shadow] duration-150 ease-pro hover:border-accent-hover hover:bg-action-hover hover:shadow-md hover:shadow-black/30 sm:block"
               onClick={onOpenFilePicker}
               type="button"
             >
-              <FolderOpen aria-hidden="true" className="mb-2 h-5 w-5 text-white transition-transform duration-150 ease-pro group-hover:scale-110" />
+              <FolderOpen aria-hidden="true" className="row-span-2 h-5 w-5 self-center text-white transition-transform duration-150 ease-pro group-hover:scale-110 sm:mb-2" />
               <span className="block text-[13px] font-semibold text-white">{openMeta.label}</span>
               <span className="mt-1 block text-[11px] text-white/80">{openMeta.subtitle}</span>
             </button>
@@ -135,11 +135,11 @@ export function StartSection({
           <Tooltip content={newMeta.tooltip} side="top">
             <button
               aria-label={newMeta.ariaLabel}
-              className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+              className="group focus-ring grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20 sm:block"
               onClick={onOpenNewDocumentSetup}
               type="button"
             >
-              <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
+              <FilePlus2 aria-hidden="true" className="row-span-2 h-5 w-5 self-center text-accent transition-transform duration-150 ease-pro group-hover:scale-110 sm:mb-3" />
               <span className="block text-[13px] font-medium text-primary">{newMeta.label}</span>
               <span className="numeric mt-1 block text-[11px] text-muted">{newMeta.subtitle}</span>
             </button>
@@ -147,11 +147,11 @@ export function StartSection({
           <Tooltip content={folderMeta.tooltip} side="top">
             <button
               aria-label={folderMeta.ariaLabel}
-              className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+              className="group focus-ring grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20 sm:block"
               onClick={onImportFolder}
               type="button"
             >
-              <FolderInput aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
+              <FolderInput aria-hidden="true" className="row-span-2 h-5 w-5 self-center text-accent transition-transform duration-150 ease-pro group-hover:scale-110 sm:mb-3" />
               <span className="block text-[13px] font-medium text-primary">{folderMeta.actionLabel}</span>
               <span className="mt-1 block text-[11px] text-muted">{folderMeta.subtitle}</span>
             </button>
