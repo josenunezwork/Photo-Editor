@@ -2,8 +2,9 @@ import { useId } from 'react';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { ContextRecordCardProps } from './contextPresentationTypes';
 import { CONTEXT_COPY as COPY } from './contextCopy';
+import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
 
-export function ContextRecordCard({ record, included, consumed, onInspect, onSetIncluded, onDelete }: ContextRecordCardProps) {
+export function ContextRecordCard({ record, included, consumed, selection, onInspect, onSetIncluded, onDelete }: ContextRecordCardProps) {
   const instanceId = useId();
   const { payload, dependency } = record;
   const inclusionAction = included ? record.remove : record.include;
@@ -35,21 +36,26 @@ export function ContextRecordCard({ record, included, consumed, onInspect, onSet
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.inspect.enabled}
         aria-labelledby={namedDirection ? `${inspectActionId} ${titleId}` : undefined}
         onClick={() => { if (record.inspect.enabled) onInspect(dependency); }}><span id={inspectActionId}>{COPY.inspect}</span></button>
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={!inclusionAction.enabled}
+      {selection ? <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
+        <input type="checkbox" checked={selection.selected} disabled={!selection.enabled}
+          aria-labelledby={`${inclusionActionId} ${titleId}`}
+          onChange={event => { if (selection.enabled) selection.onChange(event.target.checked); }} />
+        <span id={inclusionActionId}>{CONTEXT_SELECTION_COPY.proposed}</span>
+      </label> : <button type="button" className={ASK_CONTROL_CLASS} disabled={!inclusionAction.enabled}
         aria-labelledby={namedDirection ? `${inclusionActionId} ${titleId}` : undefined}
-        onClick={() => { if (inclusionAction.enabled) onSetIncluded(dependency, !included); }}><span id={inclusionActionId}>{included ? COPY.remove : COPY.include}</span></button>
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.delete.enabled}
+        onClick={() => { if (inclusionAction.enabled) onSetIncluded(dependency, !included); }}><span id={inclusionActionId}>{included ? COPY.remove : COPY.include}</span></button>}
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={selection !== undefined || !record.delete.enabled}
         aria-labelledby={namedDirection ? `${deleteActionId} ${titleId}` : undefined}
         aria-describedby={namedDirection ? directionDeletionId : undefined}
         onClick={event => {
-          if (!record.delete.enabled) return;
+          if (selection !== undefined || !record.delete.enabled) return;
           const trigger = event.currentTarget;
           if (event.detail === 0 && !trigger.disabled && trigger.ownerDocument.activeElement === trigger)
             onDelete(dependency, { trigger, detail: 0 });
           else onDelete(dependency);
         }}><span id={deleteActionId}>{namedDirection ? COPY.deleteSavedDirection : COPY.delete}</span></button>
     </div>
-    {!inclusionAction.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[inclusionAction.reason]}</p>}
+    {!selection && !inclusionAction.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[inclusionAction.reason]}</p>}
     {!record.delete.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[record.delete.reason]}</p>}
   </article>;
 }

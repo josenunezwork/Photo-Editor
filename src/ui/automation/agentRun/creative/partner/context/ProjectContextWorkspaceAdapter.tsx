@@ -12,10 +12,12 @@ import { SavePreferencePanel } from './SavePreferencePanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import { ProjectInstructionDiffPanel, type ProjectInstructionListV1, type ProjectInstructionStatusV1 } from './ProjectInstructionDiffPanel';
 import { ProjectContextHandoffReview } from './ProjectContextHandoffReview';
-import type { ContextRecordCardProps, ContextRecordPresentation } from './contextPresentationTypes';
+import { contextConsumptionIsCurrent, contextDependenciesContain, type ContextRecordCardProps, type ContextRecordPresentation } from './contextPresentationTypes';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
 import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
+import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
+import { useProjectContextSelectionReview } from './useProjectContextSelectionReview';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
@@ -253,11 +255,10 @@ function SelectedProjectContextWorkspace({ projectId, assignmentId, installConte
   ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly draftConnection: DraftConnection }) {
   const { controller } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext, admission,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
-  return <>
-    {handoff?.projectId === projectId && <ProjectContextHandoffReview key={handoff.id} controller={controller} handoff={handoff}
-      consumedManifest={presentation.consumedManifest} consumedDependencies={presentation.consumedDependencies} />}
-    <ProjectContextWorkspaceAdapterView {...presentation} controller={controller} localDraft={localDraft} draftConnection={draftConnection} />
-  </>;
+  return <ProjectContextWorkspaceAdapterView {...presentation} controller={controller} localDraft={localDraft} draftConnection={draftConnection}
+    selectionOwner={admission}
+    handoffReview={handoff?.projectId === projectId ? <ProjectContextHandoffReview key={handoff.id} controller={controller} handoff={handoff}
+      consumedManifest={presentation.consumedManifest} consumedDependencies={presentation.consumedDependencies} /> : undefined} />;
 }
 
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */
@@ -266,8 +267,8 @@ export function ProjectContextWorkspaceAdapter(props: ProjectContextWorkspaceAda
 }
 
 function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
-  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange, draftConnection }:
-  ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection }) {
+  onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner }:
+  ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection; readonly handoffReview?: ReactNode; readonly selectionOwner?: object }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
   const closeBrief = useCallback(() => {
@@ -530,7 +531,14 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     };
   }, [controller, inspectedRecordId, presentInspectionId, retireInstructionRequest]);
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
-  const formOpen = state.direction !== null || note !== null || choice !== null || renaming !== null;
+  const selection = useProjectContextSelectionReview(controller, state,
+    editingBrief || state.direction !== null || note !== null || choice !== null || renaming !== null || instruction !== null || confirmingForget, selectionOwner);
+  const formOpen = selection.active || state.direction !== null || note !== null || choice !== null || renaming !== null;
+  const brief = state.inventory?.code === 'ready' ? state.inventory.brief : null;
+  const includedBrief = state.includedManifest?.dependencies.find(item => item.kind === 'project-brief'
+    && item.id === projectId && item.revision === brief?.updatedAt);
+  const consumedBrief = includedBrief !== undefined && contextConsumptionIsCurrent(state.includedManifest, consumedManifest)
+    && contextDependenciesContain(consumedDependencies ?? [], includedBrief);
   const localDraftChangeRef = useRef(onLocalDraftChange);
   localDraftChangeRef.current = onLocalDraftChange;
   const parentOwnsDraft = draftConnection !== undefined;
@@ -557,6 +565,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     if (!parentOwnsDraft) localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId });
   }, [choice, choiceScope, instruction, inspectedRecordId, note, parentOwnsDraft, renaming]);
   return <div ref={contextRootRef} className="space-y-3" data-testid="project-context-workspace-adapter">
+    {handoffReview && <fieldset disabled={selection.active} className="min-w-0">{handoffReview}</fieldset>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!canCaptureDirection || state.busy || !available.enabled || formOpen}
         onClick={() => { if (canCaptureDirection && !state.busy) { setTemperatureSelected(true); void controller.prepareDirection(); } }}>{COPY.saveDirectionOpen}</button>
@@ -580,6 +589,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       onUseForEdit={() => { if (onUseWrittenIntentionForEdit?.(choice.text) === true) replaceChoice(null, choiceScope); else setChoiceFailure(true); }}
       onSaveProject={submitChoice} onCancel={() => replaceChoice(null, choiceScope)} />}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
+      selection={selection}
       consumedDependencies={consumedDependencies}
       forgotten={state.inventory?.code === 'ready' && Boolean(state.inventory.fence)}
       currentness={available} startFreshAvailability={startFreshAvailability}
@@ -589,15 +599,31 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       operationStatus={!state.direction && !note && !choice ? feedback : undefined} sharing={sharing}
       onInspect={dependency => { retireInstructionRequest(); setDismissedInspectionId(null); replaceRenaming(null); setSavedIntentionFailure(false); controller.inspect(dependency.id); }} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={deleteRecord} onStartFresh={controller.startFresh}
-      onStartFreshWithoutContext={state.needsContextReset ? () => { void controller.startFresh(); } : undefined}
-      onEditProjectBrief={() => setEditingBrief(true)} onReturnToConversation={onReturnToConversation}
+      onStartFreshWithoutContext={state.needsContextReset || selection.active && selection.changes?.selected === 0
+        ? () => { void controller.startFresh(); } : undefined}
+      onEditProjectBrief={() => { if (!selection.active) setEditingBrief(true); }} onReturnToConversation={onReturnToConversation}
       brief={state.project && <section className="space-y-2">
         {editingBrief ? <AgentProjectBriefEditor project={state.project} consentCopy={COPY.local}
           close={{ onClose: closeBrief, label: COPY.closeBrief, className: ASK_CONTROL_CLASS }} />
           : state.inventory?.code === 'ready' && state.inventory.brief && <>
-            <p className="text-[12px] text-primary">{state.inventory.brief.objective}</p>
-            <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox" disabled={!available.enabled}
-              checked={state.includeBrief && state.includedManifest !== null} onChange={event => { void controller.setBriefIncluded(event.target.checked); }} />{COPY.includeBrief}</label>
+            <p className="whitespace-pre-wrap break-words text-[12px] text-primary">{state.inventory.brief.objective}</p>
+            {selection.active && <>
+              <p className="text-[12px] text-secondary">{includedBrief !== undefined
+                ? CONTEXT_SELECTION_COPY.briefActualIncluded : CONTEXT_SELECTION_COPY.briefActualExcluded}</p>
+              <p className="text-[12px] text-secondary">{consumedBrief ? COPY.consumed : COPY.notConsumed}</p>
+              {([['keep', COPY.briefKeep], ['avoid', COPY.briefAvoid], ['successChecks', COPY.briefChecks]] as const).map(([field, label]) =>
+                state.inventory?.code === 'ready' && state.inventory.brief && state.inventory.brief[field].length > 0
+                  && <div key={field} className="text-[12px] text-secondary"><p className="text-primary">{label}</p>
+                    <ul className="list-disc space-y-1 pl-4">{state.inventory.brief[field].map((line, index) =>
+                      <li key={index} className="whitespace-pre-wrap break-words">{line}</li>)}</ul></div>)}
+            </>}
+            <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox"
+              disabled={selection.active ? !selection.editable : !available.enabled}
+              checked={selection.active ? selection.basis?.briefSelected === true : state.includeBrief && state.includedManifest !== null}
+              onChange={event => {
+                if (selection.active) selection.setBrief(event.target.checked);
+                else void controller.setBriefIncluded(event.target.checked);
+              }} />{selection.active ? CONTEXT_SELECTION_COPY.proposedBrief : COPY.includeBrief}</label>
           </>}
       </section>} />
     {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded border border-border p-3">
@@ -644,15 +670,16 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
           });
         }}
         onCancel={() => { retireInstructionRequest(); dispatchInstruction({ type: 'reset', draft: null }); }} />}
-      {inspected.payload.reference && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
-        onClick={() => { if (inspected.payload.reference) void controller.deleteReference(inspected.payload.reference.exampleId); }}>{COPY.deleteReference}</button>}
+      {inspected.payload.reference && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
+        onClick={() => { if (!selection.active && inspected.payload.reference) void controller.deleteReference(inspected.payload.reference.exampleId); }}>{COPY.deleteReference}</button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
         onClick={() => { retireInstructionRequest(); setDismissedInspectionId(inspectedRecordId); replaceRenaming(null);
           dispatchInstruction({ type: 'reset', draft: null, preserveStatus: true }); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
     </section>}
-    <ReferenceTray reference={state.localReference} provenance={state.localReference ? { kind: 'local-image', referenceId: state.localReference.id, digest: state.localReference.sha256 } : null}
+    <fieldset disabled={selection.active} className="min-w-0"><ReferenceTray reference={state.localReference} provenance={state.localReference ? { kind: 'local-image', referenceId: state.localReference.id, digest: state.localReference.sha256 } : null}
       previewUrl={state.localReferenceUrl} busy={state.busy} purpose={COPY.referenceWithheld} guidance={COPY.referenceGuidance} status={localReferenceStatus}
-      onSelect={file => { void controller.selectLocalReference(file); }} onRemove={controller.removeLocalReference} />
+      onSelect={file => { if (!selection.active) void controller.selectLocalReference(file); }}
+      onRemove={() => { if (!selection.active) controller.removeLocalReference(); }} /></fieldset>
     {allowProjectForget && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.forgetMeaning}</p>
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
@@ -662,11 +689,11 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
             onClick={() => { setConfirmingForget(false); void controller.forgetProjectContext(); }}>{COPY.forgetConfirm}</button>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy} onClick={() => setConfirmingForget(false)}>{COPY.forgetCancel}</button>
         </div></>
-        : <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled}
-          onClick={() => setConfirmingForget(true)}>{COPY.forgetAction}</button>}
+        : <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled || selection.active}
+          onClick={() => { if (!selection.active) setConfirmingForget(true); }}>{COPY.forgetAction}</button>}
     </details>}
     {allowGlobalErase && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
-      <p className="text-[12px] text-secondary">{COPY.eraseAllMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy}
-        onClick={() => { void controller.eraseAllCompanionContext(); }}>{COPY.eraseAllAction}</button></details>}
+      <p className="text-[12px] text-secondary">{COPY.eraseAllMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
+        onClick={() => { if (!selection.active) void controller.eraseAllCompanionContext(); }}>{COPY.eraseAllAction}</button></details>}
   </div>;
 }

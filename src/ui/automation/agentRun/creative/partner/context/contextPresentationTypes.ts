@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { ProjectContextSelectionReview } from './useProjectContextSelectionReview';
 
 /** Labels/assets are presentation only. Payloads and dependency identity stay canonical. */
 export interface ContextRecordPresentation {
@@ -23,6 +24,7 @@ export interface ContextRecordCardProps {
   readonly record: ContextRecordPresentation;
   readonly included: boolean;
   readonly consumed: boolean;
+  readonly selection?: Readonly<{ selected: boolean; enabled: boolean; onChange: (selected: boolean) => void }>;
   readonly onInspect: (dependency: ContextDependencyV1) => void;
   readonly onSetIncluded: (dependency: ContextDependencyV1, included: boolean) => void;
   readonly onDelete: (dependency: ContextDependencyV1, activation?: Readonly<{ trigger: HTMLButtonElement; detail: 0 }>) => void;
@@ -47,6 +49,7 @@ export interface AskContextPanelProps {
   readonly operationStatus?: ReactNode;
   readonly brief?: ReactNode;
   readonly sharing?: ReactNode;
+  readonly selection?: ProjectContextSelectionReview;
   readonly onInspect: ContextRecordCardProps['onInspect'];
   readonly onSetIncluded: ContextRecordCardProps['onSetIncluded'];
   readonly onDelete: ContextRecordCardProps['onDelete'];
