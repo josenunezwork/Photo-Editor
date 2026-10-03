@@ -19,6 +19,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Review and delete selected recovery checkpoints while retaining unselected and unsupported records.
 - Go directly to a panel from Window or Search Commands while keeping the rest of the workspace open.
 - Compare Series drafts with Previous/Next and choose them beside their images before separate Keep review.
+- Preserve unsent proposal feedback during Preview and Compare Options, with explicit reuse after changing proposals.
 
 ### Everyday workflow continuity (2026-10-03, UX258)
 

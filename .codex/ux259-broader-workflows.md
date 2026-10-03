@@ -325,3 +325,21 @@ and basename bans, top-level precache exclusion and unchanged non-Agent accounti
 Two registries/four helpers/two mapping callbacks add build-time filename work; no browser state or
 resources. Consumer source boundaries inspected while writers were active require final frozen
 readback; actual emitted graph, offline behavior and byte fit remain unqualified.
+
+F is integrated as `7ea9f6ce4` from isolated `d91453d22`. Astra found one P2: intermediate IME edits
+made cancelled composition reconcile previous-proposal feedback. Root replaced the edited Boolean
+with the bounded starting text; duplicate starts preserve it, intermediate changes do not reconcile,
+and completion compares admitted final text before clearing the baseline. Independent Sol readback
+confirmed resolution with exact-review/version/send gates intact. No other source blockers were
+reported for review/substitution/inspection/settlement/consent scope. Six production files changed;
+one review prompt incorrectly said seven, corrected by the actual inventory.
+
+> **DEVIATION (implementation, 2026-10-03):** F preserves the native field mounted under hidden
+> inspection rather than merely hoisting its value. A new per-review field key prevents native text
+> Undo crossing reviews; hidden fields leave focus registration. This changes conversation reader
+> mounting assumptions. One ≤500-unit current draft plus an extra ≤500-unit composition baseline,
+> two symbols, field key, two booleans and fixed notice share state/ref; Thread adds one DOM ref.
+> Existing focus scheduling handles inspection return. No new listener/subscription/resource/storage.
+> Exact large-callback prices are in ADR0068; native IME/Undo/focus/speech and all executable gates
+> remain deferred. Standalone conversation fixtures need a controlled draft host; decision/focus,
+> Workspace recipient/refusal/continuation and redaction readers remain unedited acceptance debt.

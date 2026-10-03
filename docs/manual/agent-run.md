@@ -1206,6 +1206,11 @@ The **Agent Run Conversation** card carries the decision buttons:
   OpenAI. Feedback stays within the consented segment, uses one turn and grants no edit authority.
   If you have not given the consent that names typed feedback, it is refused and nothing is sent.
   The ready status marks feedback prepared for continuation; it does not confirm delivery.
+  Unsent text stays through Preview and Compare Options. Choosing a different proposal retains it
+  with a reminder that it was written for the previous proposal. Choose **Use Feedback for This
+  Proposal**, complete an edit, or **Clear Feedback** before sending. Reuse sends nothing, and a
+  cancelled or unchanged text composition does not reconcile it. Stop, Start Over, approval or a
+  new review retires the draft; it is not saved in a checkpoint.
 
 ### After an edit is applied
 

@@ -373,6 +373,18 @@ deferred-seams list; still priced above value.
 
 ### `src/ui/automation/agentRun/AgentRunWorkspace.tsx` — mixed; core is the point
 
+> **Addendum (2026-10-03, UX259 proposal feedback).** A satellite owns one unsent text draft and
+> distinct opaque review/version symbols. Manual reads: hook binding6/read4/callbacks1–3; workspace
+> live guard10/inspection return6/submission11/admission9 (nested Promise17 including parameters).
+> Existing resolver grows to26 (+6), strength substitution19 (+2), authority detachment31 (+1).
+> Local textarea state moves to one hook state/ref; Thread adds one DOM ref. The native field stays
+> mounted while inspection hides it and withdraws focus registration; a new review gets a new key.
+> Current text is bounded at500 UTF-16 units, with one additional bounded starting string during
+> composition; state/ref share the record. No document/resolver/image/resource retention, new
+> subscription, listener, observer or timer is added. Existing focus scheduling and Agent on-demand
+> residency remain. Native text Undo/IME/focus, policy/accounting readers, formal captures and emitted
+> fit remain deferred. UX259 records the independent cancellation correction and source readback.
+
 > **Addendum (2026-10-03, UX258 checkpoint recovery).** The foreground recovery listener adds two
 > bindings for a bounded metadata outcome; loaded/rejected continuations add the publisher and
 > attempt. The private hook has one ref/state and four callbacks, manually priced at three outer
