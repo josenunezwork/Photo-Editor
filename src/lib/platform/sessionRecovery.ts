@@ -553,17 +553,22 @@ export async function loadRecoverySession(tabId = KEY): Promise<StoredSession | 
   }
 }
 
+export type RecoveryInventoryReadResult =
+  | { status: 'read'; sessions: StoredSession[] }
+  | { status: 'unavailable' | 'unconfirmed' };
+
 /**
- * Every checkpoint this origin holds that is not open in another live window.
+ * Recognized checkpoints not held in another live window. A successful read
+ * does not validate every stored record or the checkpoints' pixel resources.
  *
  * `options.lockManager` is `undefined` for the ambient manager and explicit
  * `null` for "no manager"; the parameter exists so a test can inject a double,
  * and the production call site passes nothing.
  */
-export async function loadRecoverySessions(
+export async function readRecoveryInventory(
   options: { lockManager?: RecoveryLockManager | null } = {},
-): Promise<StoredSession[]> {
-  if (!idbAvailable()) return [];
+): Promise<RecoveryInventoryReadResult> {
+  if (!idbAvailable()) return { status: 'unavailable' };
 
   try {
     await recoveryMutationQueue;
@@ -600,15 +605,23 @@ export async function loadRecoverySessions(
     // No manager at all — older Safari, a worker, an explicit refusal — lists
     // everything. Hiding a real crashed checkpoint is the only harm this
     // filter can do, so every uncertain case keeps the record.
-    if (!locks) return merged;
+    if (!locks) return { status: 'read', sessions: merged };
 
     // `?? KEY` matches the key the merge above stores a legacy record under.
     const heldElsewhere = await Promise.all(merged.map((session) => recoverySessionHeldElsewhere(session.tabId ?? KEY, locks)));
 
-    return merged.filter((_session, index) => !heldElsewhere[index]);
+    return { status: 'read', sessions: merged.filter((_session, index) => !heldElsewhere[index]) };
   } catch {
-    return [];
+    return { status: 'unconfirmed' };
   }
+}
+
+/** Compatibility array API; recovery review uses `readRecoveryInventory` for read certainty. */
+export async function loadRecoverySessions(
+  options: { lockManager?: RecoveryLockManager | null } = {},
+): Promise<StoredSession[]> {
+  const result = await readRecoveryInventory(options);
+  return result.status === 'read' ? result.sessions : [];
 }
 
 export async function loadTiledRecoveryPixels(

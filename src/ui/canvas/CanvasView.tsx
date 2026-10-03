@@ -9867,6 +9867,7 @@ export function CanvasView() {
         />
       ) : null}
       {recoveryReview.open ? <RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
+        inventory={recoveryReview.inventory} onRefresh={recoveryReview.refresh}
         notice={recoveryReview.notice} onClose={recoveryReview.close} onRestore={recoveryReview.restore}
         onSelectionChange={recoveryReview.select} onRestoreSelected={recoveryReview.restoreSelected}
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}

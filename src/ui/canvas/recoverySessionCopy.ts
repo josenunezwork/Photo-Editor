@@ -38,7 +38,7 @@ export const recoveryDiscardPendingLabel = 'Discarding…';
 export const recoveryDiscardRetryLabel = 'Retry Discard';
 
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Checkpoints';
-export const RECOVERY_REVIEW_EMPTY = 'No recovery checkpoints were found.';
+export const RECOVERY_REVIEW_EMPTY = 'No eligible recovery checkpoints are currently offered by this review.';
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The checkpoints found belong to open tabs or were already restored in this session.';
 export const RECOVERY_REVIEW_LOADING = 'Reading recovery checkpoints…';
 export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery checkpoints…';
@@ -92,6 +92,12 @@ export const RECOVERY_REVIEW_COPY = {
   restoreSelected: 'Restore Selected',
   selectedCount: recoveryReviewSelectedCount,
   selectionLabel: recoveryReviewSelectionLabel,
+  retryReading: 'Retry Reading',
+  refresh: 'Refresh Checkpoints',
+  inventoryRead: 'The recognized recovery inventory was read. This does not validate every stored record or checkpoint pixel resource.',
+  inventoryUnavailable: 'Recovery storage is unavailable. The checkpoint inventory is unknown. Retry Reading when storage is available.',
+  inventoryUnconfirmed: 'The recovery inventory read could not be confirmed. This does not mean checkpoints are absent. Retry Reading to try again.',
+  previousResults: 'Previous results are shown for reference only. Their names, ages and choices come from the previous read. Read the inventory successfully before restoring or deleting checkpoints.',
 } as const;
 
 export function recoveryCleanupFailureMessage(): string {
@@ -107,7 +113,7 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   unsupported: 'This checkpoint has no exact version identity. It stays on this device and cannot be deleted with Delete Selected.',
   ready: 'Ready for deletion after confirmation.',
   cleared: 'This reviewed checkpoint was deleted.',
-  superseded: 'This reviewed checkpoint changed or is no longer available. No replacement was deleted. Close and reopen Review Recovery Checkpoints to inspect the current inventory.',
+  superseded: 'This reviewed checkpoint changed or is no longer available. No replacement was deleted. Return to Checkpoints, then use Refresh Checkpoints to inspect the current inventory.',
   protected: 'Deletion was skipped because this checkpoint belongs to an open tab or another live window. Close that tab before retrying this same checkpoint.',
   failed: 'Deletion could not be confirmed. Retry checks this same checkpoint; it never deletes a replacement.',
   pending: 'Deleting reviewed checkpoints…',
@@ -115,7 +121,7 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   back: 'Back to Checkpoints',
   retry: 'Retry Unconfirmed or Skipped',
   confirm: 'Delete Reviewed Checkpoints',
-  inventoryNotice: 'The selected-deletion results were reviewed. Any remaining offers still refer to their original checkpoints; close and reopen this review to read the current inventory.',
+  inventoryNotice: 'The selected-deletion results were reviewed. Any remaining offers still refer to their original checkpoints. Use Refresh Checkpoints to read the current inventory.',
   scope: (selected: number, admitted: number) => countNoun(selected, 'selected checkpoint') + ': '
     + countNoun(admitted, 'checkpoint') + ' with an exact version identity, '
     + countNoun(selected - admitted, 'unsupported checkpoint') + ' retained.',
