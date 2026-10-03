@@ -664,9 +664,9 @@ Fresh review starts with none selected; Select All and Clear Selection help adju
 **Discard All** deletes every offered checkpoint regardless of selection. Closing leaves undecided
 checkpoints stored; it does not stop a Restore or Discard already started.
 
-The review keeps an inline count of actual restored or discarded checkpoints. Rows that could not
-be handled stay checked and available to retry, including with a document open. Unchosen checkpoints
-remain available and are not counted as failed attempts. Restoring also reports that
+The review keeps an inline count of actual restored or discarded checkpoints. Failed restore rows
+stay checked; failed discard rows remain available to retry, including with a document open.
+Unchosen checkpoints remain available and are not counted as failed attempts. Restoring also reports that
 Undo history is unavailable and float precision may have been reduced. A restored document is
 usable even if deleting its older checkpoint later fails; the cleanup warning describes that
 separate result. Recently handled identities stay suppressed during this editor session through

@@ -355,7 +355,7 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Pin** / **Unpin** | Always | *Job pinned; it is retained locally.* / *Job unpinned; normal retention applies.* |
 
 **Review Recovery Checkpoint** reads a captured checkpoint only when opened or explicitly refreshed.
-It shows the recorded time, counters, chronological journal and **All Records** / **Needs Review**
+It shows the recorded time, counters, chronological journal and **All** / **Needs Review**
 filters. An uncertain mutation names its recorded operation and asks you to inspect the document and
 History. Settlement receipts can include reversals; they do not count edits still present in your
 document. The checkpoint contains no document locator or image, so it cannot identify your current

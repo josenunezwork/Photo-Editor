@@ -7758,3 +7758,20 @@ All existing readers, native accessibility/IME/focus, storage and publication fa
 accounting, formal captures and fixed emitted budgets remain unqualified. No executable checks or
 new test material, main integration or publication. Main remains b2ddd3c18; the improvement loop
 stays active with Astra/Sol priority/Fast configured.
+
+### UX253 final local checkpoint (2026-10-03) ⚠️
+
+Combined architecture is SOURCE CLEAR and the independent records audit is RECORDS CLEAR.
+The six-package product freeze remains `5447c72b44c1c6931e09e5195e8b490f6bb36a9f`, with 31 products
++1564/-304. The combined review confirms conservative Save authority, selected recovery payloads,
+Jobs checkpoint/Target Results retirement, Look parameter isolation and existing Undo, Library
+version work reservations, and Ask reference ownership. No new product correction or reader
+migration was required. Three manual details now match actual filter and partial-failure behavior.
+
+All seven isolated checkouts and the reviewed integration HEAD were clean before the final records
+edits. Main remains clean `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`; no matching Photo Editor
+execution process was observed. Root commits this local documentation checkpoint. Tests, checks,
+builds, browser/native acceptance, new test material, main integration and publication remain
+deferred. Existing UX244–252 and earlier debt stays open. Saved-selection native persistence/Undo
+work and the older FX/Type preset storage outcomes remain substantive follow-ups. The broader
+Astra/Sol Fast improvement loop remains ACTIVE until the owner says stop.
