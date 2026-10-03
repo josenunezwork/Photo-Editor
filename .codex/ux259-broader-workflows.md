@@ -108,3 +108,28 @@ global listeners, subscriptions, timers or storage. Preserve Agent Run on-demand
 lazy routing. Record captures and debt for standalone conversation and Workspace/decision readers.
 Later acceptance covers preview/compare success and refusal, unchanged/changed variants, stale and
 duplicate callbacks, policy refusal, retirement, IME/caret/text Undo/focus/speech and fixed budgets.
+
+## Accepted package G — Compare and select Series drafts continuously
+
+Source evidence: SeriesWorkspace comparison has images/name/disclosure/Close but no adjacent
+navigation or selection. SeriesTargetCard separately owns inspect/select; comparison sits below
+the contact sheet. Existing controller inspect/select and exact ordered review/Keep remain seams.
+
+Capture a presentation-only sequence of currently inspectable, displayed-filter target IDs in
+manifest order (at most23, excluding overflow) at explicit opening. Bind exact controller/Series/
+manifest and opening filter. Previous/Next dispatch one existing inspect at a time; no prefetch,
+queue or failure skipping. A distinct comparison checkbox uses existing ordered select; viewing
+never selects. Position is navigation only. Preserve source-thumbnail versus exact-source checks
+and factual refused/loading outcomes. Return-to-selection-review only navigates; exact review/Keep
+remain separate. Retire on filter/manifest/runtime/departure/disposal without adopting new targets.
+Opening focuses comparison heading; traversal retains control focus; Close returns to visible exact
+opener or sheet heading. No global shortcut or authority extension.
+
+Ownership: new series/SeriesComparisonReview.tsx; SeriesWorkspace.tsx comparison composition;
+seriesReviewController.ts bounded sequence/retirement; seriesView.ts pure projection; seriesCopy.ts.
+Keep native runtime/host, preparation, resource proofs, CAS/Library writes, persistence, registry,
+provider/Stop/Cloud and SeriesKeepReview read-only. Reuse existing subscription and single native
+source-preview slot; each explicit traversal repeats native inspection costs with existing limits.
+No extra images/cache/native tickets. Record actual refs/captures and Agent on-demand growth.
+Later acceptance includes0/1/23 targets, filtered/unchanged rows, ordered selection, manifest/source
+drift, held Close/Stop, Activity/remount, saved-only inertness, focus/speech/narrow layout/resources.
