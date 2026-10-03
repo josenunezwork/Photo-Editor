@@ -207,10 +207,16 @@ folder glyph when none do — the colour dot, the project name, an "N documents"
 "Updated *relative time*". In a hosted, signed-in build a backup-enabled project also shows
 its cloud state badge here.
 
-**Card menu.** The "…" button in the card's top corner opens a menu with **Duplicate
-project**. The copy is named *"&lt;name&gt; copy"*, shares its documents' stored pixels
-rather than re-storing them, and carries no cloud-backup state — a duplicate is always
-local, so it can never double-count against a hosted project cap.
+**Card menu.** The “…” button offers **Duplicate Project**, which immediately starts one copy.
+The result stays visible even if the source card moves or is filtered out. **Open Copy** opens the
+exact returned project; **Close** returns to the grid. While copying, Close waits for the request
+to settle. Leaving the Hub retires its feedback; a started copy can still finish.
+
+The copy is named “&lt;name&gt; copy”, shares its documents’ stored pixels and linked files, and
+carries no Cloud-backup state. It is a local project, not an independent backup of those bytes.
+If completion is unconfirmed, review the projects before duplicating again: a copy may already
+exist. A missing source is reported explicitly. An unavailable copied project keeps its historical
+result visible without opening another project with a similar name.
 
 **Creating a project.** **New project** (or **Create your first project** in the empty
 state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled

@@ -147,9 +147,14 @@ document.
 
 ### The preview pane
 
-The left half renders a live preview built from a real compositor snapshot of the current document
-revision, re-rendered (after a short debounce) whenever scope, format, matte, quality, metadata, or
-scale change. While it works it shows **Rendering preview…**. Where the browser can display the
+The **Reviewed source** names the captured document revision and active layer. The left half renders
+a preview from a real compositor snapshot of that source, re-rendered after a short debounce when
+scope, format, matte, quality, metadata or scale changes. A document edit, active-layer change or
+replacement retires the old preview. Choose **Use Current Source** to review the new source while
+keeping export settings. This does not start an export. Metadata also stays with those settings
+across source refreshes and later dialog visits; review it before the next download.
+
+While the preview works it shows **Rendering preview…**. Where the browser can display the
 selected encoded format, this is the encoded-output preview. TIFF and PDF instead state that the
 preview uses source pixels, because presenting that source preview as browser-decoded output would
 be misleading.
@@ -177,6 +182,12 @@ When measurement fails for another reason the note becomes *"Preview ready, but 
 not be measured: …"* and the preview still works. **Retry Preview** requests a fresh capture
 after a capture or measurement failure; it also retires an older pending preview so that result
 cannot replace the retry.
+
+Every queued file uses the same reviewed source and submitted settings. If the source changes
+before a later file is captured, the already captured file may finish and request its download;
+the uncaptured remainder is **Not requested**. Stop still acts between files. The retained run
+details keep earlier requested filenames visible. **Remaining** requires the same valid source
+review and settings; after **Use Current Source**, review and start a new export.
 
 ### Export scope
 

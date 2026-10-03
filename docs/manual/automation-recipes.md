@@ -352,7 +352,17 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
 | **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
 | **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
-| **Pin** / **Unpin** | Always | *Job pinned; it is retained locally.* / *Job unpinned; normal retention applies.* |
+| **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
+
+Pause, Start Now and Pin retain their latest result in the dialog when a job changes section,
+disappears from a filter or loses that control. A returned result describes the saved request;
+it does not promise that the runner has started or finished. Other eligible jobs remain usable,
+and Cancel keeps its independent checkpoint behavior.
+
+If a control’s result is unconfirmed, **Check Saved State** performs one explicit local read and
+shows the saved status, pending control, pin and start floor. It preserves the earlier uncertainty:
+the read does not prove which request caused the state and does not repeat the control. Closing Jobs
+retires this feedback while an admitted write can still finish. No automatic retry or polling runs.
 
 **Review Recovery Checkpoint** reads a captured checkpoint only when opened or explicitly refreshed.
 It shows the recorded time, counters, chronological journal and **All** / **Needs Review**

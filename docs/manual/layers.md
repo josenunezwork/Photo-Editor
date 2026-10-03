@@ -541,9 +541,12 @@ are **Soft Shadow**, **Hard Shadow**, **Outline**, **Neon Glow**, **Sticker**, *
 **Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Clicking one
 applies its whole style stack.
 
-**+ Save styles** opens the *Save Layer Styles Preset* dialog and stores the current stack as a
-custom preset on this device; the dialog notes how many effects it will save. Custom presets appear
-beside the built-ins with a `×` to delete them.
+**+ Save styles** opens *Save Layer Styles Preset* with a captured whole stack. Review its ordered
+parameters and enabled states, then Save. Changed source settings require **Refresh Capture**.
+Save keeps its result visible; **Show Saved FX** reveals the exact preset without applying it.
+Refused or unconfirmed writes remain in the dialog, and **Retry Save** keeps the same candidate.
+Custom presets appear beside the built-ins with a `×` to delete them. Deletion reports unavailable
+or uncertain storage outcomes while leaving applied document settings intact.
 
 ## Blend If
 

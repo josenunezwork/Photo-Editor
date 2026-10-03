@@ -591,6 +591,22 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX254 export source review).** MenuBar adds one visit ref/state pair;
+> open and close manually read eight and three outer bindings. Submission carries captured settings
+> and an optional human-only weak source expectation to native export. Native capture retains its
+> existing three ports and dependency list, with roughly thirteen runtime outer bindings, two small
+> vocabulary imports and one capture-started scalar. Checks precede both readbacks; captured files
+> finish normally. ExportDialog owns twenty states, eight refs, seven passive effects, one layout,
+> one callback and two memos, plus the source hook's one state/two refs/three callbacks/one scoped
+> layout subscription. The preview effect reads roughly thirty bindings, submit thirty-three,
+> progress nine and the whole component roughly seventy-seven; this is a broad existing seam.
+> Nine ambient source props and the metadata reset ref/effect leave. Metadata stays with settings
+> across explicit refresh and later visits. Retention is compact summaries/generation/WeakRef and
+> the existing cache/manifest; the closed hook's last view retains a retired weak summary until
+> recapture/unmount. No new pixel buffer, timer, Blob registry or persistence. Counts are manual;
+> broad fixture, progress-sequence and native-source migrations, formal captures and emitted costs
+> remain deferred under `.codex/ux254-owned-workflows.md`.
+
 > **Addendum (2026-10-03, UX253 Save outcome continuity).** Save As adds one ref/state pair for
 > exact visit identity and a keyed existing lazy dialog. Manual outer bindings: open7, current-visit2,
 > close3 and submit2. CanvasView's native forwarding adapter still reads one binding. Native
@@ -656,6 +672,22 @@ zero props) to follow.
 > file's SECTION MAP cannot name that reader even to document it.
 
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
+
+> **Addendum (2026-10-03, UX254 captured FX/Type).** Each family hook has four semantic arguments,
+> three states, eight refs, three layout lifecycles and at most one owned store observer. Parent
+> adds one region ref/layout per family; the shared workspace has ten props/two refs. Six old states,
+> one FX ref/effect and four action selectors leave: net states zero, net refs twenty-one. Runtime
+> bindings are twelve per family hook. Manual outer counts: Open eleven, Refresh ten, observer
+> setup eight/callback seven, Show seven/consume four, delete open six/confirm four/close two;
+> Save is ten/eleven excluding globals, conservatively eleven/twelve in the writer inventory.
+> Parent reveal reads four/five and Type admission five. Native save reads six per family, legacy
+> wrappers six/seven, delete three; editorStore adds family action/result types only. Separate
+> capture, ingress and receipt copies retain proportional scalar FX settings or ten Type fields.
+> Retry/refresh may overlap copies; uncertainty retains one ID/Boolean, not a growing ledger.
+> Whole-list serialization and cross-window last-writer limits remain. No pixels, font bytes,
+> Commands, timer, global listener or new authority. Existing lazy panel residency stays. Formal
+> inventories, storage/composition/focus acceptance, reader repair and fixed emitted budgets remain
+> deferred; `.codex/ux254-owned-workflows.md` records source disposition and limits.
 
 > **Addendum (2026-10-03, UX253 reviewed Looks).** Save Look becomes a detached portable-subset
 > review with typed storage outcomes. Parent removes two states, one ref, one passive effect and

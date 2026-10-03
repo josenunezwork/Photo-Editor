@@ -262,8 +262,10 @@ budget, or its branch is discarded by a divergent edit, the snapshot goes with i
 1. Get to the state you want to mark — it is always the **current** state that gets marked.
 2. Press **New** in the Snapshots header. The tooltip reads *Create named snapshot at the current
    history state*.
-3. The **Create History Snapshot** dialog opens with a pre-filled name such as `Snapshot 3` (it
-   skips names already in use). Edit the **Name** field and press **Create Snapshot**.
+3. The **Create History Snapshot** dialog shows the captured state and a pre-filled name such as
+   `Snapshot 3` (it skips names already in use). Edit **Name** and press **Create Snapshot**.
+   If the document or timeline changes while naming it, **Use Current State** explicitly refreshes
+   the captured state and keeps your name. Leaving or replacing the document retires the review.
 
 The dialog repeats the boundary in full: *This marks a state on the retained undo timeline, not a
 separate raster copy. If that state is trimmed or its branch is discarded, the snapshot is
@@ -279,8 +281,10 @@ raises the toast *History snapshot limit reached.* An empty name raises *Enter a
 ### How do I use one?
 
 - **Jump**: click the snapshot row. Its subtitle shows the target, for example `State 5 · Brush
-  stroke`, and the row for the current state is marked **Current**. A toast confirms *Jumped to
-  history snapshot “Before regrade”.*
+  stroke`, and the row for the current state is marked **Current**. A completed return confirms
+  *Jumped to history snapshot “Before regrade”.* Finish an active adjustment in the Inspector before
+  returning forward. A blocked, partial or unconfirmed return leaves guidance in the panel; inspect
+  the current state before trying again.
 - **Rename**: the pencil button opens **Rename History Snapshot**; the submit button reads **Save
   Name**. Toast: *Renamed history snapshot to “Before regrade”.*
 - **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot “Before

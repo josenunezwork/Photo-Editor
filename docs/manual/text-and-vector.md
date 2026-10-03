@@ -326,22 +326,27 @@ Each style button carries a summary in its tooltip and accessible name, for exam
 
 With a text layer selected, open **Type styles** and press **+ Save Type**. The **Save Type
 Style** dialog proposes `<layer name> Type` (or `Type Style` when the layer has no name) and
-saves on **Save**. The style captures the selected layer's current typography, including
-numeric weight and width.
+saves the reviewed definition on **Save**. The review shows ten captured typography fields,
+including the full font stack, numeric weight and width. Text content, position and rich-text
+overrides are excluded. Finish a retained text edit or composition before capture. Changed settings
+require **Refresh Capture**, which preserves the name. A saved result stays visible, with **Show
+Saved Type** to reveal its exact chip without applying it.
 
 Duplicate names are disambiguated automatically: saving a second `Headline Type` produces
-`Headline Type 2`, then `Headline Type 3`, and so on. A blank name falls back to
-`Custom <n>`.
+`Headline Type 2`, then `Headline Type 3`, and so on. The dialog requires a non-empty name.
+**Retry Save** preserves the original candidate identity and name. If a result is unconfirmed,
+refreshing starts a new candidate and warns that the earlier save may already exist.
 
 Custom styles appear with an accent border and an `×` delete button. Deleting asks for
 confirmation:
 
-> Delete the custom type style "<name>"? This removes it from local storage.
+> Delete “<name>” from browser storage? Applied document settings stay.
 
 **Custom Type Styles are stored in this browser's local storage on this device.** They are
 not part of a document, are not written into `.gimpshop` projects, do not sync, and are lost
-if you clear site data. Storage failures are swallowed silently — if local storage is
-unavailable, a saved style simply will not survive a reload.
+if you clear site data. Save and Delete keep storage refusals or uncertain outcomes visible.
+A missing deletion target is reported as unavailable. Inspect the current list before repeating
+an uncertain deletion; applied document typography stays unchanged.
 
 ### Searching styles
 

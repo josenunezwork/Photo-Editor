@@ -357,10 +357,10 @@ They audition, apply, search, and appear in the command palette exactly like the
 
 ### Save layer styles
 
-Same shape: **+ Save styles** opens the **Save Layer Styles Preset** dialog, pre-filled with the
-layer's name plus ` FX` (or `Layer FX`), stating *Saves 3 layer effects as a reusable preset.*
-It captures each style's type, parameters, and enabled state. Disabled when the layer has no
-styles: *Add a layer effect before saving a reusable FX preset*.
+**+ Save styles** opens **Save Layer Styles Preset**, pre-filled with the layer's name plus ` FX`
+(or `Layer FX`). Review the captured whole stack in order, including each style's actual parameters
+and enabled state. **Save** retains the result; **Show Saved FX** reveals that exact custom preset
+without applying it. A layer with no styles cannot supply an FX preset.
 
 ### Save a Type Style
 
@@ -368,7 +368,15 @@ styles: *Add a layer effect before saving a reusable FX preset*.
 **Save Type Style** dialog, pre-filled with the layer's name plus ` Type` (or `Type Style`). It
 captures alignment, bold, colour, font family, font size, font weight, font stretch, italic,
 letter spacing, and line height from the selected text layer. It does not capture the text
-content or the layer position.
+content, layer position or rich-text overrides. The review shows the actual font stack and values.
+**Show Saved Type** reveals the saved result without changing any text. Finish a retained text edit
+or composition before capturing the style.
+
+Both families keep the captured definition while you name it. Changed settings require **Refresh
+Capture**, which keeps the name; leaving the source retires the review. A refused or unconfirmed
+save remains visible. **Retry Save** uses the same reserved identity, name and definition. Refresh
+starts a new candidate and warns when the earlier save may already exist. **Done** closes a saved
+result without applying it.
 
 ### Naming rules
 
@@ -389,13 +397,14 @@ confirmation dialog rather than deleting immediately:
 | Family | Dialog title | Body |
 | --- | --- | --- |
 | Looks | **Delete Custom Look** | `Delete “Warm Look” from this browser’s saved Looks?` |
-| Layer Styles | **Delete Layer Styles Preset** | `Delete the custom layer styles preset "Card FX"? This removes it from local storage.` |
-| Type Styles | **Delete Type Style** | `Delete the custom type style "Caption Alt"? This removes it from local storage.` |
+| Layer Styles | **Delete Layer Styles Preset** | `Delete “Card FX” from browser storage? Applied document settings stay.` |
+| Type Styles | **Delete Type Style** | `Delete “Caption Alt” from browser storage? Applied document settings stay.` |
 
 The confirm button is **Delete Preset** in all three.
 
-For Looks, a storage refusal leaves the confirmation open with an explanation so you can retry or
-cancel. An unconfirmed publication is reported without claiming that the preset was deleted.
+For every family, a storage refusal leaves the confirmation open with an explanation so you can
+retry or cancel. An unconfirmed result asks you to check the current list before trying again.
+A missing target is reported as unavailable; it is not counted as a new deletion.
 
 Deleting a preset does **not** touch any layer you already applied it to. The nodes and styles it
 produced are ordinary document content and stay where they are.
@@ -421,10 +430,8 @@ Consequences to be clear about:
   or syncing a project carries the *applied* nodes and styles, never the preset list.
 - Clearing site data, or a browser that clears storage on exit, removes them. There is no
   backup, no export-presets command, and no import-presets command.
-- Look Save and Delete report storage refusals. The list changes only after the storage write
+- Save and Delete in all three families report storage refusals. The list changes only after the storage write
   succeeds; an unconfirmed outcome asks for review instead of claiming success.
-- Layer Styles and Type Styles still suppress storage errors. If their write is refused, a preset
-  can appear in this session's row without surviving a reload, and no error message is shown.
 - A stored entry that no longer parses is dropped on load rather than breaking the row. For look
   presets, individual nodes whose operation type is unknown to this build are filtered out; the
   rest of the preset still loads.

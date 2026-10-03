@@ -426,7 +426,11 @@ photos.*
    you just kept. The consequence is spelled out: *Choose the saved Library photo that matches the
    example you just kept. Save the current edit as a Library version first if its saved photo is
    older.* Only local snapshots in a project with Cloud backup off qualify. Then **Open Series
-   Review**.
+   Review**. If the Library list cannot be read, **Retry Library Read** rereads it while keeping
+   project and example choice explicit. If initial setup of that selection fails, **Retry Project
+   Read** rereads the same project and example; **Choose Another Project** returns to the chooser.
+   These controls are available only before any Series preparation or retained review work.
+   They do not prepare drafts, stop work or discard a prepared review.
 2. **Choose the Series Photos.** Tick each photo you want to consider — the checkbox is named
    *Consider this photo* — up to 23 alongside the example. Photos shot under comparable light can be grouped — **Start a Lighting
    Group** on a photo begins one, **Use as Example** names its example, and **These photos have

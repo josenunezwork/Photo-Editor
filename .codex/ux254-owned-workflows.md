@@ -44,6 +44,59 @@ boundaries, capture/retention price, reader obligations and manuals before the i
 Source discoveries may refine the contract; record material deviations rather than preserving a
 disproved premise. Existing implemented behavior is not counted again as new work.
 
+## Actual source receipts before integration
+
+2026-10-03: B, D, E, F, G and H writers returned every owned file and their whole checkout.
+Independent source reviews cleared these candidates. A and C remain in implementation. No executable
+qualification ran; existing reader migrations and all inherited acceptance debt remain open.
+
+- **B:** twelve products. Per family: three states/eight refs/three layouts/one scoped observer;
+  workspace ten props/two refs, parent one ref/layout. Net states zero, net refs +21. Manual Open11,
+  Refresh10, observation8/7, Show7/consume4; Save10/11 by reviewer, conservative11/12 by writer.
+  Native save6/legacy6–7/delete3. ADR0068 prices these costs before import. Detached definitions,
+  ingress and receipts have separate ownership; existing unbounded lists/serialization and
+  cross-window last-writer limits remain. Existing direct store, parser/storage, Properties
+  style-history/action-seat readers require deferred repair; no qualification claim.
+- **D:** five products, +187/−11 in writer receipt. Immediate menu activation is retained; no
+  second Create Copy approval. Three refs/two states/two layouts and two scoped observers (Library
+  and editor navigation). The second observer corrects Hub true→false→true revival before React
+  commits; it retires presentation but retains a pending native reservation through settlement.
+  Lifecycle manually reads eight bindings; begin7/close4/Open6. No full-project/pixel retention.
+  Independent focused closure cleared the correction. Direct card mounts, old toast/title readers
+  and native held-completion/focus acceptance remain deferred.
+- **E:** ten actual products; authorized exportBatchCopy remains untouched. Weak exact source,
+  generation, scope and submitted settings govern previews and each capture. Metadata now persists
+  across explicit refresh and later dialog visits. Native source refusal happens before capture;
+  later throws remain uncertain. ADR0068 records broad captures. One compact retired weak summary
+  can remain in closed hook view state; it retains no pixels/strong document. ExportDialog/QR1
+  fixtures need native document/epoch and visit, old ambient props must go, five-argument submissions
+  become ExportSubmission plus controls, and MenuBar post-file progress readers need migration.
+- **F:** three products. Hook: one state/two refs/one layout subscription; dialog six→eight props,
+  one composition ref/effect. Manual module11, capture6/read5/refresh4/consume2/jump7/observer3;
+  parent opener4→5, rename2→3, combined create/rename submit18→19, load effect11→12, jump10→9.
+  Weak Document/History capture, one visit and bounded 160-character label; no retained Commands
+  or thumbnail. Final jump resolution creates the existing temporary timeline arrays. Native
+  History/resource paths stay. Action-target Cancel-class count, QR1 and snapshot readers remain
+  deferred alongside IME/focus/storage/replay and fixed budgets. These are source counts, not a
+  formal capture measurement; HistoryPanel is outside ADR0068's seven protected products.
+- **G:** five products. Seven refs/two states/two layouts/ten callbacks; result five props.
+  Thirty-two completed scalar outcomes plus one latest summary, with active request identities
+  retained through settlement. The added latestRef aliases that summary and preserves its earlier
+  uncertainty if older completions evict its per-job cache entry. Focused review cleared the fix.
+  Existing Resume/Cancel/Acknowledge catches also use truthful unconfirmed wording with their
+  authority unchanged. Pin/Start Now browser copy and source/focus/control readers await repair.
+- **H:** three existing products in `/private/tmp/photo-editor-ux254-ask`, branch codex/ux254-ask,
+  created from394afe733 without setup/install. One read-revision scalar, one foreground ref, two
+  optional callbacks and an original-runtime alias; no new effect/subscription/module edge.
+  Manual empty predicate21/load20, canRecover5, foreground effect8, rechoice10, retry2, list retry5,
+  open10/Return2. Recovery excludes Stop/refusal and all observable prepared/remaining work. An
+  admitted metadata read can finish after Return; an empty projection proves neither absence of
+  private resources nor permanent retirement across every transient nonempty state. Native runtime
+  ownership remains unchanged. No mandatory fixture API migration found; behavior/focus/host and
+  emitted acceptance are deferred.
+
+All receipts use source inspection only. Root owns documentation and hooks-disabled serial import.
+
 ### E — Explicit Export Source Review
 
 Evidence: Document.setDocumentActiveLayer changes object identity without revision. ExportDialog's
