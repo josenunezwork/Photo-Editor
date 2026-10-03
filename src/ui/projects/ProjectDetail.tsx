@@ -86,6 +86,8 @@ import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { ProjectDocumentOpenStatus } from './ProjectDocumentOpenStatus';
+import { ProjectTileCullStatus } from './ProjectTileCullStatus';
+import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { ProjectRenameOutcome } from './ProjectRenameDialog';
@@ -124,10 +126,8 @@ import {
   buildMetadataRows,
   captureLine,
   photoQueryCullTooltip,
-  cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
-  nextRatingForStarClick,
   notesDefaultOpen,
   ratingLabel,
   shouldShowNotesCounter,
@@ -317,8 +317,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
-  const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
-  const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
   const openCull = useLibraryStore((state) => state.openCull);
   const closeCull = useLibraryStore((state) => state.closeCull);
   const openProjectAutomation = useLibraryStore((state) => state.openProjectAutomation);
@@ -490,6 +488,11 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const versionInspectionBlocked = snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
     || rejectRemovalResult !== null || selection.removal !== null;
+  const tileCull = useProjectTileCullWorkflow({
+    projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
+    modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
+    busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
+  });
   const clearPhotoQuery = photoQuery.clear;
   useLayoutEffect(() => {
     if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
@@ -972,27 +975,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
   };
 
-  // Tile metadata joins the document-work reservation used by selected batches.
-  const handleSetRating = (ref: LibraryDocumentRef, star: number) => {
-    if (documentWorkRef.current) {
-      return;
-    }
-    setWorking(true);
-    void setDocumentRating(project.id, ref.id, nextRatingForStarClick(documentRating(ref), star)).catch((error) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not update the rating.', 'error');
-    }).finally(() => setWorking(false));
-  };
-
-  const handleCycleFlag = (ref: LibraryDocumentRef) => {
-    if (documentWorkRef.current) {
-      return;
-    }
-    setWorking(true);
-    void setDocumentFlag(project.id, ref.id, cycleDocumentFlag(documentFlag(ref))).catch((error) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not update the flag.', 'error');
-    }).finally(() => setWorking(false));
-  };
-
   // Batch export of the currently-filtered set — `runProjectExport` verbatim with
   // the same handle-aware resolver + download deps as the per-document export.
   const handleBatchExport = async () => {
@@ -1344,6 +1326,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
       data-project-detail={project.id}
       data-project-ingest-drop="true"
+      onPointerDownCapture={tileCull.cancelFocus}
+      ref={tileCull.paneRef}
       onDragLeave={(event) => {
         if (event.currentTarget === event.target) {
           setDragActive(false);
@@ -1675,14 +1659,15 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         <div>
           <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
             dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
-            total={project.documents.length} titleInputRef={photoQuery.titleInputRef} onChange={photoQuery.change}
-            onClear={photoQuery.clear} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion} />
+            total={project.documents.length} titleInputRef={photoQuery.titleInputRef}
+            onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
+            onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion} />
           <div className="mt-2 flex items-center justify-end gap-1.5" data-doc-sort="true">
             <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
             <Select
               className="h-6 [@media(pointer:coarse)]:min-h-11"
               label="Sort documents"
-              onChange={(value) => setDocSort(value as DocumentSortOrder)}
+              onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); }}
               options={DOCUMENT_SORT_OPTIONS}
               value={docSort}
             />
@@ -1814,6 +1799,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         onRetry={retryOpenDocument}
         status={documentOpenWorkflow.status}
       />
+
+      <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
 
       {project.documents.length === 0 ? (
         <div
@@ -1989,7 +1976,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                           data-project-doc-rating-star={star.toString()}
                           disabled={working}
                           key={star}
-                          onClick={() => handleSetRating(ref, star)}
+                          onClick={event => tileCull.rate(ref.id, star, event)}
                           type="button"
                         >
                           <Star
@@ -2012,7 +1999,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                         }
                         data-project-doc-flag-toggle={ref.id}
                         disabled={working}
-                        onClick={() => handleCycleFlag(ref)}
+                        onClick={event => tileCull.flag(ref.id, event)}
                         type="button"
                       >
                         <Flag
