@@ -97,6 +97,8 @@ import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionIns
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
+import { useProjectSnapshotOpenWorkflow } from './useProjectSnapshotOpenWorkflow';
+import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { useProjectSourceRecoveryWorkflow } from './useProjectSourceRecoveryWorkflow';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
@@ -436,6 +438,18 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   });
   const subset = useProjectSubsetWorkflow(project.id, selection.reserveWork);
   const SubsetDialog = subset.DialogComponent;
+  const snapshotProjectId = project.id;
+  const snapshotOpen = useProjectSnapshotOpenWorkflow(snapshotProjectId, {
+    reserve: selection.reserveWork,
+    open: target => actions && target.tileDocumentId
+      ? actions.openLibrarySnapshotInTab(target.tileDocumentId, target.title, { preserveHubOnOpen: true })
+      : Promise.resolve({ opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused }),
+    linked: async (target, documentId) => {
+      rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id });
+      await useLibraryStore.getState().touchProjectOpened(snapshotProjectId, target.id);
+    },
+  });
+  const SnapshotOpenBody = snapshotOpen.view?.Body;
   const sourceRecoveryTriggerRef = useRef<HTMLButtonElement>(null);
   const sourceRecovery = useProjectSourceRecoveryWorkflow(project.id, hosted.userId, hosted.enabled && Boolean(hosted.grant), selection.reserveWork,
     (documentId, tileDocumentId) => {
@@ -473,7 +487,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const document = visit.trigger.ownerDocument;
     if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
   }, [restoreTarget, working, isCurrentSelectionView]);
-  const versionInspectionBlocked = sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+  const versionInspectionBlocked = snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
     || rejectRemovalResult !== null || selection.removal !== null;
   const clearPhotoQuery = photoQuery.clear;
@@ -602,8 +616,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || sourceRecovery.presentation !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, sourceRecovery.presentation, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null);
+  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, sourceRecovery.presentation, snapshotOpen.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -1738,6 +1752,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       </Dialog> : null}
 
       <ProjectDocumentSelectionToolbar
+        onOpenSelected={opener => {
+          if (!actions || documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null) return;
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          snapshotOpen.begin(ids, selection.ids.size - visibleSelectedCount, opener);
+        }}
         inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
         onInspect={selection.toggleInspection}
         onCreateProject={opener => {
@@ -1761,6 +1782,16 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
       />
+      {snapshotOpen.view ? <Dialog open title={PROJECT_SNAPSHOT_OPEN_COPY.title} description={PROJECT_SNAPSHOT_OPEN_COPY.description}
+        surfaceWidthClass="w-[min(560px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>
+        <p role="status" aria-atomic="true" className="py-2 text-[12px] text-secondary">{snapshotOpen.view.message}</p>
+        {SnapshotOpenBody ? <SnapshotOpenBody view={snapshotOpen.view}
+          start={() => { if (snapshotOpen.view) void snapshotOpen.start(snapshotOpen.view); }}
+          stop={() => { if (snapshotOpen.view) snapshotOpen.stop(snapshotOpen.view); }}
+          continueEditing={() => { if (snapshotOpen.view) snapshotOpen.continueEditing(snapshotOpen.view); }} /> : null}
+        <button className="focus-ring mt-3 min-h-9 rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover"
+          onClick={snapshotOpen.close} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.close}</button>
+      </Dialog> : null}
       {subset.view ? SubsetDialog ? <SubsetDialog workflow={subset} /> : <Dialog open title={PROJECT_SUBSET_COPY.title}
         onOpenChange={open => { if (!open && subset.view) subset.close(subset.view); }}>
         <p className="py-3 text-[12px] text-primary" role="status">{subset.view.phase === 'loading' ? PROJECT_SUBSET_COPY.loading : subset.view.message}</p>
