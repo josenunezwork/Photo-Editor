@@ -1538,6 +1538,27 @@ Grouping, Levels, version comparison and saved-selection management have separat
 non-Agent bodies. The request composer is optional within the existing Agent family. Resident hooks,
 native bridges, resource costs and deferred acceptance are recorded in UX263; caps remain unchanged.
 
+Zoom-region framing is a private mouse/pen camera gesture alongside canvas interaction. It reuses
+native rectangle fitting and viewport publication, with no document selection or History command.
+Selected-layer naming reviews complete explicit membership in tree order, stages scalar names in
+the optional layer-naming body and calls one typed native command. The native projection refuses
+unrelated structural normalization before publication. Color-range controls reuse the existing
+indexed parameter editor and settle Inspector drafts before replacing visible fields.
+
+Library continuation projects exact origin links from live and inactive tab sessions; native tab
+publication and settled ownership gate Hub closure. Saved-source opening remains a separate native
+IO path. Export resolves and validates the full size queue before filtering ephemeral inclusion;
+run receipts retain only admitted files while configuration correspondence includes the full queue.
+History state naming keeps weak retained-command anchors and creates bookmark metadata without replay.
+
+Interactive checkpoints share one physical writer and bounded pending request metadata. Native
+serialization, captured journal-prefix accounting and database compare-and-swap remain authoritative;
+Park additionally requires current coverage. Saved written Ask context crosses into the existing
+composer as exact text only, with a separately owned focus handoff and ordinary explicit submission.
+UX264 records independent source review, actual lifecycle/capture costs and deferred acceptance.
+Layer naming joins existing optional non-Agent accounting; other packages retain their current graph
+residency. No approved byte cap changes.
+
 ### Contextual command center
 
 `src/lib/shell/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts

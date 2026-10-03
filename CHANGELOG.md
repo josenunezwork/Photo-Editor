@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Everyday editing reach (2026-10-03, UX264)
+
+- Frame a document area with Shift-drag using the Zoom tool and a mouse or pen.
+- Rename the complete explicit layer selection, with numbered drafts and one Undo step.
+- Edit related color-adjustment controls together by color or tonal range.
+- Continue an origin-linked editing session directly from a Library photo.
+- Export chosen prepared sizes while retaining queue settings and reviewed filenames.
+- Name retained Undo or Redo states without moving the canvas through History.
+- Keep newer safe checkpoint requests while earlier saves settle, with honest coverage for Park.
+- Adapt saved written Ask context into an editable draft before sending it.
+
+Integration and independent source review are in progress. Tests, runtime qualification, emitted
+measurements and publication remain deferred until the owner authorizes closeout.
+
 ### Workflow clarity and reach (2026-10-03, UX263)
 
 - Start a precise Crop preview from the canvas or selection without drawing first.
