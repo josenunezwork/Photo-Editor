@@ -364,3 +364,63 @@ internal publication terminology, without changing admission. Those copy edits j
 > cloning/validation/comparison/rendering and layer lookup remain real costs. No extra retained pixel
 > resources or native atomicity claim. Properties residency remains; accessible-tree, vector-anchor,
 > mock ownership/publication, native IME/color-well/focus, pixels/Undo and byte acceptance are deferred.
+
+### Remaining package source receipts
+
+A's independent native review found an already-active preview admission gap; independent UX review
+found numeric Enter/Escape losing focus and repeated successful Apply lacking distinct live text.
+The isolated Sol correction rejects live transient/History preview markers at opening, review and
+action-time presentation checks, retaining mutation-record retirement. A dedicated shared numeric
+helper keeps focus on Enter and draft Escape, allows settled Escape to dismiss, guards composition,
+and commits blur before Apply. A scalar per-visit outcome sequence provides distinct factual status
+text in both mounted live regions. Bounded independent readback is pending.
+
+> **DEVIATION (implementation, 2026-10-03):** A requires four scoped store subscriptions because
+> Editor, document tabs, Ask and Studio notify independently. All retire with the visit. One
+> attribute-filtered observer tracks presentation; four temporary opening listeners and at most one
+> cancellable frame own initial focus. Compact fallback shares the nonmodal shell and requires an
+> explicit load, without late autofocus. Workflow/mount add two states/four refs; the numeric helper
+> replaces the shared primitive's one draft state/one Boolean ref. The lazy panel adds one input ref,
+> and the visit adds one outcome sequence. Manual captures: launcher1; Canvas one new binding;
+> hook-local callbacks1–4; numeric commit6/key4; lazy Apply3/compact Apply2. No retained mask, command,
+> image or native resource copy. History traversal and full-resolution native masks remain real costs.
+> Shared input/copy live outside the optional family; eager shell and installed fallback growth are
+> unmeasured. MenuBar/lazy-dialog, numeric/name, selection-summary, Canvas and routing readers remain
+> unchanged acceptance debt, alongside UX255–UX258.
+
+C/E's independent Astra data review found no source blockers in atomic complete-subset creation,
+source/destination incarnation, tile maintenance, exact-ID uncertainty recovery, truthful returned-head
+version outcomes and provider/Cloud boundaries. Independent Sol UX review identified remount-scoped
+Save Version exclusion, flattened-confirmation focus and long-name wrapping. Isolated Sol correction
+adds an exact-symbol pending lease outside the disposable dock and replacement-panel action checks.
+The original attempt captures its release callback; presentation still retires on departure. An
+owned flattened-confirmation focus claim may recover only unclaimed focus after rendered settlement
+and reservation release. Subset result text wraps arbitrary permitted names. Independent bounded
+readback is pending. Native persistence has no new schema, migration or backfill.
+
+> **DEVIATION (implementation, 2026-10-03):** Initial source-incarnation acquisition adds an optional
+> creation-timestamp expectation; insertion still compares durable incarnation transactionally.
+> Duplicate requested/reference IDs refuse creation. Uncertain insertion recovery compares the
+> preallocated destination incarnation and describes its current stored row. Flattened version capture
+> uses a separate instance of the unchanged fallback dialog; Add Current keeps its native path.
+> Shared copy stays outside organization-lazy; the substantive dialog/planner use the optional family.
+> Before the focus/lease correction, subset has3refs/2states/1lifetime effect/3scoped store subscriptions,
+> a bounded name and ordered IDs released at settlement. Its dialog has4refs/1ID/1focus effect. Version
+> has3refs/1state/2layouts/3scoped store subscriptions plus one optional narrow-drawer observer; four
+> weak document/History/actions/opener witnesses survive only the attempt. Versions navigation has one
+> scalar request slot, weak document/History and3temporary subscriptions; Detail has one listener,
+> notice state and receiver effect. Manual captures: subset begin16/submit8; version begin13/runner7/
+> capture3; Detail receiver12; native facade8/exact read8/store adapter4. Preparation and insertion each
+> materialize Library-wide rows; O(selected members) planning and structured clone/metadata validation
+> remain real costs. Native capture still retains its source through settlement; terminal UI adds no
+> pixel resources. Ordinary native push has no expected-head/incarnation CAS. Existing ProjectPanel,
+> version-identity, ProjectDetail, Library store/lazy/DB and routing readers need reconciliation;
+> undefined version-result fixtures must supply real native outcomes when testing is authorized.
+
+C/E correction adds one global symbol plus mounted subscription callbacks, one scalar ProjectPanel
+ref and one result DOM ref. A confirmed flattened attempt temporarily retains one weak dialog witness,
+a settled Boolean, disposal callbacks, five document listeners and one window-blur listener, then at
+most one cancellable focus frame. No additional document or image resource enters the global lease.
+The ordinary-path helper joins existing panel residency, without moving organization-lazy consumers.
+The owner-specific release contract and notice result-ref consumers add reader debt. Actual native
+focus and remount behavior remain unqualified.
