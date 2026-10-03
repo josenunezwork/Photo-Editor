@@ -18,12 +18,15 @@ import type { ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, DialogButtons, Select } from '@/ui/primitives';
+import { Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useProjectDuplicateWorkflow } from '@/ui/projects/useProjectDuplicateWorkflow';
 import { ProjectDuplicateDialog } from '@/ui/projects/ProjectDuplicateDialog';
+import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
+import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
+import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
@@ -139,11 +142,11 @@ export function ProjectsSection() {
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
-  const createProject = useLibraryStore((state) => state.createProject);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const actions = useCanvasActions();
   const duplicate = useProjectDuplicateWorkflow();
+  const creation = useProjectCreationWorkflow('hub');
 
   // Ephemeral only — IMP8 established that persisting hub view state (hubSection)
   // is judge-rejected, so the sort order and color filter reset each hub visit.
@@ -151,10 +154,6 @@ export function ProjectsSection() {
   // single search surface across names, notes, and documents.)
   const [sortOrder, setSortOrder] = useState<ProjectSortOrder>('updated');
   const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set());
-  const [createOpen, setCreateOpen] = useState(false);
-  const [createName, setCreateName] = useState('');
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [creatingProject, setCreatingProject] = useState(false);
   // The inner dialogs (`ProjectDetail`'s delete/remove confirms, a remote card's
   // cloud-delete) report their open state through these setters. The hub shell now
   // owns Esc, so nothing local consumes the flags today; they are retained from the
@@ -537,9 +536,6 @@ export function ProjectsSection() {
     returnFocusEmptyActionRef.current = target === null;
   };
 
-  const trimmedCreateName = createName.trim();
-  const canCreate = trimmedCreateName.length > 0;
-
   const toggleColorFilter = (tag: ProjectColorTag) => {
     setColorFilter((current) => {
       const next = new Set(current);
@@ -550,28 +546,6 @@ export function ProjectsSection() {
       }
       return next;
     });
-  };
-
-  const openCreate = () => {
-    setCreateName('');
-    setCreateError(null);
-    setCreateOpen(true);
-  };
-  const submitCreate = async () => {
-    if (!canCreate || creatingProject) {
-      return;
-    }
-    setCreatingProject(true);
-    setCreateError(null);
-    try {
-      const project = await createProject(trimmedCreateName);
-      selectHubProject(project.id);
-      setCreateOpen(false);
-    } catch {
-      setCreateError('Could not create the project. Try again.');
-    } finally {
-      setCreatingProject(false);
-    }
   };
 
   const hasNothing = projects.length === 0 && remoteProjects.length === 0;
@@ -716,13 +690,15 @@ export function ProjectsSection() {
                   />
                 </div>
                 <button
-                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white [@media(pointer:coarse)]:h-11"
+                  aria-busy={creation.pending}
+                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                   data-project-create="true"
-                  onClick={openCreate}
+                  disabled={creation.busy}
+                  onClick={event => creation.begin(event.currentTarget)}
                   type="button"
                 >
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  New project
+                  {creation.pending ? PROJECT_CREATE_COPY.creating : 'New project'}
                 </button>
                 {/* Offered only when the browser has not granted persistence: on
                     `true` there is nothing to ask for, and on `null` the API is
@@ -766,13 +742,15 @@ export function ProjectsSection() {
                     {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                   </p>
                   <button
-                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+                    aria-busy={creation.pending}
+                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                     data-project-create-first="true"
-                    onClick={openCreate}
+                    disabled={creation.busy}
+                    onClick={event => creation.begin(event.currentTarget)}
                     type="button"
                   >
                     <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                    Create your first project
+                    {creation.pending ? PROJECT_CREATE_COPY.creating : 'Create your first project'}
                   </button>
                 </div>
               </div>
@@ -882,43 +860,7 @@ export function ProjectsSection() {
 
       {duplicate.view ? <ProjectDuplicateDialog view={duplicate.view} close={duplicate.close} openCopy={duplicate.openCopy} /> : null}
 
-      <Dialog
-        dismissable={!creatingProject}
-        onOpenChange={(open) => {
-          if (!creatingProject) setCreateOpen(open);
-        }}
-        open={createOpen}
-        showCloseButton={!creatingProject}
-        title="New Project"
-      >
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submitCreate();
-          }}
-        >
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <label className="text-[11px] text-muted" htmlFor="project-create-name">Name</label>
-            <input
-              autoFocus
-              className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
-              data-project-create-name="true"
-              id="project-create-name"
-              onChange={(event) => setCreateName(event.currentTarget.value)}
-              placeholder="Untitled project"
-              value={createName}
-            />
-          </div>
-          {createError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] leading-4 text-primary" role="alert">{createError}</p> : null}
-          <DialogButtons
-            actionLabel={creatingProject ? 'Creating…' : 'Create'}
-            cancelDisabled={creatingProject}
-            disabled={!canCreate || creatingProject}
-            onCancel={() => setCreateOpen(false)}
-          />
-        </form>
-      </Dialog>
+      {creation.view ? <ProjectCreateDialog nameId="project-create-name" workflow={creation} /> : null}
     </div>
   );
 }

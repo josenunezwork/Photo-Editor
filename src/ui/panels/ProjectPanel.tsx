@@ -10,6 +10,9 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
+import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
+import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
+import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -129,7 +132,6 @@ export function ProjectPanel() {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const projects = useLibraryStore((state) => state.projects);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
-  const createProject = useLibraryStore((state) => state.createProject);
   const renameProject = useLibraryStore((state) => state.renameProject);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
@@ -140,8 +142,7 @@ export function ProjectPanel() {
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [createName, setCreateName] = useState('');
+  const creation = useProjectCreationWorkflow('dock');
   const [renameTarget, setRenameTarget] = useState<LibraryProject | null>(null);
   const [renameName, setRenameName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
@@ -211,9 +212,7 @@ export function ProjectPanel() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  const trimmedCreateName = createName.trim();
   const trimmedRenameName = renameName.trim();
-  const canCreate = trimmedCreateName.length > 0;
   const canRename = trimmedRenameName.length > 0 && trimmedRenameName !== renameTarget?.name;
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
   // Linkage from the active document back to the project snapshot ref it was
@@ -223,19 +222,6 @@ export function ProjectPanel() {
   // that mutates it (open) also toggles `working`, forcing a re-render.
   const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
 
-  const openCreate = () => {
-    setCreateName('');
-    setCreateOpen(true);
-  };
-  const submitCreate = () => {
-    if (!canCreate) {
-      return;
-    }
-    void createProject(trimmedCreateName).catch((error: unknown) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not create the project.', 'error');
-    });
-    setCreateOpen(false);
-  };
   const openRename = (project: LibraryProject) => {
     setRenameTarget(project);
     setRenameName(project.name);
@@ -457,13 +443,15 @@ export function ProjectPanel() {
         </p>
         <Tooltip content="Create a new project" side="left">
           <button
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+            aria-busy={creation.pending}
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
             data-project-create="true"
-            onClick={openCreate}
+            disabled={creation.busy}
+            onClick={event => creation.begin(event.currentTarget)}
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            New Project
+            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECT_CREATE_COPY.title}
           </button>
         </Tooltip>
       </div>
@@ -686,29 +674,7 @@ export function ProjectPanel() {
         </ul>
       )}
 
-      <Dialog onOpenChange={setCreateOpen} open={createOpen} title="New Project">
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitCreate();
-          }}
-        >
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <label className="text-[11px] text-muted" htmlFor="project-panel-create-name">Name</label>
-            <input
-              autoFocus
-              className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
-              data-project-create-name="true"
-              id="project-panel-create-name"
-              onChange={(event) => setCreateName(event.currentTarget.value)}
-              placeholder="Untitled project"
-              value={createName}
-            />
-          </div>
-          <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => setCreateOpen(false)} />
-        </form>
-      </Dialog>
+      {creation.view ? <ProjectCreateDialog nameId="project-panel-create-name" workflow={creation} /> : null}
 
       <Dialog
         onOpenChange={(open) => {
