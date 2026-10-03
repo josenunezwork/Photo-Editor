@@ -663,6 +663,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux259-broader-workflows.md`](ux259-broader-workflows.md) | UX259 — Broader Editing and Recovery Workflows (2026-10-03) |
 | [`ux260-workflow-reach.md`](ux260-workflow-reach.md) | UX260 — Workflow Reach (2026-10-03) |
 | [`ux261-editing-flow.md`](ux261-editing-flow.md) | UX261 — Editing Flow (2026-10-03) |
+| [`ux262-everyday-workflows.md`](ux262-everyday-workflows.md) | UX262 — Everyday Workflow Continuity (2026-10-03) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |
