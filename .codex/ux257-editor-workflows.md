@@ -415,10 +415,28 @@ tests remain unchanged for owner-authorized reconciliation.
 
 ### Combined source review
 
-Product integration ends at `9fd38b3f6`. Root consolidates manuals, ADR prices, this receipt and PLAN,
-then freezes the combined tree for independent cross-package source review. Its pending result is
-separate from all package receipts. No executable landing gate, browser or runtime qualification
-has run; main remains untouched.
+Product integration ends at `9fd38b3f6`. Root consolidated manuals, ADR prices, this receipt and PLAN
+and froze `be2eca46caacea18e727a9ffe7223a428ce276db` for independent Astra correctness and Sol UX
+source review. Both returned ownership. UX review confirms the corrected Save focus flow but finds
+two remaining manual promises of universal exact review after plan drift; root corrects those and
+the adjacent unconditional-review wording to describe current permissions and remaining limits.
+
+The correctness review finds an inherited native file-lineage omission exposed by the combined
+Open Recent, selection, formatting and Save journey. `runDocumentCommand` publications and native
+active-layer wrappers can lose the exact predecessor relationship required by opened-file Save.
+The file-I/O guard correctly refuses an unproven same-ID/revision replacement; it must stay strict.
+
+Root authorizes one isolated native-store correction: own only the exact publication and replay
+lineage bookkeeping in `src/state/editorStore.ts`, including legitimate active-layer wrappers.
+Record ancestry at the checked native publication boundary, before subscribers can erase ownership;
+never infer it from IDs, revisions, names or arbitrary store substitutions. Preserve History
+checkpoint identity as its separate narrower proof, command/resource ownership, replay failure
+fences and existing save correspondence checks. No public action, pixel algorithm, new persistence,
+provider authority or test material is added. Report actual weak-reference/capture costs and
+remaining reader obligations. Root owns documentation, Git and serial integration, followed by a
+bounded independent source readback of the native correction and manual wording.
+
+No executable landing gate, browser or runtime qualification has run; main remains untouched.
 
 ## Deferred closeout
 

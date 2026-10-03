@@ -534,12 +534,12 @@ proposal review. Instant and Autopilot retain their existing behavior.
 - Approving is an explicit, plan-scoped allowance grant. The card names the exact number of listed
   edits, turns, and visual checks before the gesture. It may authorize more than the standard
   four-edit segment (up to eight listed edits), but it grants no new tools or targets: only the
-  ordered steps shown on the card can use that allowance, and every change still takes its own
-  checkpoint and exact review.
+  ordered steps shown on the card can use that allowance. Every change still takes its own
+  checkpoint and follows the native execution gates and current review permissions.
 - Declining authorizes none of the listed steps. A multi-step local recipe ends with a plain refusal;
   a provider run may continue only through a fresh, separately reviewed proposal path.
-- If the agent departs from the approved order, the plan is dropped and everything remaining goes
-  back to one-at-a-time review. Nothing is undone and the run continues.
+- If the agent departs from the approved order, plan approval is dropped. Later proposals follow
+  the current run permissions and remaining limits. Nothing is undone and the run continues.
 - A plan may not be approved after the run has already changed the document, may not exceed the
   capped plan allowance shown on the card, and a run reviews at most one plan. A planless run keeps
   the standard four-edit allowance.
@@ -553,8 +553,8 @@ look, and approving the plan approves exactly the displayed values. Both the pro
 on-device planner reach a preset this way — the on-device planner through the direction-only route
 described under **Starters and recent goals** — and both are held to the identical displayed
 values. A step that later tries to run with
-values different from the ones the card showed is treated as departing from the plan — the plan is
-dropped and everything remaining returns to one-at-a-time review.
+values different from the ones the card showed is treated as departing from the plan. Plan approval
+is dropped, and later proposals follow the current run permissions and remaining limits.
 
 The card also carries an optional, initially unchecked preview checkbox. For a provider source it
 reads **Keep sharing bounded previews while this plan runs** and explains that the current image,
