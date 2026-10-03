@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import { clsx } from 'clsx';
@@ -89,6 +89,7 @@ import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
 import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
+import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -101,11 +102,6 @@ import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIs
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Drop Admission and Static Options ──────────────────────────────────────
-
-interface DropIndicator {
-  layerId: string;
-  position: LayerDropPosition;
-}
 
 interface LayerConfirmationOwner {
   document: Document;
@@ -167,7 +163,6 @@ function layerConfirmationIsCurrent(
 }
 
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
-const LAYER_SELECTION_MIME_TYPE = 'application/x-gimpshop-layer-selection';
 const MIXED_BLEND_MODE_VALUE = '__mixed_blend_mode__';
 /**
  * Why reordering is refused while a layer filter is on. The drag path has always
@@ -194,21 +189,6 @@ function firstOpenableFile(fileList: FileList | File[]): File | null {
 
 function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
   return Boolean(dataTransfer) && Array.from(dataTransfer?.types ?? []).includes('Files');
-}
-
-function draggedLayerIds(dataTransfer: DataTransfer): string[] {
-  const payload = dataTransfer.getData(LAYER_SELECTION_MIME_TYPE);
-
-  if (!payload) {
-    return [];
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(payload);
-    return Array.isArray(parsed) && parsed.every((value) => typeof value === 'string') ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 interface LayerContextMenuItem {
@@ -290,17 +270,6 @@ function layerAnchorFromAction(action: string): { anchor: LayerAnchor; target: '
 
 function opacityPercent(layer: Layer | null): number {
   return layer ? Math.round(layer.opacity * 100) : 0;
-}
-
-function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPosition {
-  const rect = event.currentTarget.getBoundingClientRect();
-  const y = event.clientY - rect.top;
-
-  if (layer.type === 'group' && event.clientX - rect.left > 52 && y > rect.height * 0.28 && y < rect.height * 0.72) {
-    return 'inside';
-  }
-
-  return y < rect.height / 2 ? 'above' : 'below';
 }
 
 // ── 2. Context Menu Catalog ───────────────────────────────────────────────────
@@ -1010,8 +979,6 @@ export function LayersPanel() {
   // hiding one selected pair, then another pair of the same size — two content
   // changes rather than one silent repeat.
   const [visibilityAnnouncement, setVisibilityAnnouncement] = useState<{ seq: number; text: string }>({ seq: 0, text: '' });
-  const [draggingLayerIds, setDraggingLayerIds] = useState<string[]>([]);
-  const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
   const [layerSearch, setLayerSearch] = useState('');
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
@@ -1103,6 +1070,15 @@ export function LayersPanel() {
   const visibleLayerIds = layers.map((layer) => layer.id);
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
     document, layerSearch, layerColorFilter, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
+  );
+  const publishLayerDragNotice = useCallback((notice: string | null) => {
+    moveNoticeWitnessRef.current = notice === null ? null : captureLayerMoveNoticeWitness(useEditorStore.getState());
+    setMoveNotice(notice);
+  }, []);
+  const { draggingLayerIds, dropIndicator, dragFeedback, startLayerDrag, overLayerDrag, dropLayerDrag,
+    retireLayerDrag, clearLayerDragHover } = useLayerDragWorkflow(
+    document, layerSearch, layerColorFilter, panelRef, layerListRef, selectionAnchorRef,
+    publishLayerDragNotice, reorderLayer,
   );
   useLayoutEffect(() => {
     const claim = renameExitFocusRef.current;
@@ -1501,16 +1477,19 @@ export function LayersPanel() {
     setMoveDialogOpen(false);
   };
   const changeLayerSearch = (query: string) => {
+    retireLayerDrag();
     closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch(query);
   };
   const changeLayerColorFilter = (color: LayerColorFilter) => {
+    retireLayerDrag();
     closeLayerMove();
     retireLayerRowActionFocus();
     setLayerColorFilter(color);
   };
   const clearLayerFilters = () => {
+    retireLayerDrag();
     closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch('');
@@ -1529,6 +1508,7 @@ export function LayersPanel() {
 
   const handleFileListDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event.dataTransfer)) {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-layer-id]')) clearLayerDragHover();
       // Internal layer-row reorder drag — leave it to the row handlers.
       return;
     }
@@ -1538,6 +1518,8 @@ export function LayersPanel() {
     setFileDragActive(true);
   };
   const handleFileListDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node) || !event.currentTarget.contains(next)) clearLayerDragHover();
     if (event.currentTarget === event.target) {
       setFileDragActive(false);
     }
@@ -2337,54 +2319,13 @@ export function LayersPanel() {
                   retireLayerRowActionFocus();
                   activateLayerForAction(layer.id);
                 }}
-                onDragEnd={() => {
-                  setDraggingLayerIds([]);
-                  setDropIndicator(null);
-                }}
-                onDragOver={(event) => {
-                  if (layerFilterActive || dataTransferHasFiles(event.dataTransfer)) {
-                    // OS file drags bubble to the list container's file-drop handler.
-                    return;
-                  }
-
-                  event.preventDefault();
-                  setDropIndicator({ layerId: layer.id, position: dropPosition(event, layer) });
-                }}
+                onDragEnd={() => retireLayerDrag()}
+                onDragOver={(event) => overLayerDrag(event, layer)}
                 onDragStart={(event) => {
-                  if (layerFilterActive) {
-                    event.preventDefault();
-                    return;
-                  }
-
-                  const layerIds = selectedLayerIdSet.has(layer.id) ? selectedLayerIds : [layer.id];
-                  selectionAnchorRef.current = layer.id;
-                  setLayerSelection(layerIds, layer.id);
-                  setDraggingLayerIds(layerIds);
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', layer.id);
-                  event.dataTransfer.setData(LAYER_SELECTION_MIME_TYPE, JSON.stringify(layerIds));
+                  retireLayerRowActionFocus();
+                  startLayerDrag(event, layer.id);
                 }}
-                onDrop={(event) => {
-                  if (layerFilterActive || dataTransferHasFiles(event.dataTransfer)) {
-                    // OS file drops bubble to the list container's file-drop handler.
-                    return;
-                  }
-
-                  event.preventDefault();
-                  const transferredLayerIds = draggedLayerIds(event.dataTransfer);
-                  const sourceId = event.dataTransfer.getData('text/plain') || transferredLayerIds[0] || draggingLayerIds[0];
-                  const position = dropIndicator?.layerId === layer.id ? dropIndicator.position : dropPosition(event, layer);
-
-                  if (sourceId) {
-                    if (transferredLayerIds.length > 0) {
-                      setLayerSelection(transferredLayerIds, sourceId);
-                    }
-                    reorderLayer(sourceId, layer.id, position);
-                  }
-
-                  setDraggingLayerIds([]);
-                  setDropIndicator(null);
-                }}
+                onDrop={(event) => dropLayerDrag(event, layer)}
                 onKeyDown={(event) => handleLayerKeyDown(layer.id, event)}
                 onRenameCommit={commitRename}
                 onRenameKeyDown={(event) => {
@@ -2438,7 +2379,7 @@ export function LayersPanel() {
         )}
       </div>
 
-      <div className="space-y-1">
+      <div className="relative space-y-1">
         <Tooltip content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}>
           <button
             aria-disabled={!activeLayer || layerFilterActive}
@@ -2450,7 +2391,17 @@ export function LayersPanel() {
             {layerMoveTitle(selectionCount)}
           </button>
         </Tooltip>
-        <p className="break-words text-[12px] text-secondary" role="status">{moveNotice ?? ''}</p>
+        <p
+          aria-atomic="true"
+          className={clsx(
+            'break-words text-[12px] text-secondary',
+            dragFeedback && 'pointer-events-none absolute bottom-full left-0 right-0 z-10 mb-2 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
+            dragFeedback && (dropIndicator ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
+          )}
+          role="status"
+        >
+          {dragFeedback || moveNotice || ''}
+        </p>
       </div>
 
       {/*

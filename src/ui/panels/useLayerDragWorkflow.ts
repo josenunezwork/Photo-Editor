@@ -1,0 +1,340 @@
+import { useCallback, useLayoutEffect, useRef, useState, type DragEvent, type MutableRefObject, type RefObject } from 'react';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { getLayerAndDescendantIds, type Document, type LayerColorFilter } from '@/model/Document';
+import type { LayerDropPosition } from '@/model/EditorValueTypes';
+import type { Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { LAYER_DRAG_COPY, layerDragDestinationText } from './layerDragCopy';
+import { captureLayerMoveOwner, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveOwner } from './layerMoveWorkflow';
+
+/** Only the local owner can interpret this opaque payload; transferred IDs grant no move. */
+const LAYER_DRAG_MIME_TYPE = 'application/x-gimpshop-layer-selection';
+type EditorState = ReturnType<typeof useEditorStore.getState>;
+type PanelVisit = Pick<EditorState, 'hubOpen' | 'zenMode' | 'showPanels' | 'experienceMode' | 'activeEssentialPanel'> & {
+  readonly layersCollapsed: boolean;
+};
+
+interface LayerDragOwner extends Omit<LayerMoveOwner, 'document'> {
+  readonly document: WeakRef<Document>;
+  readonly renderedDocument: WeakRef<Document>;
+  readonly history: WeakRef<EditorState['history']>;
+  readonly panel: WeakRef<HTMLDivElement>;
+  readonly list: WeakRef<HTMLDivElement>;
+  readonly row: WeakRef<HTMLElement>;
+  readonly sourceId: string;
+  readonly query: string;
+  readonly color: LayerColorFilter;
+  readonly visit: object;
+  readonly workspace: PanelVisit;
+  readonly token: string;
+  readonly movingIds: ReadonlySet<string>;
+}
+
+interface DragPresentation {
+  readonly ids: readonly string[];
+  readonly indicator: { layerId: string; position: LayerDropPosition } | null;
+  readonly feedback: string;
+  readonly hoverKey: string | null;
+  readonly announcementMarker: boolean;
+}
+
+const EMPTY_PRESENTATION: DragPresentation = { ids: [], indicator: null, feedback: '', hoverKey: null, announcementMarker: false };
+
+function panelVisit(state: EditorState): PanelVisit {
+  return {
+    hubOpen: state.hubOpen, zenMode: state.zenMode, showPanels: state.showPanels,
+    experienceMode: state.experienceMode, activeEssentialPanel: state.activeEssentialPanel,
+    layersCollapsed: state.collapsedPanels.layers,
+  };
+}
+
+function panelAvailable(state: EditorState): boolean {
+  return !state.hubOpen && !state.zenMode
+    && (state.experienceMode === 'essentials' ? state.activeEssentialPanel === 'layers' : !state.collapsedPanels.layers)
+    && !state.automationDocumentIsolationActive && state.automationIsolationQuarantine === null;
+}
+
+/** Ask may display manual panels independently of showPanels; the mounted host owns visibility. */
+function panelInteractionAvailable(panel: HTMLDivElement): boolean {
+  for (let ancestor: HTMLElement | null = panel; ancestor; ancestor = ancestor.parentElement) {
+    if (ancestor.hidden || ancestor.hasAttribute('inert') || ancestor.getAttribute('aria-hidden') === 'true') return false;
+  }
+  return [...panel.ownerDocument.querySelectorAll(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)]
+    .every((surface) => surface.contains(panel));
+}
+
+function samePanelVisit(visit: PanelVisit, state: EditorState): boolean {
+  return panelAvailable(state) && visit.hubOpen === state.hubOpen && visit.zenMode === state.zenMode
+    && visit.showPanels === state.showPanels && visit.experienceMode === state.experienceMode
+    && visit.activeEssentialPanel === state.activeEssentialPanel && visit.layersCollapsed === state.collapsedPanels.layers;
+}
+
+function liveMoveOwner(owner: LayerDragOwner, state: EditorState): LayerMoveOwner | null {
+  const document = owner.document.deref();
+  if (!document || owner.history.deref() !== state.history || !samePanelVisit(owner.workspace, state)) return null;
+  const moveOwner: LayerMoveOwner = {
+    document, revision: owner.revision, documentReplacementEpoch: owner.documentReplacementEpoch,
+    activeLayerId: owner.activeLayerId, activeEditTarget: owner.activeEditTarget,
+    selectedLayerIds: owner.selectedLayerIds,
+  };
+  return layerMoveOwnerIsCurrent(moveOwner, state) ? moveOwner : null;
+}
+
+function ownerNodesAreCurrent(
+  owner: LayerDragOwner,
+  panel: HTMLDivElement | null,
+  list: HTMLDivElement | null,
+  visit: object,
+): boolean {
+  const row = owner.row.deref();
+  const domDocument = globalThis.document;
+  return owner.visit === visit && panel !== null && list !== null && row !== undefined
+    && owner.panel.deref() === panel && owner.list.deref() === list
+    && panel.isConnected && list.isConnected && row.isConnected
+    && panel.ownerDocument === domDocument && list.ownerDocument === domDocument && row.ownerDocument === domDocument
+    && panel.contains(list) && list.contains(row) && row.dataset.layerId === owner.sourceId
+    && panel.dataset.layerSearchQuery === owner.query && panel.dataset.layerColorFilter === owner.color
+    && domDocument.visibilityState === 'visible'
+    && panelInteractionAvailable(panel);
+}
+
+function rowBelongsToList(row: HTMLElement, layerId: string, list: HTMLDivElement | null): boolean {
+  return list !== null && row.isConnected && row.ownerDocument === list.ownerDocument
+    && list.contains(row) && row.dataset.layerId === layerId && row.getAttribute('role') === 'row';
+}
+
+function hasLayerPayload(transfer: DataTransfer): boolean {
+  const types = Array.from(transfer.types);
+  return !types.includes('Files') && types.includes(LAYER_DRAG_MIME_TYPE);
+}
+
+function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPosition {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const y = event.clientY - rect.top;
+  if (layer.type === 'group' && event.clientX - rect.left > 52 && y > rect.height * 0.28 && y < rect.height * 0.72) return 'inside';
+  return y < rect.height / 2 ? 'above' : 'below';
+}
+
+/** Native start-selection changes only activeLayerId; its revision-neutral document replacement is admissible. */
+function selectionDocumentMatches(before: Document, after: Document | null, layerId: string): boolean {
+  if (!after || after.activeLayerId !== layerId) return false;
+  const keys = Object.keys(before) as Array<keyof Document>;
+  return keys.length === Object.keys(after).length
+    && keys.every((key) => key === 'activeLayerId' || before[key] === after[key]);
+}
+
+function renderedDocumentMatches(owner: LayerDragOwner, document: Document | null): boolean {
+  return document === owner.document.deref() || document === owner.renderedDocument.deref();
+}
+
+function dragOwnerIsCurrent(
+  owner: LayerDragOwner, document: Document | null, query: string, color: LayerColorFilter,
+  panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
+): boolean {
+  return renderedDocumentMatches(owner, document) && query === owner.query && color === owner.color
+    && liveMoveOwner(owner, useEditorStore.getState()) !== null && ownerNodesAreCurrent(owner, panel, list, visit);
+}
+
+function movingLayerMembership(owner: LayerMoveOwner): ReadonlySet<string> {
+  const roots = operationLayerIdsForRequestedLayer(owner.document, owner.selectedLayerIds, owner.activeLayerId, 'structural');
+  return new Set(roots.flatMap((id) => [...getLayerAndDescendantIds(owner.document, id)]));
+}
+
+function captureDragOwner(
+  event: DragEvent<HTMLElement>, layerId: string, document: Document | null, query: string, color: LayerColorFilter,
+  panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
+  selectionAnchorRef: MutableRefObject<string | null>,
+): LayerDragOwner | null {
+  const state = useEditorStore.getState();
+  if (!document || state.document !== document || !panelAvailable(state) || query.trim() !== '' || color !== 'all'
+    || !panel || !list || !panel.isConnected || !panel.contains(list)
+    || panel.ownerDocument !== globalThis.document || !rowBelongsToList(event.currentTarget, layerId, list)
+    || panel.dataset.layerSearchQuery !== query || panel.dataset.layerColorFilter !== color
+    || globalThis.document.visibilityState !== 'visible'
+    || !panelInteractionAvailable(panel)
+    || !document.layers.some((layer) => layer.id === layerId)) return null;
+  const ids = state.selectedLayerIds.includes(layerId) ? state.selectedLayerIds : [layerId];
+  selectionAnchorRef.current = layerId;
+  state.setLayerSelection(ids, layerId);
+  const after = useEditorStore.getState();
+  const moveOwner = captureLayerMoveOwner();
+  if (!moveOwner || !selectionDocumentMatches(document, after.document, layerId) || after.history !== state.history
+    || after.documentReplacementEpoch !== state.documentReplacementEpoch || after.activeLayerId !== layerId
+    || !samePanelVisit(panelVisit(state), after)
+    || ids.length !== after.selectedLayerIds.length || !ids.every((id, index) => id === after.selectedLayerIds[index])) return null;
+  return {
+    ...moveOwner, document: new WeakRef(moveOwner.document), renderedDocument: new WeakRef(document), history: new WeakRef(after.history),
+    panel: new WeakRef(panel), list: new WeakRef(list), row: new WeakRef(event.currentTarget), sourceId: layerId,
+    query, color, visit, workspace: panelVisit(after), token: crypto.randomUUID(),
+    movingIds: movingLayerMembership(moveOwner),
+  };
+}
+
+function admitLayerDrag(
+  event: DragEvent<HTMLElement>, layerId: string, document: Document | null, query: string, color: LayerColorFilter,
+  panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
+  selectionAnchorRef: MutableRefObject<string | null>, ownerRef: MutableRefObject<LayerDragOwner | null>,
+): LayerDragOwner | null {
+  const owner = captureDragOwner(event, layerId, document, query, color, panel, list, visit, selectionAnchorRef);
+  if (!owner) return null;
+  ownerRef.current = owner;
+  try {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(LAYER_DRAG_MIME_TYPE, owner.token);
+  } catch {
+    ownerRef.current = null;
+    return null;
+  }
+  if (ownerRef.current !== owner || !liveMoveOwner(owner, useEditorStore.getState())
+    || !ownerNodesAreCurrent(owner, panel, list, visit)) {
+    if (ownerRef.current === owner) ownerRef.current = null;
+    return null;
+  }
+  return owner;
+}
+
+function dropOwnedLayers(
+  event: DragEvent<HTMLElement>, layer: Layer, owner: LayerDragOwner,
+  panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
+  ownerRef: MutableRefObject<LayerDragOwner | null>,
+  reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void,
+): string | null {
+  if (!hasLayerPayload(event.dataTransfer) || !rowBelongsToList(event.currentTarget, layer.id, list)) return null;
+  event.preventDefault();
+  const token = event.dataTransfer.getData(LAYER_DRAG_MIME_TYPE);
+  const position = dropPosition(event, layer);
+  const moveOwner = liveMoveOwner(owner, useEditorStore.getState());
+  if (ownerRef.current !== owner) return null;
+  ownerRef.current = null;
+  if (token !== owner.token) return LAYER_DRAG_COPY.cancelled;
+  if (!moveOwner || !ownerNodesAreCurrent(owner, panel, list, visit)) return LAYER_DRAG_COPY.retired;
+  return performLayerMove(moveOwner, layer.id, position, reorderLayer);
+}
+
+/** A panel visit owns one drag until synchronous retirement or consumption before native execution. */
+export function useLayerDragWorkflow(
+  document: Document | null,
+  query: string,
+  color: LayerColorFilter,
+  panelRef: RefObject<HTMLDivElement>,
+  listRef: RefObject<HTMLDivElement>,
+  selectionAnchorRef: MutableRefObject<string | null>,
+  publishNotice: (notice: string | null) => void,
+  reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void,
+) {
+  const ownerRef = useRef<LayerDragOwner | null>(null);
+  const visitRef = useRef<object>({});
+  const [presentation, setPresentation] = useState<DragPresentation>(EMPTY_PRESENTATION);
+  const clearHover = useCallback(() => {
+    setPresentation((current) => current.indicator === null && current.feedback === ''
+      ? current : { ...current, indicator: null, feedback: '', hoverKey: null });
+  }, []);
+  const retire = useCallback((notice: string | null = LAYER_DRAG_COPY.cancelled) => {
+    const owner = ownerRef.current;
+    ownerRef.current = null;
+    setPresentation(EMPTY_PRESENTATION);
+    if (owner && notice) publishNotice(notice);
+  }, [publishNotice]);
+
+  useLayoutEffect(() => {
+    visitRef.current = {};
+    setPresentation(EMPTY_PRESENTATION);
+    const domDocument = globalThis.document;
+    const view = domDocument.defaultView;
+    const cancel = () => retire();
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') retire();
+    };
+    const onVisibilityChange = () => {
+      if (domDocument.visibilityState !== 'visible') retire();
+    };
+    const unsubscribe = useEditorStore.subscribe((state, previousState) => {
+      const owner = ownerRef.current;
+      if (owner && (!liveMoveOwner(owner, state) || !liveMoveOwner(owner, previousState)
+        || !ownerNodesAreCurrent(owner, panelRef.current, listRef.current, visitRef.current))) retire(LAYER_DRAG_COPY.retired);
+    });
+    domDocument.addEventListener('dragstart', cancel, true);
+    domDocument.addEventListener('dragend', cancel);
+    domDocument.addEventListener('drop', cancel);
+    domDocument.addEventListener('pointerdown', cancel, true);
+    domDocument.addEventListener('focusin', cancel, true);
+    domDocument.addEventListener('keydown', onKeyDown, true);
+    domDocument.addEventListener('visibilitychange', onVisibilityChange);
+    view?.addEventListener('blur', cancel);
+    view?.addEventListener('pagehide', cancel);
+    return () => {
+      ownerRef.current = null;
+      visitRef.current = {};
+      unsubscribe();
+      domDocument.removeEventListener('dragstart', cancel, true);
+      domDocument.removeEventListener('dragend', cancel);
+      domDocument.removeEventListener('drop', cancel);
+      domDocument.removeEventListener('pointerdown', cancel, true);
+      domDocument.removeEventListener('focusin', cancel, true);
+      domDocument.removeEventListener('keydown', onKeyDown, true);
+      domDocument.removeEventListener('visibilitychange', onVisibilityChange);
+      view?.removeEventListener('blur', cancel);
+      view?.removeEventListener('pagehide', cancel);
+    };
+  }, [listRef, panelRef, retire]);
+
+  useLayoutEffect(() => {
+    const owner = ownerRef.current;
+    if (owner && !dragOwnerIsCurrent(owner, document, query, color, panelRef.current, listRef.current, visitRef.current)) {
+      retire(LAYER_DRAG_COPY.retired);
+    }
+  });
+
+  const currentOwner = () => {
+    const owner = ownerRef.current;
+    if (!owner) return null;
+    if (!dragOwnerIsCurrent(owner, document, query, color, panelRef.current, listRef.current, visitRef.current)) {
+      retire(LAYER_DRAG_COPY.retired);
+      return null;
+    }
+    return owner;
+  };
+
+  const start = (event: DragEvent<HTMLElement>, layerId: string) => {
+    retire(null);
+    const owner = admitLayerDrag(event, layerId, document, query, color, panelRef.current, listRef.current,
+      visitRef.current, selectionAnchorRef, ownerRef);
+    if (!owner) {
+      event.preventDefault();
+      return;
+    }
+    publishNotice(null);
+    setPresentation({ ids: owner.selectedLayerIds, indicator: null, feedback: '', hoverKey: null, announcementMarker: false });
+  };
+
+  const over = (event: DragEvent<HTMLElement>, layer: Layer) => {
+    if (!hasLayerPayload(event.dataTransfer)) { clearHover(); return; }
+    const owner = currentOwner();
+    if (!owner || !rowBelongsToList(event.currentTarget, layer.id, listRef.current)) return;
+    const invalid = owner.movingIds.has(layer.id);
+    event.dataTransfer.dropEffect = invalid ? 'none' : 'move';
+    if (!invalid) event.preventDefault();
+    const position = dropPosition(event, layer);
+    const hoverKey = layer.id + ':' + (invalid ? 'blocked' : position);
+    const feedback = invalid ? LAYER_DRAG_COPY.movingDestination
+      : layerDragDestinationText(owner.selectedLayerIds.length, layer.name, position);
+    setPresentation((current) => current.feedback === feedback && current.hoverKey === hoverKey
+      ? current : { ids: owner.selectedLayerIds, indicator: invalid ? null : { layerId: layer.id, position },
+        feedback, hoverKey, announcementMarker: !current.announcementMarker });
+  };
+
+  const drop = (event: DragEvent<HTMLElement>, layer: Layer) => {
+    const owner = currentOwner();
+    if (!owner) return;
+    const notice = dropOwnedLayers(event, layer, owner, panelRef.current, listRef.current, visitRef.current, ownerRef, reorderLayer);
+    if (notice === null) return;
+    setPresentation(EMPTY_PRESENTATION);
+    publishNotice(notice);
+  };
+
+  // Identically named destinations still announce a change; stationary pointer movement retains the same state.
+  const dragFeedback = presentation.feedback + (presentation.feedback && presentation.announcementMarker ? '\u200B' : '');
+  return { draggingLayerIds: presentation.ids, dropIndicator: presentation.indicator, dragFeedback,
+    startLayerDrag: start, overLayerDrag: over, dropLayerDrag: drop, retireLayerDrag: retire, clearLayerDragHover: clearHover };
+}
