@@ -83,6 +83,7 @@ import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerT
 import { countNoun } from '@/lib/shell/copyFormat';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
+import { useLayerRowActionFocus } from './useLayerRowActionFocus';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -1080,6 +1081,9 @@ export function LayersPanel() {
   // together made panel render O(n²) in the layer count.
   const layerTreeIndex = useMemo(() => layerTreeRowIndex(document), [document]);
   const visibleLayerIds = layers.map((layer) => layer.id);
+  const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
+    document, layerSearch, layerColorFilter, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
+  );
   useLayoutEffect(() => {
     const claim = renameExitFocusRef.current;
     renameExitFocusRef.current = null;
@@ -1472,7 +1476,16 @@ export function LayersPanel() {
     setActiveLayer(layerId);
   };
 
+  const changeLayerSearch = (query: string) => {
+    retireLayerRowActionFocus();
+    setLayerSearch(query);
+  };
+  const changeLayerColorFilter = (color: LayerColorFilter) => {
+    retireLayerRowActionFocus();
+    setLayerColorFilter(color);
+  };
   const clearLayerFilters = () => {
+    retireLayerRowActionFocus();
     setLayerSearch('');
     setLayerColorFilter('all');
     setRestoreFilterDisclosureFocus(true);
@@ -1545,6 +1558,7 @@ export function LayersPanel() {
   };
 
   const captureRenameExitFocus = (layerId: string | null, input?: HTMLInputElement): RenameExitFocusClaim | null => {
+    retireLayerRowActionFocus();
     renameExitFocusRef.current = null;
     if (!input || !layerId || renamingLayerId !== layerId || !document) return null;
     const state = useEditorStore.getState();
@@ -1578,6 +1592,7 @@ export function LayersPanel() {
     renameExitFocusRef.current = { ...claim, document: state.document };
   };
   const startRename = (layer: Layer) => {
+    retireLayerRowActionFocus();
     renameExitFocusRef.current = null;
     renameCancelledRef.current = false;
     setRenamingLayerId(layer.id);
@@ -1767,6 +1782,7 @@ export function LayersPanel() {
   };
 
   const runContextAction = (layer: Layer, action: string) => {
+    retireLayerRowActionFocus();
     activateLayerForAction(layer.id);
 
     if (action === 'rename') startRename(layer);
@@ -2011,8 +2027,8 @@ export function LayersPanel() {
           disabledLabel={layerSearchMeta.ariaLabel}
           disabledTooltip={layerSearchMeta.tooltip}
           label={layerSearchMeta.ariaLabel}
-          onChange={setLayerSearch}
-          onClear={() => setLayerSearch('')}
+          onChange={changeLayerSearch}
+          onClear={() => changeLayerSearch('')}
           placeholder="Search layers"
           value={layerSearch}
         />
@@ -2141,7 +2157,7 @@ export function LayersPanel() {
                     active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
                   )}
                   onClick={() => {
-                    setLayerColorFilter(option.value);
+                    changeLayerColorFilter(option.value);
                     setLayerFiltersExpanded(true);
                   }}
                   type="button"
@@ -2264,7 +2280,10 @@ export function LayersPanel() {
                 layer={layer}
                 matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
                 onContextAction={runContextAction}
-                onContextOpen={() => activateLayerForAction(layer.id)}
+                onContextOpen={() => {
+                  retireLayerRowActionFocus();
+                  activateLayerForAction(layer.id);
+                }}
                 onDragEnd={() => {
                   setDraggingLayerIds([]);
                   setDropIndicator(null);
@@ -2340,18 +2359,18 @@ export function LayersPanel() {
                   activateLayerForAction(layer.id);
                   setActiveEditTarget({ kind: 'mask', layerId: layer.id });
                 }}
-                onToggleMaskEnabled={() => toggleLayerMaskEnabled(layer.id)}
+                onToggleMaskEnabled={(button) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id))}
                 onToggleCollapse={() => toggleGroupCollapsed(layer.id)}
                 maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
                 pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
-                onToggleVisibility={(solo) => {
+                onToggleVisibility={(solo, button) => {
                   if (solo) {
-                    isolateLayerVisibility(layer.id);
+                    runLayerRowAction(button, layer.id, 'visibility-solo', () => isolateLayerVisibility(layer.id));
                     announceVisibilityResult(layer.name + ' shown alone.');
                     return;
                   }
 
-                  setLayerVisibility(layer.id, !layer.visible);
+                  runLayerRowAction(button, layer.id, layer.visible ? 'visibility-hide' : 'visibility-show', () => setLayerVisibility(layer.id, !layer.visible));
                   announceVisibility(layer);
                 }}
                 renaming={renamingLayerId === layer.id}
@@ -2593,9 +2612,9 @@ interface LayerRowProps {
   onSelect: (event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: () => void;
   onSelectMask: () => void;
-  onToggleMaskEnabled: () => void;
+  onToggleMaskEnabled: (button: HTMLButtonElement) => void;
   onToggleCollapse: () => void;
-  onToggleVisibility: (solo: boolean) => void;
+  onToggleVisibility: (solo: boolean, button: HTMLButtonElement) => void;
   maskActive: boolean;
   pixelActive: boolean;
 }
@@ -2745,7 +2764,7 @@ function LayerRow({
                 aria-label={batchVisibilityMeta.ariaLabel}
                 onClick={(event: MouseEvent<HTMLButtonElement>) => {
                   event.stopPropagation();
-                  onToggleVisibility(event.altKey);
+                  onToggleVisibility(event.altKey, event.currentTarget);
                 }}
                 tabIndex={focusable ? 0 : -1}
                 type="button"
@@ -2935,7 +2954,7 @@ function LayerRow({
                   onClick={(event) => {
                     event.stopPropagation();
                     if (event.shiftKey) {
-                      onToggleMaskEnabled();
+                      onToggleMaskEnabled(event.currentTarget);
                       return;
                     }
 
