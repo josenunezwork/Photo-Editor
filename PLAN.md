@@ -7899,7 +7899,9 @@ proposal feedback, continuous Series comparison/selection and panel navigation t
 All writers returned ownership; serial product integration ends at `8e796798e`. Independent source
 reviews and bounded readbacks addressed preview admission, numeric focus/announcements, IME feedback,
 loading copy, long names, dock remount exclusion, confirmation focus and notification-safe lease cleanup.
-The combined tree is frozen for shared source review; package commits, costs, deviations and existing
+Independent Astra correctness/integration/routing and Sol UX/documentation source reviews of frozen
+`1a59210cb` reported no remaining blockers in their assigned scopes, including actual first-use
+consumers and shared MenuBar/Canvas integration. Package commits, costs, deviations and existing
 reader debts are recorded in the spec. First-use routing keeps approved byte budgets unchanged.
 All tests, checks, builds, browsers, scanners, test material, formal measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified. Preserve

@@ -60,8 +60,10 @@ native smoke acceptance. Add exact package scenarios below. No gate or runtime c
 
 All eight workflows are integrated locally after independent package source reviews and bounded
 correction readbacks. The two optional families are integrated with their real consumers. All writers
-have returned ownership. The combined tree is frozen for one shared source review; no executable
-qualification or publication has occurred. UX255–UX258 remain part of eventual acceptance.
+have returned ownership. Independent Astra correctness/integration/routing and Sol UX/documentation
+reviews of frozen `1a59210cb59f5aebc8f5103dd66b2cb20eb71a76` found no source blockers in their assigned
+scopes. No executable qualification or publication has occurred. UX255–UX258 remain part of eventual
+acceptance. The normal/default Sol/Astra loop remains active.
 
 ## Accepted package A — Continuous selection refinement
 
@@ -462,3 +464,26 @@ All runtime/native accessibility, persistence-failure, Undo/resource, type/lint/
 unit/browser/UI census, artifact/privacy/bundle and smoke acceptance remains unrun, with no new or
 edited test material. Existing source-text and fixture debts above remain open. Qualified primary
 main and its local tracking ref remain `94eb32eaf`; this round has no fresh remote proof or push.
+
+## Shared source-review receipt
+
+Both independent reviewers completed and returned ownership on frozen
+`1a59210cb59f5aebc8f5103dd66b2cb20eb71a76`, compared with baseline
+`e056edc2807d92a2c646b4ebc297f2a6aff72635`. Astra found no correctness, integration or routing
+blocker: both MenuBar/Canvas packages survive serial composition, the human selection launcher stays
+outside the automation projection, Library lease transfer remains exact through notification failure,
+and actual optional consumers connect to exact roots, prefix ordering, precache exclusions and
+unchanged non-Agent accounting. Sol found no UX/documentation blocker: journeys, scope/failure copy,
+new navigation command discovery, root vector copy and manuals agree with inspected source.
+
+This receipt records source review only. Neither reviewer ran qualification scripts, tests, scanners,
+builds, browsers, installs or changed test material. Inspection used ordinary Git status/revision/diffs
+and source/report reads/searches. No final product correction was requested. The final receipt commit
+changes only this spec and PLAN. All eight isolated worktrees and the integration checkout were clean
+after product integration; primary main remained `94eb32eaf`. No owned writer or review process is
+left running. Existing worktrees remain available to the continuing loop.
+
+Runtime behavior, actual speech/IME/focus, failure timing, native Undo/resources, emitted bytes and
+offline loading remain unqualified. The recorded fixture/source-reader migrations, generated command
+pin and all UX255–UX259 acceptance remain pending the owner's next testing authorization. Do not
+repeat these delivered packages or infer a passed gate from the source-review outcome.
