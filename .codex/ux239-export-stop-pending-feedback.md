@@ -88,3 +88,36 @@ align after writer return. Root records before a sole engine product grant. Init
 no-grant wording is historical after that grant; returned ownership and frozen
 actual three-role SOURCE CLEAR precede commit. Every native/type/formal/emitted/
 executable/new-material/end obligation remains deferred, main fixed, loop ACTIVE.
+
+## Actual source approval and returned ownership (2026-10-02)
+
+After indexed receipts are recorded at 6f772d479881d4de08fa0924c6e6bb415ac9ce7a,
+sole engine /root/export_stop_implementation returns its whole checkout and exactly
+ExportDialog.tsx +25/−20 and exportBatchCopy.ts +14/−12 to root. Root then updates
+the one existing saving-and-export paragraph +6/−4. Architecture /root/export_stop_design,
+adversarial/readers /root/native_controls_review and matching UX /root/handoff_actual_ux
+independently return SOURCE CLEAR for these frozen products/manual against 6f772d47.
+No correction, deviation or additional mandatory reader migration. Required manual
+migration is complete. Initial no-grant status is closed; root owns local commit.
+
+Every admitted invocation starts with stopRequested false. Progress observes the
+captured run controller's signal, keeping pending feedback through later progress.
+First Stop refuses missing/already-aborted controllers, aborts before marking the
+non-null existing record, and leaves count/total/name unchanged. Repeated activation
+cannot fall through to Cancel. The default-false helper argument preserves existing
+two-argument results. Disabled Stopping… and its shared wait reason agree with the
+existing polite status. STOP_WAIT_REASON is an allowed symbol spelling, not a
+contract deviation. Single/idle, primary Encoding/progressbar, partial recovery,
+final-file close and native encode/download/filename boundaries stay exact.
+
+Actual manual outer reads: progress 4→5, exit 3→4; updater parameter-only. One Boolean
+extends existing records, one first-Stop replacement record and three static strings
+plus bounded accessible-name concatenation use the existing copy edge. Existing
+19 state hooks, eight refs, seven effects, one memo, focus-restoration hook and all
+dependencies retain their counts. No new controller/resource/array/module/timer/
+port/schema/authority. Reviewers use ordinary source/diff/status reads only and
+change no files. Native timing, focus after disabling, assistive delivery, fit,
+browser outcomes, typing, formal/emitted cost and shared end qualification stay
+unrun. Existing forced external close/unmount limits stay unchanged. Prior reader
+obligations remain unmade; combined architecture/final records follow serial UX238
+import. Main stays fixed and broader loop ACTIVE.

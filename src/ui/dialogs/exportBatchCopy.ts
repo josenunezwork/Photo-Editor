@@ -9,8 +9,8 @@
  *
  *  1. **Stopping is honest at the file boundary, never at the pixel.** A single
  *     encode cannot be interrupted, so the abort signal is checked between
- *     targets and is never handed to the encoder. "Stop" therefore means "write
- *     no further files", which is exactly what the label promises.
+ *     targets and is never handed to the encoder. A Stop request waits for the
+ *     current file to finish before preventing another file from starting.
  *  2. **A run that ends early reports its count.** A stopped or part-way-failed
  *     batch leads with the number of download requests made. The browser may
  *     block or cancel a download after the app clicks its link, so that count
@@ -35,6 +35,9 @@ export const EXPORT_BATCH_ENCODING_LABEL = 'Encoding…';
 
 /** Ends the queue between files. Title Case, like every other action in this footer. */
 export const EXPORT_BATCH_STOP_LABEL = 'Stop';
+export const EXPORT_BATCH_STOPPING_LABEL = 'Stopping…';
+export const EXPORT_BATCH_STOP_WAIT_REASON = 'Waiting for the current file to finish';
+export const EXPORT_BATCH_STOP_REQUESTED_STATUS = 'Stop requested. Waiting for the current file to finish.';
 
 /**
  * Sentence case, no terminal period: single-sentence tooltips. The Stop text
@@ -86,22 +89,21 @@ export function exportBatchOutcomeMessage(saved: number, total: number, reason?:
 /**
  * The export footer's left action, derived once for its tooltip AND its name.
  *
- * The button is three controls in one seat: **Stop** while a multi-file batch runs,
- * **Cancel** at rest, and a refused **Cancel** while a single file encodes — the one state
- * with nothing to stop and nothing safe to close. Its tooltip branched on both signals and
- * its name did not, which is rule 12's shape: the refusal was computed and handed to a
- * tooltip a disabled button can never open.
- *
- * Returning one object makes the two surfaces read the same value rather than two
- * expressions that happen to agree today. The visible text and the enabled accessible name
- * are byte-identical to what shipped before, so no existing locator moves; only the refused
- * state gains a name that says why.
+ * Stop is offered during a multi-file run, then disabled as Stopping… while the
+ * current file finishes. Cancel closes at rest and is refused during a single
+ * file's uninterruptible encode. Disabled actions carry their tooltip reason in
+ * the accessible name because a disabled native button cannot open its tooltip.
  */
 export function exportFooterActionMeta(
   exporting: boolean,
   canStopExportBatch: boolean,
+  stopRequested = false,
 ): { ariaLabel: string; disabled: boolean; label: string; tooltip: string } {
   if (canStopExportBatch) {
+    if (stopRequested) {
+      return { ariaLabel: EXPORT_BATCH_STOPPING_LABEL + ' — ' + EXPORT_BATCH_STOP_WAIT_REASON, disabled: true, label: EXPORT_BATCH_STOPPING_LABEL, tooltip: EXPORT_BATCH_STOP_WAIT_REASON };
+    }
+
     return { ariaLabel: EXPORT_BATCH_STOP_LABEL, disabled: false, label: EXPORT_BATCH_STOP_LABEL, tooltip: EXPORT_BATCH_STOP_TOOLTIP };
   }
 

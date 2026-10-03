@@ -125,10 +125,12 @@ quality, publish, share*. The palette also lists it under its automation alias *
 command id is `editor.file.export-as`.
 
 A queue of several sizes reports the file it is working on — *Encoding 3 of 8…* — and **Cancel**
-becomes **Stop** while it runs. Stop takes effect between files: the image already being encoded
-finishes and is written, and the dialog stays open to report *Saved 3 of 8 files.* The header close
-button is disabled for the length of the batch, so a half-written batch cannot vanish before it says
-what it wrote.
+becomes **Stop** while it runs. After Stop, the button is disabled and shows **Stopping…** while the
+current file finishes. Stop takes effect between files and cannot interrupt the current encode.
+If that file finishes successfully, its download is requested. When targets remain, the dialog
+stays open to report *Requested downloads for 3 of 8 files.* This count does not confirm that the
+files reached disk. The header close button stays disabled until the run settles, so the batch
+reports before it can be closed.
 
 The dialog is titled **Export for Web** and describes itself as: *"Preview, measure, and queue
 responsive document exports without changing the canvas."* Nothing you do inside it modifies the

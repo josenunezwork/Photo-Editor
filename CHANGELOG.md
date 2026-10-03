@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Project snapshot admission (2026-10-02)
+
+- Add Current reserves the Projects panel's document actions before assessing snapshot capacity and through flattened-snapshot confirmation. Repeated activation cannot start overlapping document work, and outdated snapshot feedback stays quiet.
+
+### Export Stop acknowledgement (2026-10-02)
+
+- Requesting Stop in a multi-file Export for Web queue shows disabled Stopping… and explains the wait for the current file to finish. Progress and partial-run recovery keep their existing download-request accounting.
+
 ### Automation panel reveal delivery (2026-10-02)
 
 - Pro's Show Automation Panel restores a hidden dock and retains eligible delivery while its current dock loads. An older deferred legacy Focus action no longer cancels a newer Show request.

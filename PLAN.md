@@ -6780,7 +6780,11 @@ remain READY designs only. Both checkouts are root-owned and main remains fixed;
 native/type/formal/emitted/executable/new-material/end-gate/landing/publication
 qualification remains owner-deferred. Broader app improvement loop ACTIVE.
 
-### 2026-10-02 — UX238–239 Project Admission and Export Stop Indexed 🔵
+### 2026-10-02 — UX238–239 Project Admission and Export Stop Indexed ⚠️
+
+*Status note (2026-10-02): Both implementations are complete and independently
+source-cleared. Initial no-grant status is historical; runtime qualification stays
+owner-deferred.*
 
 Root indexes two bounded contracts from clean 21ae9796/source a839a3fd3 before
 final architecture/adversarial-readers/matching UX GOs or any source grant. UX238
@@ -6800,7 +6804,11 @@ emitted and all executable/new-material/end-gate evidence remain deferred; curre
 UX226/UX236/UX229/UX213 reader obligations remain unmade. Jobs deletion and new
 independent editor/recovery discovery remain future only. Main fixed, loop ACTIVE.
 
-### 2026-10-02 — UX238 Retired Capture Housekeeping Clarified 🔵
+### 2026-10-02 — UX238 Retired Capture Housekeeping Clarified ⚠️
+
+*Status note (2026-10-02): The amended contract is implemented and independently
+source-cleared. The pre-grant clarification is historical; native qualification
+stays owner-deferred.*
 
 Indexed architecture finds the blanket retired-state prohibition contradicts the
 required mounted capture's exact busy release. Root records a dated UX238 deviation
@@ -6813,6 +6821,9 @@ no mandatory reader migration. Source remains a839a3fd3, main fixed; all executa
 new-material/native/type/formal/emitted/end evidence deferred, broader loop ACTIVE.
 
 ### 2026-10-02 — Gradient Remove Focus Discovery, Future Only ⚠️
+
+*Status note (2026-10-02): The gradient direction remains future only. Current
+UX238/239 no-grant status below is historical after returned source clearance.*
 
 Independent matching UX finds GradientRampWidget removes the focused stable-ID row
 without a surviving focus handoff; UX210 explicitly left this behavior outside its
@@ -6843,7 +6854,11 @@ manual section would need alignment. No mandatory reader migration found initial
 source captures/ADR 0068/emitted/native/end acceptance remain unqualified. READY
 design only, unindexed/ungranted/unimplemented; current source and main fixed.
 
-### 2026-10-02 — UX238–239 Final Indexed Approval 🔵
+### 2026-10-02 — UX238–239 Final Indexed Approval ⚠️
+
+*Status note (2026-10-02): Source is complete and independently cleared; both sole
+writers have returned checkout ownership. Initial grants are historical and all
+qualification remains owner-deferred.*
 
 UX238 architecture, adversarial/readers and matching UX return final indexed GO at
 0f8e1d9c after the dated housekeeping contradiction is resolved before reliance.
@@ -6856,3 +6871,37 @@ resumes manual/records/Git after explicit return. Actual frozen three-role CLEAR
 precedes source commit and serial Project import; combined architecture/final records
 follow. All native/type/formal/emitted/executable/new-material/end qualification
 remains deferred. Main fixed, both checkouts isolated, broader loop ACTIVE.
+
+### 2026-10-02 — UX238–239 Actual Source Approval ⚠️
+
+Both sole writers return whole-checkout ownership to root. Isolated ProjectPanel
+is +119/−30 at intake branch codex/ux238-project-add-current, base 6f772d47. Engine
+ExportDialog +25/−20 and exportBatchCopy +14/−12 gain exactly one existing manual
+paragraph +6/−4 after return. UX238 architecture /root/history_admission_design,
+UX239 architecture /root/export_stop_design, shared adversarial/readers
+/root/native_controls_review and matching UX /root/handoff_actual_ux independently
+return frozen actual SOURCE CLEAR. No further correction/deviation/mandatory reader
+migration; the required Export manual is complete. UX238's mounted-retirement
+deviation is implemented. Root records before coherent local source commits and
+serial Project import; combined architecture then final records follow.
+
+Project's ten busy writes/seven guards, exact Add assessment/confirmation/capture,
+sticky retirement and mounted exact release match the contract. Captured actions,
+three refs/three callbacks/two layout effects and bounded owner/modal reference
+are explicit; outer reads busy/current/release 2/4/4, lifetime/observation 2/3,
+capture/Add 5/11, shared Confirm/close 14/3. No new state/module/storage/buffer.
+Export's pending Boolean, first-Stop updater, three strings and existing polite
+status preserve count/native/recovery boundaries; progress 4→5 and exit 3→4,
+existing hooks/dependencies unchanged. Formal/emitted measurements are unknown.
+Every review uses ordinary reads only, without validation or new test material.
+
+Fast mode is already enabled in local configuration (priority service tier and
+fast_mode true); the heartbeat now carries the owner's every-agent Fast requirement.
+Four additional independent discovery/design agents cover Recent reopening and
+document History alongside reused actual reviewers. No model/reasoning substitution
+or configuration edit is used to stand in for Fast, and no per-request tier delivery
+telemetry is claimed. Existing gradient, terminal Run History and Jobs directions
+remain future only. Two AppShell adaptations, three layerCss success expectations,
+three export failure expectations and mocked-blur repair remain unmade. Main fixed;
+native/type/formal/emitted/executable/new-material/end-gate/landing/publication
+qualification stays deferred. Broader app improvement loop ACTIVE.

@@ -42,7 +42,7 @@ import {
   type ExportSizeTarget,
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
-import { exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
@@ -249,8 +249,9 @@ export function ExportDialog({
   // Download requests completed and how many were queued. Null while idle, so the
   // footer's single-file wording is decided by the run, not by a queue the user
   // may have edited since — and so a stopped batch keeps counting the files it
-  // actually started with.
-  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; singleFileName: string | null } | null>(null);
+  // actually started with. Stop request feedback shares this record while the
+  // current file finishes; it does not advance the completed count.
+  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; singleFileName: string | null; stopRequested: boolean } | null>(null);
   const [partialBatch, setPartialBatch] = useState<PartialExportBatch | null>(null);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
@@ -805,7 +806,7 @@ export function ExportDialog({
     exportCompletedRef.current = completedBeforeRun;
     setExporting(true);
     setExportError(null);
-    setExportProgress({ completed: completedBeforeRun, total, singleFileName });
+    setExportProgress({ completed: completedBeforeRun, total, singleFileName, stopRequested: false });
     setPartialBatch(null);
 
     try {
@@ -813,7 +814,7 @@ export function ExportDialog({
         onProgress: (completed, count) => {
           const allCompleted = completedBeforeRun + completed;
           exportCompletedRef.current = allCompleted;
-          setExportProgress({ completed: allCompleted, total: completedBeforeRun + count, singleFileName });
+          setExportProgress({ completed: allCompleted, total: completedBeforeRun + count, singleFileName, stopRequested: controller.signal.aborted });
         },
         signal: controller.signal,
       });
@@ -858,15 +859,14 @@ export function ExportDialog({
   // Only a queue can be stopped: a single file is one uninterruptible encode, so
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
-  const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch);
+  const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch, exportProgress?.stopRequested);
   /*
-   * motion-feedback-loading-3 — the only progress signal a run had was the label
-   * of the button the same expression had just disabled, so the count rode an
-   * element that is neither focusable nor announced. `exportEncodingLabel` is
-   * written once and reaches the user twice: on that button, and through the
-   * polite region mounted in the footer's action group. `exportBatchProgress` is
-   * the determinate, visible half — a single file has no honest progress to draw,
-   * because one encode is one uninterruptible step, so it keeps the spinner alone.
+   * `exportEncodingLabel` names the file in flight on the primary button and
+   * progressbar. The footer's mounted polite region shares it until Stop is
+   * requested, then explains the current-file wait without advancing the count.
+   * `exportBatchProgress` is the determinate, visible half — a single file has no
+   * honest progress to draw because one encode is one uninterruptible step, so
+   * it keeps the spinner alone.
    */
   const exportBatchTotal = exportProgress?.total ?? downloadTargets.length;
   const exportBatchCompleted = exportProgress?.completed ?? 0;
@@ -1588,13 +1588,12 @@ export function ExportDialog({
                     already renders a conditional `role="status"` for the scope
                     fallback, so a role query alone is ambiguous. */}
                 <span aria-atomic="true" aria-live="polite" className="sr-only" data-export-progress role="status">
-                  {exporting ? exportEncodingLabel : ''}
+                  {exporting ? exportProgress?.stopRequested ? EXPORT_BATCH_STOP_REQUESTED_STATUS : exportEncodingLabel : ''}
                 </span>
-                {/* f1 — a queue of up to eight composites closed every exit for
-                    its whole duration. Stopping is offered at the file boundary,
-                    which is the only boundary at which it is honest: the encode
-                    in flight always finishes, and the header close stays shut so
-                    a partial batch cannot vanish before it reports. */}
+                {/* Stop aborts the current controller once and marks its existing
+                    progress record while the current file finishes. The header
+                    close stays shut so a partial batch cannot vanish before it
+                    reports at the file boundary. */}
                 <Tooltip content={exportFooterAction.tooltip} side="top">
                   <button
                     aria-label={exportFooterAction.ariaLabel}
@@ -1602,7 +1601,13 @@ export function ExportDialog({
                     disabled={exportFooterAction.disabled}
                     onClick={() => {
                       if (canStopExportBatch) {
-                        exportAbortRef.current?.abort();
+                        const controller = exportAbortRef.current;
+                        if (!controller || controller.signal.aborted) {
+                          return;
+                        }
+
+                        controller.abort();
+                        setExportProgress((current) => current ? { ...current, stopRequested: true } : current);
 
                         return;
                       }

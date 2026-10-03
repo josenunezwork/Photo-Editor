@@ -121,3 +121,40 @@ migration. Root records before an explicit sole isolated source grant. Initial
 no-grant wording is historical after that grant; actual source clearance still
 requires returned ownership and all three frozen reviews. Source inventory and
 native/type/formal/emitted/end qualification remain deferred, main fixed, loop ACTIVE.
+
+## Actual source approval and returned ownership (2026-10-02)
+
+Root grants the sole isolated /root/sample_save_implementation writer after final
+indexed receipts are recorded at 6f772d479881d4de08fa0924c6e6bb415ac9ce7a. The
+reused attached intake branch is codex/ux238-project-add-current. The writer returns
+the entire checkout and exactly ProjectPanel.tsx +119/−30 to root. Architecture
+/root/history_admission_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux review that frozen actual source against
+6f772d47 and independently return SOURCE CLEAR. No further correction, deviation
+or mandatory existing-reader/manual migration. Initial no-grant status is closed;
+root owns commit and serial import. The approved mounted-retirement deviation is
+implemented, not a remaining HOLD.
+
+The owner retains non-null captured actions as required by clause 4. All ten working
+writes use the synchronous wrapper and seven admission guards read the current ref;
+owned capture additionally accepts its exact existing reservation. Assessing and
+confirming invalidation releases only its owner. Capturing document invalidation
+keeps busy until settlement and suppresses stale feedback; its own append may replace
+project metadata. Confirm marks capturing before launch, and shared close cannot
+release that capture or clear a replacement target. Unmount retires/nulls Add
+ownership without component writes; mounted retired settlement may release exact
+housekeeping. Remove-first, metadata, void missing-project publication and cross-
+mount concurrency retain their documented limits.
+
+Actual manual outer-binding inventories, including module bindings and excluding
+types/locals/parameters: busy wrapper 2; current predicate 4; release 4; lifetime 2;
+observation body 3; capture helper 5; Add entry 11; shared confirmation 14 including
+its preserved nested version body; shared close 3. The three refs, three stable
+callbacks, two layout effects, bounded owner/modal reference and current-project
+lookup match the index. No new state, module edge, timer, subscription, capture
+buffer, storage operation or persistence await. All role commands are ordinary
+source/diff/status reads; reviewer files changed none. Native focus/speech/fit,
+Strict/lifetime timing, persistence outcomes, typing, formal/emitted cost and the
+shared end gate remain unrun. Prior UX226/UX236/UX229/UX213 reader work stays unmade.
+Combined architecture and final records follow coherent source commit/import;
+source clearance does not qualify runtime, main or publication. Loop ACTIVE.
