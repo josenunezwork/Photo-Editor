@@ -7819,3 +7819,14 @@ GPT-6.1 Sol and GPT-6 Astra with normal/default processing. Testing, checks, bui
 browser runs and new test material are deferred again until the next explicit authorization.
 Use independent isolated writers, source review and serial local integration; keep the
 qualified published main unchanged during that resumed round.
+
+
+## UX255 — Workflow refinement after qualification (2026-10-03)
+
+🔵 [UX255](.codex/ux255-workflow-refinement.md) begins from clean, qualified and published
+`94eb32eaf2e58707d911c5d3901d878ed872cf7e`. Eight independent Sol/Astra source discovery
+lanes cover navigation, Layers, Properties, Library, export/save, History, durable jobs and
+Ask. Normal/default processing is explicitly configured. Suitable clean worktrees are reused
+on new branches, with one writer per checkout, source review and serial local integration.
+Testing, checks, builds, browsers, new test material and publication are owner-deferred again.
+Main remains the qualified baseline; this round does not repeat the completed UX43–UX254 work.
