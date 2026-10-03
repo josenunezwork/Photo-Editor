@@ -498,6 +498,8 @@ undo edits already kept.*
 
 A reference image you add for this session is held back on purpose: *This image is for inspection
 in this session. It is not included in editing instructions or model requests.*
+Choosing a replacement clears the previous session image while the new image is inspected.
+If the replacement is unavailable, use **Choose Local Reference** to select an image again.
 
 ### Forget
 

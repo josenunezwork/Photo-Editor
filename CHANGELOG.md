@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Ask session reference ownership (2026-10-02)
+
+- Choosing a replacement clears the previous session reference while inspection runs. Obsolete reference results cannot replace the current selection or clear another operation's busy state; settled references remain available across a same-session reconnect.
+
 ### Library version restoration (2026-10-02)
 
 - Restoring an unavailable saved version reports that the restore did not happen. While Project Detail remains available, the confirmation stays open with guidance to review the project.
