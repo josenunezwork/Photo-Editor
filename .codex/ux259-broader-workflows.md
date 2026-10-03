@@ -222,3 +222,15 @@ notifications; no compensation over newer layout. Labels/managesFocusOnClose pre
 Escape and menu focus. Record transient subscriptions/captures and existing EditorChrome byte cost.
 Later acceptance includes expanded/hidden targets, Pro/Essentials/narrow, delayed load/reentry,
 request replacement, preference failure, focus/speech/IME and unchanged documents/Undo/resources.
+
+## Integration support — Explicit Library organization residency
+
+Root delegates a bounded routing-only slice to the idle History checkout, with sole ownership of
+vite.config.ts, scripts/chunk-policy.ts, scripts/sw-build.ts and scripts/check-bundle-budget.ts.
+Register library-organization as a fail-closed exact chunk family emitted under
+library-organization-lazy/, pin only the new ui/projects/organization-lazy and
+lib/library/organization-lazy sources, enumerate/exclude it from install precache and charge its
+bytes to the unchanged non-Agent aggregate. Keep entry/boot prohibitions and source residency
+guards. Unknown chunks stay ordinary assets; no existing graph is moved and no gate is weakened.
+No tests/scanners/builds or test material changes are authorized. Existing routing-reader updates
+remain acceptance debt. Root retains final policy review and integrates only with real consumers.
