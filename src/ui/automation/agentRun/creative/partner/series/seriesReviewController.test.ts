@@ -3,9 +3,9 @@ import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1, S
 import { seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
-import { createSeriesReviewController } from './seriesReviewController';
+import { createSeriesReviewController, type SeriesReviewControllerDeps } from './seriesReviewController';
 import { SERIES_COPY as COPY } from './seriesCopy';
-function fixture(count = 3) {
+function fixture(count = 3, overrides: Partial<SeriesReviewControllerDeps> = {}) {
   let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [], putBackReview: null, putBackJournals: [], sourceInspection: null };
   const listeners = new Set<() => void>();
   const emit = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); };
@@ -22,8 +22,9 @@ function fixture(count = 3) {
       thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } })) };
   const context: ProjectContextSnapshotV1 = { code: 'ready', projectId: project.id, projectRevision: 7, records: [], brief: null, paused: false,
     totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
-  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', isAccountBoundBackup: () => false, readProject: async () => project, readContext: async () => context, readSaved: async () => ({ status: 'ready', records: [], unknownRecords: 0 }) });
-  return { controller, runtime, project, inspected, update: emit };
+  const readProject = vi.fn(async () => project), readContext = vi.fn(async () => context);
+  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', isAccountBoundBackup: () => false, readProject, readContext, readSaved: async () => ({ status: 'ready', records: [], unknownRecords: 0 }), ...overrides });
+  return { controller, runtime, project, context, readProject, readContext, inspected, update: emit };
 }
 describe('Series UI controller intent boundaries', () => {
   it('loads metadata without native work and retains exact exclusions through a reviewed preparation', async () => {
@@ -188,5 +189,110 @@ describe('Series UI controller intent boundaries', () => {
     input.update({ manifest: { ...seriesDraftManifestFixtureV1(), manifestDigest: 'changed' } });
     expect(input.controller.getView().selectedIds).toEqual([]);
     input.controller.dispose(); expect(input.runtime.dispose).not.toHaveBeenCalled(); expect(input.runtime.stop).not.toHaveBeenCalled();
+  });
+});
+
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe('unprepared Series metadata recovery', () => {
+  it('retries failed project/context reads once per explicit request without preparing native work', async () => {
+    const input = fixture();
+    input.readProject.mockRejectedValueOnce(new Error('storage unavailable'));
+    await input.controller.load();
+    expect(input.controller.canRecoverInitialSetup()).toBe(true);
+    expect(input.controller.getView()).toMatchObject({ phase: 'unavailable', message: COPY.projectUnavailable });
+    const pending = deferred<LibraryProject>();
+    input.readProject.mockReturnValueOnce(pending.promise);
+    const retry = input.controller.retryProjectRead();
+    expect(input.controller.getView().phase).toBe('loading');
+    expect(input.controller.canRecoverInitialSetup()).toBe(false);
+    await input.controller.retryProjectRead();
+    expect(input.readProject).toHaveBeenCalledTimes(2);
+    pending.resolve(input.project); await retry;
+    expect(input.controller.getView()).toMatchObject({ phase: 'setup', projectName: input.project.name, canPrepare: false });
+    expect(input.controller.getView().confirmedGroupIds).toEqual([]);
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+    expect(input.runtime.keep).not.toHaveBeenCalled();
+    expect(input.runtime.stop).not.toHaveBeenCalled();
+    expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+
+  it('ignores an older load completion after a newer generation fails, then admits a fresh retry', async () => {
+    const input = fixture(), pending = deferred<LibraryProject>();
+    input.readProject.mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('second read failed'));
+    const old = input.controller.load();
+    await input.controller.load();
+    pending.resolve(input.project); await old;
+    expect(input.controller.getView()).toMatchObject({ phase: 'unavailable', projectName: '', consideredIds: [] });
+    expect(input.controller.canRecoverInitialSetup()).toBe(true);
+    await input.controller.retryProjectRead();
+    expect(input.controller.getView().phase).toBe('setup');
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+  });
+
+  it('retires a disposed retry completion without publishing choices or ending its application runtime', async () => {
+    const input = fixture(); input.readProject.mockRejectedValueOnce(new Error('unavailable'));
+    await input.controller.load();
+    const pending = deferred<LibraryProject>(); input.readProject.mockReturnValueOnce(pending.promise);
+    const changed = vi.fn(); input.controller.subscribe(changed);
+    const retry = input.controller.retryProjectRead();
+    input.controller.dispose(); const view = input.controller.getView(), calls = changed.mock.calls.length;
+    pending.resolve(input.project); await retry;
+    expect(input.controller.getView()).toBe(view);
+    expect(changed).toHaveBeenCalledTimes(calls);
+    expect(input.controller.canRecoverInitialSetup()).toBe(false);
+    expect(input.runtime.dispose).not.toHaveBeenCalled();
+    expect(input.runtime.stop).not.toHaveBeenCalled();
+  });
+
+  it.each(['busy', 'stop', 'refusal', 'preparation', 'manifest', 'journal', 'review', 'preview', 'remaining', 'inspection', 'put-back-review', 'put-back-journal'] as const)('refuses launch recovery while native %s evidence exists', async kind => {
+      const input = fixture(); input.readProject.mockRejectedValueOnce(new Error('unavailable'));
+      await input.controller.load();
+      const journal = await seriesPublicationJournalFixtureV1();
+      const restore: NonNullable<CreativePartnerSeriesSnapshotV1['putBackReview']> = {
+        version: 'series-put-back-journal-v1', operationId: 'restore-1', jobId: journal.jobId,
+        manifestDigest: journal.manifest.manifestDigest, documentRefId: 'target-1', projectId: journal.manifest.scope.projectId,
+        projectIncarnation: journal.manifest.projectIncarnation, publicationId: 'publication-1', versionId: 'version-1',
+        expectedProjectUpdatedAt: 200, expectedHeadTileDocumentId: 'new-head', expectedHeadRevisionAtAdd: 1,
+        expectedVersionTileDocumentId: 'old-head', expectedVersionRevisionAtSave: 0, expectedVersionSavedAt: 201,
+        archiveVersionId: 'outgoing-1', savedAt: 202, reviewDigest: 'review-digest', status: 'not-dispatched',
+        reason: null, projectUpdatedAtAfter: null,
+      };
+      const patch: Partial<CreativePartnerSeriesSnapshotV1> = kind === 'busy' ? { busy: true }
+        : kind === 'stop' ? { stopRequested: true }
+        : kind === 'refusal' ? { refusal: 'busy' }
+        : kind === 'preparation' ? { preparation: seriesPreparationStateFixtureV1() }
+        : kind === 'manifest' ? { manifest: journal.manifest }
+        : kind === 'journal' ? { journal }
+        : kind === 'review' ? { review: journal.review }
+        : kind === 'preview' ? { previewUrls: { 'target-1': 'blob:retained' } }
+        : kind === 'remaining' ? { remainingRefIds: ['target-1'] }
+        : kind === 'inspection' ? { sourceInspection: input.inspected('target-1') }
+        : kind === 'put-back-review' ? { putBackReview: restore }
+        : { putBackJournals: [restore] };
+      input.update(patch);
+      expect(input.controller.canRecoverInitialSetup()).toBe(false);
+      await input.controller.retryProjectRead();
+      expect(input.readProject).toHaveBeenCalledTimes(1);
+      expect(input.runtime.prepare).not.toHaveBeenCalled();
+      expect(input.runtime.dispose).not.toHaveBeenCalled();
+    });
+
+  it('refuses a recovery completion if native preparation appears while metadata is pending', async () => {
+    const input = fixture(); input.readProject.mockRejectedValueOnce(new Error('unavailable'));
+    await input.controller.load();
+    const pending = deferred<LibraryProject>(); input.readProject.mockReturnValueOnce(pending.promise);
+    const retry = input.controller.retryProjectRead();
+    const preparation = seriesPreparationStateFixtureV1(); input.update({ preparation });
+    pending.resolve(input.project); await retry;
+    expect(input.controller.getView()).toMatchObject({ phase: 'unavailable', projectName: '', consideredIds: [], snapshot: { preparation } });
+    expect(input.controller.canRecoverInitialSetup()).toBe(false);
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+    expect(input.runtime.dispose).not.toHaveBeenCalled();
   });
 });

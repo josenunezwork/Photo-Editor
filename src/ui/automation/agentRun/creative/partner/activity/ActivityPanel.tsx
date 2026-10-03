@@ -15,7 +15,11 @@ export function ActivityPanel({ cards, onOpenReview, onStop, reviewUnavailableRe
   const id = useId();
   const groups = groupActivityCards(cards);
   const handoff = useRef<ActivityReviewFocusHandoffV1>({ live: true, request: null });
-  useLayoutEffect(() => { handoff.current.live = true; return () => { handoff.current.live = false; handoff.current.request = null; }; }, []);
+  useLayoutEffect(() => {
+    const owner = handoff.current;
+    owner.live = true;
+    return () => { owner.live = false; owner.request = null; };
+  }, []);
   useLayoutEffect(() => {
     const request = handoff.current.request;
     handoff.current.request = null;

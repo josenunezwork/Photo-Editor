@@ -20,8 +20,8 @@ const hostedAccess: HostedAccessContextValue = {
   deleteAccount: async () => false, deleteBusy: false, enabled: false, error: null, grant: null, userId: null, getSyncClient: null,
   openBillingPortal: async () => undefined, retryAccess: async () => undefined, signOutBusy: false, signOut: async () => undefined, startCheckout: async () => undefined, userEmail: null,
 };
-function renderWorkspaceMount(runtime: CreativePartnerSeriesRuntimeV1) {
-  return render(<HostedAccessContext.Provider value={hostedAccess}><SeriesWorkspaceMount runtime={runtime} onReturn={vi.fn()} /></HostedAccessContext.Provider>);
+function renderWorkspaceMount(runtime: CreativePartnerSeriesRuntimeV1, onReturn = vi.fn()) {
+  return render(<HostedAccessContext.Provider value={hostedAccess}><SeriesWorkspaceMount runtime={runtime} onReturn={onReturn} /></HostedAccessContext.Provider>);
 }
 
 async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async () => ({ status: 'ready', records: [], unknownRecords: 0 })) {
@@ -152,5 +152,83 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     mounted.unmount(); expect(input.runtime.dispose).not.toHaveBeenCalled();
     render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
     expect(screen.getByRole('button', { name: COPY.stopping })).toBeTruthy();
+  });
+});
+
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+function chooseProject(project: LibraryProject) {
+  fireEvent.change(screen.getByRole('combobox', { name: COPY.project }), { target: { value: project.id } });
+  fireEvent.change(screen.getByRole('combobox', { name: COPY.example }), { target: { value: 'example-1' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.openSeriesReview }));
+}
+
+describe('Series launcher recovery and departure', () => {
+  it('retries an unavailable Library list and requires new explicit project and example choices', async () => {
+    const input = await setup();
+    const reads = vi.spyOn(libraryDb, 'loadProjectsStrict').mockRejectedValueOnce(new Error('Library unavailable')).mockResolvedValue([input.project]);
+    vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(input.project);
+    vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
+    renderWorkspaceMount(input.runtime);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.retryLibraryRead }));
+    await screen.findByRole('option', { name: input.project.name });
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('combobox', { name: COPY.example }) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+    expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+
+  it('retries project metadata without rechoosing and Choose Another Project retires only an unprepared failed controller', async () => {
+    const input = await setup();
+    const reads = vi.spyOn(libraryDb, 'loadProjectsStrict').mockResolvedValue([input.project]);
+    const projectReads = vi.spyOn(libraryDb, 'loadProjectStrict').mockRejectedValueOnce(new Error('project unavailable')).mockRejectedValueOnce(new Error('still unavailable')).mockResolvedValue(input.project);
+    vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
+    renderWorkspaceMount(input.runtime);
+    await screen.findByRole('option', { name: input.project.name });
+    await act(async () => { chooseProject(input.project); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.retryProjectRead })); });
+    expect(projectReads).toHaveBeenCalledTimes(2);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseAnotherProject })); });
+    await screen.findByRole('option', { name: input.project.name });
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { chooseProject(input.project); });
+    expect(screen.getByRole('heading', { name: COPY.scope })).toBeTruthy();
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+    expect(input.runtime.stop).not.toHaveBeenCalled();
+    expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a launcher read completion silent after Return and does not revive choices', async () => {
+    const input = await setup(), pending = deferred<LibraryProject[]>(), onReturn = vi.fn();
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockReturnValue(pending.promise);
+    renderWorkspaceMount(input.runtime, onReturn);
+    fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
+    expect(onReturn).toHaveBeenCalledOnce();
+    await act(async () => { pending.resolve([input.project]); });
+    expect(screen.queryByRole('option', { name: input.project.name })).toBeNull();
+    expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+  });
+
+  it('ignores an old launcher completion after departure to another runtime', async () => {
+    const input = await setup(), next = await setup(), pending = deferred<LibraryProject[]>();
+    const reads = vi.spyOn(libraryDb, 'loadProjectsStrict').mockReturnValueOnce(pending.promise).mockResolvedValue([]);
+    const mounted = renderWorkspaceMount(input.runtime);
+    mounted.rerender(<HostedAccessContext.Provider value={hostedAccess}><SeriesWorkspaceMount runtime={next.runtime} onReturn={vi.fn()} /></HostedAccessContext.Provider>);
+    await screen.findByText(COPY.noProjects);
+    await act(async () => { pending.resolve([input.project]); });
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('option', { name: input.project.name })).toBeNull();
+    expect(screen.getByText(COPY.noProjects)).toBeTruthy();
+    expect(input.runtime.dispose).not.toHaveBeenCalled();
+    expect(next.runtime.dispose).not.toHaveBeenCalled();
   });
 });

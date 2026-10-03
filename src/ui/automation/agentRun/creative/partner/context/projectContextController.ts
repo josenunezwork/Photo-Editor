@@ -24,8 +24,8 @@ type ProjectContextInstallationResultV1 = boolean | Readonly<{
   reason: ProjectContextFreshInstallationRefusalV1;
 }>;
 export type ProjectContextInstallV1 = (...args:
-  | readonly [ProjectContextManifestV1, ProjectContextTicketV1, readonly ProjectContextRecordV1[], LibraryProjectBriefV1 | null, ProjectContextMaterialV1]
-  | readonly [null, null, readonly [], null, null]) => ProjectContextInstallationResultV1;
+  | [ProjectContextManifestV1, ProjectContextTicketV1, readonly ProjectContextRecordV1[], LibraryProjectBriefV1 | null, ProjectContextMaterialV1]
+  | [null, null, readonly [], null, null]) => ProjectContextInstallationResultV1;
 export type ContextRetirementV1 = Readonly<{ projectId: string }>;
 export interface ProjectContextOperationLeaseV1 {
   readonly port: Readonly<{ installContext: ProjectContextInstallV1; invalidateContext: () => void }>;

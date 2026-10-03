@@ -10,7 +10,8 @@ afterEach(cleanup);
 
 function props(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
   return { text: '', continuation: false, submitLabel: ASK_COPY.submit, canSubmit: false,
-    disabledReason: null, onChange: vi.fn(), onSubmit: vi.fn(), ...overrides };
+    disabledReason: null, onChange: vi.fn(), onSubmit: vi.fn(), onClear: vi.fn(),
+    composing: false, onCompositionChange: vi.fn(), ...overrides };
 }
 
 describe('AskComposer input and composition', () => {
@@ -45,6 +46,26 @@ describe('AskComposer input and composition', () => {
     fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
     fireEvent.submit(field.closest('form')!);
     expect(input.onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears only unsent words from its explicit control and refuses it during IME', () => {
+    const input = props({ text: 'Keep natural light', canSubmit: true });
+    const mounted = render(<AskComposer {...input} />);
+    const clear = screen.getByRole('button', { name: ASK_COPY.clearUnsentWords });
+    fireEvent.click(clear);
+    expect(input.onClear).toHaveBeenCalledExactlyOnceWith(clear);
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    expect(input.onChange).not.toHaveBeenCalled();
+    fireEvent.compositionStart(screen.getByRole('textbox'));
+    fireEvent.click(clear);
+    expect(input.onClear).toHaveBeenCalledOnce();
+    mounted.rerender(<AskComposer {...input} composing />);
+    expect((clear as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.compositionEnd(screen.getByRole('textbox'));
+    mounted.rerender(<AskComposer {...input} text="" composing={false} />);
+    expect((clear as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(clear);
+    expect(input.onClear).toHaveBeenCalledOnce();
   });
 
   it('does not submit from IME keyboard or submit events, then resumes normally', () => {

@@ -141,8 +141,8 @@ export function createCreativePartnerContextHostV1(options: Readonly<{
   const admission: ProjectContextAdmissionV1 = Object.freeze({ begin: () => beginOperation('local') });
   const recovery: ContextRecoveryControlsV1 = Object.freeze({
     getView: () => recoveryView,
-    subscribe(listener) { if (disposed) return () => undefined; recoveryListeners.add(listener); return () => { recoveryListeners.delete(listener); }; },
-    async startFresh(expected) {
+    subscribe(listener: () => void) { if (disposed) return () => undefined; recoveryListeners.add(listener); return () => { recoveryListeners.delete(listener); }; },
+    async startFresh(expected: Parameters<ContextRecoveryControlsV1['startFresh']>[0]) {
       if (disposed || recoveryView.retirement !== expected || operation) return false;
       let lease: ProjectContextOperationLeaseV1 | null = null;
       let completion: 'fresh' | null = null;

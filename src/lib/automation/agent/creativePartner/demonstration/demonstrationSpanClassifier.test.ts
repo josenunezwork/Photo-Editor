@@ -91,11 +91,13 @@ describe('explicit trusted manual span classification', () => {
 
   it('admits the settled drag as one command but refuses its live preview', () => {
     const state = useEditorStore.getState();
-    state.beginEffectParamChange('photo', 'exposure-node');
-    state.previewEffectParam('photo', 'exposure-node', 'exposure', 0.75);
+    const begun = state.beginEffectParamChange('photo', 'exposure-node');
+    expect(begun.status).toBe('started');
+    if (begun.status !== 'started') throw new Error('Expected an owned adjustment draft.');
+    expect(state.previewEffectParam(begun.token, 'exposure', 0.75).status).toBe('previewed');
     expect(selectDemonstrationSuffixV1(snapshot(), 1)).toMatchObject({ code: 'refused' });
-    state.previewEffectParam('photo', 'exposure-node', 'exposure', 1);
-    state.commitEffectParamChange('photo', 'exposure-node');
+    expect(state.previewEffectParam(begun.token, 'exposure', 1).status).toBe('previewed');
+    expect(state.commitEffectParamChange(begun.token)).toMatchObject({ status: 'committed', undoReady: true });
     expect(classifyDemonstrationSpanV1(selection(), snapshot())).toMatchObject({ code: 'classified', before: exposure, after: { kind: 'exposure', exposureMilliEv: 1000 }, commandCount: 1 });
   });
 

@@ -513,10 +513,11 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     const foreground: RenameForeground | null = inspectedRecordId !== null && presentInspectionId === inspectedRecordId
       ? { controller, inspectedRecordId } : null;
     renameForegroundRef.current = foreground;
-    draftRequestsRef.current.renaming = null;
+    const requests = draftRequestsRef.current;
+    requests.renaming = null;
     return () => {
       if (renameForegroundRef.current === foreground) renameForegroundRef.current = null;
-      draftRequestsRef.current.renaming = null;
+      requests.renaming = null;
     };
   }, [controller, inspectedRecordId, presentInspectionId]);
   // Cleanup retires queued replies before passive missing-record cleanup. IDs
