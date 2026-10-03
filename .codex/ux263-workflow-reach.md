@@ -398,8 +398,8 @@ reviews. No reset, duplicated writer, test or publication was introduced.
 All eight isolated writers and package reviewers have returned ownership. Serial product
 integration ends at `cb4eee86b2573fc6f7c03b4fe9026f5c2eed811c`. Root has completed native/menu
 bridges, command catalog/parity, four optional non-Agent routes and the specific Agent composer
-route, manuals, architecture and protected-capture accounting. The combined source review is
-pending on the next clean root snapshot; it does not run any executable qualification.
+route, manuals, architecture and protected-capture accounting. Independent combined source review
+of clean `9e5d637629c03b320b21c9f99e012bc7cfd53e07` is complete; no executable qualification ran.
 
 | Package | Leaf product | Integrated product | Independent review |
 | --- | --- | --- | --- |
@@ -421,3 +421,27 @@ approved aggregate. Composer stays in Agent-family accounting. All actual emitte
 offline behavior, runtime state/input/focus/IME, Undo/persistence/resource behavior, consent/Stop,
 provider behavior and publication are unqualified. Approved byte caps and qualified main remain
 unchanged. Local Git commits use disabled hooks in accordance with the testing deferral.
+
+### Shared source receipt
+
+The final Astra integration/routing review found no actionable correctness gap, obvious source
+wiring omission or cross-residency hazard in its assigned shared seams. The final Sol UX/manual
+review found no important actionable issue or misleading qualification claim in its assigned scope.
+Both inspected the combined delta from `279565c80` to frozen `9e5d637629c03b320b21c9f99e012bc7cfd53e07`
+and returned the clean tree unchanged. Neither repeated all eight package audits or established
+runtime qualification. The bounded G correction readback and F inherited-cost correction are
+included in that snapshot. Reports remain in `/private/tmp/photo-editor-ux263/combined-integration.txt`
+and `/private/tmp/photo-editor-ux263/combined-ux.txt`; the durable outcomes are recorded here.
+
+Leaf CLI invocations explicitly selected `gpt-6-astra` or `gpt-6.1-sol` and
+`service_tier="default"`. No priority-only route, recursive delegation or global model setting was
+used. Commands were source reads/searches, ordinary Git metadata/diffs and authorized product/docs
+edits. One reviewer used `wc -l` to size a source read; no app code, quality checker, emitted-size
+measurement, test/build/browser/install/scanner or test-material generation ran. All eight lane
+checkouts and the integration tree were clean after serial integration. The qualified primary
+checkout and locally recorded main/origin-main refs remain `94eb32eaf2e58707d911c5d3901d878ed872cf7e`;
+no remote publication check, fetch, push or deployment was attempted.
+
+This completes UX263 locally, with testing deferred. Preserve UX255–UX263 and their acceptance
+obligations for the next owner-authorized shared closeout. The normal/default Sol/Astra improvement
+loop remains active. The final receipt commit changes records only after the reviewed snapshot.
