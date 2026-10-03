@@ -60,8 +60,8 @@ keyboard/IME/focus and live-provider evidence. All such work remains unrun here.
 
 ## Current disposition
 
-Independent discovery is in progress. Packages D, G and H below are admitted for isolated
-implementation; the remaining lanes are still gathering source evidence.
+All eight independent source discoveries returned evidence-backed packages. All are admitted
+below for isolated implementation, preserving preceding workflow commitments.
 
 ## Accepted D — Continuous rating and flag edits
 
@@ -149,3 +149,164 @@ Report actual closure prices. Later acceptance includes cancel/settlement races,
 duplicate capture, hidden/reopened Ask, ingress and same-text edit generations, IME/focus and
 provider/mutation absence. Host/Experience/Composer and Ask browser readers remain deferred.
 Root updates Ask manual and shared records.
+
+## Accepted A — Explore tools without editing the canvas
+
+toolbarNav currently returns select intents for ArrowUp/Down/Home/End and Toolbar immediately
+calls setActiveTool. That cleans up unfinished Pen/Magnetic Lasso work while merely exploring
+tools. Direct tool buttons also let Left/Right/Delete/Backspace/Enter/Escape reach canvas key
+handlers, including Move nudges and unfinished-path mutations. These are source-derived paths.
+
+Make roving keys focus-only, with active-tool pressed state distinct from focus. Enter/Space
+choose through the existing native button click once. Claim canvas-editing keys only at exact
+registered direct tool targets; Left/Right/Delete/Backspace are local no-ops. Escape returns
+synchronously to the connected visible current canvas without changing tool/draft. Preserve
+modifiers, composition, already-handled events, global tool shortcuts and Cmd/Ctrl+Z/S/K, plus
+Space keyup pan release. More Tools keeps Radix portal/open/select/dismiss behavior; menu Escape
+first returns to its trigger. Reset exploration on genuine departure and validate mode changes.
+Reveal roving focus within the rail only. Add concise toolbar instructions via copy/description.
+
+Own only Toolbar.tsx, lib/shell/toolbarNav.ts and layout/toolbarCopy.ts. Native keymap, tool setter,
+registry, interactions/cleanup, History/pixels and all navigation features remain read-only.
+Target zero extra hooks/listeners/resources, reusing two states/three refs/three effects, bounded
+stop keys and existing button map. O(26) navigation and one geometry pair, no deferred focus task.
+Keep EditorChrome residency/caps. Manually report captures. Defer toolbar helper/component/source,
+native interaction and responsive readers; acceptance covers explicit activation, draft retention,
+More, mode/departure, shortcuts, no document, rail scroll, keyboard/speech. Root updates accessibility
+and shortcuts manuals and records the intentional automatic-to-explicit activation change.
+
+## Accepted B — Exact layer-opacity gestures and recovery
+
+LayersPanel begins opacity drafts on container pointer-down and later callbacks follow rendered
+activeLayer. editorStore's tokenless opacity draft keeps a whole before-document with no History/
+epoch/selection correspondence, clears on wrong-ID commit and separately clears before publishing
+its command. Preview A → rename B → commit opacity → Undo can therefore restore B's old name while
+its rename remains in History. A UI-only wrapper cannot repair native Undo ownership.
+
+Introduce an import-light opaque draft token/result contract. Begin at the first actual change;
+each slider/scrub gesture owns an immutable token. Preview and successor witness publish together
+against exact live Document/History/epoch/selection/active layer/edit target/native context.
+Release/normal blur commits one native Change layer opacity command; repeated keys form one
+gesture. Escape cancels only the exact owned preview. A foreign mutation/replacement/target or
+selection change permanently retires rollback, preserves current data/History, drops heavy
+predecessors and retains a small conflict marker. Wrong tokens cannot clear a different draft.
+Inline Finish/Cancel and conflict Keep Current State remain reachable independently of active
+layer/filter. Keep does not claim reversible opacity history. Undo settles exact opacity before
+traversing History, and a failed settlement consumes the shortcut; Redo refuses outstanding
+drafts. Restored legacy drafts become inert recovery markers. No fabricated inverse, retry or
+coalescing across foreign commands. Preserve selected/clipping target normalization and math.
+
+Own editorStore.ts opacity types/API/normalization/publication/Undo/Redo/session handling only;
+new state/layerOpacityDraft.ts and lib/layer/layerOpacityDraftCopy.ts; LayersPanel opacity mounts;
+new panels/LayerOpacityControl.tsx, useLayerOpacityGesture.ts and LayerOpacityRecovery.tsx;
+layout/useDocumentTabRecovery.ts opacity preimage capture only; canvas/hooks/useDocumentIO.ts
+opacity refusal wording only. Keep shared Slider/ScrubValue, effect draft machinery/controls,
+pixel/render/resource algorithms, History accounting/trimming, direct setter/digit shortcuts,
+codecs, command IDs and authority unchanged. Narrow publication support may be shared with the
+existing completed-effect path only when its semantics remain identical; disclose actual delta.
+
+Proposed native cost: one active token/before-document, O(selected IDs), weak exact witnesses,
+roughly two WeakSets/two WeakMaps/counter/publication slots. Conflict releases graph ownership.
+UI estimate one gesture ref/cleanup; recovery one state/three refs/layout/editor observer;
+reuse existing scrub gesture listener. No new pixel allocations beyond inherited document/History
+retention and O(layers) preview. Price actual editorStore/IO ADR0068 captures before import.
+Store residency and existing lazy panels remain. Defer store/public-surface/recipe/tab/IO/gesture/
+Mixed-opacity readers. Review reentry/throw/trimming and stale token safety independently; eventual
+native acceptance covers Undo/Redo, foreign edits, cancellation, session restore, Save/tab refusal,
+selection/mask target, focus and resource release. Root updates layers/History/accessibility/manuals.
+
+## Accepted C — Preserve numeric color intent
+
+ColorPanel Number-converts every RGB/HSV edit, so blank input previews zero and authored text is
+replaced by its rounded conversion. Rebuilding HSV from HEX loses hue at gray and saturation at
+black: H=240, S=100, V=100 from black produces white. Escape stores only startColor and restores
+through the currently active setter, without exact numeric edit ownership.
+
+Keep one ≤32-character active numeric draft. Incomplete/nonfinite/composing input does not preview;
+valid values retain existing clamp/round behavior and live preview without replacing authored text.
+Enter settles once; invalid Enter explains and stays, invalid blur cancels only an owned preview.
+Escape restores only the owned target/color/HSV, without Recent. Retain two ephemeral authored HSV
+triples with exact expected HEX; owned HSV/spectrum edits share those hints, while foreign colors,
+explicit RGB/HEX/native-picker replacement and Swap/Reset invalidate them even for same HEX.
+Spectrum cancellation restores original HSV intent; switching visible target must not redirect
+an admitted pointer gesture. Numeric intent, even same-HEX hue changes, supersedes pending Pick/
+Paste. Foreign notifications, hidden-panel departure and unmount retire numeric rollback forever.
+Preserve text Undo/IME, names, arrow stepping and current placement; custom text/decimal spinbutton
+semantics are permitted to retain incomplete text, with later accessibility qualification required.
+
+Own ColorPanel.tsx numeric/spectrum/intent bindings only and new panels/color/
+useColorEntryWorkflow.ts, colorEntryModel.ts, ColorChannelField.tsx and colorEntryCopy.ts.
+Native workspace setters/Recent, conversions, geometry, History/rendering/persistence and all
+other Properties workflows stay. Reuse the mounted editor observer, no second broad subscription.
+Estimate two aggregate states/three refs/layout; one bounded draft/two HSV records/weak input,
+up to three active-edit departure listeners; no timers/frames/pixels/URLs. Price actual costs.
+Keep existing panel residency/caps. Defer ColorPanel/width/memo/color/workspace and browser readers;
+cover black/gray intent, invalid/composed text, same-value replacement, cancellation/foreign
+changes, target/spectrum, hidden panel, refusal/throw and Recent semantics. Root updates color and
+accessibility manuals and shared records.
+
+## Accepted E — Recoverable export-preset inventory
+
+workspace's compatibility loader turns storage/JSON failure into [], while ExportDialog reads
+the key separately for settings and scope, caches the list across visits and later writes that
+cached whole list. A recovered read or foreign addition can therefore be overwritten. UX250's
+explicit replacement and twelve-preset capacity behavior must remain.
+
+Add one typed single-value inventory read distinguishing readable empty/populated from unavailable
+and unreadable/incomplete, accepting valid legacy missing scope. Explicit Retry Reading/Refresh
+Presets updates inventory only, preserving all export drafts/queue/metadata/receipts/comparison.
+Every Save/Replace/Delete synchronously rereads and merges against readable current storage.
+Replacement/deletion require the exact reviewed target; a new name collision enters existing
+review and changed targets require a fresh decision. Fail closed on malformed/ambiguous/excess
+contents without normalizing them away in a write. Keep at most twelve stored plus twelve session
+records, distinguish session-only after failed writes, and preserve them through refresh; conflicts
+require explicit choice. No automatic retry/read loop and export itself stays available.
+
+Own ExportDialog.tsx preset wiring only, ExportPresetPanel.tsx, exportWorkspaceModel.ts,
+exportWorkspaceCopy.ts, new lib/export/exportPresetInventory.ts, dialogs/useExportPresetInventory.ts
+and exportPresetInventoryCopy.ts. Leave workspace parser/normalizers/key/Boolean persistence API,
+encoders/capture/geometry, project Save/Cloud, downloads, source review/width sets/comparison intact.
+Facade is UI-neutral. Fresh read+setItem is not atomic across windows; make no stronger promise.
+Suggested raw limit 64 Ki UTF-16 units before parse (getItem already allocates), twelve records with
+eight sizes each and bounded session overlays/review target. Estimate two replacement states/two
+refs/layout, no listeners/subscriptions/resources, existing lazy ExportDialog residency. Disclose
+actual captures and ADR price before import. Defer preset/storage/export/QR1/browser readers;
+eventual checks cover read/write failures, foreign additions, exact target conflicts, legacy and
+malformed data, session overlays/capacity, reopen/IME/focus and unchanged encoded output.
+Root updates saving/export/documents manuals, architecture and shared records.
+
+## Accepted F — Continue combining saved selections
+
+SavedSelectionDialog resets Load to the first source/Replace/not-inverted each request and closes
+after every loaded return. Repeated Subject + Hair − Background requires three separate visits.
+Native loadSavedSelection already combines coverage once, but its loaded return follows a void
+action and is not publication proof. Document changes retire the exact request before notification.
+
+Provide an optional continuing Load review with persistent Source/Combine/Invert, explicit Apply
+to Selection, factual resulting bounds/empty state and Done. Each Apply is one native action/Undo;
+chooser changes allocate/preview nothing. Capture weak exact document/History/selection/entry-array/
+bridge and epoch/revision/presentation/method witnesses. Consume each Apply before native dispatch,
+observe its exact document and separate History publication including front trimming, then require
+commandPublishedForDocument and unchanged unrelated fields/stored entries. Only confirmed owned
+publication mints a fresh native openSavedSelectionDialog('load') request, retaining review controls.
+Never reuse retired authority. Foreign edits/Undo/target/request/presentation departure retire
+forever; show inert feedback and require explicit current-source review or Close. No retry,
+compensating Undo or foreign-change reopen. Empty results retain native semantics.
+
+Own SavedSelectionDialog.tsx Load-only host integration and savedSelectionDialogCopy.ts; new
+SavedSelectionLoadWorkflowHost.tsx and savedSelectionLoadWorkflowCopy.ts; new
+dialogs/saved-selection-reuse-lazy/SavedSelectionLoadReview.tsx,
+useSavedSelectionLoadWorkflow.ts, savedSelectionLoadReviewModel.ts and savedSelectionLoadReviewCopy.ts.
+Preserve Save/Delete and compact Load fallback. Store/slices/math/encoding/History/resources/codecs,
+Canvas and selection refinement remain read-only. No new IDs/agent authority; existing load command
+parity stays agent-run. Host stays in existing MenuBar lazy group; root registers optional body
+with all four policy consumers, including sw-build. Cold failure exposes compact fallback only
+through explicit gesture; late imports never steal presentation/focus.
+
+Estimated UI cost three states/seven refs, at most eight metadata rows, one scalar outcome, weak
+witnesses; up to four scoped store subscriptions, presentation observer/bounded focus/page listeners
+and one cancellable focus frame. Native load still allocates decoded/full float masks and History
+resources; repeated use does not reduce this cost. Price actual captures/lifetime before import.
+Defer saved-selection/QR1/lazy-dialog/native replay/routing readers; eventual acceptance includes
+each combine mode/invert/empty, one Undo, reentry/trim/refusal/throw, competing requests, focus/IME/
+speech, cold load and native resource behavior. Root updates selections/architecture/shared records.
