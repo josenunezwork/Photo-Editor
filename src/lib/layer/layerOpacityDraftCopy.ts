@@ -1,0 +1,18 @@
+export const LAYER_OPACITY_DRAFT_COPY = {
+  recoveryTitle: 'Opacity Recovery',
+  activeTitle: 'Opacity in Progress',
+  activeBody: 'Finish this opacity change to add it to History, or cancel it to restore the previous opacity.',
+  conflictTitle: 'Opacity Needs a Decision',
+  conflictAnnouncement: 'Opacity needs a decision. Use Keep Current State in Layers to preserve the current image.',
+  conflictBody: 'The image or editing context changed during this gesture. Keep Current State preserves the current image without adding an opacity Undo step. Review History before undoing earlier changes. Use Save Project As if you need a separate copy.',
+  finish: 'Finish Opacity',
+  cancel: 'Cancel Opacity',
+  keep: 'Keep Current State',
+  blocked: 'Finish or cancel the opacity change in Layers before continuing. If it needs recovery, choose Keep Current State.',
+  refused: 'Opacity could not be settled. Review the opacity recovery controls in Layers.',
+  finished: 'Opacity added to History.',
+  cancelled: 'Opacity change cancelled.',
+  kept: 'Current state kept without adding an opacity Undo step. Review History before undoing earlier changes.',
+  unchanged: 'Opacity already settled or unchanged.',
+  mixed: 'Mixed',
+} as const;

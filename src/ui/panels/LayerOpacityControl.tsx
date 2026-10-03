@@ -1,0 +1,147 @@
+import { useLayoutEffect, useRef } from 'react';
+import { clsx } from 'clsx';
+import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
+import { useEditorStore } from '@/state/editorStore';
+import { ScrubValue, Slider } from '@/ui/primitives';
+import { useLayerOpacityGesture, type LayerOpacityGesture } from './useLayerOpacityGesture';
+
+const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+
+interface LayerOpacityControlProps {
+  layerId: string | null;
+  value: number;
+  mixed: boolean;
+  label: string;
+  tooltip: string;
+}
+
+export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: LayerOpacityControlProps) {
+  const createGesture = useLayerOpacityGesture(layerId);
+  const gesture = useRef<{ handle: LayerOpacityGesture | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean; generation: number;
+    scrub: { pointer: number; handle: LayerOpacityGesture | null } | null }>(
+    { handle: null, keys: new Set(), pointer: null, attempted: false, refused: false, generation: 0, scrub: null });
+  useLayoutEffect(() => {
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!previous.opacityDraft || previous.opacityDraft.token === state.opacityDraft?.token
+        || state.opacityDraft !== useEditorStore.getState().opacityDraft) return;
+      gesture.current.generation += 1;
+      gesture.current.handle = null;
+      gesture.current.refused = false;
+      if (gesture.current.scrub) gesture.current.scrub.handle = null;
+      // Keep physical gesture ownership so its remaining events cannot admit a new draft.
+    });
+    return () => {
+      unsubscribe();
+      gesture.current.handle = null; gesture.current.scrub = null; gesture.current.keys.clear();
+    };
+  }, []);
+  const start = () => {
+    gesture.current.generation += 1;
+    gesture.current.attempted = true;
+    gesture.current.handle = createGesture();
+    gesture.current.refused = gesture.current.handle === null;
+  };
+  const finish = (cancel = false): boolean => {
+    const generation = gesture.current.generation;
+    const handle = gesture.current.handle;
+    gesture.current.handle = null;
+    const success = handle ? (cancel ? handle.cancel() : handle.commit()) : !gesture.current.refused;
+    // A synchronous native retirement clears future refusal without changing this attempt's result.
+    if (gesture.current.generation === generation) {
+      gesture.current.refused = !success && useEditorStore.getState().opacityDraft !== null;
+    }
+    return success;
+  };
+  const endGesture = () => {
+    gesture.current.keys.clear();
+    gesture.current.pointer = null;
+    return finish();
+  };
+  const preview = (next: number) => {
+    if (!gesture.current.attempted) start();
+    const generation = gesture.current.generation;
+    const handle = gesture.current.handle;
+    if (handle && !handle.preview(next) && gesture.current.generation === generation) {
+      gesture.current.handle = null; gesture.current.refused = true;
+    }
+  };
+  return <div data-layer-opacity-control="true" aria-disabled={!layerId}
+    className={clsx('flex items-center gap-2 rounded border border-border bg-input px-2 transition-opacity duration-150 ease-pro',
+      !layerId && 'cursor-not-allowed opacity-60')}
+    onPointerDownCapture={event => {
+      if (event.button === 0 && !gesture.current.scrub && event.target instanceof Element
+        && event.target.closest('[data-scrub-readout]')) {
+        gesture.current.scrub = { pointer: event.pointerId, handle: createGesture() };
+      }
+    }}
+    onPointerUpCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
+    onPointerCancelCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
+    onLostPointerCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}>
+    <div className="min-w-0 flex-1"
+      onKeyDownCapture={event => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape' && (gesture.current.handle || gesture.current.refused)) {
+          event.preventDefault(); event.stopPropagation(); finish(true); return;
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z'
+          && (gesture.current.handle || gesture.current.refused)) {
+          if (!endGesture()) { event.preventDefault(); event.stopPropagation(); }
+          return;
+        }
+        if (STEP_KEYS.has(event.key)) {
+          if (gesture.current.keys.size === 0 && gesture.current.pointer === null) {
+            if (gesture.current.handle) finish();
+            start();
+          }
+          gesture.current.keys.add(event.key);
+          const rtl = event.target instanceof Element
+            && event.target.closest('[data-orientation="horizontal"]')?.getAttribute('dir') === 'rtl';
+          const decreases = event.key === 'ArrowDown' || event.key === 'PageDown'
+            || event.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+          const endpoint = event.key === 'Home' ? 0 : event.key === 'End' ? 100
+            : decreases && value === 0 ? 0 : !decreases && value === 100 ? 100 : null;
+          // Radix suppresses equal thumb values; other selected targets can still change.
+          if (layerId && endpoint !== null && endpoint === value) {
+            event.preventDefault();
+            preview(endpoint);
+          }
+        }
+      }}
+      onKeyUpCapture={event => {
+        if (!STEP_KEYS.has(event.key) || gesture.current.pointer !== null) return;
+        gesture.current.keys.delete(event.key);
+        if (gesture.current.keys.size === 0) finish();
+      }}
+      onBlurCapture={event => {
+        // Recovery owns its explicit Finish/Cancel decision, including keyboard entry.
+        if (event.relatedTarget instanceof HTMLElement && event.relatedTarget.closest('[data-layer-opacity-recovery]')) {
+          gesture.current.keys.clear(); gesture.current.pointer = null; return;
+        }
+        endGesture();
+      }}
+      onPointerDownCapture={event => {
+        if (event.button !== 0 || gesture.current.pointer !== null) return;
+        if (gesture.current.keys.size > 0) { gesture.current.keys.clear(); finish(); }
+        gesture.current.pointer = event.pointerId;
+        if (gesture.current.handle) finish();
+        start();
+      }}
+      onPointerCancelCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
+      onLostPointerCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}>
+      <Slider deferKeyboardCommit ariaLabel={label} label={label} tooltip={tooltip} disabled={!layerId}
+        value={value} valueText={layerId ? mixed ? LAYER_OPACITY_DRAFT_COPY.mixed : value.toString() + '%' : '--'}
+        onChange={next => {
+          if (!mixed && next === value) return;
+          preview(next);
+        }}
+        onCommit={() => {
+          if (gesture.current.pointer !== null) { gesture.current.pointer = null; finish(); }
+          else if (gesture.current.keys.size === 0) finish();
+        }} />
+    </div>
+    <ScrubValue createGesture={() => gesture.current.scrub ? gesture.current.scrub.handle : createGesture()} className="w-10 text-right text-[11px]"
+      defaultValue={mixed ? undefined : 100} disabled={!layerId}
+      format={next => layerId ? mixed ? LAYER_OPACITY_DRAFT_COPY.mixed : Math.round(next).toString() : '--'}
+      label={label} max={100} min={0} pointerOnly step={1} suffix={layerId && !mixed ? '%' : ''} value={value} />
+  </div>;
+}

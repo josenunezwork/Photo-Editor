@@ -6,6 +6,7 @@ import type { Document } from '@/model/Document';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
 import { ownsEffectDraft } from '@/state/effectDraft';
+import { ownsLayerOpacityDraft } from '@/state/layerOpacityDraft';
 
 import { DOCUMENT_TAB_RECOVERY_COPY } from './documentTabRecoveryCopy';
 
@@ -52,7 +53,8 @@ function captureAttempt(action: Action, targetId: string): Attempt | null {
   if (!target || !tabs.activeTabId || editor.hubOpen || editor.zenMode || useCreativeStudioLayoutStore.getState().open) return null;
   const document = targetId === tabs.activeTabId ? editor.document : target.session?.document ?? null;
   const draftBefore = editor.effectDraft?.phase === 'active' && ownsEffectDraft(editor.effectDraft, editor)
-    ? editor.effectDraft.before : editor.opacityDraft?.before ?? null;
+    ? editor.effectDraft.before : editor.opacityDraft?.phase === 'active' && ownsLayerOpacityDraft(editor.opacityDraft, editor)
+      ? editor.opacityDraft.before : null;
   return {
     action, targetId, name: target.title.slice(0, 1024), target: document ? new WeakRef(document) : null,
     draftBefore: draftBefore ? new WeakRef(draftBefore) : null,

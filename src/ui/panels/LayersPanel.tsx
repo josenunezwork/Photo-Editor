@@ -77,8 +77,10 @@ import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
+import { LayerOpacityControl } from './LayerOpacityControl';
+import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -906,9 +908,6 @@ export function LayersPanel() {
   const setLayerLocked = useEditorStore((state) => state.setLayerLocked);
   const setLayerName = useEditorStore((state) => state.setLayerName);
   const setLayerColorLabel = useEditorStore((state) => state.setLayerColorLabel);
-  const beginLayerOpacityChange = useEditorStore((state) => state.beginLayerOpacityChange);
-  const previewLayerOpacity = useEditorStore((state) => state.previewLayerOpacity);
-  const commitLayerOpacityChange = useEditorStore((state) => state.commitLayerOpacityChange);
   const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
   const setLayerClipToBelow = useEditorStore((state) => state.setLayerClipToBelow);
   const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
@@ -1199,9 +1198,6 @@ export function LayersPanel() {
   );
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
   const opacity = opacityPercent(activeLayer);
-  const opacityDisplay = activeLayer
-    ? selectedOpacityMixed ? 'Mixed' : opacity.toString() + '%'
-    : '--';
   const activeLayerCanClip = Boolean(
     document
     && activeLayer
@@ -1921,57 +1917,11 @@ export function LayersPanel() {
               value={selectedBlendModeMixed ? MIXED_BLEND_MODE_VALUE : activeLayer?.blendMode ?? 'normal'}
             />
           </div>
-          <div
-            aria-disabled={!activeLayer}
-            className={clsx(
-              'flex items-center gap-2 rounded border border-border bg-input px-2 transition-opacity duration-150 ease-pro',
-              !activeLayer && 'cursor-not-allowed opacity-60',
-            )}
-            onPointerDown={() => {
-              if (activeLayer) {
-                beginLayerOpacityChange(activeLayer.id);
-              }
-            }}
-          >
-            <Slider
-              ariaLabel={opacityControlLabel}
-              disabled={!activeLayer}
-              label={opacityControlLabel}
-              onChange={(value) => {
-                if (activeLayer) {
-                  previewLayerOpacity(activeLayer.id, value / 100);
-                }
-              }}
-              onCommit={() => {
-                if (activeLayer) {
-                  commitLayerOpacityChange(activeLayer.id);
-                }
-              }}
-              tooltip={opacityControlTooltip}
-              value={opacity}
-              valueText={opacityDisplay}
-            />
-            <ScrubValue
-              begin={() => activeLayer && beginLayerOpacityChange(activeLayer.id)}
-              className="w-10 text-right text-[11px]"
-              commit={() => activeLayer && commitLayerOpacityChange(activeLayer.id)}
-              defaultValue={selectedOpacityMixed ? undefined : 100}
-              disabled={!activeLayer}
-              format={(next) => (activeLayer ? selectedOpacityMixed ? 'Mixed' : Math.round(next).toString() : '--')}
-              label={opacityControlLabel}
-              max={100}
-              min={0}
-              // The Slider immediately above carries the same `opacityControlLabel`, so
-              // without this the pair publishes two adjacent focusable controls with one
-              // accessible name — the defect h4-3 names, measured live as a duplicate.
-              pointerOnly
-              preview={(next) => activeLayer && previewLayerOpacity(activeLayer.id, next / 100)}
-              step={1}
-              suffix={activeLayer && !selectedOpacityMixed ? '%' : ''}
-              value={opacity}
-            />
-          </div>
+          <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
+            label={opacityControlLabel} tooltip={opacityControlTooltip} />
         </div>
+
+        <LayerOpacityRecovery />
 
         <div className="flex min-h-9 items-center gap-1.5 border-t border-border bg-input px-2 py-1">
           <TooltipIconButton

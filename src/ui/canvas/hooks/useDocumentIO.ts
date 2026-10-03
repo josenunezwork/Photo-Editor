@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'rea
 
 import type { Compositor } from '@/engine/Compositor';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
+import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
@@ -516,7 +517,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const documentWitness = {
         document: currentDocument,
@@ -561,7 +562,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       );
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
-        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const liveDocument = useEditorStore.getState().document;
       if (
@@ -1172,7 +1173,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // from its own control, while a raster session must be finished at the
   // canvas. Reporting only the raster copy strands a user holding a draft.
   const documentTabChangeBlockedMessage = useCallback((): string => (
-    useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : sourceDocumentDraftIsActive()
+    useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : sourceDocumentDraftIsActive()
       ? 'Finish or cancel the active edit before changing document tabs.'
       : 'Finish the active raster edit before changing document tabs.'
   ), [sourceDocumentDraftIsActive]);
@@ -1449,7 +1450,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (
       sourceDocumentEditIsActive()
     ) {
-      throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : 'Finish the active raster edit before opening a transient automation document.');
+      throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish the active raster edit before opening a transient automation document.');
     }
 
     const transitionToken = sourceState.acquireDocumentTransition();
@@ -2008,6 +2009,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       const assertNoEffectDraft = () => {
         if (useEditorStore.getState().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
+        if (useEditorStore.getState().opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
       };
       closeInFlightRef.current = true;
       try {
@@ -2482,6 +2484,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
+      if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (sourceDocumentEditIsActive()) return refuse('Finish the active raster edit before saving.');
       if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the pending editor operation before saving.');
       return refuse(initialDocument
@@ -2544,6 +2547,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // pixels and serializes the tab against ordinary editor commands.
       saveStage = 'prepare';
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
+      if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       transitionToken = useEditorStore.getState().acquireDocumentTransition();
       const savingSession = useEditorStore.getState().captureDocumentSession();
       const currentDocument = savingSession.document;
@@ -2559,6 +2563,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
+      if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
         document: currentDocument,
@@ -2568,6 +2573,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         savedSelections: savingSavedSelections,
       });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
+      if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
@@ -2735,6 +2741,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!compositor || compositor.isContextLost()) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_UNAVAILABLE_COPY);
     if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
     if (initial.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked);
+    if (initial.opacityDraft) throw new LayeredExportPreflightRefusal(LAYER_OPACITY_DRAFT_COPY.blocked);
     if (sourceDocumentEditIsActive()) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.activeEdit);
     if (deferHeavyWorkRef.current.size > 0) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.pending);
     if (tabOperationBusyRef.current) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.busy);
@@ -2751,6 +2758,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const current = useEditorStore.getState();
         if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
         if (current.effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
+        if (current.opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
         if (current.document !== sourceDocument || current.documentReplacementEpoch !== sourceEpoch
           || activeDocumentTabIdRef.current !== sourceTabId || compositorRef.current !== compositor || compositor.isContextLost()
           || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0

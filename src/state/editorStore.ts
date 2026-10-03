@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
+import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
+import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import {
   bindHistoryRecipeMintWitnessPlanV1,
   consumeHistoryRecipeMintWitnessV1,
@@ -425,13 +427,6 @@ export interface ScopeSourceData {
 
 // ── 2. Drafts and recipe-mint helpers ────────────────────────────────────────
 
-interface OpacityDraft {
-  requestedLayerId: string;
-  layerIds: string[];
-  before: Document;
-  beforeSelectedLayerIds: string[];
-}
-
 type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, `operator-${string}`>;
 
 interface OperatorHistoryRecipeMintV1 {
@@ -509,7 +504,7 @@ export interface EditorDocumentSession {
   history: HistoryState;
   layerThumbnails: Record<string, LayerThumbnail>;
   pendingInitialFit: boolean;
-  opacityDraft: OpacityDraft | null;
+  opacityDraft: LayerOpacityDraft | null;
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
@@ -854,7 +849,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   historyThumbnailCaptureTarget: HistoryThumbnailCaptureTarget | null;
   historyMemoryWarning: HistoryMemoryWarning | null;
   documentByteAdmissionWarning: DocumentByteAdmissionWarning | null;
-  opacityDraft: OpacityDraft | null;
+  opacityDraft: LayerOpacityDraft | null;
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
@@ -1035,9 +1030,11 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
-  beginLayerOpacityChange: (layerId: string) => void;
-  previewLayerOpacity: (layerId: string, opacity: number) => void;
-  commitLayerOpacityChange: (layerId: string) => void;
+  beginLayerOpacityChange: (layerId: string) => LayerOpacityBeginResult;
+  previewLayerOpacity: (token: LayerOpacityToken, opacity: number) => LayerOpacityResult;
+  commitLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
+  cancelLayerOpacityChange: (token: LayerOpacityToken) => LayerOpacityResult;
+  keepLayerOpacityCurrentState: (token: LayerOpacityToken) => LayerOpacityResult;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode, includeSelection?: boolean) => void;
   setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
   /**
@@ -1305,6 +1302,31 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         document?.revision ?? 0, 'before' in draft ? draft.before?.revision ?? 0 : 0),
     };
   };
+  const issuedOpacityTokens = new WeakSet<LayerOpacityToken>();
+  const settledOpacityTokens = new WeakSet<LayerOpacityToken>();
+  let opacityAdmissionGeneration = 0;
+  const opacitySettlementReceipts = new WeakMap<LayerOpacityToken, ReturnType<typeof layerOpacityWitness>>();
+  const opacityCommitReceipts = new WeakMap<LayerOpacityToken, {
+    command: WeakRef<Command>; witness: ReturnType<typeof layerOpacityWitness>;
+  }>();
+  const opacityCommitIsCurrent = (token: LayerOpacityToken): boolean => {
+    const receipt = opacityCommitReceipts.get(token);
+    const state = get();
+    return !!receipt && state.opacityDraft === null && ownsLayerOpacityDraft(receipt.witness, state)
+      && receipt.command.deref() === state.history.undoStack[state.history.undoStack.length - 1];
+  };
+  let retiringLayerOpacityDraft: LayerOpacityDraft | null = null;
+  let publishingLayerOpacityDraft: ActiveLayerOpacityDraft | null = null;
+  const restoredLayerOpacityDraft = (draft: LayerOpacityDraft | null, document: Document | null): LayerOpacityDraft | null => {
+    if (!draft) return null;
+    const token = Object.freeze({}) as LayerOpacityToken;
+    issuedOpacityTokens.add(token);
+    opacityAdmissionGeneration += 1;
+    return {
+      version: 1, phase: 'conflict', token, requestedLayerId: draft.requestedLayerId, positiveRevisionFloor: Math.max(0, draft.positiveRevisionFloor ?? 0,
+        document?.revision ?? 0, 'before' in draft ? draft.before?.revision ?? 0 : 0),
+    };
+  };
   // Normalize ownership before subscribers see any native or slice publication.
   // Only exact settlement may retire a live record while changing its witnesses.
   const set: typeof rawSet = (update, replace) => rawSet((current) => {
@@ -1322,6 +1344,25 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         retiredSavedSelectionRequests.add(request);
         patch = { ...patch, savedSelectionDialog: null, savedSelectionDialogRequest: null };
       }
+    }
+    if (live.opacityDraft || patch.opacityDraft) {
+      const next = replace ? patch as EditorState : { ...live, ...patch };
+      let draft = next.opacityDraft;
+      if (!draft && live.opacityDraft && retiringLayerOpacityDraft !== live.opacityDraft
+        && next.document?.id === live.document?.id && next.documentReplacementEpoch === live.documentReplacementEpoch) {
+        draft = conflictLayerOpacityDraft(live.opacityDraft);
+      }
+      if (draft && (draft.version !== 1 || !issuedOpacityTokens.has(draft.token) || settledOpacityTokens.has(draft.token)
+        || (draft.phase === 'active' && draft !== live.opacityDraft && draft !== publishingLayerOpacityDraft))) {
+        draft = restoredLayerOpacityDraft(draft, next.document);
+      } else if (draft?.phase === 'active' && !ownsLayerOpacityDraft(draft, next)) {
+        draft = conflictLayerOpacityDraft(draft);
+      }
+      if (draft === publishingLayerOpacityDraft) publishingLayerOpacityDraft = null;
+      if (draft && next.document && next.document.revision > draft.positiveRevisionFloor) {
+        draft = { ...draft, positiveRevisionFloor: next.document.revision };
+      }
+      if (draft !== next.opacityDraft) patch = { ...patch, opacityDraft: draft };
     }
     if (!live.effectDraft && !patch.effectDraft) return patch;
     const next = replace ? patch as EditorState : { ...live, ...patch };
@@ -1394,8 +1435,60 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return { status: 'unchanged', undoReady: effectCommitReceipts.has(token) ? effectCommitIsCurrent(token)
       : !!receipt && get().effectDraft === null && ownsEffectDraft(receipt, get()) };
   };
+  const retainOpacityConflict = (draft: LayerOpacityDraft, documentId: string | null, replacementEpoch: number, admissionGeneration: number): void => {
+    try {
+      set((state) => opacityAdmissionGeneration === admissionGeneration
+        && (state.document?.id ?? null) === documentId
+        && state.documentReplacementEpoch === replacementEpoch
+        && (!state.opacityDraft || state.opacityDraft.token === draft.token)
+        ? { opacityDraft: conflictLayerOpacityDraft(draft) } : state);
+    } catch { /* A notification failure does not widen the recovery record's ownership. */ }
+  };
+  const settleOpacityState = (draft: LayerOpacityDraft, update: (state: EditorState) => Partial<EditorState>): boolean => {
+    const ownerDocumentId = get().document?.id ?? null;
+    const ownerReplacementEpoch = get().documentReplacementEpoch;
+    const ownerAdmissionGeneration = opacityAdmissionGeneration;
+    const previous = retiringLayerOpacityDraft;
+    const publication: { witness: ReturnType<typeof layerOpacityWitness> | null } = { witness: null };
+    retiringLayerOpacityDraft = draft;
+    try {
+      set((state) => {
+        if (state.opacityDraft !== draft) return state;
+        const patch = update(state);
+        if (patch === state) return state;
+        publication.witness = layerOpacityWitness({ ...state, ...patch });
+        return patch;
+      });
+    } catch { /* Inspect the exact live publication after subscriber notification. */ }
+    finally { retiringLayerOpacityDraft = previous; }
+    const state = get();
+    if (state.opacityDraft === null && publication.witness && ownsLayerOpacityDraft(publication.witness, state)) {
+      settledOpacityTokens.add(draft.token);
+      opacitySettlementReceipts.set(draft.token, publication.witness);
+      return true;
+    }
+    if (state.opacityDraft === draft && draft.phase === 'active' && ownsLayerOpacityDraft(draft, state)) return false;
+    retainOpacityConflict(draft, ownerDocumentId, ownerReplacementEpoch, ownerAdmissionGeneration);
+    return false;
+  };
+  const currentOwnedLayerOpacityDraft = (token: LayerOpacityToken): ActiveLayerOpacityDraft | null => {
+    const state = get();
+    const draft = state.opacityDraft;
+    if (!draft || draft.token !== token || !issuedOpacityTokens.has(token)) return null;
+    if (draft.phase !== 'active') return null;
+    if (ownsLayerOpacityDraft(draft, state)) return draft;
+    try { set({ opacityDraft: conflictLayerOpacityDraft(draft) }); } catch { /* Preserve the conflict despite subscriber failure. */ }
+    return null;
+  };
+  const opacityDraftRefusal = (token: LayerOpacityToken): LayerOpacityResult => {
+    if (!settledOpacityTokens.has(token)) return { status: get().opacityDraft?.token === token && get().opacityDraft?.phase === 'conflict' ? 'conflict' : 'refused' };
+    const receipt = opacitySettlementReceipts.get(token);
+    return { status: 'unchanged', undoReady: opacityCommitReceipts.has(token) ? opacityCommitIsCurrent(token)
+      : !!receipt && get().opacityDraft === null && ownsLayerOpacityDraft(receipt, get()) };
+  };
   const assertEffectDraftSettled = (): void => {
     if (get().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
+    if (get().opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
   };
   // A command whose do/undo closure is currently publishing its document
   // revision. Reentrant subscribers must not dispose it if their follow-up
@@ -1814,7 +1907,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // A restored tab's view is its own: box changes translate it rather than
         // re-fit it, exactly as a hand-held view is treated.
         viewportFollowsCanvas: false,
-        opacityDraft: session.opacityDraft,
+        opacityDraft: restoredLayerOpacityDraft(session.opacityDraft, document),
         effectDraft: restoredEffectDraft(session.effectDraft, document),
         selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
         activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
@@ -2267,6 +2360,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     completedSelectedLayerIds?: readonly string[],
     completedEffectDraft?: ActiveEffectDraft,
     savedSelectionMetadata?: SavedSelectionMetadataPublication,
+    completedOpacityDraft?: ActiveLayerOpacityDraft,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
@@ -2286,17 +2380,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // `bumpRevision` below only replaces the wrapper object, so the selection
     // identity the estimator compares is already decided here — and computing
     // it outside the updater keeps that updater free of side effects.
-    billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? get().document, completedDocument ?? get().document);
+    billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document, completedDocument ?? get().document);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };
     const publishedDocumentRef: { value: Document | null } = { value: null };
     const effectPublicationRef: { witness: ReturnType<typeof effectDraftWitness> | null } = { witness: null };
+    const opacityPublicationRef: { witness: ReturnType<typeof layerOpacityWitness> | null } | null = completedOpacityDraft ? { witness: null } : null;
     let predecessorMismatch = false;
 
     activeHistoryTransaction = contextual.command;
     const previousRetiringEffectDraft = retiringEffectDraft;
     if (completedEffectDraft) retiringEffectDraft = completedEffectDraft;
+    const previousRetiringOpacityDraft = retiringLayerOpacityDraft;
+    if (completedOpacityDraft) retiringLayerOpacityDraft = completedOpacityDraft;
     try {
       try {
         set((state) => {
@@ -2305,6 +2402,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // must never be overwritten by an old undoable command.
         if ((expectedPredecessor !== undefined && state.document !== expectedPredecessor)
           || (completedEffectDraft && (state.effectDraft !== completedEffectDraft || !ownsEffectDraft(completedEffectDraft, state)))
+          || (completedOpacityDraft && (state.opacityDraft !== completedOpacityDraft || !ownsLayerOpacityDraft(completedOpacityDraft, state)))
           || (savedSelectionMetadata && ((state.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) !== savedSelectionMetadata.before
             || (savedSelectionMetadata.request && !savedSelectionRequestIsCurrent(savedSelectionMetadata.request, state))))) {
           predecessorMismatch = true;
@@ -2318,7 +2416,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           if (!savedSelections) throw new Error(SAVED_SELECTION_METADATA_COPY.capacity);
         }
         const completed = completedDocument ?? state.document;
-        const document = completedEffectDraft || savedSelectionMetadata ? completed : completed ? bumpRevision(completed) : completed;
+        const document = completedEffectDraft || completedOpacityDraft || savedSelectionMetadata ? completed : completed ? bumpRevision(completed) : completed;
         const requestedSelection = completedSelectedLayerIds
           ?? (document?.activeLayerId === state.document?.activeLayerId
             ? state.selectedLayerIds
@@ -2341,6 +2439,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const nextState = {
           ...(savedSelections ? { savedSelections } : {}),
           ...(completedEffectDraft ? { effectDraft: null } : {}),
+          ...(completedOpacityDraft ? { opacityDraft: null } : {}),
           document,
           activeLayerId: layerMutationState?.activeLayerId ?? null,
           selectedLayerIds: layerMutationState?.selectedLayerIds ?? [],
@@ -2366,6 +2465,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           dirty: document !== null,
         };
         if (completedEffectDraft && document) effectPublicationRef.witness = effectDraftWitness({ ...state, ...nextState });
+        if (opacityPublicationRef && document) opacityPublicationRef.witness = layerOpacityWitness({ ...state, ...nextState });
         // This is the last fallible-publication preparation step. Record the
         // actual first postimage only after every plan/ownership calculation
         // above has completed, immediately before Zustand applies `nextState`.
@@ -2420,6 +2520,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           });
           settledEffectTokens.add(completedEffectDraft.token);
         }
+        if (completedOpacityDraft && opacityPublicationRef?.witness
+          && published.opacityDraft?.token !== completedOpacityDraft.token
+          && (published.history.undoStack.includes(contextual.command) || published.history.redoStack.includes(contextual.command))) {
+          opacityCommitReceipts.set(completedOpacityDraft.token, {
+            command: new WeakRef(contextual.command), witness: opacityPublicationRef.witness,
+          });
+          settledOpacityTokens.add(completedOpacityDraft.token);
+        }
         disposeRetiredHistoryAfterPublish(plan);
         if (savedSelectionMetadata) {
           const current = get();
@@ -2435,6 +2543,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return witnessRef.value;
     } finally {
       retiringEffectDraft = previousRetiringEffectDraft;
+      retiringLayerOpacityDraft = previousRetiringOpacityDraft;
       activeHistoryTransaction = null;
     }
   };
@@ -3046,7 +3155,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         history: state.history,
         layerThumbnails: state.layerThumbnails,
         pendingInitialFit: state.pendingInitialFit,
-        opacityDraft: state.opacityDraft,
+        opacityDraft: state.opacityDraft?.phase === 'active' ? conflictLayerOpacityDraft(state.opacityDraft) : state.opacityDraft,
         effectDraft: state.effectDraft?.phase === 'active' ? conflictEffectDraft(state.effectDraft) : state.effectDraft,
         selectedEffectId: state.selectedEffectId,
         activeEditTarget: state.activeEditTarget,
@@ -4074,6 +4183,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     undo: () => {
       assertHistoryTransactionIdle();
       assertDocumentMutationAllowed();
+      const opacityDraft = get().opacityDraft;
+      if (opacityDraft) {
+        const result = get().commitLayerOpacityChange(opacityDraft.token);
+        if (result.status !== 'committed' && result.status !== 'unchanged') return;
+        if (get().opacityDraft || result.undoReady !== true) return;
+      }
       const draft = get().effectDraft;
       if (draft) {
         const result = get().commitEffectParamChange(draft.token);
@@ -4084,6 +4199,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
       sanitizeTombstonedHistory();
       if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
+      if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const result = undoCommand(historyBefore);
@@ -4238,7 +4354,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     redo: () => {
       assertHistoryTransactionIdle();
       assertDocumentMutationAllowed();
-      if (get().effectDraft) return;
+      if (get().effectDraft || get().opacityDraft) return;
       sanitizeTombstonedHistory();
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
@@ -4950,102 +5066,117 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
     },
     beginLayerOpacityChange: (layerId) => {
-      assertDocumentMutationAllowed();
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
       const state = get();
       const document = state.document;
-
-      if (!document) {
-        return;
-      }
-
-      const layerIds = operationLayerIdsForRequestedLayer(
-        document,
-        state.selectedLayerIds,
-        layerId,
-        'property',
-      );
-      set({
-        opacityDraft: {
-          requestedLayerId: layerId,
-          layerIds,
-          before: document,
-          beforeSelectedLayerIds: normalizeSelectedLayerIds(document, state.selectedLayerIds),
-        },
-      });
+      if (state.opacityDraft) return { status: state.opacityDraft.phase === 'conflict' ? 'conflict' : 'refused' };
+      if (!document || document.revision < 0 || state.effectDraft || !findLayerById(document.layers, layerId)) return { status: 'refused' };
+      const layerIds = operationLayerIdsForRequestedLayer(document, state.selectedLayerIds, layerId, 'property');
+      if (layerIds.length === 0) return { status: 'refused' };
+      const token = Object.freeze({}) as LayerOpacityToken;
+      issuedOpacityTokens.add(token);
+      opacityAdmissionGeneration += 1;
+      const draft: ActiveLayerOpacityDraft = {
+        version: 1, phase: 'active', token, requestedLayerId: layerId, layerIds, before: document,
+        beforeSelectedLayerIds: normalizeSelectedLayerIds(document, state.selectedLayerIds),
+        positiveRevisionFloor: document.revision, ...layerOpacityWitness(state),
+      };
+      publishingLayerOpacityDraft = draft;
+      try { set({ opacityDraft: draft }); } catch { /* Judge admission after synchronous notification. */ }
+      finally { publishingLayerOpacityDraft = null; }
+      return get().opacityDraft === draft && ownsLayerOpacityDraft(draft, get())
+        ? { status: 'started', token } : { status: 'refused' };
     },
-    previewLayerOpacity: (layerId, opacity) => {
-      assertDocumentMutationAllowed();
+    previewLayerOpacity: (token, opacity) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      if (!Number.isFinite(opacity)) return { status: 'refused' };
+      const draft = currentOwnedLayerOpacityDraft(token);
+      if (!draft) return opacityDraftRefusal(token);
       const nextOpacity = Math.min(1, Math.max(0, opacity));
-      set((state) => {
-        if (!state.document) return state;
-        const matchingDraft = state.opacityDraft?.requestedLayerId === layerId
-          ? state.opacityDraft
-          : null;
-        const layerIds = matchingDraft?.layerIds
-          ?? operationLayerIdsForRequestedLayer(
-            state.document,
-            state.selectedLayerIds,
-            layerId,
-            'property',
-          );
-        const opacityDraft = matchingDraft ?? {
-          requestedLayerId: layerId,
-          layerIds,
-          before: state.document,
-          beforeSelectedLayerIds: normalizeSelectedLayerIds(state.document, state.selectedLayerIds),
-        };
-        const preview = updateLayerSet(state.document, layerIds, (layer) => (
-          layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
-        ));
-        recordIsolationDocument(state, undefined, preview);
-        return {
-          ...setDocumentForLayerMutation(preview, state),
-          opacityDraft,
-        };
-      });
+      let publishedDraft: ActiveLayerOpacityDraft | null = null;
+      try {
+        set((state) => {
+          if (state.opacityDraft !== draft || !ownsLayerOpacityDraft(draft, state)) return state;
+          const preview = updateLayerSet(state.document!, draft.layerIds, (layer) => (
+            layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
+          ));
+          const mutation = setDocumentForLayerMutation(preview, state);
+          publishedDraft = { ...draft, ...layerOpacityWitness({ ...state, ...mutation }),
+            positiveRevisionFloor: Math.max(draft.positiveRevisionFloor, preview.revision) };
+          recordIsolationDocument(state, undefined, preview);
+          publishingLayerOpacityDraft = publishedDraft;
+          return { ...mutation, opacityDraft: publishedDraft };
+        });
+      } catch { /* The preview and its successor witness publish before subscribers. */ }
+      finally { publishingLayerOpacityDraft = null; }
+      const current = get();
+      return publishedDraft && current.opacityDraft === publishedDraft && ownsLayerOpacityDraft(publishedDraft, current)
+        ? { status: 'previewed' } : opacityDraftRefusal(token);
     },
-    commitLayerOpacityChange: (layerId) => {
-      assertDocumentMutationAllowed();
-      const draft = get().opacityDraft;
-      const after = get().document;
-
-      if (!draft || draft.requestedLayerId !== layerId || !after) {
-        set({ opacityDraft: null });
-        return;
-      }
-
-      const changed = draft.layerIds.some((targetId) => (
-        findLayerById(draft.before.layers, targetId)?.opacity
-        !== findLayerById(after.layers, targetId)?.opacity
-      ));
-      const afterSelectedLayerIds = normalizeSelectedLayerIds(after, get().selectedLayerIds);
-      set((state) => {
-        recordIsolationDocument(state, undefined, state.document);
-        return { opacityDraft: null };
-      });
-
+    commitLayerOpacityChange: (token) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedLayerOpacityDraft(token);
+      if (!draft) return opacityDraftRefusal(token);
+      const ownerAdmissionGeneration = opacityAdmissionGeneration;
+      const after = get().document!;
+      const changed = draft.layerIds.some(targetId => findLayerById(draft.before.layers, targetId)?.opacity
+        !== findLayerById(after.layers, targetId)?.opacity);
       if (!changed) {
-        return;
+        settleOpacityState(draft, (state) => {
+          if (!ownsLayerOpacityDraft(draft, state)) return state;
+          recordIsolationDocument(state, undefined, draft.before);
+          return { ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds), opacityDraft: null };
+        });
+        return opacityDraftRefusal(token);
       }
-
-      const committed = after.revision === draft.before.revision + 1
-        ? after
-        : { ...after, revision: draft.before.revision + 1 };
+      const before = draft.before;
+      const committed = { ...after, revision: before.revision + 1 };
+      const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
         label: 'Change layer opacity',
-        do: () => setDocumentFromCommand(committed, undefined, afterSelectedLayerIds),
-        undo: () => setDocumentFromCommand(draft.before, undefined, draft.beforeSelectedLayerIds),
+        do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
+        undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
-      const committedOpacity = findLayerById(committed.layers, layerId)?.opacity;
-      attachOperatorHistoryRecipeMintWitnessV1(
-        command,
-        draft.before,
-        committed,
-        draft.layerIds.length === 1 && committedOpacity !== undefined
-          ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', opacityBps: Math.round(committedOpacity * 10_000) })
-          : null,
-      );
-      executeCommand(command);
+      try {
+        completedDocumentCommandWitnesses.set(command, {
+          before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+        });
+        const committedOpacity = findLayerById(committed.layers, draft.requestedLayerId)?.opacity;
+        attachOperatorHistoryRecipeMintWitnessV1(command, before, committed,
+          draft.layerIds.length === 1 && committedOpacity !== undefined
+            ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', opacityBps: Math.round(committedOpacity * 10_000) }) : null);
+        pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, undefined, undefined, draft);
+      } catch { /* An unpublished command leaves the exact draft available for recovery. */ }
+      if (opacityCommitReceipts.has(token)) return { status: 'committed', undoReady: opacityCommitIsCurrent(token) };
+      if (get().opacityDraft === draft && ownsLayerOpacityDraft(draft, get())) return { status: 'refused' };
+      retainOpacityConflict(draft, before.id, draft.replacementEpoch, ownerAdmissionGeneration);
+      return opacityDraftRefusal(token);
+    },
+    cancelLayerOpacityChange: (token) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedLayerOpacityDraft(token);
+      if (!draft) return opacityDraftRefusal(token);
+      settleOpacityState(draft, (state) => {
+        if (!ownsLayerOpacityDraft(draft, state)) return state;
+        recordIsolationDocument(state, undefined, draft.before);
+        return { ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
+          opacityDraft: null, historyThumbnailCaptureTarget: null };
+      });
+      return { status: settledOpacityTokens.has(token) ? 'cancelled' : 'refused' };
+    },
+    keepLayerOpacityCurrentState: (token) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = get().opacityDraft;
+      if (!draft || draft.token !== token || draft.phase !== 'conflict' || !issuedOpacityTokens.has(token)) return { status: 'refused' };
+      const before = get().document;
+      const kept = before && before.revision <= 0
+        ? { ...before, revision: Math.max(0, draft.positiveRevisionFloor) + 1 } : before;
+      settleOpacityState(draft, (state) => {
+        if (state.opacityDraft !== draft || state.document !== before) return state;
+        recordIsolationDocument(state, undefined, kept);
+        return { document: kept, opacityDraft: null, dirty: state.dirty || kept !== null };
+      });
+      return { status: settledOpacityTokens.has(token) ? 'kept' : 'refused' };
     },
     setLayerBlendMode: (layerId, blendMode, includeSelection = true) => {
       const before = get().document;
