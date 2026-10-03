@@ -318,6 +318,11 @@ export const LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['librar
 
 /** Human selection refinement; native algorithms and the compact fallback retain their residency. */
 export const SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['selection-refinement'] as const);
+export const MASK_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['mask-reuse'] as const);
+export const GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES = Object.freeze(['gradient-ramp'] as const);
+export const LIBRARY_SOURCE_RECOVERY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-source-recovery'] as const);
+export const EXPORT_COMPARISON_ON_DEMAND_CHUNK_NAMES = Object.freeze(['export-comparison'] as const);
+export const TARGET_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['target-review'] as const);
 
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
@@ -506,6 +511,26 @@ export function libraryOrganizationOnDemandChunkRoot(name: string): string | nul
 
 export function selectionRefinementOnDemandChunkRoot(name: string): string | null {
   return (SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function maskReuseOnDemandChunkRoot(name: string): string | null {
+  return (MASK_REUSE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function gradientRampOnDemandChunkRoot(name: string): string | null {
+  return (GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function librarySourceRecoveryOnDemandChunkRoot(name: string): string | null {
+  return (LIBRARY_SOURCE_RECOVERY_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function exportComparisonOnDemandChunkRoot(name: string): string | null {
+  return (EXPORT_COMPARISON_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function targetReviewOnDemandChunkRoot(name: string): string | null {
+  return (TARGET_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {

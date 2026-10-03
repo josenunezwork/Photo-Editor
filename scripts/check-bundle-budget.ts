@@ -329,6 +329,12 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/library/organization-lazy/',
   // Only the optional refinement panel leaves the installed native selection graph.
   'src/ui/canvas/selection-refinement-lazy/',
+  'src/ui/panels/history-recorder-lazy/',
+  'src/ui/panels/mask-reuse-lazy/',
+  'src/ui/panels/gradient-ramp-lazy/',
+  'src/ui/projects/source-recovery-lazy/',
+  'src/ui/dialogs/export-comparison-lazy/',
+  'src/ui/automation/jobs/target-review-lazy/',
   // Install-precached, but parsed only when actual Library maintenance is due.
   'src/lib/library/libraryMaintenance.',
   // Install-precached project tiles parse only through the fixed first-use facade.
@@ -513,6 +519,11 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'color-comparison-',
   'library-organization-',
   'selection-refinement-',
+  'mask-reuse-',
+  'gradient-ramp-',
+  'library-source-recovery-',
+  'export-comparison-',
+  'target-review-',
   // The whole-layer CPU filters. This one is not hygiene: the registry is
   // ALREADY banned from the boot set by source prefix
   // (BOOT_FORBIDDEN_SOURCE_PREFIXES, below), and this chunk-name ban is the
@@ -589,6 +600,11 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'color-comparison-lazy/',
   'library-organization-lazy/',
   'selection-refinement-lazy/',
+  'mask-reuse-lazy/',
+  'gradient-ramp-lazy/',
+  'library-source-recovery-lazy/',
+  'export-comparison-lazy/',
+  'target-review-lazy/',
   // The 22 whole-layer CPU filters (Image > Filters), reserved 2026-09-03 with
   // the non-Agent reprice below. The one root here whose bytes already shipped:
   // CS3a-1's first-use `await import()` moved parse time, and with no on-demand
@@ -675,6 +691,11 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'color-comparison-lazy',
   'library-organization-lazy',
   'selection-refinement-lazy',
+  'mask-reuse-lazy',
+  'gradient-ramp-lazy',
+  'library-source-recovery-lazy',
+  'export-comparison-lazy',
+  'target-review-lazy',
   // The 22 whole-layer CPU filters. Unlike every root above, this one arrives
   // carrying weight rather than reserving space for it: ~12 kB gzip moves OUT
   // of install-precache and INTO this aggregate on the day it is pinned, which

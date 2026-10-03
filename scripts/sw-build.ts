@@ -104,6 +104,11 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandColorComparisonAssetPath(normalized)) continue;
     if (isOnDemandLibraryOrganizationAssetPath(normalized)) continue;
     if (isOnDemandSelectionRefinementAssetPath(normalized)) continue;
+    if (isOnDemandMaskReuseAssetPath(normalized)) continue;
+    if (isOnDemandGradientRampAssetPath(normalized)) continue;
+    if (isOnDemandLibrarySourceRecoveryAssetPath(normalized)) continue;
+    if (isOnDemandExportComparisonAssetPath(normalized)) continue;
+    if (isOnDemandTargetReviewAssetPath(normalized)) continue;
     // These three are evictions rather than reservations: each already sat
     // behind an `await import()` and still emitted into `assets/`, because a
     // first-use import with no on-demand route relocates parse time and not
@@ -282,6 +287,31 @@ export function isOnDemandSelectionRefinementAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('selection-refinement-lazy/');
 }
+
+export function isOnDemandMaskReuseAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('mask-reuse-lazy/');
+}
+
+export function isOnDemandGradientRampAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('gradient-ramp-lazy/');
+}
+
+export function isOnDemandLibrarySourceRecoveryAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('library-source-recovery-lazy/');
+}
+
+export function isOnDemandExportComparisonAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('export-comparison-lazy/');
+}
+
+export function isOnDemandTargetReviewAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('target-review-lazy/');
+}
 /**
  * The whole-layer CPU filter registry: fetched when a person picks one of the 22
  * filters from Image > Filters, with no Agent Run workspace involved. Because
@@ -342,7 +372,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -366,6 +396,11 @@ export function standalonePrecachePaths(
     ...(optionalRoots.colorComparison ?? []).map((path) => `color-comparison-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.libraryOrganization ?? []).map((path) => `library-organization-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.selectionRefinement ?? []).map((path) => `selection-refinement-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.maskReuse ?? []).map((path) => `mask-reuse-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.gradientRamp ?? []).map((path) => `gradient-ramp-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.librarySourceRecovery ?? []).map((path) => `library-source-recovery-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.exportComparison ?? []).map((path) => `export-comparison-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.targetReview ?? []).map((path) => `target-review-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.wholeLayerFilters ?? []).map((path) => `whole-layer-filters-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.projectAutomation ?? []).map((path) => `project-automation-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProvider ?? []).map((path) => `agent-provider-lazy/${path.replace(/^\.?\/+/, '')}`),

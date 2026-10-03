@@ -24,6 +24,11 @@ import {
   colorComparisonOnDemandChunkRoot,
   libraryOrganizationOnDemandChunkRoot,
   selectionRefinementOnDemandChunkRoot,
+  maskReuseOnDemandChunkRoot,
+  gradientRampOnDemandChunkRoot,
+  librarySourceRecoveryOnDemandChunkRoot,
+  exportComparisonOnDemandChunkRoot,
+  targetReviewOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -210,6 +215,11 @@ function hostedArtifactPostBuild() {
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
         selectionRefinement: emittedFiles(resolve(dist, 'selection-refinement-lazy')),
+        maskReuse: emittedFiles(resolve(dist, 'mask-reuse-lazy')),
+        gradientRamp: emittedFiles(resolve(dist, 'gradient-ramp-lazy')),
+        librarySourceRecovery: emittedFiles(resolve(dist, 'library-source-recovery-lazy')),
+        exportComparison: emittedFiles(resolve(dist, 'export-comparison-lazy')),
+        targetReview: emittedFiles(resolve(dist, 'target-review-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -460,6 +470,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderSave.ts' },
+  { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
+  { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
+  { chunk: 'library-source-recovery', match: 'prefix', path: 'src/ui/projects/source-recovery-lazy/' },
+  { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
+  { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
   // first-use network unit: an action that touches one part pulls most of it.
   // The source split is for people; this chunk boundary is for requests.
@@ -900,6 +919,16 @@ export function emittedChunkFileName(chunkName: string): string {
   if (libraryOrganizationRoot) return `${libraryOrganizationRoot}/[name]-[hash].js`;
   const selectionRefinementRoot = selectionRefinementOnDemandChunkRoot(chunkName);
   if (selectionRefinementRoot) return `${selectionRefinementRoot}/[name]-[hash].js`;
+  const maskReuseRoot = maskReuseOnDemandChunkRoot(chunkName);
+  if (maskReuseRoot) return `${maskReuseRoot}/[name]-[hash].js`;
+  const gradientRampRoot = gradientRampOnDemandChunkRoot(chunkName);
+  if (gradientRampRoot) return `${gradientRampRoot}/[name]-[hash].js`;
+  const librarySourceRecoveryRoot = librarySourceRecoveryOnDemandChunkRoot(chunkName);
+  if (librarySourceRecoveryRoot) return `${librarySourceRecoveryRoot}/[name]-[hash].js`;
+  const exportComparisonRoot = exportComparisonOnDemandChunkRoot(chunkName);
+  if (exportComparisonRoot) return `${exportComparisonRoot}/[name]-[hash].js`;
+  const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
+  if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a
