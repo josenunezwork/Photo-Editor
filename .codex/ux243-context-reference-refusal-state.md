@@ -104,3 +104,28 @@ inherited success/finally limitations remain open; no whole-operation safety cla
 No mandatory reader/manual migration. Native/refusal/reentry/Strict/type/formal/
 emitted/end acceptance stays deferred. Root owns isolated commit and serial import
 after UX242, then combined architecture and final records. Broader loop ACTIVE.
+
+## Local integration and freeze (2026-10-02)
+
+Root commits isolated Context at 6bc0bd0d76ae8a096669143fc30bcc597735bf94 and imports
+it after Curves 7b60cd09 as e35d93bf96912021deaac983ad9a21b462a0443c. The controller
+compares exactly to its isolated commit. Combined immutable products are three
+files +28/−8 against 21c0feb3, no manuals. Source-only aggregate metadata: 53 files
++1225/−347 against 9de9f76d and 49 +1199/−342 against 9250a7e1. Hooks stay disabled,
+main fixed, and both worktrees root-owned. Combined architecture and final records
+remain required; all native/type/formal/emitted/runtime/end acceptance is deferred.
+
+## Combined source review (2026-10-02)
+
+/root/combined_source_architecture returns SOURCE CLEAR for e35d93bf9 against
+21c0feb3. The three-product +28/−8 scope, no-manual delta and exact isolated/import
+controller comparison hold. No correction, deviation or additional migration.
+Current refusal guards and inherited success/finally limitations remain exact;
+Curves' shared provider and role-button handling compose. Prior reader work and
+all native/type/formal/emitted/runtime/end acceptance remain deferred. Independent
+final records follows; broader discoveries remain future-only.
+
+Final /root/checkpoint_records_review returns RECORDS CLEAR for the frozen three-record
++76/−0 delta over e35d93bf9. No correction or additional migration. Root appends this
+receipt without product/manual changes; local source checkpoint complete, inherited
+limits and all executable/end qualification remain open. Broader loop ACTIVE.

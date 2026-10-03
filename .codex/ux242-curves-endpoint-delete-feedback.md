@@ -93,3 +93,29 @@ and three rerender provider migrations remain unmade; no additional reader/manua
 migration. Native focus/speech/fit, typing and formal/emitted costs remain unknown.
 Root owns source commit and serial integration, then combined architecture/final
 records. Source review does not qualify runtime or main; loop ACTIVE.
+
+## Local integration and freeze (2026-10-02)
+
+Root commits Curves plus records at 7b60cd09a30baaa79f9da65de2d67b37c698ae61,
+then serially imports cleared Context source as e35d93bf96912021deaac983ad9a21b462a0443c.
+That immutable product freeze contains three files +28/−8 against 21c0feb3, with
+no manual edits. Context matches isolated 6bc0bd0d76ae8a096669143fc30bcc597735bf94
+exactly. Aggregate src metadata: 53 files +1225/−347 against 9de9f76d and 49 files
++1199/−342 against 9250a7e1. No executable fit or runtime qualification is implied.
+Hooks are disabled for all mutations; root owns both checkouts, main unchanged.
+Combined architecture and independent final records follow this freeze.
+
+## Combined source review (2026-10-02)
+
+/root/combined_source_architecture returns SOURCE CLEAR for e35d93bf9 against
+21c0feb3: three products +28/−8, no manuals, isolated Context comparison empty.
+No correction, new deviation or migration. The existing AppShell TooltipProvider
+and role-button Space exclusion compose with the new control; six initial/three
+rerender provider migrations remain unmade. Context retains exact refusal guards
+and inherited limits. Aggregate source counts match the integration record.
+Independent final records follows; all owner-deferred qualification stays open.
+
+Final /root/checkpoint_records_review returns RECORDS CLEAR for the frozen three-record
++76/−0 delta over e35d93bf9, with no correction or new migration. Root appends this
+receipt only; product/manual freeze is intact. Local source checkpoint closes with
+all native/type/formal/emitted/end acceptance deferred and the broader loop ACTIVE.

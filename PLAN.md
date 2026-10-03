@@ -7365,3 +7365,59 @@ need deferred TooltipProvider alignment, alongside UX241's four reader files and
 prior UX226/UX236/UX229/UX213 work. Expanded seven-area discovery remains future-only.
 Every test/check/build/browser/install/new-material/end gate remains owner-deferred.
 Primary main fixed; Astra/Sol-only Fast routing and broader loop ACTIVE.
+
+### 2026-10-02 — UX242–243 Local Integration and Freeze ⚠️
+
+After all actual role clearances, root commits Curves/records at
+7b60cd09a30baaa79f9da65de2d67b37c698ae61, isolated Context at
+6bc0bd0d76ae8a096669143fc30bcc597735bf94, and serial Context import at
+e35d93bf96912021deaac983ad9a21b462a0443c. Exact isolated/import controller comparison
+is empty. Source is frozen at the import: three products +28/−8 against 21c0feb3,
+no manual edits. Hooks remain disabled for every Git mutation. Root owns both clean
+product checkouts; only records follow while combined architecture reviews the freeze.
+
+Aggregate source metadata is 53 files +1225/−347 against 9de9f76d and 49 +1199/−342
+against 9250a7e1. Formal/emitted/native costs are unknown; all current and earlier
+reader obligations remain deferred. Broader seven-area findings are designs only,
+with Library's missing-project/error-lifetime limits, Layers' inferred native focus
+and Save's unobserved host reachability explicit. No test material or acceptance run.
+Main remains fixed, no publication; Astra/Sol-only Fast loop ACTIVE.
+
+### 2026-10-02 — UX242–243 Combined Source Review ⚠️
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+e35d93bf96912021deaac983ad9a21b462a0443c against 21c0feb3: three products +28/−8,
+no manual delta, isolated Context comparison empty. No correction, added deviation
+or reader migration. Curves composes with the existing AppShell provider and shell
+role-button Space exclusion. Context retains reviewed refusal ownership and its
+explicit inherited success/finally limits. Aggregates remain 53 +1225/−347 and
+49 +1199/−342 against the recorded baselines. Source stays frozen.
+
+Independent final records now covers both specs/index/PLAN/Unreleased, history of
+approvals/grants/returns/import, current reader obligations and broader discovery
+limits. Six Curves initial renders and three rerenders, four History reader files,
+UX226's two AppShell adaptations, UX236's three success expectations, UX229's three
+failure expectations and UX213's mocked-blur repair remain unmade. No test/build/
+browser/install/new-material or end-gate qualification. Main fixed and all work
+local; the owner's Astra/Sol-only Fast multi-area loop remains ACTIVE.
+
+### 2026-10-02 — UX242–243 Final Records Checkpoint ⚠️
+
+Independent /root/checkpoint_records_review returns RECORDS CLEAR for three frozen
+records +76/−0 over e35d93bf9. No correction or new migration. Indexed/actual/combined
+receipts, historical status notes, explicit Sol writer returns, index/Unreleased,
+serial ancestry, exact controller comparison and both aggregates align. Root records
+the receipt only; immutable products remain e35d93bf9, three files +28/−8 against
+21c0feb3 with no manual changes. All tests/checks/browser/build/install/new material
+and end qualification remain owner-deferred, including the required Curves, History
+and earlier reader migrations. Formal/emitted/native costs remain unknown.
+
+Fresh ordinary status reads show primary main clean b2ddd3c1 and intake clean
+6bc0bd0d; engine has only root-owned records before the closing commit. Bounded
+process observation finds only its own shell/search, no owned executable gate or
+server. Source/manual diff to freeze is empty. The ACTIVE heartbeat and live
+priority/fast_mode settings retain the owner's Astra/Sol-only broader parallel
+work request; no per-request tier telemetry is claimed. Library/Jobs/Save designs
+and Layers focus discovery retain their stated limits and remain future-only.
+No main integration or publication. This bounded local checkpoint closes;
+the tasteful app-improvement loop continues.
