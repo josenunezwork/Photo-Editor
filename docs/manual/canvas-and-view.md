@@ -63,11 +63,18 @@ or history thumbnail.
 | The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field; the current canvas center stays in place |
 | Zoom tool (**Z**), click | Zoom in ×1.25 around the click point |
 | Zoom tool (**Z**), Alt-click | Zoom out (÷1.25) around the click point |
+| Zoom tool (**Z**), **Shift**-drag | Frames the drawn area where it intersects the document, leaving the selection intact |
 | Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range, keeping the canvas center in place |
 | Navigator **–** / **+** / **100%** buttons (Pro) | Step out, step in, and jump to actual size |
 
-The status-bar hint for the Zoom tool reads *Click to zoom in, Alt-click to zoom out, or use the
-viewport controls.*
+With Zoom active, hold **Shift** and drag a rectangle to frame that area with a small margin.
+Release to change the view or press **Escape** to cancel. Empty or wholly off-document areas keep
+the current view. Alt still takes precedence for zooming out. Changing tools, tabs or the camera,
+losing pointer capture, or beginning a pinch retires the rectangle.
+
+This gesture changes the camera only: it creates no selection or Undo entry. Keyboard zoom, pan,
+Fit and typed-percentage controls remain available; arbitrary rectangular framing currently requires
+a pointer.
 
 ### Zoom limits
 

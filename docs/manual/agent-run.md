@@ -858,6 +858,12 @@ roles when applicable, or prepare and review a fresh exact preview. If an effect
 unclearly, recovery is quarantined for review rather than replayed, and an interrupted or restored
 conversation always requires a fresh review segment.
 
+If another safe boundary arrives while a checkpoint is being saved, Agent Run keeps one pending
+request for the latest progress. After a successful write it rechecks the current run and safe
+boundary before saving again. It does not automatically retry a failed or refused write. A confirmed
+older checkpoint is labeled as earlier progress when newer work is still unsaved; keep the tab open
+until current coverage is confirmed. Stop, source replacement and departure retire pending work.
+
 If a checkpoint cannot open because another run or preparation owns the workspace, or its final
 read cannot be confirmed, the foreground recovery notice stays separate from background checkpoint
 saving. **Show Saved Job** returns to that exact job for inspection. It does not resume execution,
@@ -872,6 +878,9 @@ Jobs first, then closes. If the save cannot be written, nothing closes — the d
 says so. Mid-action there is no safe point, so the confirm has only its usual two doors; Stop first
 if you want to park. Reloading or closing the tab over a live run asks the browser to prompt first,
 whatever your document's saved state.
+
+Park waits for the same checkpoint writer and requires confirmed coverage of the current progress,
+including after retaining the goal text. An older saved boundary is insufficient to close the workspace.
 
 Parking also keeps **your own goal text** on this device (never uploaded, deletable, erased with
 Erase Local Data). Continuing the checkpoint from Jobs then drafts that exact sentence back into the

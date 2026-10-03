@@ -149,7 +149,7 @@ context menu is Title Case, **Duplicate 3 Selected Layers**, while a row's own c
 sentence case for the screen reader that reads them, *Hide 3 selected layers*.
 
 The short version of what acts on the whole selection: visibility, lock, opacity, blend mode,
-delete, duplicate, group, colour labels and drag/dialog reorder are **set-aware**; rename, merge
+delete, duplicate, group, selected-layer naming, colour labels and drag/dialog reorder are **set-aware**; row rename, merge
 down, ungroup, move up/down/top/bottom, clipping, masks, styles and transform act on **one layer**. The full
 table:
 
@@ -162,6 +162,7 @@ table:
 | Group Selected Layers (panel, **Cmd/Ctrl+G**, or the plural command) | Set-aware; moves the normalized roots under one new group at the active root's parent and selects that group — noncontiguous or mixed-parent roots therefore move together deliberately |
 | Layer-row drag/reorder | Set-aware; moves the normalized roots as one ordered block and keeps the exact selection |
 | Move Selected Layers dialog | Set-aware; choose Above, Below or Inside Group without changing selection while browsing |
+| Rename Selected Layers dialog | Names every explicitly selected member in one Undo step, including selected groups and children as separate targets |
 | Colour label | Set-aware when the initiating row belongs to the selection; otherwise labels that row only |
 | Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads **Mixed** until editing normalizes it, every preview covers the fixed target set, and the commit is one history step |
 | Blend mode | Set-aware and all-or-nothing; an adjustment layer in the set makes it ineligible, and Pass-through requires only groups |
@@ -169,6 +170,15 @@ table:
 | Move Up/Down/Top/Bottom | Single-target; moves only the active layer |
 | Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, collapse/expand, layer handoff | Single-target; operates only on the active layer or the explicitly named row |
 | Show Only This Layer | Single-target visibility isolation; Show All Layers stays document-wide |
+
+**Rename Selected Layers…**, beside the selection inventory, lists the complete explicit selection
+from top to bottom with ancestry and original names. Hidden, collapsed and locked members remain
+available. Selecting a group includes its own name; children appear only when explicitly selected.
+Edit each proposed name or use **Number from Base Name** to fill numbered drafts. **Rename Layers**
+commits changed names in one Undo step. Duplicate names are allowed; edited names are trimmed and
+blank names are refused. Unchanged names stay exact. Filters, collapse and selection remain in place.
+If the document or selection changes during review, the drafts remain visible but cannot apply;
+close and reopen the review against the current selection.
 
 How a batch is normalized before it acts:
 

@@ -265,3 +265,20 @@ identity across explicit refresh and adopts the first command as an empty-baseli
 Deferred reader debt includes export/restart labels and required queue/run fields, the History
 refresh expectation that previously moved to newer Current, and the already-stale dialog action
 count. No reader or new test material is changed. Existing UX255–UX263 acceptance remains pending.
+
+### Review corrections and further returns
+
+C source review found a separate Radix click activation path outside the composition guards. Root
+added the same local capture-phase guard for click after writer ownership return and read back the
+changed block. E review found only the adjacent recovery-copy mismatch already corrected by root.
+F's independent Astra review found no actionable changed-scope defect. These three packages were
+committed with testing deferral and imported serially as0e917c449,91e804e47 and5781149fa.
+
+A, B, G and H also returned frozen. A needs two gesture-scoped observers because tab busy state is
+independent of Editor, plus a retired-pointer scalar/stable port. B retains weak command witnesses
+proportional to History depth and uncapped ancestry/name text; its new typed setLayerNames action
+requires public-surface reader reconciliation at closeout. G adds exact capped-journal prefix and
+post-goal-await Park coverage, synchronous stage/generation admission, and existing transient review
+branch exceptions. Its native database/accounting/schema stay unchanged. H adds host composition
+state and bounded owned focus handoff. Actual protected costs are priced in ADR0068 before import.
+Independent review remains in progress for these four and D is still implementing.

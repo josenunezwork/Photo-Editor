@@ -557,6 +557,12 @@ It is not a measured guarantee or a compared preference.* **Use for This Edit** 
 or on an inspected record — sends its words as this assignment's live request. It saves nothing,
 and it does not touch whatever you have already typed in the composer.
 
+An inspected saved choice or written veto also offers **Use as Draft**. It copies the exact displayed
+words into an empty composer and returns to Conversation. Edit them freely, then send them separately.
+Existing text, including whitespace, active composition, pending incoming text or a photo check keeps
+staging unavailable. A changed saved record must be inspected again. Staging alone neither includes
+context nor resolves a choice, changes a candidate, saves a preference or starts an assignment.
+
 **Inspect** a record for the rest: **Rename Direction…**, **Mark Resolved** for a choice you have
 settled, **Delete Reference and Dependent Context**, **Close Inspection**, and
 **Use as Project Instruction…**. That last one promotes a line into the project brief and shows a

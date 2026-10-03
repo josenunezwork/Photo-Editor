@@ -1304,3 +1304,42 @@ deferred by the owner; approved emitted and offline budgets are unchanged.
   bookmark storage/reconciliation/caps and native Return remain. No new listener/timer/readback/
   thumbnail capture/Blob/URL/schema. Existing panel thumbnail work is unchanged and still costs
   resources. Residency stays with the existing History panel/helper graph.
+- **Zoom-region camera gesture:** Canvas mount reads seven locals, overlay four; lost-capture
+  forwarding captures the hook object, and interaction adds one stable port. One aggregate state,
+  two refs, two layouts, five callbacks and one memo retain scalar corners/one retired pointer and
+  weak document/camera/DOM owners. Gesture lifetime owns two subscriptions (Editor and Tabs), six
+  departure listeners and at most one pointer capture. Separate tab observation is required because
+  busy transitions publish independently. Local cancel/preparation/begin/move/end/memo captures are
+  3/2/6/5/5/5; nested retire/observation/focus/visibility/cleanup3/3/2/1/5. No timers, polling, pixels,
+  masks, textures, URLs or storage. Existing coordinate/layout reads, preview React work, native
+  camera publication, rendering and Navigator refresh remain. Hook/copy/outline are eager Canvas
+  additions; geometry and camera mutation stay native. Emitted cost remains unmeasured.
+- **Selected-layer naming:** Layers binding reads four symbols, mount six, native action five and
+  native projection seven. Resident one state/three refs/two layouts; optional body one aggregate
+  draft state/two refs/ID. Active visit owns one store observer, one MutationObserver and six
+  departure listeners. Sequential focus return owns one store observer, six listeners and one
+  frame, disposed on settlement/retirement. O(selected) scalar names and ancestry are uncapped by
+  this UI; O(Undo+Redo) weak command witnesses preserve exact History, plus weak native/DOM owners.
+  Ancestor strings and DOM traversal are real costs. Native full-stack normalization, summaries,
+  before/after History graphs, selection-mask billing, thumbnails and rendering remain. Workflow
+  open/Apply/dispatch-observation/setup/close/frame captures11/11/10/7/7/8; body Apply/number/row7/6/7.
+  Four-consumer layer-naming optional routing keeps body/model/copy out of boot; controller and
+  native action remain resident. No new pixel/GPU/Blob/URL/worker/persistence allocation.
+- **Checkpoint request scheduling:** the scheduler adds five refs, two layouts and two stable
+  callbacks, no state. One pending bindings identity/eight scalars and one writer promise/owner/
+  retirement flag remain O(1); three current callback references indirectly reach existing native
+  refs and preview ownership. Parent adds no hook or subscription. Parent admission/ownership/read/
+  writer/Park/autosave captures9/9/17/14/12/2; scheduler request6. Read and writer exceed12-port
+  guidance to retain exact synchronous Workspace generations, native prefix accounting and current
+  Park coverage at their existing owner; no generic execution port is added. Existing serialized
+  journal, receipts, checkpoint and storage result still live through one native write. No extra
+  graph copy, polling, timer, listener, pixel, URL or schema. Existing Agent-family residency stays.
+- **Saved Ask context draft:** two states, three refs, two layouts, one callback and ID are added
+  across host/satellite, with existing navigation layout and cleanup extended. No new observation,
+  listener, timer, frame, pixel/Blob/URL/storage or authority token. The focus handoff temporarily
+  retains existing draft, gesture/prior-focus DOM, presentation and an ownership predicate; layout
+  consumption/teardown clears it. Satellite retains scalar dependency/text/refusal, with one linear
+  current inventory lookup on activation. Host composition changes rerender presentation. Native
+  session/controller observation and context previews remain inherited. Satellite stage/owner
+  captures4/2; host refusal/staging/reuse/saved-navigation/focus/composition8/5/2/9/6/2; Experience
+  navigation/composition-lifecycle/event bridge12/3/3. Existing Agent-family residency stays.
