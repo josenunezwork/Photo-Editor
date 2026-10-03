@@ -93,7 +93,7 @@ evidence within 48 KiB. Interrupted Jobs rows expose only generic recovery advic
 Agent Run. Existing loadInteractiveRunJob already reads a validated job/checkpoint pair coherently.
 
 Sole writer owns src/ui/automation/jobs/AutomationJobsDialog.tsx and four new siblings:
-useInteractiveRunCheckpointReview.ts, InteractiveRunCheckpointReview.tsx,
+useInteractiveRunCheckpointReview.ts, InteractiveRunCheckpointReviewPanel.tsx,
 interactiveRunCheckpointReview.ts and interactiveRunCheckpointReviewCopy.ts. Checkout
 agent-intake-clarity, branch codex/ux253-jobs. No schema/loader/writer/bridge/Workspace/native changes.
 

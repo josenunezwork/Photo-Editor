@@ -89,7 +89,7 @@ source/file/provider access, schema/backfill, pixels/critic payload/recipe/outpu
 
 Sole products: `src/lib/automation/project/jobs/database.ts`, new sibling
 `targetResultsSnapshot.ts`; `src/ui/automation/jobs/AutomationJobsDialog.tsx`, existing
-`automationJobTargetResults.ts`, new siblings `AutomationJobTargetResults.tsx`,
+`automationJobTargetResults.ts`, new siblings `AutomationJobTargetResultsPanel.tsx`,
 `useAutomationJobTargetResults.ts`, `automationJobTargetResultsCopy.ts`. Reuse current lazy Jobs graph.
 Metadata projection is bounded by existing 10,000-target ceiling; price actual retained arrays,
 transactions, hooks and closure bindings. No new polling/timer/listener or hydration scan.
