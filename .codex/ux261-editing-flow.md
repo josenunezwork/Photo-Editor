@@ -65,3 +65,77 @@ No executable qualification is authorized by this record.
 
 Eight independent source discovery lanes are active. Accepted implementation packages and their
 source-review receipts will be recorded here before local integration.
+
+## Accepted C — Precise Blend If ranges
+
+Source evidence: BlendIfBandTrack immediately Number-converts and dispatches each numeric change;
+normalizeBlendIfRange sorts endpoints, so entering a new Black start can move it to Black end before
+the second field is edited. setLayerBlendIf already accepts the channel and both full bands, but
+expands through selected-layer targeting. Keep the quick tracks and add Edit Ranges for exactly one
+uniquely identified, unlocked, solely selected raster-family layer.
+
+Capture the exact settled document/epoch/History/layer/selection/edit-target/presentation. Edit eight
+bounded draft strings and channel, with original/candidate values and schematic tonal strips only.
+Blank and temporarily crossed endpoints remain drafts; Apply requires integer0–255 and ascending
+named endpoints, allowing equality. Report errors instead of silently sorting names. Reset a band
+and Restore Original change only drafts. One Apply dispatches one native setLayerBlendIf call;
+semantic no-op dispatches none. Keep applied/refused/unconfirmed guidance until Close. Another edit
+uses a fresh visit. Native default storage removes blendIf, so channel alone on open ranges is not
+an authored nondefault. Malformed/extra fields explicitly refuse rather than silently strip.
+
+Permanently retire foreign document/History/target/selection/edit-target/lock/isolation/preview or
+presentation departure, including away/back. Initial autofocus must prove live ownership; loaded
+and presented visits differ. Preserve native text Undo/IME and draft-first Escape. Confirm the exact
+native one-revision document publication and separate History publication, including trimming, then
+final command witness after return. No automatic retry, rollback, selection rewrite, histogram,
+canvas preview, pixel algorithms, persistence, batch authority or new command IDs.
+
+Writer owns PropertiesPanel Blend If context forwarding only; BlendIfWidget launcher/context only;
+properties/BlendIfReviewLauncher.tsx, useBlendIfReview.ts, blendIfReviewOwner.ts, blendIfReviewCopy.ts;
+blend-if-review-lazy/BlendIfReview.tsx, blendIfReviewModel.ts, blendIfReviewCopy.ts. Native setters,
+normalization, selected targeting, command/History/resource, rendering and other Properties workflows
+remain read-only. Root owns the explicit optional family, manuals and ADR pricing before integration.
+
+Price actual state/ref/capture counts. Proposed owner one state/four refs/two layouts, optional
+aggregate draft/feedback and focus/composition refs, two fixed settings and eight bounded strings.
+Weak native/DOM witnesses; one scoped subscription, narrow presentation observer and four temporary
+listeners, disposed on close/retirement. Imports retain bounded closures until settlement. O(layers)
+and O(History) admission costs remain; native Undo/rendering is real. No new pixel/URL/worker work.
+Later acceptance includes draft crossing/blank/equal/IME/Undo, single-selection scope, duplicate IDs,
+publication/reentry/trimming/refusals, one Undo, focus/departure and optional offline/emitted budgets.
+
+## Accepted F — Truthful recovery inventory and refresh
+
+Source evidence: loadRecoverySessions collapses unavailable IndexedDB and read/normalization failure
+into an empty array. The review cannot distinguish these from a successful empty enumeration and
+has no retry/refresh. Add a typed inventory-read API, preserving the existing array wrapper for
+compatibility. The review distinguishes successful recognized inventory, unavailable storage and
+unconfirmed reads. Success never promises every stored record or its pixel bytes were validated.
+
+Provide Retry Reading and Refresh Checkpoints in the existing review. During refresh retain only
+metadata presentation and selected identity keys, release prior payload references, suspend mutation
+and label previous results. Successful refresh preserves selection only for unambiguous unchanged
+modern checkpoint identities; replaced/missing/legacy entries require reselection. Failed reads keep
+previous metadata read-only and preserve handled suppression. No refresh during restore/discard or
+selected-deletion review. Return from deletion preserves exact existing witnesses until a separate
+explicit refresh. Keep Retry/Refresh mounted, focusable and activation-guarded while busy.
+
+Reuse current request/operation/lifetime fences. Close/unmount permanently retires late publication;
+reads may finish without reopening or replacing newer visits. Preserve the startup open-document
+guard so a late startup failure cannot interrupt user work. No auto retry, cleanup, recovery mutation,
+persistence/schema, upload or new authority. Preserve foreign-live exclusions, newest-per-tab merge,
+open-tab protection, untouched offers, failed restore choices and native restore/delete paths.
+
+Writer owns sessionRecovery.ts additive read-result API/wrapper only, useRecoveryReview.ts inventory
+lifecycle, RecoveryReviewDialog.tsx controls/states, recoverySessionCopy.ts, and CanvasView.tsx only
+minimal recovery-review prop forwarding if needed. Native restoreSessions/restoreTiledSession,
+normalizers/writers/cleanup/tile store, selected-deletion logic, tabs/editor/History/codecs/GPU remain
+read-only. Root owns records and any protected-parent price before import. No new optional surface.
+
+Retain one O(N) metadata prior display and chosen keys, never a second StoredSession payload array.
+No new subscription/listener/observer/timer/worker. Report actual hook captures/state/ref growth.
+Legacy getAll archives, tiled metadata, LUT normalization/hashing and pending nonabortable read
+memory remain real; writer limits24/512MiB are not universal read bounds. Reader reconciliation and
+acceptance for unavailable/failed/empty storage, either inventory failure, normalization, retries,
+checkpoint replacement/legacy identities, late startup/close/reopen, operation exclusion, stable
+focus/announcements and emitted cost remain deferred.
