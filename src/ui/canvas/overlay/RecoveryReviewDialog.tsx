@@ -14,11 +14,14 @@ interface RecoveryReviewDialogProps {
   notice: string | null;
   onClose: () => void;
   onRestore: () => void;
+  onRestoreSelected: () => void;
+  onSelectionChange: (keys: readonly string[]) => void;
   onDiscard: () => void;
 }
 
-export function RecoveryReviewDialog({ open, phase, rows, notice, onClose, onRestore, onDiscard }: RecoveryReviewDialogProps) {
+export function RecoveryReviewDialog({ open, phase, rows, notice, onClose, onRestore, onRestoreSelected, onSelectionChange, onDiscard }: RecoveryReviewDialogProps) {
   const busy = phase !== 'ready';
+  const selectedCount = rows.filter((row) => row.selected).length;
   return (
     <Dialog onOpenChange={(next) => { if (!next) onClose(); }} open={open} title={copy.label}>
       <div className="space-y-3">
@@ -28,10 +31,27 @@ export function RecoveryReviewDialog({ open, phase, rows, notice, onClose, onRes
           {rows.length > 0 ? (
             <>
               <p className="mb-2 text-[11px] text-secondary">{copy.count(rows.length)}</p>
-              <ul aria-label="Recovered checkpoint identities" className="space-y-1">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || selectedCount === rows.length} onClick={() => onSelectionChange(rows.map((row) => row.key))} type="button">{copy.selectAll}</button>
+                <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || selectedCount === 0} onClick={() => onSelectionChange([])} type="button">{copy.clearSelection}</button>
+                <span className="text-[11px] text-secondary">{copy.selectedCount(selectedCount)}</span>
+              </div>
+              <ul aria-label={copy.identities} className="space-y-1">
                 {rows.map((row) => <li className="rounded border border-border bg-panel px-2 py-1.5" key={row.key}>
-                  <div className="numeric break-words text-[12px] text-primary">{row.summary}</div>
-                  <div className="mt-1 text-[11px] text-muted">{copy.autosave(row.age)}</div>
+                  <label className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
+                    <input
+                      aria-label={copy.selectionLabel(row.summary, row.age)}
+                      checked={row.selected}
+                      className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
+                      disabled={busy}
+                      onChange={(event) => onSelectionChange(rows.filter((candidate) => candidate.key === row.key ? event.currentTarget.checked : candidate.selected).map((candidate) => candidate.key))}
+                      type="checkbox"
+                    />
+                    <span className="min-w-0">
+                      <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
+                      <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
+                    </span>
+                  </label>
                 </li>)}
               </ul>
             </>
@@ -42,9 +62,10 @@ export function RecoveryReviewDialog({ open, phase, rows, notice, onClose, onRes
           {phase === 'restoring' ? copy.restoring : phase === 'discarding' ? recoveryDiscardPendingLabel : notice}
         </p>
         <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
-        <div className={DIALOG_FOOTER_CLASS}>
+        <div className={DIALOG_FOOTER_CLASS + ' flex-wrap'}>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || rows.length === 0} onClick={onDiscard} type="button">{copy.discard}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy || rows.length === 0} onClick={onRestore} type="button">{copy.restore}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || rows.length === 0} onClick={onRestore} type="button">{copy.restore}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={busy || selectedCount === 0} onClick={onRestoreSelected} type="button">{copy.restoreSelected}</button>
         </div>
       </div>
     </Dialog>

@@ -43,7 +43,7 @@ export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The checkpoints found belong to o
 export const RECOVERY_REVIEW_LOADING = 'Reading recovery checkpoints…';
 export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery checkpoints…';
 export const RECOVERY_REVIEW_RESTORE = 'Restore All';
-export const RECOVERY_REVIEW_DISCARD = 'Discard';
+export const RECOVERY_REVIEW_DISCARD = 'Discard All';
 export const RECOVERY_REVIEW_FAILURE = 'The recovery review could not complete. Close this review and try again.';
 export const RECOVERY_REVIEW_BOUNDARY =
   'Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve undo history or full float precision.';
@@ -55,6 +55,14 @@ export function recoveryReviewCount(count: number): string {
 
 export function recoveryReviewAutosave(age: string): string {
   return 'Autosave ' + age;
+}
+
+export function recoveryReviewSelectedCount(count: number): string {
+  return countNoun(count, 'checkpoint') + ' selected';
+}
+
+export function recoveryReviewSelectionLabel(summary: string, age: string): string {
+  return 'Select recovery checkpoint: ' + summary + ' · ' + recoveryReviewAutosave(age);
 }
 
 export function recoveryReviewRestoreSummary(restored: number, attempted: number, retained: number): string {
@@ -78,6 +86,12 @@ export const RECOVERY_REVIEW_COPY = {
   discard: RECOVERY_REVIEW_DISCARD,
   count: recoveryReviewCount,
   autosave: recoveryReviewAutosave,
+  identities: 'Recovered checkpoint identities',
+  selectAll: 'Select All',
+  clearSelection: 'Clear Selection',
+  restoreSelected: 'Restore Selected',
+  selectedCount: recoveryReviewSelectedCount,
+  selectionLabel: recoveryReviewSelectionLabel,
 } as const;
 
 export function recoveryCleanupFailureMessage(): string {
