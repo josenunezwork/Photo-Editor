@@ -142,8 +142,9 @@ One history command is created, labelled `Apply Vivid` (the preset's own label).
 the entire look. The last node of the applied stack becomes the selected effect, so the node
 editor below is already showing something you can tune.
 
-The live-region announcement after applying reads, for example:
-`Vivid applied. 2 editable adjustment nodes added as one undoable step.`
+Confirmed application reports the added nodes and offers contextual **Undo**. If the editor cannot
+confirm the outcome, it asks you to review the effect stack before applying again. Leaving the
+source retires that source's feedback.
 
 Because the seed derivation includes the document revision, applying the same grainy look a
 second time later produces a *different* grain pattern. That is intentional variety, not a bug;
@@ -323,26 +324,33 @@ either case, and several phrasings of the numbers (`72`, `72 px`, `size 72`, `li
 
 ## Saving your own presets
 
-Each family has its own save button at the end of its chip row. All three read the **current
-state of the selected layer** — there is no separate preset editor, and no way to author a preset
-by typing values.
+Each family has its own save button at the end of its chip row. All three begin with the **current
+state of the selected layer**. Save Look also lets you choose which captured effects to include.
+Edit effect values on the layer before opening the review.
 
 ### Save a look
 
 1. Build the effect stack you want on a layer.
 2. Click **+ Save look** at the end of the Looks chip row.
-3. The **Save Look** dialog opens with the name pre-filled as the layer's name plus ` Look`
-   (or `Custom Look` if the layer has no name). It states what it will capture:
-   *Saves 4 non-destructive adjustment nodes as a reusable preset.*
-4. **Save**.
+3. Review the captured stack in processing order. The name starts as the layer's name plus
+   ` Look` (or `Custom Look`). Each row shows its strength and enabled state. Portable effects
+   start selected; deselect effects you want to leave out. LUT binary data and unavailable
+   operations are excluded with an explanation.
+4. Choose **Save**. The result stays in the dialog and names the actual saved Look, including
+   any suffix needed to avoid a duplicate custom name.
+5. Choose **Show Saved Look** to clear the Looks search, open the row, and reach that saved
+   result without auditioning or applying it. **Done** simply closes the review.
 
-What gets captured: every node on the layer, in order, with its operation type, its full
-parameter map, its per-node opacity, and its enabled/disabled state. A disabled node is saved as
-disabled and will arrive disabled.
+Included effects retain their captured parameters, order, strength, and enabled state. Choosing a
+subset does not edit the layer. A disabled effect is saved as disabled and will arrive disabled.
+Saving requires at least one portable effect and a non-empty name. Unavailable Save controls explain
+the source requirement; groups and stacks containing only excluded effects cannot supply a Look.
 
-The button is disabled when the layer has no effects, with the tooltip *Add an effect before
-saving a reusable look preset*. When enabled, the tooltip counts what it will save:
-*Save 4 effect nodes from this layer as a reusable look preset*.
+If the source changes, **Refresh Capture** reads its current settled stack and selects all portable
+effects again. Leaving the source retires the old review. A refused save keeps its name and chosen
+effects available for **Retry Save**, which uses the same reserved Look identity. An unconfirmed
+outcome means the earlier save may already be stored; Refresh starts a new reviewed save and says so.
+Admission refusals appear inside the review so you can resolve them before retrying.
 
 Saved looks appear in the same chip row with an accent-coloured border and an `×` delete affordance.
 They audition, apply, search, and appear in the command palette exactly like the built-ins.
@@ -364,8 +372,8 @@ content or the layer position.
 
 ### Naming rules
 
-All three dialogs require a non-empty name; **Save** stays disabled until you type one. Runs of
-whitespace are collapsed to single spaces. If the name is already taken, a numeric suffix is
+All three dialogs require a non-empty name. Runs of whitespace are collapsed to single spaces.
+If the name is already taken, a numeric suffix is
 appended — `Warm Look`, then `Warm Look 2`, `Warm Look 3`.
 
 There is one asymmetry worth knowing: for looks and FX presets the uniqueness check runs against
@@ -385,6 +393,9 @@ confirmation dialog rather than deleting immediately:
 | Type Styles | **Delete Type Style** | `Delete the custom type style "Caption Alt"? This removes it from local storage.` |
 
 The confirm button is **Delete Preset** in all three.
+
+For Looks, a storage refusal leaves the confirmation open with an explanation so you can retry or
+cancel. An unconfirmed publication is reported without claiming that the preset was deleted.
 
 Deleting a preset does **not** touch any layer you already applied it to. The nodes and styles it
 produced are ordinary document content and stay where they are.
