@@ -7839,3 +7839,11 @@ Testing, checks, builds, browsers, new test material and publication remain owne
 focus/IME/speech, failure/reentry/persistence/resource behavior, typing/contracts and emitted sizes
 are unrun; approved budgets are unchanged. Main remains the qualified baseline, and the continuing
 loop must preserve this local work rather than repeat it or assume it is ready to publish.
+
+## UX256 — Workflow depth across the editor (2026-10-03)
+
+🔵 [UX256](.codex/ux256-workflow-depth.md) starts from local `4b8d7b5d9`, preserving all UX255
+packages. Eight normal/default Sol/Astra discovery lanes inspect distinct navigation, layer-mask,
+effects, Library, layered export/save, History/recovery, Jobs and Ask/Agent Run workflows. Accepted
+packages require source evidence and explicit isolated ownership before editing. All acceptance,
+test material and publication remain deferred; qualified main stays at `94eb32eaf`.
