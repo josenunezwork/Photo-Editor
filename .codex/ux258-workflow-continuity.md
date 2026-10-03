@@ -267,7 +267,7 @@ The combined UX255 onward tree needs the shared repository gate and applicable n
 artifact/offline/privacy, persistence, resource and accessibility acceptance. Keep these evidence
 classes separate from source review and publication. No runtime qualification or landing is claimed.
 
-## Active implementation disposition
+## Implementation coordination
 
 Eight discovery readers returned ownership. D/E shares one writer because selected-set review and
 human export share ProjectDetail and its selection coordinator. Seven isolated writers implement
@@ -280,9 +280,9 @@ the drawer's open/closed attribute and drains pending changes before continuatio
 bounded lifecycle addition to the accepted human-export owner, not cancellation of legacy callers.
 Actual source-ref and snapshot bytes cannot be frozen by metadata; native reads retain their limits.
 
-No runtime qualification or executable checks have run in this round. Implementation completion,
-independent review, actual costs, deferred reader obligations and local commit receipts follow here
-once each writer returns its frozen ownership.
+No runtime qualification or executable checks have run in this round. The chronological receipts
+below record implementation, actual costs, review corrections and local integration. The final
+shared-source receipt resolves the earlier pending review notes.
 
 ## Frozen implementation receipts
 
@@ -509,3 +509,33 @@ resource/Undo and the session canary's new persistent outcome/Done interaction.
 
 C's bounded Astra readback resolved positional outcome retirement. Isolated `565578ca` integrates
 as `22a89553c`. A integrates as `a12bf0a0e`. All seven writers have now returned frozen ownership.
+
+### B source-review corrections
+
+Independent Astra and Sol review found six blockers before integration. A recovery action could
+become a submit control during the same click; a pressed Duplicate control could change meaning
+before release; delayed modal removal could outlive the one-frame focus return; warning observations
+could regress to an older unrelated warning during subscriber unwinding; cached lazy import failure
+copy implied reopening could retry it; and success copy overstated the selected subtree. One Astra
+writer owns the bounded six-file correction, including explicit default-action cancellation,
+press/release identity, actual close-signal focus, dispatch-time warning identity and factual copy.
+The native clone and resource algorithms remain outside the correction. Source review caught these
+before integration; no browser reproduction or executable qualification has run.
+
+### B corrective implementation and shared source freeze
+
+Astra returned all six files after the bounded correction. Every button click cancels default submit
+before explicit action dispatch; physical press records retain visit/action through release, while
+AT clicks remain supported. Warning identity is captured immediately before dispatch and only newer
+monotonic IDs replace it. Modal close focus now uses Radix's exact disconnected-content close signal;
+no application frame/timer remains. Cached import failures explain save-before-reload, active-layer
+success wording matches native selection, and the appearance/mask limit joins the live announcement.
+Included rows use existing layerTypeLabel and the redundant owner count is removed.
+
+Actual delta: hook loses one ref/frame, review adds one bounded gesture ref (net ref count unchanged),
+owner adds one warning scalar and a weak closing-element witness. Existing observer now lives through
+modal teardown. Projected rows add type-label strings and lose one temporary resource-owner filter.
+Close/finishClose manually read3/2 hook locals; exact native/store helpers remain additional module
+reads. No capture/resource/network/global-listener/persistence increase. Correction readback is
+included in the final shared frozen-source review, alongside cross-package and documentation seams.
+This avoids rerunning unchanged package audits and does not substitute for deferred execution.

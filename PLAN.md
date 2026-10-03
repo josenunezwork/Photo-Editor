@@ -7880,7 +7880,7 @@ Eight normal/default Sol/Astra discovery lanes produced seven isolated implement
 Library selection inspection and export share one writer because their coordinator overlaps.
 Tab recovery, owned effect drag, Library selection/export, ordinary History outcomes, foreground
 checkpoint recovery and Ask demonstration recheck are integrated locally through `22a89553c` after
-independent source review and bounded corrective readback. Named layer duplication remains with
-its isolated writer. Combined source review and final receipts follow after that handoff.
+independent source review and bounded corrective readback. Named layer duplication has also returned its corrected frozen package. Its six correction
+readbacks join one combined source review before the local round receipt is finalized.
 All tests, checks, builds, browsers, test material, formal measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified.

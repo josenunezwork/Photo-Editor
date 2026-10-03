@@ -687,7 +687,9 @@ to project revision.
 > not make the hook free: capture reads5 hook locals plus store/layer/name/observer helpers; confirm4
 > locals plus4 module helpers; close5 locals plus4 helpers; subscriber10 free names. Hook retains
 > one state/three refs, host one heading ref/error state, and lazy review three refs/memo. One visit
-> subscription persists through settled focus ownership; close schedules one cancellable focus frame.
+> subscription persists through settled focus ownership and actual modal teardown. Correction removes
+> the frame and one hook ref, adds one dialog gesture ref, one warning ID and a weak closing-content
+> witness; close/finishClose read3/2 hook locals plus existing module helpers.
 > Weak native/opener/successor witnesses and scalar scope metadata add no pixel/GPU/Blob/URL/storage
 > resources. Names are uncapped; subtree/path/placement traversal can be quadratic. Review/model stay
 > lazy while owner/host/shared copy have eager MenuBar edges. Native model correspondence does not
