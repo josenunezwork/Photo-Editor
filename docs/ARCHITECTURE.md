@@ -1325,6 +1325,33 @@ Preset replacement is explicit, and new presets refuse capacity rather than evic
 
 ### Reviewed workflow ownership
 
+DocumentTabStrip optionally observes native switch/close outcomes through a UI-neutral contained
+observer. Native publication, Save, cleanup and quarantine ordering remains in useDocumentIO. A
+private recovery owner retains weak source/target witnesses and bounded feedback; Retry creates a
+fresh native request. It never reuses a Close decision or file capability.
+
+Named layer duplication captures source, selection, History and canvas ownership before first-use
+review. Its UI observes native subtree correspondence after one dispatch; that model evidence does
+not establish GPU copy equivalence. Quick and set-aware duplication keep their existing paths.
+Effect drag similarly binds an opaque local token to its original stack and verifies native reorder
+publication alongside contextual Undo evidence. Weak presentation witnesses retire hidden owners.
+
+Library selection inspection projects current sorted membership into at most50 metadata rows per
+page. Exclusion only subtracts live membership and shares existing work admission. Human batch export
+uses a controlled sequential adapter alongside the unchanged legacy entry. Stop/departure guards
+prevent later browser handoffs after asynchronous preparation, while exact reservations survive until
+settlement. Captured references are source correspondence, not frozen disk or snapshot bytes.
+
+Ordinary History returns use exact rendered timeline/command correspondence to distinguish arrival,
+refusal and uncertainty. Explicit current-state reveal owns its filter/focus continuation and clears
+scrub presentation without another traversal. Named snapshot return remains separately reviewed.
+
+Foreground checkpoint recovery retains only bounded job identity and a closed refusal code,
+independently from checkpoint-save feedback. Exact saved-job navigation grants no execution.
+Follow This Edit rechecks an eligible stopped range with new native proof; optional note restoration
+and direction adoption remain separate. Abort retains a scalar settlement barrier until existing
+capture work resolves. Neither UI adds durable authority or native resource ownership.
+
 Navigator view memory is a visit-owned scalar camera record. Return reconstructs the remembered
 centre against the measured canvas and uses the existing viewport setter; it does not capture an
 image or change document History. Presentation and document departure permanently retire memory.

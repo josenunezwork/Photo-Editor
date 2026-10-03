@@ -835,6 +835,20 @@ zero props) to follow.
 
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
 
+> **Addendum (2026-10-03, UX258 effect drag and tab observation).** Effect drag replaces two parent
+> state cells with one owned state, three refs and two layouts. Manual reads: protected mount6+1
+> module, row callbacks2, reorder3+8 modules, nested native dispatch6+2, start9+8, over3+8, drop7+8.
+> Admission and publication add brief store observations around the active drag observer and native
+> Undo witness. Eight scoped native listeners and a sequential drawer observer retire departed
+> gestures. Weak witnesses and scalar identity retain no added pixel/LUT resources, captures, URLs,
+> persistence or timers; live stack/ID sizes and observer queues have no dedicated bound. Exact
+> resulting order and native Undo evidence establish the reported model outcome. Existing lazy
+> residency remains unmeasured. The separate useDocumentIO Close closure is manually35→37 outer
+> runtime bindings, adding the contained observer helper and WeakRef; Switch14→19. These whole-seam
+> counts include existing native dependencies, rather than just nested callbacks. Tab recovery has
+> three scoped store subscriptions, bounded names/reasons and weak native/draft witnesses. Source
+> inventories do not qualify browser gestures, cleanup, focus, formal counts or bundle fit.
+
 > **Addendum (2026-10-03, UX257 selected text).** Properties captures a settled textarea range
 > for explicit first-use review while its ordinary typography controls remain layer defaults.
 > Manual outer reads: admission3/launcher2; hook launch15/Apply10/load success8/failure5/observer4;

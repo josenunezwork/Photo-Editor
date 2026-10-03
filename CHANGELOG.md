@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Everyday workflow continuity (2026-10-03, UX258)
+
+- Retain interrupted tab actions with their intended document and a fresh, explicit retry.
+- Review the exact source and subtree before named layer duplication, retaining the name after refusal.
+- Keep effect drags attached to their original stack and report the result of the native move.
+- Review hidden members of a Library selection without clearing filters.
+- Stop human Library exports before further download requests, with captured scope and progress.
+- Explain ordinary History returns and reveal the actual current state after an interrupted jump.
+- Retain foreground checkpoint recovery refusals separately from background saving, with a return to the saved job.
+- Recheck an eligible stopped manual-edit review in Ask, then explicitly reuse its note before a separate direction decision.
+
 ### Broader editor workflows (2026-10-03, UX257)
 
 - Open Recent retains failed attempts and offers explicit retry or file-picker recovery.

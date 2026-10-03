@@ -387,3 +387,82 @@ Actual F refs are four, not the initial three; jump and failure publisher each g
 Bounded source readback is pending. G's stale activation correction now shares exact dismissal and
 visible-control focus; its Show callback reads4, notice callbacks3, focus helper0 module bindings.
 The three retired union/table keys are removed together. Bounded source readback is pending.
+
+### A — Document tab implementation
+
+Seven assigned files returned frozen from Astra. Optional contained observations add no await and
+preserve native return/rejection and publication/cleanup/quarantine order. Explicit Switch-to-Save
+observations bind the allowed transition; missing lineage retires recovery. Asynchronous checkpoint
+cleanup keeps its existing retry path and is not awaited or duplicated. Rollback epochs may retire
+strip feedback in favor of native recovery.
+
+One view state/attempt/three refs/layout, three scoped Editor/Tabs/Studio subscriptions. Studio hides
+the strip without unmounting, adding the third observer. Two weak Document witnesses, optional weak
+draft origin and temporary native publication witness; names1024/reasons2048. Draft continuity uses
+ownsEffectDraft without retaining a draft token; unproved replacements retire. O(open tabs) lookups,
+no retained sessions/capture/pixels/archives/thumbnail/Blob/URL/handle/persistence/GPU additions.
+No new DOM listener, timer or observer. Manual whole Close closure35→37 (observation helper+WeakRef),
+Switch14→19, runner14/reconcile6/publish6/observer9. Whole native closure pricing includes dependencies
+and free runtime imports, not only its small observation helpers. Existing I/O and EditorChrome
+routing remains unmeasured. All native/focus/Strict/reader/budget acceptance remains deferred.
+
+### C — Effect drag implementation
+
+Five assigned files returned frozen from Sol. One opaque token binds the local gesture; transferred
+IDs never authorize dispatch. Destination math excludes unchanged/self placements. Publication
+requires expected order and existing native contextual Undo evidence. A missing explicit effect
+selection permits the native first-row fallback to follow reordered order while exact native layer
+selection remains unchanged. Later actions reuse the existing message channel, retiring old drag copy.
+
+Three refs/one presentation state/two layouts replace two parent states. Weak document/History/
+selection/edit-target/DOM witnesses plus scalar IDs/revision/epoch/presentation and token remain.
+There is a brief admission observer and drawer observer, one active drag store observer/eight native
+listeners, and a brief publication observer alongside native Undo observation. Drawer observers are
+sequential (at most one) over two attributes with old-value draining. O(stack+selection+layers)
+inspection and transient expected-order arrays; no pixel/capture/GPU/Blob/URL/persistence/timer.
+Live effect count and inherited ID sizes have no dedicated cap; the archive manifest cap is not a
+live-stack bound. Mutation-record queues are also not fixed-size. LUT limits remain16 assets,32³,
+8MiB. Manual reads: context9; protectedmount6local+1module; row2; reorder3local+8module; nestednative
+6+2; start9+8; over3+8; drop7+8. These exceed preliminary satellite estimates and are priced explicitly.
+Existing lazy Properties routing remains; formal counts and emitted sizes are unrun. Existing
+readers need acceptance, with no mandatory migration found by source inspection.
+
+### Completed focused readbacks
+
+Astra G and Sol F readbacks reported their findings resolved, with no additional bounded source
+blocker. G isolated commit `0bc87d22` integrates as `86e519b74`; F `4ed30cda` integrates as
+`8c1dff1e0`; H `87fdf29f` integrates as `7fe644169`. No executable checks accompanied these commits.
+D/E UX review requests truthful stopped-before-download aggregate wording, progress wrapping and
+phase-specific terminal guidance; independent execution review continues. A/C native review continues.
+
+### Remaining source corrections
+
+A's Astra review found that active Close can publish the next document while the departing tab's
+cached session still holds an older legitimate ancestor. Rechecking that cache against live-only
+lineage retires the notice before cleanup failure. The bounded correction owns only the admitted
+source during explicitly announced Close publication; it must not widen unrelated replacement rules.
+
+C's Astra review found positional drag success feedback survived contextual and ordinary Undo.
+The correction retires the prior outcome on contextual invocation and loss of its native command
+witness; it does not announce successful Undo from a void result.
+
+D/E's Astra execution review found Studio's inert editor could retain a running dock export. The
+correction includes Studio visibility in admission/currentness and previous/notified/live retirement,
+while retaining exact reservation until preparation settles. Sol's UX review also requires accurate
+stopped-before-download wording, long-title wrapping, and phase-specific final guidance. Root grants
+only the selected-export notice in projectDocumentSelectionCopy.ts if that is its actual module;
+no test/policy/native authority work is granted.
+
+### Bounded correction accounting
+
+A correction refreshes the already admitted weak source at explicit Close publication and uses that
+witness after the next document is installed. It adds no fields/subscriptions/captures or strong
+Document retention; the observer adds WeakRef to its manual binding inventory. Native I/O is unchanged.
+
+D/E correction adds one Studio subscription per admitted attempt (three total store subscriptions),
+retained with the receipt and disconnected on retirement/replacement/unmount. Its callback captures
+two locals plus the store import; admission/current predicates gain that dependency. No new state,
+refs, timers, snapshots or preparation work. The actual selected-result copy lives in
+projectDetailCopy.ts, already within ownership. Pending/terminal guidance now separates Stop from
+Downloads, progress wraps long titles, and unrequested counts describe stopped download requests
+without claiming preparation never began. A and D/E bounded readbacks are pending.
