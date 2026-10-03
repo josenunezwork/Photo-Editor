@@ -1,0 +1,99 @@
+# UX238 — Project Add Current Reservation
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX219 and the
+current ProjectPanel, ProjectSnapshotFallbackDialog/ConfirmDialog, addCurrentDocument,
+Canvas capture and Library append contracts. Date 2026-10-02. Clean records baseline
+21ae9796d6df673f7ef3f3d322e9136392afb98d; products a839a3fd3. Root owns records,
+manuals and Git. A sole isolated writer may own ProjectPanel.tsx after final indexed
+GOs; no initial source grant. Main b2ddd3c1 stays fixed. All execution and new test
+material remain owner-deferred.
+
+## Evidence and goal
+
+ProjectPanel.handleAddCurrent awaits capacity before reserving working. A second
+same-component gesture can start another assessment and capture. Existing document
+handlers also read render-captured working, leaving both orderings open before the
+disabled controls render. An Add-only ref cannot serialize an older Save Version,
+Open or Export action followed by stale Add. Source establishes these admission
+gaps; no native reproduction has run. Goal: reserve document work synchronously,
+retain one exact Add request through its existing flattened consent, and retire
+stale presentation without cancelling admitted persistence.
+
+## Ownership and suggested contract
+
+1. Sole isolated writer owns only src/ui/panels/ProjectPanel.tsx in attached
+   agent-intake-clarity on an explicit approved engine receipt branch. Root alone
+   owns engine records/manuals/Git and serial import; no overlapping writers.
+2. Add a private working ref and stable setter wrapper on the existing React edge.
+   Every current working writer uses that wrapper, synchronously updating the ref
+   before the existing React setter. Add Current, Save Version, Open, Export and
+   flattened Save Version confirmation refuse occupied document work from the ref.
+   Remove gesture/confirmation also refuse while document work is occupied.
+   Remove-first void persistence and project metadata CRUD remain unchanged and
+   outside this serialization; there is no cross-tab or universal operation lock.
+3. One private owner ref and lifetime ref retain a bounded Add record: captured
+   project/document objects, captured document revision, assessing/confirming/
+   capturing phase and sticky presentation retirement. Reserve owner and existing
+   working before the capacity await. Before processing assessment or admitting
+   capture, require mounted lifetime, exact current owner, unretired presentation,
+   fresh document object/revision and fresh project object for the captured ID.
+4. Pass captured document, project ID and actions to unchanged addCurrentDocument.
+   Never reacquire a replacement document after assessment. The Add arm of existing
+   flattenedTarget carries its owner; preserve the Save Version arm and its exact
+   capture/metadata fences. Confirming retains busy and its owner through assessment
+   finally. Confirm validates exact bindings, marks capturing synchronously, clears
+   its modal and launches the existing flattened helper. Preserve the callback's
+   synchronous launch rather than await persistence in the confirmation surface.
+5. Cancel releases only its exact confirming Add owner. ConfirmDialog closes after
+   onConfirm resolves; that close must not release capturing ownership or clear a
+   replacement target. Exact release clears owner before shared busy and clears a
+   modal target only when owned. Block/refusal/rejection/capture settlement release
+   through finally; older continuations cannot release newer document work.
+6. Two stable current/release callbacks support exhaustive effect dependencies.
+   An empty-dependency layout lifetime effect sets mounted, then retires/nulls its
+   owner on cleanup without component-state writes. Declare it before a separate
+   layout observation effect, with complete document object/revision, projects and
+   stable helper dependencies and no cleanup. Strict setup never revalidates a
+   retired owner. Existing hydration effect remains unchanged.
+7. Assessing/confirming document or project invalidation retires and releases its
+   owner and modal. Capturing ignores project collection/object replacement: its
+   append legitimately replaces metadata. Capturing document invalidation retires
+   presentation permanently while retaining reservation/busy until settlement.
+   Unmounted/retired continuations produce no modal/toast/state writes. Admitted
+   persistence continues under existing helper/Canvas guards; never delete its
+   snapshot as UI cleanup. Hub navigation already unmounts this dock.
+8. Cost: three private refs, one bounded owner allocation/modal reference, stable
+   busy/current/release callbacks and two layout effects using the existing React
+   import edge. No new React state, module edge, timer/subscription, capture buffer,
+   storage operation or persistence await. Report actual manual outer-read inventories
+   for helpers, entry, observation, lifetime and shared confirmation; formal/emitted
+   measurements remain unknown. No budget reprice or algorithm/resource change.
+9. Preserve copy, native controls and Cancel-first focus. No extra focus guarantee
+   while the opener is disabled. Existing store append preserves metadata but hides
+   its missing-project result behind a void action; no project-incarnation CAS,
+   confirmed-publication or cross-mount lock is promised. Existing capacity, fidelity,
+   snapshot/ref linkage, Undo, provider, Cloud and consent authority remain exact.
+10. No mandatory existing-reader/manual migration identified initially. Final
+    reviewers inventory ProjectPanel busy/flattened/success, VersionIdentity,
+    helper identity, linkage and UI-contract readers. No new cases/assertions/
+    fixtures or test files. Rollback this UI product only; no schema/backfill.
+11. Final indexed architecture, adversarial/readers and matching UX GOs precede
+    source grant. Explicit returned ownership and frozen actual three-role SOURCE
+    CLEAR precede commit/import, followed by combined architecture/final records.
+    A false premise gets a dated DEVIATION and renewed GOs before reliance. Every
+    Git mutation disables hooks; qualified primary main remains untouched.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: double activation in either action ordering; exact assessment,
+confirmation, Cancel/Confirm and capture phases; document/project invalidation;
+Strict/unmount/Hub retirement; rejected/missing persistence; metadata concurrency;
+focus/speech/fit; typing/formal/emitted and existing readers. At owner-authorized end,
+run one shared frozen npm run gate per AGENTS, including typecheck/build/vitest/both
+Playwright suites/automation:check/automation:artifacts:check/docs:check and native
+acceptance. Existing UX226 two readers, UX236 three success expectations, UX229 three
+failure expectations and UX213 mocked-blur repair remain unmade. No test/check/
+scanner/type/lint/docs/whitespace/build/browser/server/install/gate/new material now.
+Report exact source/captures/cost/readers/ownership/receipts/deviations/local commit/
+import and unrun limits. Source review does not qualify runtime, main or publication.
+Broader loop ACTIVE.

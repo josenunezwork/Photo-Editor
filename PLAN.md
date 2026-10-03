@@ -6779,3 +6779,23 @@ expectations and prior UX229/UX213 repairs remain unmade. Jobs/Project/Export St
 remain READY designs only. Both checkouts are root-owned and main remains fixed;
 native/type/formal/emitted/executable/new-material/end-gate/landing/publication
 qualification remains owner-deferred. Broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX238–239 Project Admission and Export Stop Indexed 🔵
+
+Root indexes two bounded contracts from clean 21ae9796/source a839a3fd3 before
+final architecture/adversarial-readers/matching UX GOs or any source grant. UX238
+reserves ProjectPanel document work synchronously through exact Add assessment,
+flattened confirmation and capture. Pre-index synthesis finds Add-only ownership
+insufficient for reverse-order legacy work; a shared private busy ref covers current
+working writers and native admission seams. Remove-first/metadata concurrency stays
+outside this serialization. Exact owner/lifetime phases retire presentation while
+admitted persistence continues. UX239 adds one pending-Stop Boolean to existing
+Export for Web progress, disabled Stopping… with an accessible reason and an existing
+polite-status sentence; native file-boundary Stop/count/recovery remain exact.
+One existing saving-and-export paragraph requires request-accounting alignment.
+No mandatory existing-reader migration identified initially. Root owns records and
+Git, an isolated sole Project writer and sole engine Export writer follow approved
+receipts with no overlapping checkout ownership. Source/captures/type/native/formal/
+emitted and all executable/new-material/end-gate evidence remain deferred; current
+UX226/UX236/UX229/UX213 reader obligations remain unmade. Jobs deletion and new
+independent editor/recovery discovery remain future only. Main fixed, loop ACTIVE.
