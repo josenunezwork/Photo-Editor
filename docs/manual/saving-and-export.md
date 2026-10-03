@@ -204,9 +204,9 @@ not be measured: …"* and the preview still works. **Retry Preview** requests a
 after a capture or measurement failure; it also retires an older pending preview so that result
 cannot replace the retry.
 
-Every queued file uses the same reviewed source and submitted settings. If the source changes
+Every selected file uses the same reviewed source and submitted settings. If the source changes
 before a later file is captured, the already captured file may finish and request its download;
-the uncaptured remainder is **Not requested**. Stop still acts between files. The retained run
+the selected uncaptured remainder is **Not requested**. Stop still acts between files. The retained run
 details keep earlier requested filenames visible. **Remaining** requires the same valid source
 review and settings; after **Use Current Source**, review and start a new export.
 
@@ -296,7 +296,7 @@ sixteen independent bits of scene information, and the app does not claim it is.
 
 Enable **Maximum File Size** to set an optional limit in Bytes, decimal kB or decimal MB. The
 dialog shows the exact byte count and captures the limit with the run. It applies separately to
-each queued file and is not saved in export presets. The default is unlimited.
+each selected file and is not saved in export presets. The default is unlimited.
 
 A current encoded-size preview can help you choose settings; unavailable or stale measurements
 cannot predict whether the file will fit. Export checks the actual encoded file before asking the
@@ -371,7 +371,7 @@ boundary:
 
 Points worth knowing:
 
-- Entries apply to **every queued file**.
+- Entries apply to **every selected file**.
 - If the current format cannot carry metadata, the fields are disabled and the panel says
   *"GIMPshop Web does not embed metadata in <FORMAT> exports. Entries stay available if you switch
   formats."* Nothing is silently dropped; nothing is silently written either.

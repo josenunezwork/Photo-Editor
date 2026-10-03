@@ -7993,5 +7993,10 @@ serial integration in the spec. All eight packages are now integrated through `e
 independent package review and focused corrections for tree order, touch ownership, composition,
 chooser dismissal, recovery wording and checkpoint wake-ups. Astra's focused checkpoint readback
 found no remaining actionable issue. Root has recorded actual costs, updated manuals/architecture
-and preserved reader debt. The combined tree is frozen for independent integration/routing and
-UX/manual source review. Runtime, emitted/offline and all other qualification remain deferred.
+and preserved reader debt. Combined source review at `1561ab4ad507432ba433baab6880bfbf23bfc59a`
+found no actionable native/routing issue; Sol's one export-manual terminology finding was corrected
+and read back. All writers/reviewers returned ownership, eight isolated writer trees are clean and
+no owned process remains. Product source stayed frozen through the shared review. Runtime,
+emitted/offline and all other qualification remain deferred; main stays clean at `94eb32eaf`.
+This batch is complete locally after source review, with the normal/default Sol/Astra loop active.
+Preserve UX255–UX264 and the recorded reader/acceptance debt for the next authorized closeout.

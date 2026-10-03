@@ -356,3 +356,22 @@ Then run the shared frozen-tree gate with separate runtime, accessibility, persi
 emitted/offline, provider and publication receipts. Arbitrary Zoom rectangles remain pointer-only;
 Library link freshness still relies on existing producer publication; History names are session
 anchors, not image archives. No emitted/runtime success is claimed.
+
+## Combined source-review receipt
+
+The combined product, routing and documentation tree was frozen clean at
+`1561ab4ad507432ba433baab6880bfbf23bfc59a`. Independent normal/default Astra integration/routing
+review found no actionable finding, including explicit readback of A/B/C corrections and all four
+optional naming consumers. Independent normal/default Sol UX/manual review found one P3: three
+Export manual passages still called admitted files queued files. Root changed those passages to
+selected files, including the selected uncaptured remainder, and read them back. Complete-queue
+validation remains documented separately. No product source changed after the shared freeze.
+
+Both reviewers returned the same unchanged clean tree. All eight isolated writer checkouts are
+committed and clean, and every owned leaf process has exited. Final ordinary process inspection
+found no owned test/build/browser process; the unrelated existing exec-server was left alone.
+The primary checkout remains clean on main at `94eb32eaf2e58707d911c5d3901d878ed872cf7e`.
+Nothing was fetched, pushed or deployed. All executable acceptance, reader reconciliation and new
+test material remain deferred. This package is complete locally after source review and remains
+unqualified at runtime. Preserve UX255–UX264 for the next authorized shared closeout. The owner's
+normal/default Sol/Astra improvement heartbeat remains active.
