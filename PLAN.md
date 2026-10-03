@@ -7953,6 +7953,10 @@ independent source review; bounded corrections cover modified keys/reveal, opaci
 endpoints, foreign Reset/IME, combined job speech and selection request/outcome/native identity.
 All writers returned ownership; serial product integration ends at `a9ced88f9`. Root records actual
 costs, updates manuals and registers one optional selection family with unchanged approved caps.
-The combined frozen tree is ready for independent source integration and UX/documentation review.
+Independent Astra integration/routing and Sol UX/documentation source review of frozen `02c9b24a0`
+found no actionable findings in their assigned scopes. All reviewers returned the unchanged clean
+checkout. Source costs, package commits, correction evidence and remaining readers are in the spec.
 All tests, checks, builds, browsers, scanners, test material and qualification remain owner-deferred.
 Published main remains `94eb32eaf`; no runtime or emitted-size claims apply to this round.
+Preserve UX255–UX262 for the next authorized combined closeout. The normal/default Sol/Astra loop
+remains active, with this eight-package batch complete locally and unqualified at runtime.

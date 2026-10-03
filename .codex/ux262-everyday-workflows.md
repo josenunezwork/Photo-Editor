@@ -62,7 +62,9 @@ keyboard/IME/focus and live-provider evidence. All such work remains unrun here.
 
 All eight isolated implementation packages are committed and integrated locally after independent
 source review and bounded correction readback. Consolidated documentation and optional routing
-accompany the combined tree. Final combined source review is pending; testing remains deferred.
+accompany the combined tree. Independent Astra integration/routing and Sol UX/manual review of
+frozen `02c9b24a018a5d1bdcc5488d42264e90d04714b3` found no actionable findings in their assigned
+scopes. All ownership is returned; testing remains deferred.
 
 ## Accepted D — Continuous rating and flag edits
 
@@ -533,3 +535,24 @@ four-consumer emitted/precache/offline paths and approved budgets. Source review
 qualify these behaviors. Native pixel/math/codec and provider/consent/Cloud authority stay intact;
 the active opacity draft still retains its preimage, repeated selection load still allocates full
 masks/Undo data, Library transactions still allocate metadata, and preset read/write is non-atomic.
+
+## Final local receipt
+
+Eight independent discovery and implementation lanes used explicitly configured normal/default
+GPT-6.1 Sol or GPT-6 Astra leaf processes. Package source reviews and correction readbacks preceded
+serial integration; protected opacity/IO costs were recorded before importing that package. Product
+integration ends at `a9ced88f9df09cbab4e97907ac949b4889dd68ad`; shared routing/docs freeze is
+`02c9b24a018a5d1bdcc5488d42264e90d04714b3`.
+
+Independent Astra combined review cleared native/resource/History integration, B/F/document recovery,
+actual first-use consumers and all four routing registrations. Independent Sol combined review
+cleared UX/accessibility/copy/manual consistency across A–H, including the corrected Reset/IME,
+request/outcome and keyboard recovery paths. Both returned the unchanged clean checkout. These are
+source conclusions only, not runtime qualification or permission to land. The service configuration
+is recorded process configuration, not a provider telemetry claim.
+
+All eight isolated checkouts are clean at their package commits. Primary main is clean; HEAD/main
+and recorded origin/main remain `94eb32eaf2e58707d911c5d3901d878ed872cf7e`. No fetch, push, deploy,
+main integration, tests, quick/type/lint/docs/whitespace checks, scanners, builds, browser actions,
+installs, test material or automated measurements ran. Preserve UX255–UX262 and all pending readers
+for one owner-authorized combined closeout. The normal/default Sol/Astra improvement loop stays active.
