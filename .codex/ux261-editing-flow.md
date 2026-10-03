@@ -255,3 +255,44 @@ existing active preview encode costs; imports retain small retired closures unti
 Deferred readers/acceptance include scoped dimensions, exact conversion/collisions/eight-row limits,
 source/queue changes, suffix/preset displacement, run/comparison continuity, IME/Undo/Escape/focus,
 offline failure and emitted bytes. Manuals explain review replacement and relative preset storage.
+
+## Accepted B — Review clipping relationships
+
+Source evidence: Layers clipping controls describe only the active toggle, but native contiguous
+same-parent base resolution means releasing a middle member can change later members' base while
+their clip flags stay true. Adjustment-base exclusion and normalization can release another member.
+Add Clipping Relationships with complete before/after resolved bases and adjustment scope for the
+owned active neighborhood, including hidden/collapsed paths and original order. Draft target choice
+never changes document selection. Existing native Create/Release Clipping and adjustment Backdrop/
+Parent Group/Clipping Base choices each dispatch one action against an explicit target ID.
+
+Review every affected member, including unchanged flags whose resolved base changes. Bound the
+complete original/proposed neighborhood to64unique records; refuse over-limit, duplicate/unresolved
+identity or any normalization outside the fully reviewed set. Bound and disclose shortened paths
+while retaining exact scalar IDs/order. The cap applies only to review; existing native controls
+remain. No arbitrary base selection, bulk/reparent/reorder/reselection, mask/pixel preview or
+appearance-preservation claim. Conservatively refuse locked targets; never unlock implicitly.
+
+Bind exact document/revision/epoch/History/selection/active/edit target, methods, preview/isolation
+and presentation. Retire every foreign transition including away/back. Consume before native
+mutation; confirm complete guide-free relationship successor and exact command after separate
+native document/History publication, allowing trimming. A throw never permits retry or compensating
+Undo. Keep factual outcomes and require explicit Review Current Relationships before another edit.
+Keep existing native controls and all their behavior intact.
+
+Writer owns LayersPanel launcher/hook/mount only; useLayerClippingWorkflow.ts and
+layerClippingWorkflowCopy.ts; layer-clipping-lazy/LayerClippingWorkspace.tsx,
+layerClippingReviewModel.ts and layerClippingReviewCopy.ts. Native editorStore/history/Document/
+LayerClipping/compositor/resources and previous Layers workflows remain read-only. Root owns the
+explicit layer-clipping first-use root, non-Agent accounting and records. No protected parent.
+
+Price actual costs; proposed resident2states/4refs, optional<=3states/2refs and weak native/DOM
+witnesses plus bounded plain original/proposed relationships. No retained projected Document,
+commands, layer/mask/LUT/pixel objects. Pure native projection may transiently allocate full-stack
+wrappers/metadata arrays; normalization scans the entire document and parent/base resolution can
+be superlinear, even with64review rows. One scoped editor observer, presentation observer and
+bounded departure listeners, at most one focus frame, no timer/polling. Native Apply adds ordinary
+History and compositor clipping/group intermediates; no new raster callbacks or readback. Imports
+retain small retired closures until settlement. Deferred readers/acceptance include middle splits,
+base merges/adjustments/groups, metadata parity/complete affected set, hidden/deep/duplicate/caps,
+locks/no-op/publication/reentry/Undo, focus/IME/speech, late/offline loading and budgets.
