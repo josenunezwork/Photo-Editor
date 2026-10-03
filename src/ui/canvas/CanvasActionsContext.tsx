@@ -241,6 +241,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   switchDocumentTab: (tabId: string) => Promise<void>;
   closeDocumentTab: (tabId: string) => Promise<void>;
+  /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
+  reviewRecoveryCheckpoints?: () => void;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;

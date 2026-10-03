@@ -1,16 +1,14 @@
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
-import { discardRecoverySessionCheckpoints } from './recoverySessionDiscard';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
+import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
+import { RecoveryReviewDialog } from '@/ui/canvas/overlay/RecoveryReviewDialog';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
-  recoveryDiscardFailureMessage,
-  recoveryDiscardPendingLabel,
-  recoveryDiscardRetryLabel,
-  recoveryDismissalNote,
   recoveryRestoreOutcome,
+  recoveryReviewRestoreSummary,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -79,11 +77,8 @@ import {
   clearRecoverySession,
   cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
-  loadRecoverySessions,
   loadTiledRecoveryPixels,
-  recoveryAgeLabel,
   migrateRecoveryDocumentMetadata,
-  recoverySummary,
   saveTiledRecoverySession,
   type StoredSession,
   type StoredTiledSession,
@@ -1820,11 +1815,7 @@ export function CanvasView() {
       }
     };
   }, [tabOperationBusyRef]);
-  const [recoverySessions, setRecoverySessions] = useState<StoredSession[]>([]);
-  const [recoveryRestoreError, setRecoveryRestoreError] = useState<string | null>(null);
-  const [recoveryDiscardError, setRecoveryDiscardError] = useState<string | null>(null);
-  const [recoveryDiscardPending, setRecoveryDiscardPending] = useState(false);
-  const recoveryDiscardPendingRef = useRef(false);
+  const recoverySuccessObserverRef = useRef<((session: StoredSession) => void) | null>(null);
   const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
   const [archiveImportResult, setArchiveImportResult] = useState<{
     added: number;
@@ -1895,7 +1886,6 @@ export function CanvasView() {
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
-  const recoveryCheckedRef = useRef(false);
 
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
@@ -5241,14 +5231,14 @@ export function CanvasView() {
     }
   }, [setLoadedDocument, setViewport]);
 
-  const restoreSessions = useCallback(async (sessions: StoredSession[]) => {
-    setRecoverySessions([]);
-    setRecoveryRestoreError(null);
-    setRecoveryDiscardError(null);
+  const restoreSessions = useCallback(async (sessions: StoredSession[]): Promise<RecoveryRestoreReviewResult> => {
     const failedSessions: StoredSession[] = [];
     let restored = 0;
+    let attempted = 0;
 
     for (const session of sessions) {
+      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) continue;
+      attempted += 1;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
           await restoreTiledSession(session, transitionToken);
@@ -5267,6 +5257,7 @@ export function CanvasView() {
 
       if (opened) {
         restored += 1;
+        recoverySuccessObserverRef.current?.(session);
         void clearRecoveryCheckpointAfterCompletedAction(
           session.tabId ?? 'current',
           cleanupRecoveryCheckpoint,
@@ -5277,39 +5268,19 @@ export function CanvasView() {
       }
     }
 
-    // `clearRecoverySession` runs only inside `if (opened)`, so a tab that
-    // failed still has its checkpoint on disk. Put those rows back on the offer
-    // list — the render guard re-shows the prompt whenever no document is open,
-    // so the work is reachable in this session rather than after a relaunch.
-    // A restored tab is deliberately not re-offered: its cleanup retry retains
-    // the exact checkpoint witness and refuses a newer autosave.
-    setRecoverySessions(failedSessions);
-    const outcome = recoveryRestoreOutcome(restored, sessions.length);
-    setRecoveryRestoreError(restored === 0 ? outcome.message : null);
-    showToast(outcome.message, outcome.tone);
-  }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
+    const outcome = recoveryRestoreOutcome(restored, attempted);
+    if (attempted > 0) showToast(outcome.message, outcome.tone);
+    return { retained: failedSessions, notice: recoveryReviewRestoreSummary(restored, attempted, failedSessions.length) };
+  }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
-  const discardRecoverySessions = useCallback(async () => {
-    if (recoveryDiscardPendingRef.current || recoverySessions.length === 0) {
-      return;
-    }
-
-    recoveryDiscardPendingRef.current = true;
-    setRecoveryDiscardPending(true);
-    setRecoveryRestoreError(null);
-    setRecoveryDiscardError(null);
-
-    try {
-      const result = await discardRecoverySessionCheckpoints(recoverySessions, clearRecoverySession);
-      setRecoverySessions(result.retained);
-      if (result.retained.length > 0) {
-        setRecoveryDiscardError(recoveryDiscardFailureMessage(result.retained.length));
-      }
-    } finally {
-      recoveryDiscardPendingRef.current = false;
-      setRecoveryDiscardPending(false);
-    }
-  }, [recoverySessions]);
+  const recoveryReview = useRecoveryReview(restoreSessions);
+  const { observeHandled: observeRecoveryHandled } = recoveryReview;
+  useLayoutEffect(() => {
+    recoverySuccessObserverRef.current = observeRecoveryHandled;
+    return () => {
+      if (recoverySuccessObserverRef.current === observeRecoveryHandled) recoverySuccessObserverRef.current = null;
+    };
+  }, [observeRecoveryHandled]);
 
   // Re-arm the debounced snapshot on every document revision. IndexedDB writes
   // remain dirty-only inside autosaveRecovery.
@@ -5324,25 +5295,6 @@ export function CanvasView() {
 
     return () => window.clearTimeout(timer);
   }, [document, dirty, history, autosaveRecovery]);
-
-  // On first load with no open document, offer every retained dirty tab.
-  useEffect(() => {
-    if (recoveryCheckedRef.current) {
-      return;
-    }
-
-    recoveryCheckedRef.current = true;
-
-    if (useEditorStore.getState().document) {
-      return;
-    }
-
-    void loadRecoverySessions().then((sessions) => {
-      if (sessions.length > 0 && !useEditorStore.getState().document) {
-        setRecoverySessions(sessions);
-      }
-    });
-  }, []);
 
   const {
     copyCompositeToClipboard,
@@ -8833,6 +8785,7 @@ export function CanvasView() {
       releaseCreativeStudioReview,
       switchDocumentTab,
       closeDocumentTab,
+      reviewRecoveryCheckpoints: recoveryReview.review,
       openFilePicker,
       openNewDocumentSetup,
       placeFilePicker,
@@ -9770,12 +9723,14 @@ export function CanvasView() {
         <ProjectHub
           activeTabId={activeDocumentTabId}
           continueTabs={documentTabSummaries}
+          documentTabsBusy={documentTabsBusy}
           experienceMode={experienceMode}
           hasLiveDocument={document !== null}
           newMeta={emptyNewMeta}
           onActivateTab={async (tabId) => {
+            if (tabOperationBusyRef.current || !documentTabsRef.current.some((tab) => tab.id === tabId)) return false;
             await switchDocumentTab(tabId);
-            return activeDocumentTabIdRef.current === tabId;
+            return activeDocumentTabIdRef.current === tabId && documentTabsRef.current.some((tab) => tab.id === tabId);
           }}
           onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
           onCreateSample={() => void createSampleInTab()}
@@ -9783,6 +9738,7 @@ export function CanvasView() {
           onOpenFilePicker={openFilePicker}
           onOpenNewDocumentSetup={openNewDocumentSetup}
           onOpenRecent={(entry) => void openRecentEntry(entry)}
+          onReviewRecovery={recoveryReview.review}
           onOpenSampleTour={(item) => void openSampleTour(item)}
           onPasteImage={() => void pasteImageFromClipboard()}
           onToggleMoreStartOptions={() => setShowMoreStartOptions((visible) => !visible)}
@@ -9896,69 +9852,9 @@ export function CanvasView() {
           title="Delete Empty Project"
         />
       ) : null}
-      {recoverySessions.length > 0 && recoverySessions[0] && !document ? (
-        <Dialog
-          dismissable={!recoveryDiscardPending}
-          onOpenChange={(next) => {
-            if (!next && !recoveryDiscardPendingRef.current) {
-              setRecoverySessions([]);
-              setRecoveryRestoreError(null);
-              setRecoveryDiscardError(null);
-            }
-          }}
-          open
-          showCloseButton={!recoveryDiscardPending}
-          title="Restore Previous Tabs?"
-        >
-          <div className="space-y-4">
-            <div className="rounded border border-border bg-input px-3 py-2.5 text-[12px] leading-5 text-secondary">
-              {recoverySessions.length.toString()} dirty {recoverySessions.length === 1 ? 'tab was' : 'tabs were'} recovered from the last session. Recovery checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float precision.
-              <ul className="mt-1.5 space-y-1" aria-label="Recovered checkpoint identities">
-                {recoverySessions.map((session) => (
-                  <li className="rounded border border-border bg-panel px-2 py-1.5" key={session.tabId ?? `${session.name}-${session.savedAt.toString()}`}>
-                    <div className="numeric text-primary">{recoverySummary(session)}</div>
-                    <div className="mt-0.5 text-[11px] text-muted">Autosave {recoveryAgeLabel(session.savedAt, Date.now())}</div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            {recoveryRestoreError ? (
-              <p className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary" role="alert">
-                {recoveryRestoreError}
-              </p>
-            ) : null}
-            {/*
-              Closing is the one action in this prompt with no label, and it is
-              the one users reach for when they are not ready to decide. Say
-              what it does: the checkpoints outlive it, and only Discard does not.
-            */}
-            <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
-            <div className={DIALOG_FOOTER_CLASS}>
-              {recoveryDiscardError ? (
-                <p className="mr-auto text-[12px] text-secondary" role="alert">{recoveryDiscardError}</p>
-              ) : null}
-              <button
-                className={DIALOG_CANCEL_BUTTON_CLASS}
-                disabled={recoveryDiscardPending}
-                onClick={() => void discardRecoverySessions()}
-                type="button"
-              >
-                {recoveryDiscardPending ? recoveryDiscardPendingLabel : recoveryDiscardError ? recoveryDiscardRetryLabel : 'Discard'}
-              </button>
-              <button
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`}
-                disabled={recoveryDiscardPending}
-                onClick={() => {
-                  if (!recoveryDiscardPendingRef.current) void restoreSessions(recoverySessions);
-                }}
-                type="button"
-              >
-                Restore {recoverySessions.length === 1 ? 'Tab' : 'All Tabs'}
-              </button>
-            </div>
-          </div>
-        </Dialog>
-      ) : null}
+      {recoveryReview.open ? <RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
+        notice={recoveryReview.notice} onClose={recoveryReview.close} onRestore={recoveryReview.restore}
+        onDiscard={recoveryReview.discard} /> : null}
       {busyLabel ? (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">

@@ -3,9 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
+import { DocumentNavigator } from './DocumentNavigator';
 
 // A missing Canvas host has one stable empty tab inventory; keeping the
 // fallback at module scope prevents needless keyboard callback churn.
@@ -328,6 +330,15 @@ export function DocumentTabStrip() {
         ) : null}
       </div>
       <div className="flex shrink-0 items-center border-l border-strong px-1">
+        <DocumentNavigator activeTabId={activeTabId} busy={transitionBusy} tabs={tabs}
+          onActivate={async (tabId) => {
+            const nativeTabs = useDocumentTabsStore.getState();
+            if (!actions || nativeTabs.busy || !nativeTabs.tabs.some((tab) => tab.id === tabId)) return false;
+            await actions.switchDocumentTab(tabId);
+            const published = useDocumentTabsStore.getState();
+            return published.activeTabId === tabId && published.tabs.some((tab) => tab.id === tabId);
+          }}
+          onReviewRecovery={actions?.reviewRecoveryCheckpoints} />
         <button
           aria-label="Create a new blank document tab"
           className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"

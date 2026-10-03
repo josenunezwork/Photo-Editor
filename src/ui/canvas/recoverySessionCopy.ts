@@ -5,11 +5,13 @@
  * offer list, so the summary can name the surface that still holds them instead
  * of promising the next launch.
  */
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export function recoveryRestoreOutcome(restored: number, total: number): { message: string; tone: 'error' | 'info' } {
   const failed = Math.max(0, total - restored);
   const kept = failed === 0
     ? ''
-    : ` ${failed.toString()} ${failed === 1 ? 'checkpoint was' : 'checkpoints were'} kept, and Restore Previous Tabs offers ${failed === 1 ? 'it' : 'them'} again whenever no document is open.`;
+    : ` ${failed.toString()} ${failed === 1 ? 'checkpoint was' : 'checkpoints were'} kept. Review Recovery Checkpoints offers ${failed === 1 ? 'it' : 'them'} again, including while a document is open.`;
 
   if (restored === 0) {
     return { message: 'No recovery tabs could be restored.' + kept, tone: 'error' };
@@ -25,7 +27,8 @@ export function recoveryRestoreOutcome(restored: number, total: number): { messa
 }
 
 /** Said in the prompt, because closing it is the one action with no label. */
-export const recoveryDismissalNote = 'Closing this keeps the checkpoints on this device. Only Discard deletes them.';
+export const recoveryDismissalNote =
+  'Closing this review leaves undecided checkpoints on this device. It does not stop a Restore or Discard that has already started.';
 
 export function recoveryDiscardFailureMessage(count: number): string {
   return `Could not discard ${count.toString()} recovery ${count === 1 ? 'checkpoint' : 'checkpoints'}. Try again.`;
@@ -33,6 +36,49 @@ export function recoveryDiscardFailureMessage(count: number): string {
 
 export const recoveryDiscardPendingLabel = 'Discarding…';
 export const recoveryDiscardRetryLabel = 'Retry Discard';
+
+export const RECOVERY_REVIEW_LABEL = 'Review Recovery Checkpoints';
+export const RECOVERY_REVIEW_EMPTY = 'No recovery checkpoints were found.';
+export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The checkpoints found belong to open tabs or were already restored in this session.';
+export const RECOVERY_REVIEW_LOADING = 'Reading recovery checkpoints…';
+export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery checkpoints…';
+export const RECOVERY_REVIEW_RESTORE = 'Restore All';
+export const RECOVERY_REVIEW_DISCARD = 'Discard';
+export const RECOVERY_REVIEW_FAILURE = 'The recovery review could not complete. Close this review and try again.';
+export const RECOVERY_REVIEW_BOUNDARY =
+  'Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve undo history or full float precision.';
+export const RECOVERY_REVIEW_EXCLUSION = 'Checkpoints belonging to currently open tabs are excluded.';
+
+export function recoveryReviewCount(count: number): string {
+  return countNoun(count, 'recovery checkpoint');
+}
+
+export function recoveryReviewAutosave(age: string): string {
+  return 'Autosave ' + age;
+}
+
+export function recoveryReviewRestoreSummary(restored: number, attempted: number, retained: number): string {
+  return 'Restored ' + restored.toString() + ' of ' + countNoun(attempted, 'recovery checkpoint') + '.'
+    + (retained > 0 ? ' ' + countNoun(retained, 'checkpoint') + (retained === 1 ? ' remains' : ' remain') + ' available to retry.' : '');
+}
+
+export function recoveryReviewDiscardSummary(discarded: number, retained: number): string {
+  return 'Discarded ' + countNoun(discarded, 'recovery checkpoint') + '.'
+    + (retained > 0 ? ' ' + recoveryDiscardFailureMessage(retained) : '');
+}
+
+export const RECOVERY_REVIEW_COPY = {
+  label: RECOVERY_REVIEW_LABEL,
+  boundary: RECOVERY_REVIEW_BOUNDARY,
+  exclusion: RECOVERY_REVIEW_EXCLUSION,
+  loading: RECOVERY_REVIEW_LOADING,
+  restoring: RECOVERY_REVIEW_RESTORING,
+  empty: RECOVERY_REVIEW_EMPTY,
+  restore: RECOVERY_REVIEW_RESTORE,
+  discard: RECOVERY_REVIEW_DISCARD,
+  count: recoveryReviewCount,
+  autosave: recoveryReviewAutosave,
+} as const;
 
 export function recoveryCleanupFailureMessage(): string {
   return 'The document action completed, but its recovery checkpoint could not be deleted. The checkpoint remains on this device.';

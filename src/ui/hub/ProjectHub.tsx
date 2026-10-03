@@ -26,6 +26,8 @@ import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 import { ContinueStrip } from './ContinueStrip';
+import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
+import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
@@ -110,6 +112,8 @@ export interface ProjectHubProps
   onActivateTab: (tabId: string) => Promise<boolean>;
   /** Exact active tab identity for the Continue-strip Current cue. */
   activeTabId?: string | null;
+  documentTabsBusy?: boolean;
+  onReviewRecovery?: () => void;
   /** Whether a live document is open — gates the Esc "return to editor" branch. */
   hasLiveDocument: boolean;
 }
@@ -529,16 +533,21 @@ export function ProjectHub(props: ProjectHubProps) {
     });
 
   // A refused switch leaves the requested card and its retry path in the hub.
-  const handleContinue = async (tabId: string) => {
+  const handleContinue = async (tabId: string, isCurrentRequest?: () => boolean) => {
     const request = ++continueRequestRef.current;
     try {
       const activated = await onActivateTab(tabId);
-      if (activated && request === continueRequestRef.current && useEditorStore.getState().hubOpen) {
+      if (
+        activated && request === continueRequestRef.current &&
+        useEditorStore.getState().hubOpen && (isCurrentRequest?.() ?? true)
+      ) {
         setHubOpen(false);
+        return true;
       }
     } catch {
       // A rejected activation has no confirmed target; keep its card available for retry.
     }
+    return false;
   };
 
   const activeMeta =
@@ -842,6 +851,12 @@ export function ProjectHub(props: ProjectHubProps) {
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1">
+            <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
+              onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
+            {props.onReviewRecovery ? <button className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
+          </div>
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={continueTabs} />
           <ProjectCleanupNotice />
 
