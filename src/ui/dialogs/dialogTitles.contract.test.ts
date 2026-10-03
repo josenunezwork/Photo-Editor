@@ -56,7 +56,8 @@ interface DialogTitle {
   readonly tag: string;
   readonly file: string;
   readonly line: number;
-  readonly value: string;
+  /** A literal is checked here; expression-backed titles still count as scanned sites. */
+  readonly value: string | null;
 }
 
 function tsxFiles(dir: string): string[] {
@@ -93,18 +94,15 @@ function collectDialogTitles(): DialogTitle[] {
 
         if (tag === 'Dialog' || tag === 'ConfirmDialog') {
           for (const attribute of node.attributes.properties) {
-            if (
-              ts.isJsxAttribute(attribute) &&
-              attribute.name.getText(source) === 'title' &&
-              attribute.initializer &&
-              ts.isStringLiteral(attribute.initializer)
-            ) {
+            if (ts.isJsxAttribute(attribute) && attribute.name.getText(source) === 'title') {
               found.push({
                 file: relative(REPO_ROOT, file),
                 line:
                   source.getLineAndCharacterOfPosition(attribute.getStart(source)).line + 1,
                 tag,
-                value: attribute.initializer.text,
+                value: attribute.initializer && ts.isStringLiteral(attribute.initializer)
+                  ? attribute.initializer.text
+                  : null,
               });
             }
           }
@@ -146,21 +144,22 @@ describe('dialog titles are Title Case across the whole closed population', () =
 
   it('still finds the dialog titles it is meant to govern', () => {
     const roster = [...titles]
-      .map((entry) => `${entry.file}:${entry.line}  <${entry.tag}> "${entry.value}"`)
+      .map((entry) => `${entry.file}:${entry.line}  <${entry.tag}> ${entry.value === null ? '(expression title)' : JSON.stringify(entry.value)}`)
       .sort()
       .join('\n');
 
     expect(
       titles.length,
-      'The scan matched fewer <Dialog>/<ConfirmDialog> title literals than the recorded ' +
+      'The scan matched fewer <Dialog>/<ConfirmDialog> title sites than the recorded ' +
         `population of ${MINIMUM_POPULATION}. Either a dialog lost its literal title (move it ` +
-        'back, or raise this floor deliberately) or the scan stopped matching the component.\n' +
+        'back, or update the static reader for its new title expression) or the scan stopped matching the component.\n' +
         `Collected ${titles.length}:\n${roster}`,
     ).toBeGreaterThanOrEqual(MINIMUM_POPULATION);
   });
 
   it('capitalises every title word outside the closed lowercase list', () => {
     const offenders = titles
+      .filter((entry): entry is DialogTitle & { value: string } => entry.value !== null)
       .map((entry) => ({ entry, word: firstLowercaseWord(entry.value) }))
       .filter((candidate): candidate is { entry: DialogTitle; word: string } =>
         candidate.word !== null,

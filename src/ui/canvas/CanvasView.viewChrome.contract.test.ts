@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { canvasHudZoomActionLabel } from '@/lib/shell/canvasHud';
 import { viewportActualSizeButtonLabel } from '@/lib/shell/viewportZoom';
+import { cropActionStripCopy } from './overlay/cropActionStripCopy';
 
 /**
  * Invariants about the canvas's own chrome, pinned on source: the controls live
@@ -147,9 +148,20 @@ describe('canvas bottom-right view bar', () => {
 
 function cropActionStrip(): string {
   expect(CANVAS_VIEW).toContain('{cropPreview && document ? (');
-  expect(CANVAS_VIEW).toContain('<CropActionStrip');
-  expect(CANVAS_VIEW).toContain('onApply={commitCrop}');
-  expect(CANVAS_VIEW).toContain('onCancel={() => setInteraction(null)}');
+  const start = CANVAS_VIEW.indexOf('<CropActionStrip');
+  expect(start).toBeGreaterThan(-1);
+  const end = CANVAS_VIEW.indexOf('/>', start);
+  expect(end).toBeGreaterThan(start);
+  const wiring = CANVAS_VIEW.slice(start, end);
+  // CanvasView owns the crop-only fence. The strip supplies the rectangle, and
+  // the guarded callback reports success only after the interaction settles.
+  expect(wiring).toContain('onApply={(rect) => {');
+  expect(wiring).toContain("if (interactionRef.current?.type !== 'crop') return false;");
+  expect(wiring).toContain('commitCrop(rect);');
+  expect(wiring).toContain('return interactionRef.current === null;');
+  expect(wiring).toContain('onCancel={() => {');
+  expect(wiring).toContain('interactionRef.current = null;');
+  expect(wiring).toContain('setInteraction(null);');
   return CROP_ACTION_STRIP;
 }
 
@@ -163,8 +175,8 @@ describe('crop commit controls', () => {
   it('raises both crop exits to the 44 px floor on a coarse pointer', () => {
     const strip = cropActionStrip();
 
-    expect(strip).toContain('label="Apply crop"');
-    expect(strip).toContain('label="Cancel crop"');
+    expect(strip).toContain('label={cropActionStripCopy.apply}');
+    expect(strip).toContain('label={cropActionStripCopy.cancel}');
     // One per control, height and width, and nothing else in the strip grew.
     expect(strip.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(2);
     expect(strip.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(2);

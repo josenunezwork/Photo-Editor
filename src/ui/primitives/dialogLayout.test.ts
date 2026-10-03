@@ -54,16 +54,51 @@ function jsxTagName(node: JsxNode): string {
   return (ts.isJsxElement(node) ? node.openingElement.tagName : node.tagName).getText();
 }
 
-function jsxClassName(node: JsxNode): string {
+function resolvedClassName(node: JsxNode, source: ts.SourceFile): string | null {
   const attributes = ts.isJsxElement(node) ? node.openingElement.attributes : node.attributes;
+  const classAttribute = attributes.properties.find((attribute) => (
+    ts.isJsxAttribute(attribute) && attribute.name.getText(source) === 'className'
+  ));
+  if (!classAttribute || !ts.isJsxAttribute(classAttribute) || !classAttribute.initializer) return null;
 
-  for (const attribute of attributes.properties) {
-    if (ts.isJsxAttribute(attribute) && attribute.name.getText() === 'className') {
-      return attribute.initializer?.getText() ?? '';
+  const declarations = new Map<string, ts.Expression>();
+  const collectDeclarations = (current: ts.Node): void => {
+    if (ts.isVariableDeclaration(current) && ts.isIdentifier(current.name) && current.initializer) {
+      declarations.set(current.name.text, current.initializer);
     }
-  }
+    ts.forEachChild(current, collectDeclarations);
+  };
+  collectDeclarations(source);
 
-  return '';
+  const resolve = (expression: ts.Expression, seen: ReadonlySet<string>): string | null => {
+    if (ts.isStringLiteralLike(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
+      return expression.text;
+    }
+    if (ts.isIdentifier(expression)) {
+      if (seen.has(expression.text)) return null;
+      const initializer = declarations.get(expression.text);
+      return initializer ? resolve(initializer, new Set([...seen, expression.text])) : null;
+    }
+    if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = resolve(expression.left, seen);
+      const right = resolve(expression.right, seen);
+      return left === null || right === null ? null : left + right;
+    }
+    if (ts.isTemplateExpression(expression)) {
+      let text = expression.head.text;
+      for (const span of expression.templateSpans) {
+        const value = resolve(span.expression, seen);
+        if (value === null) return null;
+        text += value + span.literal.text;
+      }
+      return text;
+    }
+    return null;
+  };
+
+  const initializer = classAttribute.initializer;
+  const expression = ts.isJsxExpression(initializer) ? initializer.expression : initializer;
+  return expression ? resolve(expression, new Set()) : null;
 }
 
 /**
@@ -91,14 +126,15 @@ function footerActionsWithoutTheFloor(): string[] {
       let insideFooter = inFooter;
 
       if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
-        const className = jsxClassName(node);
+        const className = resolvedClassName(node, source);
 
-        if (FOOTER_MARKERS.some((marker) => className.includes(marker))) {
+        if (className !== null && FOOTER_MARKERS.some((marker) => className.includes(marker))) {
           insideFooter = true;
         }
 
         const tagName = jsxTagName(node);
-        if (insideFooter && (tagName === 'button' || tagName === 'a') && !FLOOR_MARKERS.some((marker) => className.includes(marker))) {
+        if (insideFooter && (tagName === 'button' || tagName === 'a')
+          && (className === null || !FLOOR_MARKERS.some((marker) => className.includes(marker)))) {
           const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
           offenders.push(`${relative(process.cwd(), path)}:${(line + 1).toString()}`);
         }
