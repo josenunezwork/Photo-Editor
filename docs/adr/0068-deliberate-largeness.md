@@ -1403,3 +1403,20 @@ automated closure accounting and emitted-size measurement remain owner-deferred.
   handle retained by descriptors. Menu submitExport retains1local capture(actions). Native
   compositor capture/encode remains sequential per admitted file; bytecap is not a memory cap.
   Existing Export residency and approved limits remain.
+  Independent source review additionally prices ExportDialog submit at two net added outer
+  bindings; the new reset body reads two locals and companion-change handler seven.
+- **Exact layer facets:** one aggregate four-enum state and complete scalar filter key; no new
+  application refs/effects/observers/subscriptions/listeners/timers. Four shared Selects inherit
+  four states,28refs,four IDs,eight effects and Radix. Existing witnesses replace query/color
+  scalars with a key or add one key for rename/dialog origins. Parent local/helper-inclusive
+  captures are facet4/4, projection4/5, clear7/8, maskretire1/2, rename-layout7/10, renamecapture7/8,
+  renamearm4/5, mount2/3. Child handlers read value/onChange and option table. Predicates add
+  constant work per visited layer; existing text/tree/group traversal and native Undo/rendering
+  remain. No new native resource/persistence. Pure model dependency may affect boot; unmeasured.
+- **Checkpoint deletion and explicit replacement:** one scheduler state, three refs, five callbacks
+  and one layout; existing review state gains scalar attempt/results and capture-owner identity.
+  No new observer/subscription/listener/timer/frame/native resource/schema. Workspace writer
+  remains14external bindings, nested replacement predicate2, click1 and settings identifiers3.
+  Jobs refresh2/confirmation1; scheduler ordinary request9/replacement11. Native ledger-key reads,
+  absence read, hashing/serialization and create/deduplication remain real costs. Single physical
+  writer,100record and48journal limits stay. Existing Jobs/Agent residency; emitted cost pending.

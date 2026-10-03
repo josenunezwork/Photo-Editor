@@ -348,3 +348,33 @@ dependencies. Manual capture and retention accounting agreed. Writer/reviewer re
 root committed the isolated package as a35d46c9 and serially integrated it as ba550c8fa. Recovery
 manuals now describe Stop, retained unattempted choices and unconfirmed outcomes. No runtime
 qualification is claimed; all deferred acceptance and readers remain open.
+
+C's independent Sol review found no concrete actionable issue. Routing and prices were recorded
+before import; the isolated fec962f3 package integrated as b32d3cb78. No runtime/type claim.
+E's complete independent review found no product issue but added missing ExportDialog capture
+accounting: submit gains two net outer bindings; reset reads two locals and companion change seven.
+B's review found no product issue and confirmed known fixture debt: Ungroup origin/panel fixtures
+need the complete default filterKey/attribute during authorized closeout. Preserve the required
+production field and focus assertions; do not weaken them or edit tests during deferral.
+
+### B — Exact layer filter implementation price
+
+Thirteen files returned; one four-enum state and complete scalar key, no new application ref,
+effect, observation or timer. Four Selects inherit four states,28refs,fourIDs,eight effects/Radix.
+Mask/Ungroup origins and inline rename focus receive the key; raw punctuation query still refuses
+drag as before. Satellite options capture value/onChange plus their table. Layers parent local/
+including-helper captures: facet change4/4, projection4/5, clear7/8, mask-retire1/2, rename-layout7/10,
+rename capture7/8 and arm4/5, mount2/3. Model predicate costs add constant work per visitedlayer;
+native traversal/resources remain. Label chips wrap inside the expanded disclosure.
+
+### G — Checkpoint lifecycle implementation price
+
+Eight files returned. Native deletion racing after an update's preliminary read can classify corrupt,
+not missing; this never grants replacement. Explicit replacement requires an idle physical writer
+and consumes intent even on failure/unconfirmed settlement. It cannot queue behind occupied work or
+silently retry. Three new refs include missing owner and two confirmation-focus owners.
+One scheduler state, five callbacks and one layout are added; no new observations/listeners/timers/
+native resources/schema. Existing state gains scalar deletion facts/captureowner. Workspace writer
+still captures14, replacement locator2, click1, settings forwarding3; Jobs refresh2/confirm1;
+scheduler ordinary request9/replacement11. Native absence read/delete/hash/create costs remain;
+100record/48journal caps and deferred scheduling acceptance stay.
