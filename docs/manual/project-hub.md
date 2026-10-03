@@ -423,11 +423,32 @@ documents shown"* plus two actions:
   the confirmation names that count. It confirms first (*"Snapshot documents have their
   stored pixels deleted; linked files stay on your device"*), then removes them one at a
   time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
-  Removal Needs Attention** when some failed — which lists each one and tells you the rest
-  stayed put so you can select **Remove rejects** again to retry only those.
+  Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
+  current project before trying again; a failed update can follow a completed removal.
 
 Ratings and flags are editorial metadata. Like notes and colour tags they **do** travel
 with a portable `.gimpshoproj` archive and with Cloud backup.
+
+### Work with a chosen set
+
+Choose **Select Documents**, then use tile checkboxes or **Select Shown**. Sorting and filtering
+retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
+returns to All without changing sort order, and **Clear Selection** removes the selection.
+Later imports are not selected automatically.
+
+Selected actions include hidden selected documents. **Cull Selected** reviews them in the current
+sort order. **Export Selected** makes the same individual browser download requests as Export Shown.
+You can apply or clear a rating, set Pick or Reject, or clear flags across the set.
+
+**Remove Selected** first lists the captured targets and explains which stored snapshots will be
+deleted and which linked files will remain on your device. Results distinguish confirmed changes,
+unchanged or absent entries, unconfirmed outcomes and work not attempted. Retry is limited to the
+original failed targets still present, even if the selection changes afterward.
+
+Leaving the project stops a metadata/removal batch before its next target, after any admitted target
+settles. Export requests already in progress can continue; leaving does not cancel them or confirm
+disk arrival. Selection is local to this project visit and does not narrow whole-project archives,
+automation or Cloud backup.
 
 ## Cull mode
 
@@ -820,8 +841,8 @@ portable `.gimpshoproj` export is the local answer to that.
 **"Added N · Skipped M (…)."** Ingest never aborts on one bad file. The parenthetical names
 up to two distinct reasons, such as *unsupported file type* or *storage budget*.
 
-**Reject Removal Needs Attention.** Some rejected documents could not be removed. The rest
-stayed in the project; run **Remove rejects** again to retry only those.
+**Reject Removal Needs Attention.** Some removals were not confirmed. Review the named documents
+and the current project before retrying; an interrupted update does not prove the data stayed put.
 
 **"Cloud backup unavailable."** The hosted sync engine has not finished connecting. The
 controls stay focusable and explain themselves rather than disappearing.

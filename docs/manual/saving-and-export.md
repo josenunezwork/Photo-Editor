@@ -530,6 +530,10 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
 - **Export this document** (the download icon on a document tile) — exports one document. A linked
   file exports its original bytes; a stored snapshot is rebuilt and encoded as PNG. If the pixels are
   gone: *"This document's pixels are no longer available."*
+- **Export Selected** — exports the captured chosen set, including selected documents hidden by a
+  filter, in the current sort order. It uses the same individual-file format, permission and naming
+  rules as Export Shown. Results describe browser requests; inspect unconfirmed targets and browser
+  downloads before retrying. Selection does not change the scope of Export Project.
 - **Export project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
   bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
