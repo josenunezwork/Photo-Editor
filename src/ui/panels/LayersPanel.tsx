@@ -34,7 +34,7 @@ import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { clippingReleaseNoteForRemoval, layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
+import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
@@ -85,6 +85,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
 import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore';
+import { closeLayerMaskReview, ownsLayerMaskReviewMenuClose, requestLayerMaskReview, retireLayerMaskReviewFromPanel } from '@/ui/dialogs/layerMaskReviewStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
 import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
@@ -909,9 +910,7 @@ export function LayersPanel() {
   const toggleGroupCollapsed = useEditorStore((state) => state.toggleGroupCollapsed);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
-  const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
-  const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
@@ -935,8 +934,6 @@ export function LayersPanel() {
   const renameExitFocusRef = useRef<RenameExitFocusClaim | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const deleteConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
-  const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
-  const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const mergeConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
   const moveOwnerRef = useRef<LayerMoveOwner | null>(null);
@@ -987,6 +984,10 @@ export function LayersPanel() {
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    return () => { if (panel) retireLayerMaskReviewFromPanel(panel); };
+  }, [layerSearch, layerColorFilter]);
   const observedActiveLayerRef = useRef({ documentId: document?.id ?? null, layerId: activeLayerId });
   const filterDisclosureRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
@@ -1242,8 +1243,6 @@ export function LayersPanel() {
       totalLayerCount: affectedIds.size,
     };
   }, [deleteConfirmationCurrent, deleteLayerId, document, selectedLayerIdSet, selectedLayerIds]);
-  const pendingMaskDelete = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
-  const pendingMaskApply = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
   const pendingMergeDown = useMemo(
     () => mergeConfirmationCurrent ? layerMergeDownSummary(document, mergeDownLayerId) : null,
     [document, mergeConfirmationCurrent, mergeDownLayerId],
@@ -1650,8 +1649,7 @@ export function LayersPanel() {
     if (layerFilterActive) return;
     closeDeleteConfirmation();
     closeMergeConfirmation();
-    setDeleteMaskLayerId(null);
-    setApplyMaskLayerId(null);
+    closeLayerMaskReview();
     moveOwnerRef.current = captureLayerMoveOwner();
     moveNoticeWitnessRef.current = null;
     setMoveNotice(null);
@@ -1667,31 +1665,28 @@ export function LayersPanel() {
   };
   const requestDeleteLayer = (layer: Layer) => {
     activateLayerForAction(layer.id);
-    setDeleteMaskLayerId(null);
-    setApplyMaskLayerId(null);
+    closeLayerMaskReview();
     closeMergeConfirmation();
     deleteConfirmationOwnerRef.current = layerConfirmationOwnerFor(layer.id);
     setDeleteLayerId(deleteConfirmationOwnerRef.current ? layer.id : null);
   };
-  const requestDeleteMask = (layer: Layer) => {
+  const requestMaskReview = (layer: Layer, operation: 'apply' | 'delete') => {
     activateLayerForAction(layer.id);
     closeDeleteConfirmation();
-    setApplyMaskLayerId(null);
     closeMergeConfirmation();
-    setDeleteMaskLayerId(layer.id);
-  };
-  const requestApplyMask = (layer: Layer) => {
-    activateLayerForAction(layer.id);
-    closeDeleteConfirmation();
-    setDeleteMaskLayerId(null);
-    closeMergeConfirmation();
-    setApplyMaskLayerId(layer.id);
+    const panel = panelRef.current;
+    const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
+      .find((entry) => entry.dataset.layerId === layer.id && entry.isConnected);
+    requestLayerMaskReview(operation, layer.id, {
+      opener: row ? new WeakRef(row) : null, panel: panel ? new WeakRef(panel) : null,
+      query: panel?.getAttribute('data-layer-search-query') ?? null,
+      color: panel?.getAttribute('data-layer-color-filter') ?? null,
+    });
   };
   const requestMergeDown = (layer: Layer) => {
     activateLayerForAction(layer.id);
     closeDeleteConfirmation();
-    setDeleteMaskLayerId(null);
-    setApplyMaskLayerId(null);
+    closeLayerMaskReview();
 
     if (!layerMergeDownSummary(document, layer.id)) {
       closeMergeConfirmation();
@@ -1710,22 +1705,6 @@ export function LayersPanel() {
 
     deleteActiveLayer();
     closeDeleteConfirmation();
-  };
-  const confirmDeleteMask = () => {
-    if (!pendingMaskDelete) {
-      return;
-    }
-
-    deleteLayerMask(pendingMaskDelete.layerId);
-    setDeleteMaskLayerId(null);
-  };
-  const confirmApplyMask = () => {
-    if (!pendingMaskApply) {
-      return;
-    }
-
-    applyLayerMask(pendingMaskApply.layerId);
-    setApplyMaskLayerId(null);
   };
   const confirmMergeDown = () => {
     if (!pendingMergeDown || !layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, useEditorStore.getState())) {
@@ -1879,8 +1858,8 @@ export function LayersPanel() {
     if (action === 'mask-black') addLayerMask('black');
     if (action === 'mask-selection') addLayerMask('selection');
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
-    if (action === 'mask-apply') requestApplyMask(layer);
-    if (action === 'mask-delete') requestDeleteMask(layer);
+    if (action === 'mask-apply') requestMaskReview(layer, 'apply');
+    if (action === 'mask-delete') requestMaskReview(layer, 'delete');
     if (action === 'group') groupActiveLayer();
     if (action === 'ungroup') {
       const panel = panelRef.current, filters = filterDisclosureRef.current;
@@ -2458,34 +2437,6 @@ export function LayersPanel() {
           title={pendingDelete.title}
         />
       ) : null}
-      {pendingMaskDelete ? (
-        <ConfirmDialog
-          body={pendingMaskDelete.body}
-          confirmLabel={pendingMaskDelete.confirmLabel}
-          onConfirm={confirmDeleteMask}
-          onOpenChange={(open) => {
-            if (!open) {
-              setDeleteMaskLayerId(null);
-            }
-          }}
-          open={true}
-          title={pendingMaskDelete.title}
-        />
-      ) : null}
-      {pendingMaskApply ? (
-        <ConfirmDialog
-          body={pendingMaskApply.body}
-          confirmLabel={pendingMaskApply.confirmLabel}
-          onConfirm={confirmApplyMask}
-          onOpenChange={(open) => {
-            if (!open) {
-              setApplyMaskLayerId(null);
-            }
-          }}
-          open={true}
-          title={pendingMaskApply.title}
-        />
-      ) : null}
       {pendingMergeDown ? (
         <ConfirmDialog
           body={pendingMergeDown.body}
@@ -2999,6 +2950,9 @@ function LayerRow({
         <ContextMenu.Content
           className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
           data-gimpshop-focus-layer="true"
+          onCloseAutoFocus={(event) => {
+            if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();
+          }}
         >
           <LayerContextMenuBody
             document={document}

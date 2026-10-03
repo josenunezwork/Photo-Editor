@@ -51,7 +51,7 @@ import { documentStatusCopyText, documentTopbarStatusMeta } from '@/lib/document
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
+import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
@@ -129,6 +129,8 @@ const ClearHistoryDialog = lazy(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
 }));
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
+import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
+import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -262,6 +264,7 @@ const PreferencesDialog = lazy(async () => ({ default: (await importMenuBarDialo
 const ShortcutsDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }));
 const AboutDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }));
 const LayerUngroupDialogHost = lazy(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }));
+const LayerMaskReviewDialogHost = lazy(async () => ({ default: (await importMenuBarDialogs()).LayerMaskReviewDialogHost }));
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -525,9 +528,7 @@ export function MenuBar() {
   const setLayerColorLabel = useEditorStore((state) => state.setLayerColorLabel);
   const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
-  const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
-  const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
@@ -614,6 +615,7 @@ export function MenuBar() {
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
   const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
   const layerUngroupReviewOpen = useLayerUngroupReviewStore((state) => state.review !== null);
+  const layerMaskReviewVisit = useLayerMaskReviewStore((state) => state.review?.visit ?? null);
   const layerUngroupHostAliveRef = useRef(false);
   useEffect(() => {
     layerUngroupHostAliveRef.current = true;
@@ -676,8 +678,6 @@ export function MenuBar() {
   useEffect(() => () => { handoffCopyGenerationRef.current += 1; }, []);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const [deleteLayerUsesSelection, setDeleteLayerUsesSelection] = useState(false);
-  const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
-  const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
@@ -961,8 +961,6 @@ export function MenuBar() {
       totalLayerCount: affectedIds.size,
     };
   }, [deleteLayerId, deleteLayerUsesSelection, document, selectedLayerIds]);
-  const pendingDeleteMask = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
-  const pendingApplyMask = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
   const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
   const pendingCropToSelection = useMemo(
     () => (cropToSelectionDialogOpen ? cropToSelectionSummary(document) : null),
@@ -1132,8 +1130,7 @@ export function MenuBar() {
       return;
     }
 
-    setDeleteMaskLayerId(null);
-    setApplyMaskLayerId(null);
+    closeLayerMaskReview();
     setMergeDownLayerId(null);
     setDeleteLayerUsesSelection(false);
     setDeleteLayerId(layer.id);
@@ -1147,8 +1144,7 @@ export function MenuBar() {
       return;
     }
 
-    setDeleteMaskLayerId(null);
-    setApplyMaskLayerId(null);
+    closeLayerMaskReview();
     setMergeDownLayerId(null);
     setDeleteLayerUsesSelection(true);
     setDeleteLayerId(layerId);
@@ -1163,9 +1159,8 @@ export function MenuBar() {
     }
 
     setDeleteLayerId(null);
-    setDeleteMaskLayerId(null);
     setMergeDownLayerId(null);
-    setApplyMaskLayerId(layer.id);
+    requestLayerMaskReview('apply', layer.id);
   }, []);
 
   const openDeleteLayerMaskDialog = useCallback(() => {
@@ -1177,9 +1172,8 @@ export function MenuBar() {
     }
 
     setDeleteLayerId(null);
-    setApplyMaskLayerId(null);
     setMergeDownLayerId(null);
-    setDeleteMaskLayerId(layer.id);
+    requestLayerMaskReview('delete', layer.id);
   }, []);
 
   const openCropToSelectionDialog = useCallback(() => {
@@ -1241,8 +1235,7 @@ export function MenuBar() {
     }
 
     setDeleteLayerId(null);
-    setDeleteMaskLayerId(null);
-    setApplyMaskLayerId(null);
+    closeLayerMaskReview();
     setMergeDownLayerId(activeLayerId);
   }, [actions]);
 
@@ -1254,26 +1247,6 @@ export function MenuBar() {
     deleteActiveLayer(deleteLayerUsesSelection);
     setDeleteLayerUsesSelection(false);
     setDeleteLayerId(null);
-  };
-
-  const confirmDeleteMask = () => {
-    if (!pendingDeleteMask) {
-      return;
-    }
-
-    setActiveLayer(pendingDeleteMask.layerId);
-    deleteLayerMask(pendingDeleteMask.layerId);
-    setDeleteMaskLayerId(null);
-  };
-
-  const confirmApplyMask = () => {
-    if (!pendingApplyMask) {
-      return;
-    }
-
-    setActiveLayer(pendingApplyMask.layerId);
-    applyLayerMask(pendingApplyMask.layerId);
-    setApplyMaskLayerId(null);
   };
 
   const confirmMergeDown = () => {
@@ -3170,8 +3143,8 @@ export function MenuBar() {
                 disabled: !activeLayer?.hasMask,
                 onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
               },
-              { label: 'Apply Layer Mask', sideEffect: 'destructive', disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
-              { label: 'Delete Layer Mask', sideEffect: 'destructive', disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
+              { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
+              { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
             ],
           },
         ],
@@ -4371,34 +4344,10 @@ export function MenuBar() {
           title={pendingDeleteLayer.title}
         />
       ) : null}
-      {pendingDeleteMask ? (
-        <ConfirmDialog
-          body={pendingDeleteMask.body}
-          confirmLabel={pendingDeleteMask.confirmLabel}
-          onConfirm={confirmDeleteMask}
-          onOpenChange={(open) => {
-            if (!open) {
-              setDeleteMaskLayerId(null);
-            }
-          }}
-          open={true}
-          title={pendingDeleteMask.title}
-        />
-      ) : null}
-      {pendingApplyMask ? (
-        <ConfirmDialog
-          body={pendingApplyMask.body}
-          confirmLabel={pendingApplyMask.confirmLabel}
-          onConfirm={confirmApplyMask}
-          onOpenChange={(open) => {
-            if (!open) {
-              setApplyMaskLayerId(null);
-            }
-          }}
-          open={true}
-          title={pendingApplyMask.title}
-        />
-      ) : null}
+      <LayerMaskReviewLoadBoundary visit={layerMaskReviewVisit}>
+        <Suspense fallback={null}><LayerMaskReviewDialogHost /></Suspense>
+      </LayerMaskReviewLoadBoundary>
+      <LayerMaskReviewLoadFailureNotice />
       {pendingMergeDown ? (
         <ConfirmDialog
           body={pendingMergeDown.body}
