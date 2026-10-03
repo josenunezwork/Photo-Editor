@@ -68,6 +68,7 @@ import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, t
 import { gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
+import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';
 import { PALETTE_REVIEW_COPY, paletteOutcomeMessage, pickerCaptureDescription } from '@/ui/panels/color/paletteReviewCopy';
 import type { PaletteMutationOutcome } from '@/ui/panels/color/paletteReviewModel';
 import { usePaletteReview } from '@/ui/panels/color/usePaletteReview';
@@ -748,6 +749,8 @@ function ColorPanelBody() {
         onReviewSample={reviewSampleColor}
         records={pinnedColorSamplers}
       />
+
+      <CapturedColorComparisonLauncher />
 
       <ColorSwatchGrid
         activeColor={activeColor}
