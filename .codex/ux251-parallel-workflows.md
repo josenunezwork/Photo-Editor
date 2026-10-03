@@ -420,3 +420,43 @@ a throwing subscriber could leave editor B paired with active tab A. Only useDoc
 that bounded publication/correspondence correction; the other ten products remain frozen. Close must
 prove target/tab correspondence before source disposal and must preserve the existing recovery fence
 when correspondence cannot be established. No new schema, resource authority or automated retry.
+
+### A final source receipt and combined freeze (2026-10-03)
+
+A's final eleven products are +949/-458, local `2ed0867c` imported as `255cad061` after native,
+production-caller and recovery UX clearance. The last Close correction changes only useDocumentIO:
+it audits applied state after native/tab/Hub/rollback notification throws, publishes one captured
+target session with source removal and disposes the source only after proven editor/tab
+correspondence. An unprovable pair retains the existing native quarantine plus tab busy/fence state
+and source resources. Existing recovery presentation handles that exceptional boundary; there is no
+new Close-specific recovery or automatic retry. Native targeted rereview is source clear.
+
+Final manual Close outer-binding price is approximately 34 (twenty dependency-list bindings plus
+fourteen other runtime names). Small local helpers read one to six outer names; this does not make
+Close a small seam. One shallow source-tab snapshot and bounded tab arrays/session wrappers are
+short-lived; exceptional quarantine deliberately retains its existing rollback resources. Native
+setter/command changes are priced in ADR0068. Recovery UI adds a draft selector, explicit mounted
+subscription, metadata intent, token/weak-witness feedback, section ref and announcement state;
+observer comparisons are constant-sized and gesture previews are silent. Optional effect ScrubValue
+owns one capture key listener only during its gesture. No new pixel copies, GPU allocations,
+persistence schema, providers or budgets. C's scalar option now composes with its five native open
+routes in this imported tree; the default paths still close Hub normally.
+
+Mandatory A deferred readers: `editorStore.test`, ownership-laundering and release-postcondition
+readers; `editorStore.publicSurface.json` adding `keepEffectDraftCurrentState`; transition/isolation,
+session/tab and original selection-billing/mint/lineage/disposal assertions; ParamControl and
+ToneWidgets token factories/old foreign-draft and cached-Escape expectations; histogram preview
+callers; opacity/effect stack/Levels/ScrubValue and editor canaries; history recipe recorder and
+manual-demonstration span callers acquiring tokens; native IO Save refusal, Library/autopilot and
+C option fixtures. Preserve inherited UX249 debt separately. End acceptance must exercise zero-
+revision Keep, public restore refusal/private rollback, awaited close and throwing subscribers at
+every publication, restored conflicts, begin-and-settle reentry, quarantine/resource retention,
+text Undo followed by typing, explicit recovery blur/focus, context feedback retirement and native
+speech. Existing test material remains untouched.
+
+Combined product freeze: `255cad0619b9fcd1785204a49f7d5ca03e872443`, 41 products +2688/-769
+against `da6c308e2ac541bae011d5080bb9aea56862afb1`. Seven packages are now imported serially.
+Root aligned manuals, Unreleased and protected seam prices; a separate records review corrected
+one overbroad palette accessibility sentence to name only the six reviewed panel source actions.
+One combined architecture/source review and final records receipt remain before closing this local
+checkpoint. Every executable/native/formal/emitted qualification and main publication stays deferred.

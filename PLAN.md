@@ -7652,6 +7652,21 @@ The broader Astra/Sol Fast improvement loop remains ACTIVE with consolidated rev
 
 ## UX251 — Parallel editor workflow improvements (2026-10-03)
 
-🔵 **Source-only implementation in progress.** Product baseline `da6c308e2ac541bae011d5080bb9aea56862afb1`; main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`. See [UX251](.codex/ux251-parallel-workflows.md). Seven independent discovery lanes cover owned effect gestures/recovery, document navigation/recovery, Library Open ownership, filtered History correspondence, Run History retention, Crop completion, and Color palette intake. Ready packages receive isolated whole-checkout writers with explicit returns and serial integration; root owns records and documentation. Only Astra/Sol with configured priority/Fast routes.
+⚠️ **Seven packages implemented locally; combined source review pending.** Product baseline `da6c308e2ac541bae011d5080bb9aea56862afb1`; main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`. See [UX251](.codex/ux251-parallel-workflows.md). Seven independent discovery lanes cover owned effect gestures/recovery, document navigation/recovery, Library Open ownership, filtered History correspondence, Run History retention, Crop completion, and Color palette intake. Ready packages receive isolated whole-checkout writers with explicit returns and serial integration; root owns records and documentation. Only Astra/Sol with configured priority/Fast routes.
 
 All tests, quick/type/lint/docs/whitespace checks, scanners, builds, browsers, smoke tests, installs, new test material and landing gates remain owner-deferred. Source review and local commits cannot establish qualification or publication. Existing UX244–250 acceptance and reader debt remain open. No main integration or push.
+
+### UX251 combined source freeze (2026-10-03) ⚠️
+
+All seven isolated writer packages are committed and imported serially. Product freeze
+`255cad0619b9fcd1785204a49f7d5ca03e872443` contains 41 products +2688/-769 against the baseline.
+Each package has independent source review; native effect Close required a bounded follow-up for
+publication throws before target/tab correspondence, now source clear. Unprovable correspondence
+retains the existing quarantine and resources. Manuals, Unreleased and ADR0068 record actual
+behavior and manual coupling costs, including the eighteen-binding recovery hook and roughly
+34-binding native Close callback. Combined source and final records review are pending.
+
+No tests/checks/builds/browser/scanners/install or new test material ran. All new token/signature,
+recovery-source, exact-call, summary, palette-review and crop-control reader migrations are recorded
+in UX251, with UX244–250 and earlier debt retained. Type/runtime/native accessibility, emitted size,
+resource and final landing acceptance remain unqualified. Main remains b2ddd3c18; no publication.
