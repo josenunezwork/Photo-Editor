@@ -213,8 +213,8 @@ test('UX13 square crop keeps numeric width and height locked and Undo restores t
   await page.mouse.up();
   const apply = page.getByRole('button', { name: 'Apply crop', exact: true });
   await expect(apply).toBeVisible();
-  const width = page.getByRole('spinbutton', { name: 'W', exact: true });
-  const height = page.getByRole('spinbutton', { name: 'H', exact: true });
+  const width = page.getByRole('spinbutton', { name: 'Crop width', exact: true });
+  const height = page.getByRole('spinbutton', { name: 'Crop height', exact: true });
   await width.fill('24');
   await expect(height).toHaveValue('24');
   await apply.click();
