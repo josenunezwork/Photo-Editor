@@ -50,8 +50,9 @@ publication. None of this acceptance runs during the present improvement round.
 
 ## Admitted packages
 
-Eight independent source discoveries returned. The following packages are admitted; history waits
-for the Layers/export owners to return before editing their shared native store/menu files. Root
+Eight independent source discoveries returned. The following packages are admitted; history's shared
+store/menu wiring belongs to root after the Layers/export owners return. Its distinct slice/dialog
+files can proceed independently. Root
 alone owns CanvasActionsContext.tsx and publishes its human-only type bridges before A/E start.
 
 ### B — Named grouping with visible structure
@@ -213,7 +214,7 @@ existing encoding. Size is a delivery limit, not a memory limit: full encoding s
 Root prices MenuBar captures before import. Defer export/run/queue/ordinary/TIFF/actual Blob refusal/
 Recents/Stop/source invalidation/persistence/keyboard/focus/emitted acceptance and reader reconciliation.
 
-### F — Manage saved selection names and entries (serialized after B/E)
+### F — Manage saved selection names and entries
 
 Saved selections have no metadata-only Rename; load/save/delete changes pixels/identity/slot.
 Add Select → Manage Saved Selections… with bounded eight-row inventory, exact Rename/Delete review,
@@ -224,11 +225,12 @@ Retire foreign source/context/replay/reentry; renew only a confirmed own native 
 Load/Delete routes remain. Native outcomes distinguish applied, unchanged, refused and unconfirmed.
 
 Own selectionSlices.ts manage request/rename, savedSelectionHistory.ts rename kind, savedSelectionCopy.ts
-native/history copy, editorStore.ts metadata admission mapping only; SavedSelectionDialog.tsx manage
+native/history copy; SavedSelectionDialog.tsx manage
 host route, new SavedSelectionManagementHost.tsx and saved-selection-management-lazy review/hook/model/copy;
-MenuBar.tsx Select launcher only. Root owns new editor.select.manage-saved-selections catalog/parity,
-manual-only with explicit sideEffect, routing/ADR/docs. No automation rename capability. This writer
-starts only after B and E return and integrate; do not overlap native store or MenuBar ownership.
+Root owns editorStore.ts metadata admission mapping and MenuBar.tsx Select launcher after B/E return,
+plus new editor.select.manage-saved-selections catalog/parity,
+manual-only with explicit sideEffect, routing/ADR/docs. No automation rename capability. The writer
+reports exact required store/menu changes without editing those files; root integrates serially.
 Budget three states/five refs, bounded eight scalar rows/name/outcome/weak witnesses, one visit editor
 observer plus justified presentation/departure detection. Native wrappers/History still retain data.
 No new pixels, codecs or persistent schema. Defer metadata/Undo/Redo/identity/collision/menu/catalog/
