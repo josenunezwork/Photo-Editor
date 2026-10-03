@@ -76,7 +76,7 @@ uniquely identified, unlocked, solely selected raster-family layer.
 
 Capture the exact settled document/epoch/History/layer/selection/edit-target/presentation. Edit eight
 bounded draft strings and channel, with original/candidate values and schematic tonal strips only.
-Blank and temporarily crossed endpoints remain drafts; Apply requires integer0–255 and ascending
+Blank and temporarily crossed endpoints remain drafts; Apply requires integers from 0–255 and ascending
 named endpoints, allowing equality. Report errors instead of silently sorting names. Reset a band
 and Restore Original change only drafts. One Apply dispatches one native setLayerBlendIf call;
 semantic no-op dispatches none. Keep applied/refused/unconfirmed guidance until Close. Another edit
@@ -99,7 +99,7 @@ remain read-only. Root owns the explicit optional family, manuals and ADR pricin
 Price actual state/ref/capture counts. Proposed owner one state/four refs/two layouts, optional
 aggregate draft/feedback and focus/composition refs, two fixed settings and eight bounded strings.
 Weak native/DOM witnesses; one scoped subscription, narrow presentation observer and four temporary
-listeners, disposed on close/retirement. Imports retain bounded closures until settlement. O(layers)
+listeners, disposed on close/retirement. Imports retain bounded closures until settlement. O(layer count)
 and O(History) admission costs remain; native Undo/rendering is real. No new pixel/URL/worker work.
 Later acceptance includes draft crossing/blank/equal/IME/Undo, single-selection scope, duplicate IDs,
 publication/reentry/trimming/refusals, one Undo, focus/departure and optional offline/emitted budgets.
@@ -135,7 +135,7 @@ read-only. Root owns records and any protected-parent price before import. No ne
 Retain one O(N) metadata prior display and chosen keys, never a second StoredSession payload array.
 No new subscription/listener/observer/timer/worker. Report actual hook captures/state/ref growth.
 Legacy getAll archives, tiled metadata, LUT normalization/hashing and pending nonabortable read
-memory remain real; writer limits24/512MiB are not universal read bounds. Reader reconciliation and
+memory remain real; writer limits of 24 records/512 MiB are not universal read bounds. Reader reconciliation and
 acceptance for unavailable/failed/empty storage, either inventory failure, normalization, retries,
 checkpoint replacement/legacy identities, late startup/close/reopen, operation exclusion, stable
 focus/announcements and emitted cost remain deferred.
@@ -146,7 +146,7 @@ Source evidence: Canvas guide controls omit offscreen cross-axis extents, can fa
 clipped viewport and overlap for coincident guides. Existing guide keyboard controls only nudge;
 New Guide creates precise coordinates but cannot edit an existing one. Native moveGuide/deleteGuide
 already provide Undo. Add Guides beside rulers in CanvasViewBar, opening a first-use workspace with
-orientation/coordinate/original ordinal and stable identity, filtering and at most50 rendered rows.
+orientation/coordinate/original ordinal and stable identity, filtering and at most 50 rendered rows.
 Choosing a row is a draft. Move Guide uses a detached exact subpixel coordinate and explicit action;
 Delete This Guide uses explicit confirmation of that exact guide. No-op adds no History. Confirmed
 edits keep the workspace usable and each remains a separate native command.
@@ -168,10 +168,10 @@ that code on integration. Native guide/viewport slices, interactions/announcemen
 MenuBar, editorStore/History/resources/algorithms stay read-only. Parent predicate reads existing
 sourceDocumentEditIsActive and five preview refs without canceling/settling them.
 
-Price actual captures/state/ref growth; proposed parent predicate6, one mount binding, no parent
-state. Resident owner approximately2states/3refs and optional4states/4refs plus draft machinery.
+Price actual captures/state/ref growth; proposed parent predicate six, one mount binding, no parent
+state. Resident owner approximately two states/three refs and optional four states/four refs plus draft machinery.
 One scoped editor observer during load/open, narrow presentation observer/visibility/pagehide,
-at most one cancellable focus frame. Weak native/DOM witnesses; O(N)guide traversal,50row refs,
+at most one cancellable focus frame. Weak native/DOM witnesses; O(N) guide traversal,50 row references,
 no images/URLs/workers/polling. Native History thumbnail capture/encoding/cache and compositor/
 Navigator refresh remain real costs. Root registers guide-workflow first-use family and non-Agent
 accounting. Reader/acceptance debts include hidden/offscreen/coincident/subpixel guides, no-op,
@@ -184,7 +184,7 @@ Source evidence: the existing project selection toolbar has no selected Open act
 single-document open closes the Hub after success. Users repeat Hub/project navigation for each
 image. Native openLibrarySnapshotInTab supports preserveHubOnOpen. Add Open Selected, capture the
 complete ordered selection including hidden members at the gesture, and show an optional review.
-One project,1–24 current local snapshot heads only; mixed linked-handle/placeholders refuse the
+One project, 1–24 current local snapshot heads only; mixed linked-handle/placeholders refuse the
 whole review with individual Open/recovery guidance. Never silently omit a selected document.
 
 Open Tabs performs sequential native hydration with preserveHubOnOpen, keeping Hub visible.
@@ -208,11 +208,11 @@ snapshotOpenCoordinator.ts, snapshotOpenModel.ts and its focused copy module if 
 reserveWork, ordinary Open, Canvas IO, tabs, snapshot/Library stores, linkage helpers and hosted/
 automation/other project workflows remain read-only. Root owns library-snapshot-open first-use root.
 
-Price actual captures and lifecycle counts; suggested owner2states/4refs, body2states/2refs, bounded
+Price actual captures and lifecycle counts; suggested owner two states/four refs, body two states/two refs, bounded
 queue/status flags, three scoped Library/Editor/tabs observers and no polling/timers/workers/pixels.
-At most24plain records plus weak native/DOM witnesses; O(N)project projection and O(24×N)validation.
-One native hydration at a time; opened tab resources remain until normal close. Existing24tab,
-512MiBsession/1GiBaggregate estimates do not bound transient hydration/GPU peaks. Admission may
+At most 24 plain records plus weak native/DOM witnesses; O(N)project projection and O(24×N)validation.
+One native hydration at a time; opened tab resources remain until normal close. Existing 24-tab,
+512 MiB session/1 GiB aggregate estimates do not bound transient hydration/GPU peaks. Admission may
 allocate before native refusal. Pending reservations live until admitted settlement after departure.
 Deferred readers and acceptance include mixed/hidden/order scope, corrupt/capacity/empty-tab reuse,
 exact linkage/Save Version, Stop/reentry/departure, partial outcomes, dirty work and native release,
@@ -220,10 +220,10 @@ focus/speech, cold loading and budgets. Manuals disclose local snapshot-only acc
 
 ## Accepted E — Prepare a reviewed export width set
 
-Source evidence: queue additions use relative scales; making320/640/960/1280pixel variants requires
-individual additions/width settlements. Native four-decimal0.01–8scale conversion can make requested
+Source evidence: queue additions use relative scales; making 320/640/960/1280 pixel variants requires
+individual additions/width settlements. Native four-decimal 0.01–8 scale conversion can make requested
 width unattainable. Add Prepare Width Set beside queue controls, optional inline review in Export.
-Accept1–8integer widths, commas/newlines, in entered order; text<=256characters. Show each requested
+Accept 1–8 integer widths, commas/newlines, in entered order; text <=256 characters. Show each requested
 width, exact native resulting dimensions/scale/full filename and generated -320w-style suffix.
 Use existing scale/dimension/name/validation helpers. Refuse non-exact widths, duplicate/colliding
 scales, invalid dimensions or names, showing attainable result without substitution/sort/dedup.
@@ -247,10 +247,10 @@ exportWidthSetModel.ts and exportWidthSetCopy.ts. Native workspace/queue/source-
 presets/persistence/run manifests/recovery, Canvas/export/encoders/resources/History remain read-only.
 Root owns export-size-set first-use root and unchanged budgets. No protected parent expected.
 
-Price actual captures/state/ref cost; proposed4states/6refs/2layouts and no additional subscriptions,
-observers/global listeners/timers/workers. Keep<=8before/8candidate descriptors, bounded filename
-presentation<=320characters with explicit refusal rather than truncated admission. Parse<=256 and
-native quadratic validation<=8. No additional pixel/Blob/URL/handle retention. Queue Apply triggers
+Price actual captures/state/ref cost; proposed four states/six refs/two layouts and no additional subscriptions,
+observers/global listeners/timers/workers. Keep <=8 before/8 candidate descriptors, bounded filename
+presentation <=320 characters with explicit refusal rather than truncated admission. Parse <=256 characters and
+native quadratic validation <=8 rows. No additional pixel/Blob/URL/handle retention. Queue Apply triggers
 existing active preview encode costs; imports retain small retired closures until settlement.
 Deferred readers/acceptance include scoped dimensions, exact conversion/collisions/eight-row limits,
 source/queue changes, suffix/preset displacement, run/comparison continuity, IME/Undo/Escape/focus,
@@ -267,7 +267,7 @@ never changes document selection. Existing native Create/Release Clipping and ad
 Parent Group/Clipping Base choices each dispatch one action against an explicit target ID.
 
 Review every affected member, including unchanged flags whose resolved base changes. Bound the
-complete original/proposed neighborhood to64unique records; refuse over-limit, duplicate/unresolved
+complete original/proposed neighborhood to 64 unique records; refuse over-limit, duplicate/unresolved
 identity or any normalization outside the fully reviewed set. Bound and disclose shortened paths
 while retaining exact scalar IDs/order. The cap applies only to review; existing native controls
 remain. No arbitrary base selection, bulk/reparent/reorder/reselection, mask/pixel preview or
@@ -275,7 +275,7 @@ appearance-preservation claim. Conservatively refuse locked targets; never unloc
 
 Bind exact document/revision/epoch/History/selection/active/edit target, methods, preview/isolation
 and presentation. Retire every foreign transition including away/back. Consume before native
-mutation; confirm complete guide-free relationship successor and exact command after separate
+mutation; confirm complete expected relationship successor preserving unrelated metadata and exact command after separate
 native document/History publication, allowing trimming. A throw never permits retry or compensating
 Undo. Keep factual outcomes and require explicit Review Current Relationships before another edit.
 Keep existing native controls and all their behavior intact.
@@ -286,11 +286,11 @@ layerClippingReviewModel.ts and layerClippingReviewCopy.ts. Native editorStore/h
 LayerClipping/compositor/resources and previous Layers workflows remain read-only. Root owns the
 explicit layer-clipping first-use root, non-Agent accounting and records. No protected parent.
 
-Price actual costs; proposed resident2states/4refs, optional<=3states/2refs and weak native/DOM
+Price actual costs; proposed resident two states/four refs, optional <=3 states/two refs and weak native/DOM
 witnesses plus bounded plain original/proposed relationships. No retained projected Document,
 commands, layer/mask/LUT/pixel objects. Pure native projection may transiently allocate full-stack
 wrappers/metadata arrays; normalization scans the entire document and parent/base resolution can
-be superlinear, even with64review rows. One scoped editor observer, presentation observer and
+be superlinear, even with 64 review rows. One scoped editor observer, presentation observer and
 bounded departure listeners, at most one focus frame, no timer/polling. Native Apply adds ordinary
 History and compositor clipping/group intermediates; no new raster callbacks or readback. Imports
 retain small retired closures until settlement. Deferred readers/acceptance include middle splits,
@@ -325,13 +325,13 @@ jobHistoryCopy.ts. Native database.load/listEvents, types/policy and existing ow
 helpers are read-only; target filtering/control outcomes/other workflows unchanged. Root owns
 job-history first-use family/accounting and records. No protected parent expected.
 
-Price actual captures/state/refs; proposed resident2states/3refs and optional4states/3refs plus
+Price actual captures/state/refs; proposed resident two states/three refs and optional four states/three refs plus
 shared dialog machinery. No added subscriptions/polling/timers/global listeners/pixels/GPU/URLs/
-persistence. Compact scalar projections only:<=100attempts,<=1000events,<=50rendered rows and bounded
+persistence. Compact scalar projections only: <=100 attempts, <=1,000 events, <=50 rendered rows and bounded
 text with explicit omitted/truncated evidence. Do not retain job plans/attachments/checkpoint graphs.
-Native getAll/read may allocate beyond UI caps: normal1000events×16KiB is15.6MiBserialized plus
+Native getAll/read may allocate beyond UI caps: normal 1,000 events × 16 KiB is 15.6 MiB serialized plus
 objects/decoding; imported/malformed rows are not preallocation-bounded. Reads/imports may settle
 after retirement and old/new compact projections overlap. Report resident/optional bytes unmeasured.
-Deferred readers/acceptance include queued/noattempt/repeatedpause/resume/failure/lease states,
-reset phases/sparsecorrupt events/missing jobs, partial refresh/close/late settlement, section moves,
+Deferred readers/acceptance include queued/no-attempt/repeated-pause/resume/failure/lease states,
+reset phases/sparse or corrupt events/missing jobs, partial refresh/close/late settlement, section moves,
 keyboard/focus/speech/narrow UI, offline load and memory/emitted budgets. Manual keeps evidence limits.

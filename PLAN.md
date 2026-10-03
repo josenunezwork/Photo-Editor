@@ -7923,3 +7923,16 @@ Tests, checks, builds, browser work, test material, formal
 measurements and publication remain deferred. Qualified main stays `94eb32eaf`; these packages
 are not runtime-qualified. Preserve UX255–UX260 for one authorized combined closeout. The
 normal/default Sol/Astra improvement loop remains active.
+
+
+## UX261 — Editing flow across the app (2026-10-03)
+
+🔵 [UX261](.codex/ux261-editing-flow.md) starts from local `55edc0abb`, preserving UX255–UX260.
+Eight normal/default Sol/Astra discovery lanes identified precise guide editing, clipping relationship
+review, Blend If range drafts, selected local snapshot opening, export width sets, truthful recovery
+inventory, recorded batch history and return to accepted Ask areas. Seven isolated writers own the
+accepted packages; a bounded Ask architecture pass is resolving authoritative region continuity and
+preview accounting before its implementation grant. Root owns optional routing, records and serial
+integration. Independent source review follows each complete package and the frozen combined tree.
+All tests, checks, builds, browsers, scanners, new test material, measurements and publication remain
+owner-deferred. Qualified main stays `94eb32eaf`; this work is local and not runtime-qualified.
