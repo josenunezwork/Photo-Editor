@@ -1,0 +1,18 @@
+import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
+import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+
+export function ProjectBatchExportStatus({ view, onStop }: { view: ProjectBatchExportView | null; onStop: () => void }) {
+  if (!view) return null;
+  const pending = view.phase === 'running' || view.phase === 'stopping';
+  return <section aria-label={COPY.status} className="mt-2 min-w-0 max-w-full space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="min-w-0 break-words font-medium text-primary">{COPY.scope(view.projectName, view.scope, view.total)}</p>
+      <button aria-disabled={!pending || view.phase === 'stopping'} className="focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+        onClick={pending ? onStop : undefined} type="button">{COPY[view.phase]}</button>
+    </div>
+    <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · {pending ? COPY.progress(view.processed, view.total, view.requested, view.current?.title)
+      : view.phase === 'unconfirmed' ? COPY.unconfirmedDetail : COPY.result(view.requested, view.failed, view.unrequested)}</p>
+    {view.firstFailure ? <p className="break-words">{view.firstFailure}</p> : null}
+    <p>{pending ? COPY.notice : COPY.downloadsNotice}</p>
+  </section>;
+}

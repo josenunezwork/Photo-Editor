@@ -8,6 +8,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
+import { useProjectBatchExportWorkflow } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { ProjectBatchExportStatus } from '@/ui/projects/ProjectBatchExportStatus';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
@@ -27,7 +29,6 @@ import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 // the Projects toolbar is where the state is read and the request is offered.
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import { projectExportTone,
-  runProjectExport,
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import {
@@ -145,6 +146,8 @@ export function ProjectPanel() {
 
   const creation = useProjectCreationWorkflow('dock');
   const rename = useProjectRenameWorkflow('dock');
+  const batchExport = useProjectBatchExportWorkflow('dock');
+  const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
   // A single in-flight flag: snapshotting, reopening, and batch export all read
@@ -403,25 +406,27 @@ export function ProjectPanel() {
       return;
     }
 
+    const request = {};
+    batchExportOwnerRef.current = request;
     setWorking(true);
-
     try {
-      const summary = await runProjectExport(project.documents, {
+      const result = await batchExport.run(project, PROJECT_BATCH_EXPORT_COPY.all, project.documents, {
         resolveFile: resolveDocumentFile,
-        download: (file, fileName) => {
-          downloadBlob(file, fileName);
-        },
-      });
-      actions.showToast(summarizeProjectExport(summary), projectExportTone(summary));
-    } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+        download: (file, fileName) => downloadBlob(file, fileName),
+      }, { current: () => mountedRef.current && batchExportOwnerRef.current === request });
+      if (result?.termination === 'completed' && result.current()) {
+        actions.showToast(summarizeProjectExport(result.summary), projectExportTone(result.summary));
+      }
     } finally {
-      setWorking(false);
+      if (batchExportOwnerRef.current === request) {
+        batchExportOwnerRef.current = null;
+        if (mountedRef.current) setWorking(false);
+      }
     }
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel">
+    <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel" ref={batchExport.hostRef}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] leading-4 text-secondary">
           {LIBRARY_STORAGE_COPY.bestEffort}
@@ -441,6 +446,7 @@ export function ProjectPanel() {
         </Tooltip>
       </div>
 
+      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} />
       <ProjectCleanupNotice />
 
       {projects.length === 0 ? (

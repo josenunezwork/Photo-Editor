@@ -1,0 +1,183 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeps } from '@/lib/library/batchExport';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+
+type Destination = 'detail' | 'dock';
+export interface ProjectExportReservation { current: () => boolean; }
+export interface ProjectBatchExportView extends ControlledProjectExportProgress {
+  projectId: string;
+  projectName: string;
+  scope: string;
+  phase: 'running' | 'stopping' | 'completed' | 'stopped' | 'unconfirmed';
+  unrequested: number;
+  firstFailure?: string;
+}
+export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
+  current: () => boolean;
+}
+interface ExportOwner {
+  pending: boolean;
+  presentation: boolean;
+  stopped: boolean;
+  view: ProjectBatchExportView;
+  unsubscribe: () => void;
+  current: () => boolean;
+}
+
+function editorSurface(destination: Destination, editor: ReturnType<typeof useEditorStore.getState>): boolean {
+  return destination === 'detail' ? editor.hubOpen
+    : !editor.hubOpen && editor.experienceMode === 'pro' && !editor.zenMode && !editor.collapsedPanels.project;
+}
+function librarySurface(destination: Destination, projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
+  return library.cullRequest === null && library.projectAutomationProjectId === null
+    && (destination === 'dock' || (library.hubSection === 'projects' && library.hubProjectId === projectId));
+}
+function sourceMatches(captured: LibraryDocumentRef, live: LibraryDocumentRef | undefined): boolean {
+  if (!live || captured.addedAt !== live.addedAt || captured.revisionAtAdd !== live.revisionAtAdd) return false;
+  const source = captured.source;
+  const next = live.source;
+  return source.kind === 'snapshot' ? next.kind === 'snapshot' && source.tileDocumentId === next.tileDocumentId && source.fidelity === next.fidelity
+    : source.kind === 'handle' ? next.kind === 'handle' && source.handle === next.handle
+      : next.kind === 'placeholder' && source.reason === next.reason;
+}
+
+/** Execution keeps its reservation through settlement; departure only revokes future requests. */
+export function useProjectBatchExportWorkflow(destination: Destination, projectId?: string) {
+  const mounted = useRef(false);
+  const owner = useRef<ExportOwner | null>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<ProjectBatchExportView | null>(null);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    setView(null);
+    return () => {
+      mounted.current = false;
+      const attempt = owner.current;
+      if (attempt) {
+        attempt.presentation = false;
+        attempt.stopped = true;
+        attempt.unsubscribe();
+      }
+    };
+  }, [destination, projectId]);
+
+  const run = async (project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>, scope: string,
+    documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps, reservation: ProjectExportReservation,
+    onProgress?: (done: number) => void): Promise<ProjectBatchExportOutcome | null> => {
+    const { id: targetId, name: targetName, createdAt } = project;
+    if (!mounted.current || owner.current?.pending || documents.length === 0 || !reservation.current()
+      || useCreativeStudioLayoutStore.getState().open
+      || !editorSurface(destination, useEditorStore.getState()) || !librarySurface(destination, targetId, useLibraryStore.getState())) return null;
+    const sheet = destination === 'dock' ? hostRef.current?.closest('[data-narrow-panel-sheet]') : null;
+    if (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open') return null;
+    const liveProject = useLibraryStore.getState().projects.find(entry => entry.id === targetId);
+    if (!liveProject || liveProject.createdAt !== createdAt) return null;
+    owner.current?.unsubscribe();
+    // Source witnesses omit thumbnails and versions; the native resolver still receives its original ref.
+    let captured = documents.map(ref => ({ id: ref.id, title: ref.title, width: ref.width, height: ref.height,
+      layerCount: ref.layerCount, thumbnail: null, addedAt: ref.addedAt, revisionAtAdd: ref.revisionAtAdd, source: { ...ref.source } }));
+    const unavailable = new Set<string>();
+    let workCurrent: (() => boolean) | null = reservation.current;
+    let reportProgress = onProgress;
+    const attempt: ExportOwner = {
+      pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
+      view: { projectId: targetId, projectName: targetName, scope, total: captured.length,
+        processed: 0, requested: 0, failed: 0, current: null, phase: 'running', unrequested: captured.length },
+    };
+    owner.current = attempt;
+    const retire = () => {
+      attempt.presentation = false;
+      attempt.stopped = true;
+      attempt.unsubscribe();
+      if (mounted.current && owner.current === attempt) setView(null);
+    };
+    let inspectedProject: WeakRef<LibraryProject> | null = null;
+    const inspectSources = (library: ReturnType<typeof useLibraryStore.getState>) => {
+      const live = library.projects.find(entry => entry.id === targetId);
+      if (!live || live.createdAt !== createdAt) { retire(); return; }
+      if (captured.length === 0 || inspectedProject?.deref() === live) return;
+      inspectedProject = new WeakRef(live);
+      const byId = new Map(live.documents.map(ref => [ref.id, ref]));
+      for (const ref of captured) if (!sourceMatches(ref, byId.get(ref.id))) unavailable.add(ref.id);
+    };
+    const observer = sheet ? new MutationObserver(records => {
+      if (records.some(record => record.oldValue !== 'open') || sheet.getAttribute('data-narrow-panel-sheet') !== 'open') retire();
+    }) : null;
+    if (observer && sheet) observer.observe(sheet, { attributes: true, attributeFilter: ['data-narrow-panel-sheet'], attributeOldValue: true });
+    attempt.current = () => {
+      const records = observer?.takeRecords() ?? [];
+      if (!mounted.current || owner.current !== attempt || !attempt.presentation) return false;
+      if (records.some(record => record.oldValue !== 'open') || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
+        || useCreativeStudioLayoutStore.getState().open
+        || (attempt.pending && !workCurrent?.()) || !editorSurface(destination, useEditorStore.getState())
+        || !librarySurface(destination, targetId, useLibraryStore.getState())) { retire(); return false; }
+      inspectSources(useLibraryStore.getState());
+      return attempt.presentation;
+    };
+    const unsubscribeLibrary = useLibraryStore.subscribe((next, previous) => {
+      if (!librarySurface(destination, targetId, previous) || !librarySurface(destination, targetId, next)) { retire(); return; }
+      if (next.projects !== previous.projects) { inspectSources(previous); inspectSources(next); }
+      attempt.current();
+    });
+    const unsubscribeEditor = useEditorStore.subscribe((next, previous) => {
+      if (!editorSurface(destination, next) || !editorSurface(destination, previous)
+        || (destination === 'dock' && next.showPanels !== previous.showPanels)) retire();
+      else attempt.current();
+    });
+    const unsubscribeStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => {
+      if (previous.open || next.open || useCreativeStudioLayoutStore.getState().open) retire();
+      else attempt.current();
+    });
+    attempt.unsubscribe = () => { unsubscribeLibrary(); unsubscribeEditor(); unsubscribeStudio(); observer?.disconnect(); };
+    setView(attempt.view);
+    try {
+      const result = await runControlledProjectExport(documents.slice(), deps, {
+        current: () => attempt.current() && !attempt.stopped,
+        sourceCurrent: ref => !unavailable.has(ref.id),
+        sourceChangedReason: COPY.sourceChanged,
+        progress: progress => {
+          if (!attempt.current()) return;
+          attempt.view = { ...attempt.view, ...progress, phase: attempt.stopped ? 'stopping' : 'running' };
+          setView(attempt.view);
+          reportProgress?.(progress.processed);
+        },
+      });
+      if (!attempt.current()) return null;
+      const failure = result.summary.failed[0];
+      attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
+        failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination,
+        ...(failure ? { firstFailure: COPY.failure(failure.title.slice(0, 256), failure.reason.slice(0, 1024)) } : {}) };
+      setView(attempt.view);
+      return { ...result, current: attempt.current };
+    } catch (error) {
+      if (attempt.current()) {
+        attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null,
+          firstFailure: error instanceof Error ? error.message.slice(0, 1024) : COPY.unconfirmedDetail };
+        setView(attempt.view);
+      }
+      return null;
+    } finally {
+      attempt.pending = false;
+      // Settlement drops captured sources and handles; only the scalar receipt remains.
+      captured = [];
+      unavailable.clear();
+      workCurrent = null;
+      reportProgress = undefined;
+    }
+  };
+
+  const presented = owner.current;
+  const stop = () => {
+    const attempt = owner.current;
+    if (attempt !== presented || !attempt?.pending || !attempt.current() || attempt.stopped) return;
+    attempt.stopped = true;
+    attempt.view = { ...attempt.view, phase: 'stopping' };
+    setView(attempt.view);
+  };
+  return { run, stop, hostRef, view };
+}

@@ -20,7 +20,6 @@ import {
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import {
   projectExportTone,
-  runProjectExport,
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
@@ -91,7 +90,11 @@ import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
-import { useProjectDocumentSelection } from './useProjectDocumentSelection';
+import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
+import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionInspector';
+import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
@@ -415,6 +418,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
 
   const visibleDocuments = photoQuery.visibleDocuments;
+  const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -422,6 +426,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       return true;
     },
     release: () => setWorking(false),
+    busy: () => documentWorkRef.current,
   });
   const isCurrentSelectionView = selection.isCurrentView;
   const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
@@ -938,17 +943,18 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     if (!actions || documentWorkRef.current || visibleDocuments.length === 0) {
       return;
     }
-    setWorking(true);
+    const request = selection.reserveWork();
+    if (!request) return;
     try {
-      const summary = await runProjectExport(visibleDocuments, {
+      const result = await batchExport.run(project, photoQueryBatchExportLabel(photoQuery.query), visibleDocuments, {
         resolveFile: resolveDocumentFile,
         download: (file, fileName) => downloadBlob(file, fileName),
-      });
-      actions.showToast(summarizeProjectExport(summary), projectExportTone(summary));
-    } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+      }, request);
+      if (result?.termination === 'completed' && request.current() && result.current()) {
+        actions.showToast(summarizeProjectExport(result.summary), projectExportTone(result.summary));
+      }
     } finally {
-      setWorking(false);
+      request.finish();
     }
   };
 
@@ -976,10 +982,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
     return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
   };
-  const selectedExportDeps = {
-    resolveFile: resolveDocumentFile,
-    download: (file: File, fileName: string) => downloadBlob(file, fileName),
-  };
+  const selectedExport: ProjectSelectionExport = (refs, request, progress) => batchExport.run(
+    project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
+    { resolveFile: resolveDocumentFile, download: (file, fileName) => downloadBlob(file, fileName) }, request, progress,
+  );
   const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
       && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
@@ -1670,6 +1676,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       ) : null}
 
       <ProjectDocumentSelectionToolbar
+        inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
+        onInspect={selection.toggleInspection}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onToggle={selection.toggleMode} onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
@@ -1679,14 +1687,18 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           const refs = captureSelectedDocuments();
           if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
         }}
-        onExport={() => { if (actions) selection.run({ kind: 'export' }, captureSelectedDocuments(), selectedExportDeps); }}
+        onExport={() => { if (actions) selection.run({ kind: 'export' }, captureSelectedDocuments(), selectedExport); }}
         onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
       />
+      {selection.inspecting ? <ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
+        selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working}
+        triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}
+      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} />
       <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
         busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
-        onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExportDeps); }}
+        onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExport); }}
         onDismiss={selection.dismiss} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
 
       <ProjectDocumentOpenStatus

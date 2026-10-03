@@ -192,40 +192,98 @@ export async function runProjectExport(
   documents: readonly LibraryDocumentRef[],
   deps: ProjectExportDeps,
 ): Promise<BatchExportSummary> {
+  return (await executeProjectExport(documents, deps)).summary;
+}
+
+export interface ControlledProjectExportProgress {
+  total: number;
+  processed: number;
+  requested: number;
+  failed: number;
+  current: { id: string; title: string } | null;
+}
+
+export interface ControlledProjectExportResult {
+  summary: BatchExportSummary;
+  processed: number;
+  termination: 'completed' | 'stopped';
+  unrequested: number;
+}
+
+export interface ProjectExportControl {
+  current: () => boolean;
+  sourceCurrent: (ref: LibraryDocumentRef) => boolean;
+  sourceChangedReason: string;
+  progress: (value: ControlledProjectExportProgress) => void;
+}
+
+/** Human callers revoke future handoffs; an already-started download is irreversible. */
+export function runControlledProjectExport(
+  documents: readonly LibraryDocumentRef[],
+  deps: ProjectExportDeps,
+  control: ProjectExportControl,
+): Promise<ControlledProjectExportResult> {
+  return executeProjectExport(documents, deps, control);
+}
+
+async function executeProjectExport(
+  documents: readonly LibraryDocumentRef[],
+  deps: ProjectExportDeps,
+  control?: ProjectExportControl,
+): Promise<ControlledProjectExportResult> {
   const plan = planProjectExport(documents);
   const byId = new Map(documents.map((document) => [document.id, document]));
   const failed: BatchExportFailure[] = [];
   let succeeded = 0;
+  let processed = 0;
+  let stopped = false;
+  const current = () => !control || control.current();
+  const publish = (entry: BatchExportPlanEntry | null) => control?.progress({
+    total: documents.length, processed, requested: succeeded, failed: failed.length,
+    current: entry ? { id: entry.id, title: entry.title } : null,
+  });
 
   for (const entry of plan) {
+    if (!current()) { stopped = true; break; }
+    publish(entry);
+    if (!current()) { stopped = true; break; }
     const ref = byId.get(entry.id);
+    if (!ref) continue;
 
-    if (!ref) {
-      continue;
-    }
-
+    let handoffStarted = false;
     try {
+      if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+      if (!current()) { stopped = true; break; }
+      if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
       const file = await deps.resolveFile(ref);
+      if (!current()) { stopped = true; break; }
+      if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+      if (!current()) { stopped = true; break; }
 
       if (!file) {
         failed.push({ id: ref.id, title: ref.title, reason: 'The document’s pixels could not be read.' });
-        continue;
+      } else {
+        const fileName = ref.source.kind === 'handle'
+          ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
+          : entry.fileName;
+        if (!current()) { stopped = true; break; }
+        if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+        handoffStarted = true;
+        deps.download(file, fileName);
+        succeeded += 1;
       }
-
-      const fileName = ref.source.kind === 'handle'
-        ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
-        : entry.fileName;
-
-      deps.download(file, fileName);
-      succeeded += 1;
     } catch (error) {
-      failed.push({
-        id: ref.id,
-        title: ref.title,
-        reason: error instanceof Error ? error.message : 'Export failed.',
-      });
+      // A preparation rejected after revocation has no handoff outcome to report.
+      if (!handoffStarted && !current()) { stopped = true; break; }
+      failed.push({ id: ref.id, title: ref.title, reason: error instanceof Error ? error.message : 'Export failed.' });
     }
+    processed += 1;
+    publish(null);
   }
 
-  return { total: documents.length, succeeded, failed };
+  return {
+    summary: { total: documents.length, succeeded, failed }, processed,
+    termination: stopped ? 'stopped' : 'completed',
+    unrequested: documents.length - succeeded - failed.length,
+  };
 }

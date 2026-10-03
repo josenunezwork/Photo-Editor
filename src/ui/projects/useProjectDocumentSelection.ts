@@ -1,22 +1,32 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { runProjectExport, type ProjectExportDeps } from '@/lib/library/batchExport';
+import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
+import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { captureProjectDocumentTargets, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
-interface BatchOwner { projectId: string; active: boolean; }
-interface SelectionWorkPorts { claim: () => boolean; release: () => void; }
+export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
+  progress: (done: number) => void) => Promise<ControlledProjectExportResult | null>;
 
+interface BatchOwner { projectId: string; active: boolean; }
+interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; }
+
+function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
+  return library.hubSection === 'projects'
+    && library.hubProjectId === projectId && library.cullRequest === null && library.projectAutomationProjectId === null && library.projects.some(project => project.id === projectId);
+}
 function isProjectDetail(projectId: string): boolean {
-  const library = useLibraryStore.getState();
-  return useEditorStore.getState().hubOpen && library.hubSection === 'projects'
-    && library.hubProjectId === projectId && library.cullRequest === null && library.projectAutomationProjectId === null;
+  return useEditorStore.getState().hubOpen && isLibraryDetail(projectId, useLibraryStore.getState());
 }
 
 export function useProjectDocumentSelection(projectId: string, documents: readonly LibraryDocumentRef[], work: SelectionWorkPorts) {
+  const inspectionId = useId();
+  const inspectionTriggerRef = useRef<HTMLButtonElement>(null);
+  const visitRef = useRef(0);
+  const [inspection, setInspection] = useState({ projectId, open: false, visit: 0 });
   const mounted = useRef(false);
   const owner = useRef<BatchOwner | null>(null);
   const ports = useRef(work);
@@ -30,18 +40,29 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     mounted.current = true;
     setSelection({ projectId, enabled: false, ids: new Set() });
     setResult(null); setProgress(null); setRemoval(null);
-    const unsubscribe = useLibraryStore.subscribe((next, previous) => {
-      if (next.hubSection === 'projects' && next.hubProjectId === projectId
-        && next.cullRequest === null && next.projectAutomationProjectId === null
-        && previous.hubSection === 'projects' && previous.hubProjectId === projectId
-        && previous.cullRequest === null && previous.projectAutomationProjectId === null) return;
+    setInspection({ projectId, open: false, visit: visitRef.current });
+    let present = isProjectDetail(projectId);
+    const retire = () => {
+      if (!present) return;
+      present = false;
+      visitRef.current += 1;
       if (owner.current?.projectId === projectId) owner.current.active = false;
       setResult(null); setProgress(null); setRemoval(null);
+      setInspection({ projectId, open: false, visit: visitRef.current });
+    };
+    const unsubscribe = useLibraryStore.subscribe((next, previous) => {
+      if (!isLibraryDetail(projectId, next) || !isLibraryDetail(projectId, previous) || !isProjectDetail(projectId)) retire();
+      present = isProjectDetail(projectId);
+    });
+    const unsubscribeEditor = useEditorStore.subscribe((next, previous) => {
+      if (!next.hubOpen || !previous.hubOpen) retire();
+      present = isProjectDetail(projectId);
     });
     return () => {
       mounted.current = false;
+      visitRef.current += 1;
       if (owner.current?.projectId === projectId) owner.current.active = false;
-      unsubscribe();
+      unsubscribe(); unsubscribeEditor();
     };
   }, [projectId]);
 
@@ -53,6 +74,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     });
   }, [projectId, documents]);
 
+  const visit = visitRef.current;
   const ids = selection.projectId === projectId ? selection.ids : new Set<string>();
   const current = (attempt: BatchOwner) => {
     if (!mounted.current || owner.current !== attempt || !attempt.active) return false;
@@ -74,7 +96,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       },
     };
   };
-  const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportDeps?: ProjectExportDeps): Promise<boolean> => {
+  const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport): Promise<boolean> => {
     if (targets.length === 0) return false;
     const request = reserveWork();
     if (!request) return false;
@@ -82,17 +104,15 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     try {
       let completed: ProjectDocumentBatchResult;
       if (operation.kind === 'export') {
-        if (!exportRefs || !exportDeps) return false;
-        const requested = new Set<string>();
-        let resolvingId: string | null = null;
-        const summary = await runProjectExport(exportRefs, {
-          resolveFile: ref => { resolvingId = ref.id; return exportDeps.resolveFile(ref); },
-          download: (file, name) => { exportDeps.download(file, name); if (resolvingId !== null) requested.add(resolvingId); },
+        if (!exportRefs || !exportRun) return false;
+        const exported = await exportRun(exportRefs, request, done => {
+          if (request.current()) setProgress({ projectId, done, total: targets.length });
         });
-        const failures = new Map(summary.failed.map(failure => [failure.id, projectDocumentFailureMessage(failure.reason)]));
-        completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target,
-          status: requested.has(target.id) ? 'download-requested' : 'unconfirmed',
-          ...(requested.has(target.id) ? {} : { reason: failures.get(target.id) ?? COPY.missingResult }) })) };
+        if (!exported) return false;
+        const failures = new Map(exported.summary.failed.map(failure => [failure.id, projectDocumentFailureMessage(failure.reason)]));
+        completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>((target, index) => ({ target,
+          status: failures.has(target.id) ? 'unconfirmed' : index < exported.processed ? 'download-requested' : 'not-attempted',
+          ...(failures.has(target.id) ? { reason: failures.get(target.id) } : {}) })) };
       } else {
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
           current: request.current,
@@ -126,15 +146,15 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     return false;
   };
   const capture = (ordered: readonly LibraryDocumentRef[]) => ordered.filter(ref => ids.has(ref.id));
-  const run = (operation: ProjectDocumentBatchOperation, refs: readonly LibraryDocumentRef[], exportDeps?: ProjectExportDeps) => {
+  const run = (operation: ProjectDocumentBatchOperation, refs: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport) => {
     const targets = captureProjectDocumentTargets(refs);
     if (targets.length === 0) return;
     if (operation.kind === 'remove') {
       if (!owner.current && isProjectDetail(projectId)) setRemoval({ projectId, targets });
-    } else if (operation.kind === 'export') void execute(operation, targets, refs, exportDeps);
+    } else if (operation.kind === 'export') void execute(operation, targets, refs, exportRun);
     else void execute(operation, targets);
   };
-  const retry = (exportDeps: ProjectExportDeps) => {
+  const retry = (exportRun: ProjectSelectionExport) => {
     if (!result || result.projectId !== projectId || owner.current) return;
     const failed = new Set(result.outcomes.filter(outcome => outcome.status === 'unconfirmed').map(outcome => outcome.target.id));
     const available = useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents ?? [];
@@ -142,9 +162,25 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     const refs = result.outcomes.filter(outcome => failed.has(outcome.target.id)).flatMap(outcome => {
       const ref = byId.get(outcome.target.id); return ref ? [ref] : [];
     });
-    run(result.operation, refs, exportDeps);
+    run(result.operation, refs, exportRun);
   };
   return {
+    inspectionId, inspectionTriggerRef, inspecting: inspection.projectId === projectId && inspection.visit === visit && inspection.open,
+    toggleInspection: () => {
+      if (mounted.current && visit === visitRef.current && isProjectDetail(projectId)) {
+        setInspection(value => visit === visitRef.current ? { projectId, visit, open: !value.open } : value);
+      }
+    },
+    exclude: (id: string) => {
+      if (!mounted.current || visit !== visitRef.current || !isProjectDetail(projectId)
+        || owner.current || ports.current.busy() || !ids.has(id)) return false;
+      setSelection(value => {
+        if (visit !== visitRef.current || value.projectId !== projectId || !value.ids.has(id)) return value;
+        const next = new Set(value.ids); next.delete(id);
+        return { ...value, ids: next };
+      });
+      return true;
+    },
     ids, enabled: selection.projectId === projectId && selection.enabled,
     toggleMode: () => setSelection(value => ({ ...value, enabled: !value.enabled })),
     toggle: (id: string) => setSelection(value => {
@@ -155,7 +191,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     clear: () => setSelection(value => ({ ...value, ids: new Set() })),
     capture, run, retry,
     reserveWork,
-    isCurrentView: () => mounted.current && isProjectDetail(projectId)
+    isCurrentView: () => mounted.current && visit === visitRef.current && isProjectDetail(projectId)
       && useLibraryStore.getState().projects.some(project => project.id === projectId),
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     closeRemoval: () => { if (!owner.current) setRemoval(null); },

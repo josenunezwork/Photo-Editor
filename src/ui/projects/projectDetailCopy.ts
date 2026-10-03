@@ -96,7 +96,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
   missingResult: 'The native action did not return a confirmed result.',
   stopped: 'The remaining captured targets were not attempted.',
-  exportNotice: 'Check Downloads to confirm the files saved. Closing this view does not cancel an admitted export.',
+  exportNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
   retryNotice: 'Retry uses only failed targets from this result that are still in this project. It does not use the current selection.',
   busy: 'Finish the current document work before starting another action.',
   previous: 'Previous Targets',

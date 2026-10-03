@@ -1,0 +1,49 @@
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import type { DocumentSortOrder } from './browserModel';
+import { projectDocumentSelectionPage } from './projectDocumentSelectionInspectorModel';
+import { PROJECT_SELECTION_INSPECTOR_COPY as COPY } from './projectDocumentSelectionInspectorCopy';
+
+const BUTTON = 'focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover aria-disabled:opacity-50 disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
+export function ProjectDocumentSelectionInspector({ id, documents, selected, shown, sort, busy, triggerRef, isCurrentView, onExclude }: {
+  id: string; documents: readonly LibraryDocumentRef[]; selected: ReadonlySet<string>; shown: readonly LibraryDocumentRef[];
+  sort: DocumentSortOrder; busy: boolean; triggerRef: RefObject<HTMLButtonElement>;
+  isCurrentView: () => boolean; onExclude: (id: string) => boolean;
+}) {
+  const [requestedPage, setPage] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const projection = useMemo(() => projectDocumentSelectionPage(documents, selected, shown, sort, requestedPage),
+    [documents, selected, shown, sort, requestedPage]);
+  useLayoutEffect(() => { setPage(projection.page); }, [projection.page]);
+  return <section aria-label={COPY.title} className="mt-2 space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary" id={id}>
+    <p>{COPY.description}</p>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <button aria-disabled={projection.page === 0} className={BUTTON} onClick={() => {
+        if (isCurrentView() && projection.page > 0) setPage(projection.page - 1);
+      }} type="button">{COPY.previous}</button>
+      <p aria-live="polite" aria-atomic="true">{COPY.page(projection.page + 1, projection.pages, projection.total)}</p>
+      <button aria-disabled={projection.page + 1 === projection.pages} className={BUTTON} onClick={() => {
+        if (isCurrentView() && projection.page + 1 < projection.pages) setPage(projection.page + 1);
+      }} type="button">{COPY.next}</button>
+    </div>
+    {projection.rows.length === 0 ? <p>{COPY.empty}</p> : <ul className="max-h-72 space-y-1 overflow-y-auto" ref={list}>
+      {projection.rows.map(row => <li className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-input p-2" key={row.id}>
+        <div className="min-w-0 flex-1">
+          <p className="break-words font-medium text-primary">{row.title}</p>
+          <p>{row.shown ? COPY.shown : COPY.hidden} · {dimensionText(row.width, row.height)} · {COPY[row.source]}</p>
+          <p>{row.rating === null ? COPY.unrated : COPY.rating(row.rating)} · {row.flag === null ? COPY.unflagged : COPY[row.flag]}</p>
+        </div>
+        <button aria-label={COPY.excludeLabel(row.title, row.position)} className={BUTTON} data-selection-exclude={row.id} disabled={busy}
+          onClick={event => {
+            const source = event.currentTarget;
+            if (!isCurrentView() || !onExclude(row.id) || source.ownerDocument.activeElement !== source) return;
+            const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>('[data-selection-exclude]') ?? [])];
+            const index = buttons.indexOf(source);
+            (buttons[index + 1] ?? buttons[index - 1] ?? triggerRef.current)?.focus();
+          }} type="button">{COPY.exclude}</button>
+      </li>)}
+    </ul>}
+  </section>;
+}
