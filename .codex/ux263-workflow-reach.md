@@ -250,8 +250,8 @@ updateGoal/writeGoal, retiring old consent/evidence; never automatically Prepare
 Own workspace/GoalComposer.tsx, run/AgentRunIntakeRegion.tsx identity/callback forwarding only; new
 workspace/useLocalRequestComposer.ts and localRequestComposerCopy.ts, request-composer-lazy/
 LocalRequestComposer.tsx, localRequestComposerModel.ts, localRequestComposerCopy.ts. Workspace native
-runtime, planner/lexicon/protocol/execution/store/Jobs/Ask read-only; report if synchronous freshness
-cannot be assured without expanding ownership. Target resident two states/three refs, body one
+runtime, planner/lexicon/protocol/execution/store/Jobs/Ask read-only except the narrowly admitted
+Workspace bridge below. Target resident two states/three refs, body one
 state/two–three refs, at most seven bounded command drafts, no subscription/listener/timer/pixel/
 persistence/provider resources. Root adds specific optional routing before broad Agent pins, without
 raising caps. Defer goal/planner/parser/form/import staleness/consent/Stop/accessibility/offline and
@@ -279,3 +279,28 @@ All figures here are manual source inventories, not executed scanners or emitted
   correspondence is required because some settled formats have no comparison publication. Bytes,
   decimal kB/MB accept positive integers and expose exact bytes. Limit stays outside presets. Full
   encoding precedes final refusal; this is not a peak-memory cap. Native source/Stop fences stay.
+- **B:** Native groupActiveLayer outer runtime reads fall9→6, projection callback4→3, selection
+  callback1 unchanged. Pure plan/project read4/1. Layers host has7 shared/2 owned component bindings;
+  resident hook17 external runtime dependencies, Open11/Apply12/close7/refresh6, dispatch observer11,
+  successor6. Actual resident cost two states/four refs/two layouts; body one state/ref/ID. One
+  active editor observer and MutationObserver plus six departure listeners; body subtree observation
+  detects detached/foreign modal ownership. Close briefly owns one cancellable frame, editor observer
+  and three interaction listeners after the review observer releases. Detached metadata/selected IDs,
+  weak native/DOM witnesses and ancestor DOM list survive; no pixels/URLs. Native History owns
+  existing graphs. Extra plan/root set and potentially superlinear structural scans are real costs.
+  Preserve native edit-target behavior. Report scope-target changes even if scope enum stays group;
+  validate canonical parentage before native traversal. Four refs/two layouts exceed initial estimate.
+- **G material discovery:** Existing intake props cannot prove synchronous goal freshness. Extend
+  G's same isolated writer ownership to AgentRunWorkspace.tsx only for the human composer bridge:
+  captureLocalRequestOwner must bind exact goal generation, source, document target and workspace
+  lifetime, refuse stale rendered arguments, and recheck before existing writeGoal. No planner,
+  execution, grant, consent or provider expansion. The launcher stays absent until wired. Reuse
+  existing goal/lifecycle evidence where sufficient; disclose required refs/closures and full
+  protected seam price before import. The original seven files can receive only necessary bridge
+  corrections. Root records this material deviation before the writer starts its bridge work.
+
+## Source review disposition
+
+- E: independent Astra review found no important source defect. Controls are lazy-parsed but
+  install-precached; validation is Canvas-reachable. Emitted size and native acceptance remain unrun.
+  Product commit92adb548 is integrated as508b0b525; root's human type bridge preceded implementation.

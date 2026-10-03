@@ -1203,3 +1203,14 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
   preview record gains a measurement key; run/submission gain a scalar. No new ref, effect, global
   listener, timer, pixel owner, persistence or provider edge. The delivery limit does not bound
   encoding memory. Existing Export dialog and Canvas routing stay; all approved caps stay.
+- **Named grouping:** native groupActiveLayer reads6 outer runtime bindings versus9 before;
+  projection3 versus4 and selection callback1 unchanged. The extracted pure projection adds a plan
+  and temporary root set, retaining exact native normalization. Layers mount reads7 shared/2 owned
+  component bindings; resident hook17, Open11, Apply12, observer11 and close7. Resident two states,
+  four refs/two layouts; optional dialog one state/ref/ID. One active store observer, presentation
+  MutationObserver (including body subtree) and six temporary departure listeners are disposed on
+  retirement. Close may own one cancellable frame, temporary observer and three listeners. Detached
+  structural rows, selected IDs, weak native/DOM witnesses and DOM ancestor list add no pixel/GPU/
+  Blob/URL retention. Native History still owns before/after graphs. Structural work can be
+  superlinear. Four-policy optional routing moves dialog/model/copy to layer-grouping-lazy while
+  native projection and launcher remain installed; fixed budgets are unmeasured and unchanged.

@@ -292,6 +292,19 @@ container captures everything the pipeline holds — roughly 11–12 effective b
 encoding. It is strictly better than 8-bit and immune to 8-bit readback quantisation. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
+### Limit each exported file
+
+Enable **Maximum File Size** to set an optional limit in Bytes, decimal kB or decimal MB. The
+dialog shows the exact byte count and captures the limit with the run. It applies separately to
+each queued file and is not saved in export presets. The default is unlimited.
+
+A current encoded-size preview can help you choose settings; unavailable or stale measurements
+cannot predict whether the file will fit. Export checks the actual encoded file before asking the
+browser to download it, including 16-bit TIFF. A file at the limit is allowed. An oversized file
+stops the queue before that download, while earlier download requests remain recorded. Adjust the
+settings or limit and explicitly start another run. This limit does not reduce encoding memory or
+automatically change image quality or dimensions.
+
 ### The responsive size queue
 
 You can queue up to **8** output sizes, each producing its own file in one action.
