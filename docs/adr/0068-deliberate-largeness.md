@@ -682,6 +682,18 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX258 named duplication).** One source-owning hook replaces named-dialog
+> state/opener/callbacks; native active-only duplication remains unchanged. Zero parent inputs does
+> not make the hook free: capture reads5 hook locals plus store/layer/name/observer helpers; confirm4
+> locals plus4 module helpers; close5 locals plus4 helpers; subscriber10 free names. Hook retains
+> one state/three refs, host one heading ref/error state, and lazy review three refs/memo. One visit
+> subscription persists through settled focus ownership; close schedules one cancellable focus frame.
+> Weak native/opener/successor witnesses and scalar scope metadata add no pixel/GPU/Blob/URL/storage
+> resources. Names are uncapped; subtree/path/placement traversal can be quadratic. Review/model stay
+> lazy while owner/host/shared copy have eager MenuBar edges. Native model correspondence does not
+> prove texture or mask-copy fidelity. Manual counts, focus/IME, native resources and emitted size
+> remain unqualified; UX258 holds the source receipt and deferred reader scope.
+
 > **Addendum (2026-10-03, UX257 retained Open Recent).** The native adapter reads2 outer values
 > and forwards the exact captured File/handle pair with native OpenFileResult. The picker adapter
 > remains2. Manual satellite reads: runner8/ownership4/layout5/cleanup3/clear3/change-open3/retry3/

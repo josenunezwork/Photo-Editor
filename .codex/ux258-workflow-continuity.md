@@ -477,3 +477,35 @@ Existing notification checks validate at most three O(1) witnesses. Contextual U
 dispatch and ordinary messages clear synchronously. Manual message callbacks2; observer4locals+
 2modules; reorder5locals+9modules. Layer IDs remain uncapped; constant record count is not a byte
 limit. C readback is pending. B remains with its isolated writer.
+
+### B — Named duplication implementation
+
+Six granted files returned frozen from Sol. Capture precedes lazy loading; one stable modal owns
+loading/review/failure/settlement. Confirm consumes once before unchanged native active-only duplicate.
+Settlement compares fresh command, exact History, published lineage, normalized placement/subtree
+and actual selected copy. Source edit-target retention follows the native behavior. Unchanged refusal
+consumes review and retains the draft for explicit fresh Review Current Layer; throws do not become
+retryable merely because model state appears unchanged. Quick/set-aware duplication remains native.
+
+One workflow state/three refs; host heading ref; owned review three refs/scope memo; import error
+state. Standalone compatibility branch two refs remains separate. One scoped store observer protects
+focus through confirmed/unchanged settlement, then closes/departs; one cancellable close-focus frame.
+Weak Document/History/layer/bridge/opener and up to two weak successors, scalar names/IDs/warning/path
+metadata. Synchronous native inspection temporarily holds command refs and wrappers; no new pixel
+capture, GPU, Blob, URL, persistence or network. Native missing-raster/missing-mask behavior remains
+unqualified; model publication is not GPU-copy proof. Projection/placement can be quadratic and
+names/drafts are uncapped. Review/model stay lazy menuBarDialogs; hook/host/shared copy are reachable
+from MenuBar. Emitted residency/bytes remain unmeasured.
+
+Manual inventory: zero parent hook inputs does not mean zero closure cost. Capture reads five hook
+values plus useEditorStore, activeLayerOf, stopObserving, duplicateLayerNameDraft and its enclosing
+observer helpers; confirm four locals plus useEditorStore/exactOwnerMatches/ambientOwnerMatches/
+stopObserving; close five locals plus useEditorStore/settledOwnerMatches/exactOwnerMatches/
+stopObserving. Subscriber has ten free names including helpers and captured owner metadata. Root
+prices the existing scope instead of introducing a formal scanner while checks are deferred.
+Independent Astra correctness and Sol UX source review are pending. Reader obligations include
+MenuBar mocks/catalog/tree, names and summary, import prefix/residency, native subtree/name/byte/
+resource/Undo and the session canary's new persistent outcome/Done interaction.
+
+C's bounded Astra readback resolved positional outcome retirement. Isolated `565578ca` integrates
+as `22a89553c`. A integrates as `a12bf0a0e`. All seven writers have now returned frozen ownership.

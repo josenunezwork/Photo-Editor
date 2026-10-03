@@ -7875,9 +7875,12 @@ qualification, test material and publication remain owner-deferred; qualified ma
 
 ## UX258 — Everyday workflow continuity (2026-10-03)
 
-🔵 [UX258](.codex/ux258-workflow-continuity.md) begins at local `6230c16ab` with eight independent
-normal/default Sol/Astra discovery lanes across document navigation, Layers, Properties/effects,
-Library, export, History/recovery, durable jobs and Ask. Preserve all UX255–UX257 packages and their
-deferred acceptance. Product ownership is assigned only after concrete source evidence establishes
-a coherent workflow. Tests, checks, builds, browsers, test material and publication remain deferred;
-qualified main stays `94eb32eaf`.
+🔵 [UX258](.codex/ux258-workflow-continuity.md) begins at local `6230c16ab`, preserving UX255–257.
+Eight normal/default Sol/Astra discovery lanes produced seven isolated implementation packages;
+Library selection inspection and export share one writer because their coordinator overlaps.
+Tab recovery, owned effect drag, Library selection/export, ordinary History outcomes, foreground
+checkpoint recovery and Ask demonstration recheck are integrated locally through `22a89553c` after
+independent source review and bounded corrective readback. Named layer duplication remains with
+its isolated writer. Combined source review and final receipts follow after that handoff.
+All tests, checks, builds, browsers, test material, formal measurements and publication remain
+owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified.
