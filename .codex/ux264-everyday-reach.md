@@ -242,3 +242,12 @@ polling/timer/listener/worker/pixel/Blob/schema. Existing serialization/digest/s
 Small satellite stays in existing Agent family; root records actual protected closure costs before
 integration. Defer held-write/coalescing/counters/journal/refusal/epoch/Stop/unmount/Park/consent/
 status and existing Workspace Park/checkpoint/database/dependency-reader acceptance.
+
+## Routing and integration record
+
+All eight discovery reports returned concrete independent packages, now assigned to eight isolated
+writers. A owns both narrow Canvas/interaction seams; B owns its additive native naming seam;
+the remaining product ownership sets do not overlap. Root registers the new layer-naming-lazy
+family across Vite pins/emission, chunk resolver, service-worker enumeration/exclusion and
+boot/source/precache/non-Agent budget policies. Existing caps remain unchanged. No test fixture
+or generated file is changed; routing readers and actual emitted/offline acceptance stay deferred.

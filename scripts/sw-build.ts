@@ -117,6 +117,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandJobHistoryAssetPath(normalized)) continue;
     if (isOnDemandSavedSelectionReuseAssetPath(normalized)) continue;
     if (isOnDemandLayerGroupingAssetPath(normalized)) continue;
+    if (isOnDemandLayerNamingAssetPath(normalized)) continue;
     if (isOnDemandLevelsReviewAssetPath(normalized)) continue;
     if (isOnDemandLibraryVersionReviewAssetPath(normalized)) continue;
     if (isOnDemandSavedSelectionManagementAssetPath(normalized)) continue;
@@ -418,7 +419,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; levelsReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; levelsReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -455,6 +456,7 @@ export function standalonePrecachePaths(
     ...(optionalRoots.jobHistory ?? []).map((path) => `job-history-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.savedSelectionReuse ?? []).map((path) => `saved-selection-reuse-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.layerGrouping ?? []).map((path) => `layer-grouping-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.layerNaming ?? []).map((path) => `layer-naming-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.levelsReview ?? []).map((path) => `levels-review-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.libraryVersionReview ?? []).map((path) => `library-version-review-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.savedSelectionManagement ?? []).map((path) => `saved-selection-management-lazy/${path.replace(/^\.?\/+/, '')}`),
@@ -475,6 +477,11 @@ export function isOnDemandLevelsReviewAssetPath(path: string): boolean {
   return normalized.startsWith('levels-review-lazy/');
 }
 
+export function isOnDemandLayerNamingAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('layer-naming-lazy/');
+}
+
 export function isOnDemandLibraryVersionReviewAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('library-version-review-lazy/');
@@ -484,4 +491,3 @@ export function isOnDemandSavedSelectionManagementAssetPath(path: string): boole
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('saved-selection-management-lazy/');
 }
-

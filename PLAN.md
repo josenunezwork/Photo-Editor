@@ -7983,7 +7983,10 @@ locally and the normal/default Sol/Astra loop remains active.
 ## UX264 — Everyday editing reach (2026-10-03)
 
 🔵 [UX264](.codex/ux264-everyday-reach.md) starts at clean local `ff421b4b`, preserving UX255–UX263.
-Eight independent normal/default Sol/Astra discovery lanes are evaluating distinct workflows across
-the editor, Library, export/recovery and agent surfaces. Product packages require concrete source
-evidence and explicit isolated ownership. All testing and new test material remain owner-deferred;
-qualified main stays `94eb32eaf`. Source review provides no runtime qualification.
+Eight independent normal/default Sol/Astra discoveries admitted area zoom, batch layer naming,
+color-range controls, linked Library-session continuation, selected export sizes, naming retained
+History states, newer-safe-checkpoint scheduling and saved-context Ask drafts. Eight isolated
+writers own complete bounded packages; root registers one optional naming family without raising
+caps. All testing and new test material remain owner-deferred; qualified main stays `94eb32eaf`.
+Source review provides no runtime qualification. Costs and material deviations are recorded before
+serial integration in the spec.
