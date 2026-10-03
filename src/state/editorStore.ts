@@ -6381,7 +6381,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     ungroupLayer: (layerId) => {
       const before = get().document;
       const group = before ? findLayerById(before.layers, layerId) : null;
-      if (!group || group.type !== 'group') return;
+      if (!before || !group || group.type !== 'group') return;
       const maskBackup = group.hasMask ? createId('ungroup-mask-backup') : null;
       let maskCaptured = false;
       const resourceBridge = () => {
@@ -6403,8 +6403,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         } : undefined,
         maskBackup ? () => {
           const bridge = resourceBridge();
-          bridge.createMask(group, 1);
-          bridge.replaceMask(maskBackup, group.id);
+          try {
+            bridge.createMask(group, 1);
+            bridge.replaceMask(maskBackup, group.id);
+          } catch (error) {
+            // createMask can install the group's drawable before mask allocation fails.
+            try { bridge.disposeLayer(group.id); }
+            catch (cleanupError) {
+              throw new CleanupAggregateError([
+                error,
+                cleanupError,
+                ...quarantineCompletedDocumentResourceReplay(before.id),
+              ], 'Document resource replay failed and recovery is required.');
+            }
+            throw error;
+          }
         } : undefined,
         maskBackup ? [maskBackup] : undefined,
         maskBackup ? layerSourceSize(group).w * layerSourceSize(group).h * 8 : undefined,
