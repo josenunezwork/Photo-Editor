@@ -11,7 +11,7 @@ import {
 } from '@/model/SavedSelection';
 import type { Command, HistoryState, RetainedSelectionBuffer } from './history';
 
-export type SavedSelectionMetadataKind = 'save' | 'replace' | 'delete';
+export type SavedSelectionMetadataKind = 'save' | 'replace' | 'delete' | 'rename';
 
 export interface SavedSelectionMetadataWitness {
   readonly documentId: string;

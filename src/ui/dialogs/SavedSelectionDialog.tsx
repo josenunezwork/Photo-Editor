@@ -7,6 +7,7 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DialogButtons, Select, ToggleGroup } from '@/ui/primitives';
 import { SavedSelectionLoadWorkflowHost } from './SavedSelectionLoadWorkflowHost';
+import { SavedSelectionManagementHost } from './SavedSelectionManagementHost';
 
 import {
   LOAD_MESSAGES,
@@ -33,9 +34,9 @@ import {
 
 const COMBINE_ITEMS = SAVED_SELECTION_DIALOG_COPY.combineItems;
 
-/** Load owns a continuing modal; Save, Delete and the explicit fallback retain the compact form. */
+/** Load and Manage own continuing visits; Save, Delete and the explicit fallback retain the compact form. */
 export function SavedSelectionDialog() {
-  return <SavedSelectionLoadWorkflowHost compact={<SavedSelectionCompactDialog />} />;
+  return <SavedSelectionManagementHost fallback={<SavedSelectionLoadWorkflowHost compact={<SavedSelectionCompactDialog />} />} />;
 }
 
 /** The form reviews the exact request captured before the lazy dialog loads. */
@@ -69,7 +70,7 @@ function SavedSelectionCompactDialog() {
     setSelectedId(savedSelections[0]?.id ?? '');
   }
 
-  if (!mode || !request) return null;
+  if (!mode || mode === 'manage' || !request) return null;
 
   // The stored order is the slot order, and the slot number is the only handle
   // automation and Agent Run goals have on a stored selection — they never see

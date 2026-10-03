@@ -25,7 +25,7 @@ type SetState<State> = (
   partial: Partial<SavedSelectionSliceState> | ((state: State) => Partial<SavedSelectionSliceState>),
 ) => void;
 
-export type SavedSelectionDialogMode = 'save' | 'load' | 'delete';
+export type SavedSelectionDialogMode = 'save' | 'load' | 'delete' | 'manage';
 
 export interface SavedSelectionDialogRequest {
   readonly token: object;
@@ -48,6 +48,7 @@ export type SavedSelectionMetadataResult = 'committed' | 'refused' | 'stale' | '
 export type SaveSelectionResult = 'saved' | 'no-document' | 'no-selection' | 'full' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type LoadSavedSelectionResult = 'loaded' | 'no-document' | 'not-found' | 'empty' | 'stale';
 export type DeleteSavedSelectionResult = 'deleted' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
+export type RenameSavedSelectionResult = 'renamed' | 'unchanged' | 'empty-name' | 'name-collision' | 'no-document' | 'not-found' | Exclude<SavedSelectionMetadataResult, 'committed'>;
 export type AlphaToSelectionResult = 'applied' | 'no-document' | 'no-layer' | 'unavailable' | 'empty';
 
 export interface LoadSavedSelectionOptions {
@@ -65,6 +66,7 @@ export interface SavedSelectionSlice {
   saveActiveSelection(name?: string, request?: SavedSelectionDialogRequest): SaveSelectionResult;
   loadSavedSelection(id: string, options?: LoadSavedSelectionOptions): LoadSavedSelectionResult;
   deleteSavedSelection(id: string, request?: SavedSelectionDialogRequest): DeleteSavedSelectionResult;
+  renameSavedSelection(id: string, name: string, request?: SavedSelectionDialogRequest): RenameSavedSelectionResult;
   /** Replace one document's stored selections wholesale (project load). */
   hydrateSavedSelections(documentId: string, records: readonly SavedSelection[], transitionToken?: DocumentTransitionToken): void;
   savedSelectionsForDocument(documentId?: string | null): SavedSelection[];
@@ -216,7 +218,8 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         return 'no-document';
       }
 
-      if (options?.reviewRequest && !savedSelectionRequestIsCurrent(options.reviewRequest, state)) return 'stale';
+      if (options?.reviewRequest && (options.reviewRequest.mode === 'manage'
+        || !savedSelectionRequestIsCurrent(options.reviewRequest, state))) return 'stale';
 
       const record = (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS)
         .find((entry) => entry.id === id);
@@ -245,6 +248,27 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
       if (current.document !== document || (options?.reviewRequest && !savedSelectionRequestIsCurrent(options.reviewRequest, current))) return 'stale';
       ports.applySelection(selection, mode, SAVED_SELECTION_LABELS[mode] + (invert ? ' (inverted)' : ''));
       return 'loaded';
+    },
+    renameSavedSelection: (id, name, request) => {
+      const state = ports.get();
+      const document = state.document;
+      if (!document) return 'no-document';
+      const existing = state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
+      const admission = ports.admitMetadata(document, existing, 'rename', request);
+      if (admission !== 'admitted') return admission;
+      const index = existing.findIndex((entry) => entry.id === id);
+      if (index < 0) return 'not-found';
+      if (!name.trim()) return 'empty-name';
+      const normalized = normalizeSavedSelectionName(name);
+      const record = existing[index];
+      if (normalized === record.name) return 'unchanged';
+      if (existing.some((entry) => entry.id !== id && entry.name === normalized)) return 'name-collision';
+      // Metadata History shares coverage and bounds; Rename never decodes or re-encodes them.
+      const renamed = Object.freeze({ ...record, name: normalized });
+      const next = existing.map((entry, position) => position === index ? renamed : entry);
+      Object.freeze(next);
+      const result = ports.commitMetadata(document, existing, next, 'rename', request);
+      return result === 'committed' ? 'renamed' : result;
     },
     deleteSavedSelection: (id, request) => {
       const state = ports.get();
