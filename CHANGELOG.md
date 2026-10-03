@@ -20,6 +20,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Reuse an earlier Ask request as editable words, clear unsent text, or jump to the latest request while preserving the current reading position during updates.
 - Finish zoom entries with Enter or blur in both editor surfaces. Changing zoom elsewhere retires unfinished input so it cannot overwrite the newer view.
 
+### Layer destinations and export review (2026-10-03)
+
+- Move one or selected layers above, below or inside a chosen group from a searchable keyboard dialog. Browsing preserves selection; completed moves retain ordinary Undo.
+- Prepare OpenRaster or Photoshop exports, review the captured file and complete format warnings, then explicitly request its download. Later document edits leave prepared bytes unchanged.
+
 ### Adjustment ownership and recovery (2026-10-03)
 
 - Effect gestures keep exact ownership through preview, completion and cancellation. Unrelated edits become an explicit recovery decision instead of being lost or folded into the gesture's Undo.

@@ -440,3 +440,8 @@ signal abortion alone cannot settle it. The shipped hook aborts and resolves dis
 Deferred typed result mocks, native source/lazy/UX232 readers, menu-tree and three catalog input flags,
 and explicit PSD prepare/review/download browser route retain their byte oracle. Native cleanup/
 thumbnail publication/source drift/focus/speech/layout/cold-load and emitted acceptance remain unrun.
+
+D native correction is SOURCE CLEAR, with separate presentation SOURCE CLEAR. Nine products
++438/-120 imported from b300d155 as d3a1804ab. G's isolated writer starts from d3a1804ab, inheriting
+D's MenuBar and catalog unchanged before adding the separate search snapshot bridge. No overlapping
+MenuBar writers or reader material were introduced.
