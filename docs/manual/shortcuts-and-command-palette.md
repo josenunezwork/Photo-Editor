@@ -126,7 +126,7 @@ the command under your selection.
 
 The palette opens on its normal home. **Resume Previous Search** restores the last retained query,
 group and inspected command using the current command list. It focuses search and runs nothing.
-**Forget** clears that retained search. The snapshot lasts only in this app session; unusually long
+**Forget Previous Search** clears that retained search. The snapshot lasts only in this app session; unusually long
 queries still work but are not retained. Agent draft offers are regenerated from current text and
 keep their normal review and consent steps.
 

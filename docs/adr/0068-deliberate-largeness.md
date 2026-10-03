@@ -579,6 +579,20 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX252 command search continuity).** After the layered-export import,
+> MenuBar adds one erased snapshot type import, one four-scalar ref and one callback reading that
+> ref, passed through two palette props. Ranking/navigation stays lazy. The palette owns semantic
+> ID/page reconciliation and explicit Resume/Forget: state calls 8→9, refs 5→8, effect/layout
+> lifecycles 5→4 and one additional memo. No new timer/subscription/listener. Manual runtime outer
+> counts include capture5, close4, cleanup3, inspect5, page6, reset4, move-to9, arrows4, Resume9,
+> Forget5 and Root close2. Existing dispatch reads12 and open-reset effect16; these are priced
+> explicitly, not described by the small parent prop count. The parent holds query/group/page/ID
+> only, with a 2,048-code-unit query retention cap, no command/action/document object or second
+> corpus. Synthetic agent IDs are stripped. One identity lookup reconciles refreshed scope;
+> missing selections and missing groups remain inert until explicit action. Formal closure and
+> emitted-budget measurements, native keyboard/focus/speech and existing source readers remain
+> deferred; see `.codex/ux252-workflow-continuity.md` for actual source review status.
+
 > **Addendum (2026-10-03, UX252 layered export review).** Three existing external menu entries
 > open a separate lazy review host, outside the idle-prefetched dialog group. Two states and two
 > callbacks retain request/mount identity; opener manually reads three outer bindings and closer

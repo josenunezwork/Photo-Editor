@@ -477,3 +477,25 @@ UX229/246/251 debt. IDs-only persistence remains best effort against same-ID rep
 check and native transaction. Rejected updates can already have committed; admitted exports continue
 after departure and cannot prove disk arrival. All runtime, native focus/permission, persistence,
 formal and emitted acceptance remains unrun. Root manuals cover these selected-set boundaries.
+
+E focused native and UX reviews are SOURCE CLEAR. Eight products +532/-33 imported from 75b7c0e6
+as 77a570969. No executable/native acceptance was performed.
+
+### G — command search continuity, returned source candidate
+
+Six products returned from d3a1804ab for independent state and UX review. MenuBar adds an erased type
+import, one four-scalar ref, one callback reading that ref and two JSX props; D's export wiring is
+unchanged. Palette state8→9, refs5→8, effect/layout lifecycles5→4, memos+1. Existing announcement/
+dispatch timers stay, no new timer/subscription/listener. Manual outer runtime counts: capture5,
+close4, layout cleanup3, inspect5, page6, reset4, move-to9, arrow4, Resume9, Forget5, Root close2;
+existing dispatch12 and open-reset effect16. Pure helper has one runtime import and four parameters,
+with one identity lookup per refreshed scope. ADR0068 records these actual costs before import.
+
+One session-only query/group/page/ordinary-ID snapshot, query cap2,048 UTF-16 units for retention.
+Longer searches remain complete and clear retention; synthetic Ask IDs are omitted. Cleanup captures
+only scalar search values, no retained command/action/document/second corpus. Missing selections stay
+inert and missing groups retain exact scope. Resume may reveal blank-query inspected results in
+Essentials; ordinary opening still shows home. Mandatory existing stale-group-fallback reader at
+commandPalette.test768 changes to exact scope while retaining group/availability behavior. All focus,
+announcement, paging, Ask-offer, MenuBar corpus/lazy and browser readers remain deferred. State and
+UX actual review, followed by one frozen combined-tree review, remain pending.
