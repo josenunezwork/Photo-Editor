@@ -340,3 +340,13 @@ reviews. No reset, duplicated writer, test or publication was introduced.
   persistent thumbnail or full document. Native adapters frozen at admission; existing Dialog
   opener timer/frame remain. Parent Open1/Restore1/launcher7/dismiss1, confirmation+1; lifecycle5,
   optional lifecycle7. Head save time is unknown; show reference-added time honestly. No Cloud read.
+- G: original seven files plus admitted Workspace bridge are frozen. Exact accepted-goal generation,
+  source/probe/transport/key generations, weak document/revision/replacement epoch, workspace lifetime
+  and active-run/preview/checkpoint/Instant/Autopilot/procedure/candidate/Stop evidence guard ordinary
+  writeGoal. Two new mount-long Editor/shell observers record batched departure/return as scalar epochs;
+  this materially exceeds the original zero-observer estimate and is accepted for exact replacement
+  ownership. Full Workspace family42 existing bindings, capture26+3 module symbols, retained current34+3,
+  unavailable18 and replacement3; overlapping counts are not additive. One ref/three layouts/lifetime
+  memo11 dependencies in Workspace; resident coordinator2 states/3 refs/2 layouts; body1 state/3 refs/
+  layout/ID. At most7 operations and16 strings≤32 characters, original-goal reference/weak native target,
+  one import without visit payload; no pixel/storage/provider resource. See ADR0068 for full price.

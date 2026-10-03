@@ -1237,3 +1237,18 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
   request-kind predicate admits only Rename/Delete through Manage, preserving Save/Replace/Delete
   legacy modes. No source identity, History, capacity or isolation guard is widened. Native metadata
   commands retain their existing record-array and shared encoded-buffer ownership.
+- **Ordered local request bridge:** the complete Workspace family reads42 existing bindings (25
+  refs,15 values, writeGoal/setRunSourceChoice); these overlap nested counts and must not be summed.
+  Capture owner26 locals+3 modules, retained currentness34+3, unavailable18, replacement3. Source
+  selector2, transport setter4(+1), companion probe12+3 modules(+1 local). This exceeds12-port guidance
+  and stays in the native goal owner because only its synchronous generations/refs can revoke a
+  captured replacement. It adds one ref, three layouts and an11-dependency lifetime memo. Two O(1)
+  Editor/shell subscriptions last for the mounted Workspace, including when the composer is closed,
+  to record transitions that React could batch away; cleanup retires generations and unsubscribes.
+  They retain scalar epochs, not document graphs. Coordinator two states/three refs/two layouts;
+  optional body one state/three refs/layout/ID, at most seven operations and16 numeric strings≤32
+  characters, original goal reference and weak document witness. Owner callbacks carry existing
+  Workspace refs; native History resources remain inherited. No new DOM observer/listener/timer/
+  frame/pixel/Blob/URL/storage/provider action. One in-flight import per coordinator retains no visit
+  payload. Specific composer pin precedes Agent UI pin within existing Agent-family accounting;
+  source review, emitted/native acceptance and formal capture measurement remain separate.
