@@ -99,6 +99,11 @@ export function Dialog({
           }}
           onEscapeKeyDown={(event) => {
             preventDialogDismissal(dismissable, event);
+            // Radix observes Escape before the composing field can consume it.
+            if (event.isComposing || event.keyCode === 229) {
+              event.preventDefault();
+              return;
+            }
             // An uncommitted numeric draft owns the first Escape: Radix's own
             // handler runs in the capture phase, so without this the dialog
             // would close — discarding every other configured field — before
