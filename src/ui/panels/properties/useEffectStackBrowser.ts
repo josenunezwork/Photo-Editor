@@ -10,9 +10,11 @@ import { effectStackResults } from './effectStackBrowserModel';
 import { effectStackDragContextMatches, effectStackDragDestination, effectStackDragOwnsState, type EffectStackDragDestination, type EffectStackDragOwner } from './effectStackDragModel';
 import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel } from './effectWorkspaceCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
-import type { GradientRamp } from '@/model/AdjustmentNode';
+import type { GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 import { boundedGradientRamp, gradientRampContextMatches, gradientRampOwnsState, gradientRampsEqual, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
 import { GRADIENT_RAMP_REVIEW_COPY } from './gradientRampReviewCopy';
+import { boundedLevels, levelsContextMatches, levelsOwnsState, levelsEqual, sameLevelsReviewFields, type LevelsApplyResult, type LevelsReviewOwner } from './levelsReviewOwner';
+import { LEVELS_REVIEW_COPY } from './levelsReviewCopy';
 
 type ToolbarAction = 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength' | 'toggle' | 'selected-toggle';
 interface BrowserContext {
@@ -443,6 +445,86 @@ export function useEffectStackBrowser(context: BrowserContext) {
     return result;
   }, [setMessage, undo]);
 
+  const applyReviewedLevels = useCallback((owner: LevelsReviewOwner, candidate: LevelsMap, presented: () => boolean): LevelsApplyResult => {
+    const before = useEditorStore.getState();
+    const original = owner.node.deref();
+    const originalLayer = findLayerById(before.document?.layers, owner.layerId);
+    if (!presented() || !contextRef.current.active || contextRef.current.selectedNodeId !== owner.sourceId
+      || !levelsOwnsState(owner, before) || !original || !originalLayer || !boundedLevels(original.params.levels)
+      || !boundedLevels(candidate)) return 'refused';
+    if (levelsEqual(original.params.levels, candidate)) return 'unchanged';
+    let dispatched = false;
+    let interrupted = false;
+    let publishedDocument: Document | null = null;
+    let publishedHistory: typeof before.history | null = null;
+    const successor = (state: ReturnType<typeof useEditorStore.getState>) => {
+      const document = state.document;
+      const layer = findLayerById(document?.layers, owner.layerId);
+      const node = layer?.effects.find((effect) => effect.id === owner.sourceId);
+      return levelsContextMatches(owner, state) && document !== null && layer !== undefined && node !== undefined && node !== original
+        // updateLayer owns the single revision; executeCommand publishes History afterward.
+        && document.revision === owner.revision + 1
+        && boundedLevels(node.params.levels) && levelsEqual(node.params.levels, candidate)
+        && document !== before.document && before.document !== null
+        && sameLevelsReviewFields(before.document, document, ['layers', 'revision'])
+        && sameLevelsReviewFields(originalLayer, layer, ['effects'])
+        && sameLevelsReviewFields(original, node, ['params'])
+        && sameLevelsReviewFields(original.params, node.params, ['levels'])
+        && document.layers.length === before.document.layers.length
+        && before.document.layers.every((entry, index) => entry === originalLayer ? document.layers[index] === layer : document.layers[index] === entry)
+        && layer.effects.length === originalLayer.effects.length
+        && originalLayer.effects.every((effect, index) => effect.id === owner.sourceId ? layer.effects[index] === node : layer.effects[index] === effect);
+    };
+    const available = (state: ReturnType<typeof useEditorStore.getState>) => levelsOwnsState(owner, state)
+      || (dispatched && state.document === publishedDocument && successor(state)
+        && (state.history === before.history || state.history === publishedHistory));
+    const unsubscribe = useEditorStore.subscribe((next, previous) => {
+      if (next.document !== previous.document) {
+        if (!dispatched || publishedDocument || previous.document !== before.document
+          || previous.history !== before.history || next.history !== before.history || !successor(next)) interrupted = true;
+        else publishedDocument = next.document;
+      }
+      if (next.history !== previous.history) {
+        const command = next.history.undoStack[next.history.undoStack.length - 1];
+        const retained = next.history.undoStack.length - 1;
+        const offset = before.history.undoStack.length - retained;
+        if (!publishedDocument || publishedHistory || previous.history !== before.history
+          || previous.document !== publishedDocument || next.document !== publishedDocument
+          || !command || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
+          || next.history.redoStack.length !== 0 || offset < 0
+          || next.history.maxDepth !== before.history.maxDepth || next.history.maxMemoryBytes !== before.history.maxMemoryBytes
+          || !next.history.undoStack.every((entry, index) => index === retained || entry === before.history.undoStack[offset + index])) interrupted = true;
+        else publishedHistory = next.history;
+      }
+      if (!available(previous) || !available(next) || !available(useEditorStore.getState()) || !presented()) interrupted = true;
+    });
+    let result: LevelsApplyResult = 'unconfirmed';
+    try {
+      const published = undo.observeMutation(() => {
+        const live = useEditorStore.getState();
+        if (interrupted || !presented() || !levelsOwnsState(owner, live)
+          || contextRef.current.selectedNodeId !== owner.sourceId) return;
+        dispatched = true;
+        live.setEffectParam(owner.layerId, owner.sourceId, 'levels', candidate);
+      }, LEVELS_REVIEW_COPY.undoLabel);
+      const after = useEditorStore.getState();
+      // The native command witness is installed only after document and History notifications return.
+      const command = commandPublishedForDocument(after.document);
+      result = !dispatched ? 'refused'
+        : published && !interrupted && presented() && successor(after)
+          && after.document === publishedDocument && after.history === publishedHistory
+          && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+          && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command) ? 'applied' : 'unconfirmed';
+    } catch {
+      result = dispatched ? 'unconfirmed' : 'refused';
+    } finally {
+      unsubscribe();
+    }
+    if (result !== 'applied') undo.retire();
+    setMessage(LEVELS_REVIEW_COPY[result]);
+    return result;
+  }, [setMessage, undo]);
+
   const changeQuery = useCallback((value: string) => {
     queryRef.current = value;
     setQuery(value);
@@ -478,5 +560,5 @@ export function useEffectStackBrowser(context: BrowserContext) {
     }
   };
 
-  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, applyReviewedRamp, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
+  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, applyReviewedRamp, applyReviewedLevels, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
 }
