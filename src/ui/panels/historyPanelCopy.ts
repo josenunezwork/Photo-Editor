@@ -14,8 +14,34 @@
  */
 
 import { historyStateLabel } from '@/lib/history/historySummary';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
+export const HISTORY_SEARCH_LABEL = 'Search history';
+export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or snapshot name';
+export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo states by label, kind or named snapshot';
+
+export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show State in Timeline';
+export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
+  'This snapshot state could not be shown in the current timeline. Review the current document and filters, then select a retained snapshot again.';
+export const HISTORY_SNAPSHOT_NO_MATCHES_BODY =
+  'No snapshots match the active filters. Clear filters to see the retained snapshots.';
+
+export function historySnapshotRevealLabel(name: string): string {
+  return 'Show state in timeline for snapshot “' + name + '”';
+}
+
+export function historySnapshotRevealTooltip(name: string): string {
+  return 'Show the state marked by “' + name + '” without returning to it';
+}
+
+export function historySnapshotMatchCount(matching: number, retained: number): string {
+  return countNoun(matching, 'matching snapshot') + ' of ' + countNoun(retained, 'retained snapshot') + '.';
+}
+
+export function historySnapshotRetentionCount(retained: number, limit: number): string {
+  return countNoun(retained, 'retained snapshot') + ' · Limit: ' + countNoun(limit, 'snapshot');
+}
 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
   'The current state is hidden by the active filters.';

@@ -49,6 +49,7 @@ import {
   persistHistoryBookmarks,
   reconcileHistoryBookmarks,
   renameHistoryBookmark,
+  resolveHistoryBookmark,
   type HistoryBookmark,
   type HistoryBookmarkStorageState,
   type ResolvedHistoryBookmark,
@@ -67,7 +68,6 @@ import {
 import { useEditorStore } from '@/state/editorStore';
 import {
   currentHistoryIndex,
-  filterHistoryTimelineEntries,
   HISTORY_KIND_FILTERS,
   historyEntryActionLabel,
   historyEntryPhase,
@@ -100,9 +100,15 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import {
   HISTORY_CURRENT_STATE_HIDDEN_NOTICE,
   HISTORY_SEARCH_RESULT_HINT,
+  HISTORY_SEARCH_LABEL,
+  HISTORY_SEARCH_PLACEHOLDER,
+  HISTORY_SEARCH_TOOLTIP,
   HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
+  HISTORY_SNAPSHOT_NO_MATCHES_BODY,
+  HISTORY_SNAPSHOT_SHOW_STATE_LABEL,
+  HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE,
   HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
@@ -112,9 +118,14 @@ import {
   historyCurrentStateReadout,
   historySnapshotReviewedState,
   historySnapshotLimitLabel,
+  historySnapshotMatchCount,
+  historySnapshotRetentionCount,
+  historySnapshotRevealLabel,
+  historySnapshotRevealTooltip,
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
 } from './historyPanelCopy';
+import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -231,6 +242,11 @@ export function HistoryPanel() {
   // Subscribe to the document IDENTITY, not the object. A revision bump — including every
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
+  // Reveal requires the exact rendered document without subscribing to revision-only rewraps
+  // or retaining its pixel sources. See useHistorySnapshotWorkflow for the mutation review.
+  const renderedState = useEditorStore.getState();
+  const renderedDocument = renderedState.document ? new WeakRef(renderedState.document) : null;
+  const renderedReplacementEpoch = renderedState.documentReplacementEpoch;
   const thumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
   // Subscribe to cache completion/eviction without making encoded image bytes
   // part of React state; the cache itself belongs to the active document store.
@@ -297,10 +313,11 @@ export function HistoryPanel() {
     () => (hasDocument ? reconcileHistoryBookmarks(activeBookmarks, history).resolved : []),
     [activeBookmarks, hasDocument, history],
   );
-  const filteredEntries = useMemo(
-    () => filterHistoryTimelineEntries(entries, historySearch, historyKindFilter),
-    [entries, historyKindFilter, historySearch],
+  const snapshotDiscovery = useMemo(
+    () => historySnapshotDiscovery(entries, resolvedBookmarks, historySearch, historyKindFilter),
+    [entries, historyKindFilter, historySearch, resolvedBookmarks],
   );
+  const filteredEntries = snapshotDiscovery.entries;
   const focusedHistoryEntry = documentId !== null && focusedHistoryTarget?.documentId === documentId
     ? filteredEntries.find((entry) => (
         historyThumbnailKey(documentId, entry.command, entry.index) === focusedHistoryTarget.thumbnailKey
@@ -330,8 +347,10 @@ export function HistoryPanel() {
   const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
-  const historySearchDisabled = !hasDocument || entries.length <= 1;
-  const historySearchMeta = historyPanelSearchMeta(hasDocument, entries.length);
+  const historySearchDisabled = !hasDocument || (entries.length <= 1 && resolvedBookmarks.length === 0);
+  const historySearchMeta = historySearchDisabled
+    ? historyPanelSearchMeta(hasDocument, entries.length)
+    : { ariaLabel: HISTORY_SEARCH_LABEL, tooltip: HISTORY_SEARCH_TOOLTIP };
   const emptyState = !hasDocument || filteredEntries.length === 0
     ? historyPanelEmptyState({ filtering, hasDocument, query: historySearch })
     : null;
@@ -632,7 +651,7 @@ export function HistoryPanel() {
         commitBookmarks(reconciliation.bookmarks);
       }
       bookmarkFocusRequestRef.current = {
-        bookmarkId: resolvedBookmarks[resolvedBookmarks.length - 1]?.id ?? null,
+        bookmarkId: snapshotDiscovery.bookmarks[snapshotDiscovery.bookmarks.length - 1]?.id ?? null,
         documentId,
         afterDialogClose: true,
       };
@@ -648,6 +667,19 @@ export function HistoryPanel() {
     }
 
     const renamed = renameHistoryBookmark(activeBookmarks, bookmarkDialog.bookmarkId, normalizedName);
+    const renamedDiscovery = historySnapshotDiscovery(
+      entries,
+      reconcileHistoryBookmarks(renamed, history).resolved,
+      historySearch,
+      historyKindFilter,
+    );
+    if (!renamedDiscovery.bookmarks.some((bookmark) => bookmark.id === bookmarkDialog.bookmarkId)) {
+      bookmarkFocusRequestRef.current = {
+        bookmarkId: renamedDiscovery.bookmarks[renamedDiscovery.bookmarks.length - 1]?.id ?? null,
+        documentId,
+        afterDialogClose: true,
+      };
+    }
     commitBookmarks(renamed);
     setBookmarkDialog(null);
     setBookmarkNotice(null);
@@ -672,9 +704,90 @@ export function HistoryPanel() {
     actions?.showToast(historySnapshotJumpedToast(outcome.name), 'success');
   };
 
+  const showBookmarkInTimeline = (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => {
+    const origin = event.currentTarget;
+    const ownerDocument = origin.ownerDocument;
+    const timeline = historyTimelineRef.current;
+    const panel = origin.closest<HTMLElement>('[data-history-document-id]');
+    const liveState = useEditorStore.getState();
+    if (
+      documentId === null || !renderedDocument || liveState.document !== renderedDocument.deref() ||
+      liveState.document?.id !== documentId || liveState.documentReplacementEpoch !== renderedReplacementEpoch ||
+      liveState.history !== history || !origin.isConnected || origin.disabled ||
+      origin.dataset.historySnapshotRevealId !== bookmark.id || !ownerDocument.hasFocus() ||
+      ownerDocument.visibilityState === 'hidden' || !timeline?.isConnected || !panel?.isConnected ||
+      timeline.ownerDocument !== ownerDocument || timeline.closest('[data-history-document-id]') !== panel ||
+      panel.dataset.historyDocumentId !== documentId
+    ) {
+      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      return;
+    }
+
+    const retainedBookmark = activeBookmarks.find((candidate) => candidate.id === bookmark.id);
+    const resolved = retainedBookmark ? resolveHistoryBookmark(retainedBookmark, liveState.history) : null;
+    const entry = resolved ? filteredEntries.find((candidate) => candidate.index === resolved.entryIndex) : null;
+    if (!entry) {
+      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      return;
+    }
+    const key = historyThumbnailKey(documentId, entry.command, entry.index);
+    const rows = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')]
+      .filter((candidate) => candidate.dataset.historyKey === key);
+    const row = rows[0];
+    const view = ownerDocument.defaultView;
+    const visible = (element: HTMLElement): boolean => {
+      if (!view || !element.isConnected || element.getClientRects().length === 0) return false;
+      for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+        if (ancestor.hidden || ancestor.hasAttribute('inert') || ancestor.getAttribute('aria-hidden') === 'true') return false;
+        const style = view.getComputedStyle(ancestor);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse'
+          || style.opacity === '0') return false;
+      }
+      return true;
+    };
+    if (
+      rows.length !== 1 || !row || row.disabled || row.ownerDocument !== ownerDocument ||
+      row.dataset.historyIndex !== entry.index.toString() || row.getAttribute('role') !== 'option' ||
+      !visible(origin) || !visible(timeline) || !visible(row)
+    ) {
+      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      return;
+    }
+
+    try {
+      row.focus({ preventScroll: true });
+    } catch {
+      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      return;
+    }
+    // Focus listeners can publish synchronously; a different live state must not receive this scroll.
+    const afterFocus = useEditorStore.getState();
+    if (
+      ownerDocument.activeElement !== row || !row.isConnected || !timeline.isConnected ||
+      historyTimelineRef.current !== timeline || !panel.isConnected ||
+      timeline.closest('[data-history-document-id]') !== panel || panel.dataset.historyDocumentId !== documentId ||
+      !timeline.contains(row) || row.disabled || row.dataset.historyKey !== key ||
+      row.dataset.historyIndex !== entry.index.toString() || row.getAttribute('role') !== 'option' ||
+      !visible(timeline) || !visible(row) ||
+      afterFocus.document !== renderedDocument.deref() ||
+      afterFocus.documentReplacementEpoch !== renderedReplacementEpoch || afterFocus.history !== history
+    ) {
+      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      return;
+    }
+    try {
+      // The dock's scroll padding clears its sticky header across the row's scroll ancestors.
+      row.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
+    } catch {
+      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      return;
+    }
+    setBookmarkNotice(null);
+  };
+
   const removeBookmark = (bookmark: HistoryBookmark) => {
-    const removedIndex = resolvedBookmarks.findIndex((candidate) => candidate.id === bookmark.id);
-    const fallback = resolvedBookmarks[removedIndex - 1] ?? resolvedBookmarks[removedIndex + 1] ?? null;
+    const removedIndex = snapshotDiscovery.bookmarks.findIndex((candidate) => candidate.id === bookmark.id);
+    const fallback = snapshotDiscovery.bookmarks[removedIndex - 1] ?? snapshotDiscovery.bookmarks[removedIndex + 1] ?? null;
     if (documentId !== null) {
       bookmarkFocusRequestRef.current = { bookmarkId: fallback?.id ?? null, documentId };
     }
@@ -709,6 +822,7 @@ export function HistoryPanel() {
   return (
     <div
       className="space-y-2 p-3"
+      data-history-document-id={documentId ?? undefined}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented || event.key !== 'ArrowDown' ||
@@ -804,7 +918,7 @@ export function HistoryPanel() {
         label={historySearchMeta.ariaLabel}
         onChange={setHistorySearch}
         onClear={() => setHistorySearch('')}
-        placeholder="Search history or kind"
+        placeholder={HISTORY_SEARCH_PLACEHOLDER}
         value={historySearch}
       />
       {!historySearchDisabled && filteredEntries.length > 0 ? (
@@ -882,15 +996,18 @@ export function HistoryPanel() {
       ) : null}
       {hasDocument ? (
         <HistoryBookmarks
-          bookmarks={resolvedBookmarks}
+          bookmarks={snapshotDiscovery.bookmarks}
           createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
           currentIndex={currentIndex}
+          filtering={filtering}
           notice={bookmarkNotice}
+          retainedCount={resolvedBookmarks.length}
           storageState={bookmarkStorageState}
           onCreate={openCreateBookmarkDialog}
           onDelete={removeBookmark}
           onJump={jumpToBookmark}
           onRename={openRenameBookmarkDialog}
+          onReveal={showBookmarkInTimeline}
         />
       ) : null}
       {currentEntry ? (
@@ -1062,22 +1179,28 @@ function HistoryBookmarks({
   bookmarks,
   createDisabled,
   currentIndex,
+  filtering,
   notice,
+  retainedCount,
   storageState,
   onCreate,
   onDelete,
   onJump,
   onRename,
+  onReveal,
 }: {
   bookmarks: ResolvedHistoryBookmark[];
   createDisabled: boolean;
   currentIndex: number;
+  filtering: boolean;
   notice: string | null;
+  retainedCount: number;
   storageState: HistoryBookmarkStorageState;
   onCreate: () => void;
   onDelete: (bookmark: HistoryBookmark) => void;
   onJump: (bookmark: HistoryBookmark) => void;
   onRename: (bookmark: HistoryBookmark) => void;
+  onReveal: (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const createLabel = createDisabled
     ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS)
@@ -1093,7 +1216,9 @@ function HistoryBookmarks({
         <div className="flex min-w-0 items-center gap-1.5">
           <Bookmark aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
           <h3 className="text-[11px] font-medium text-primary" id="history-snapshots-heading">Snapshots</h3>
-          <span className="numeric text-[9px] text-muted">{bookmarks.length.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}</span>
+          <span aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[9px] text-muted">
+            {retainedCount.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}
+          </span>
         </div>
         <Tooltip content={createLabel} side="left">
           <button
@@ -1114,6 +1239,11 @@ function HistoryBookmarks({
       <p className="px-2 pb-1.5 pt-1 text-[10px] leading-4 text-muted">
         {HISTORY_SNAPSHOT_EXPLAINER}
       </p>
+      {filtering ? (
+        <p aria-live="polite" className="px-2 pb-1.5 text-[10px] leading-4 text-secondary" role="status">
+          {historySnapshotMatchCount(bookmarks.length, retainedCount)}
+        </p>
+      ) : null}
       {storageState === 'runtime-only' ? (
         <p aria-live="polite" className="border-t border-border px-2 py-1.5 text-[10px] leading-4 text-secondary" role="status">
           {HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE}
@@ -1126,7 +1256,7 @@ function HistoryBookmarks({
       ) : null}
       {bookmarks.length === 0 ? (
         <div className="border-t border-border px-2 py-2 text-[10px] leading-4 text-muted">
-          {HISTORY_SNAPSHOT_EMPTY_BODY}
+          {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       ) : (
         <ul aria-label="Named history snapshots" className="max-h-[144px] overflow-y-auto border-t border-border">
@@ -1138,6 +1268,7 @@ function HistoryBookmarks({
               onDelete={onDelete}
               onJump={onJump}
               onRename={onRename}
+              onReveal={onReveal}
             />
           ))}
         </ul>
@@ -1152,17 +1283,19 @@ function HistoryBookmarkRow({
   onDelete,
   onJump,
   onRename,
+  onReveal,
 }: {
   bookmark: ResolvedHistoryBookmark;
   current: boolean;
   onDelete: (bookmark: HistoryBookmark) => void;
   onJump: (bookmark: HistoryBookmark) => void;
   onRename: (bookmark: HistoryBookmark) => void;
+  onReveal: (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const stateLabel = 'State ' + (bookmark.entryIndex + 2).toString() + ' · ' + bookmark.targetLabel;
 
   return (
-    <li className="flex min-w-0 items-center border-b border-border last:border-b-0">
+    <li className="flex min-w-0 flex-wrap items-center border-b border-border last:border-b-0">
       <Tooltip content={current ? 'Current history state' : 'Jump to ' + stateLabel} side="left">
         <button
           aria-current={current ? 'step' : undefined}
@@ -1201,6 +1334,22 @@ function HistoryBookmarkRow({
           type="button"
         >
           <Trash2 aria-hidden="true" className="h-3 w-3" />
+        </button>
+      </Tooltip>
+      <Tooltip content={historySnapshotRevealTooltip(bookmark.name)} side="left">
+        <button
+          aria-label={historySnapshotRevealLabel(bookmark.name)}
+          className="focus-ring inline-flex h-7 w-full items-center gap-1.5 border-t border-border px-2 text-left text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+          data-history-snapshot-reveal-id={bookmark.id}
+          onClick={(event) => onReveal(bookmark, event)}
+          onKeyDown={(event) => {
+            if ((event.key === 'Enter' || event.key === ' ')
+              && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+          }}
+          type="button"
+        >
+          <Search aria-hidden="true" className="h-3 w-3" />
+          {HISTORY_SNAPSHOT_SHOW_STATE_LABEL}
         </button>
       </Tooltip>
     </li>
