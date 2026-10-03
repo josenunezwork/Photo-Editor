@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -18,9 +18,11 @@ import { createSeriesReviewController, type SeriesReviewController } from './ser
 
 const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 /** The application retains controller/runtime lifetime; mounting this view only subscribes. */
-export function SeriesWorkspace({ controller, onReturn }: {
+export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead }: {
   readonly controller: SeriesReviewController;
   readonly onReturn: () => void;
+  readonly onChooseAnotherProject?: () => void;
+  readonly onRetryProjectRead?: () => void;
 }) {
   const id = useId();
   const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
@@ -39,7 +41,18 @@ export function SeriesWorkspace({ controller, onReturn }: {
   };
   if (view.phase === 'loading' || view.phase === 'unavailable') return <section className="grid gap-3 p-3 text-[12px] text-primary">
     <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
-    <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+    <div className="flex flex-wrap gap-3">
+      {controller.canRecoverInitialSetup() ? <>
+        <button type="button" className={CONTROL} onClick={() => {
+          if (!controller.canRecoverInitialSetup()) return;
+          if (onRetryProjectRead) onRetryProjectRead(); else void controller.retryProjectRead();
+        }}>{COPY.retryProjectRead}</button>
+        {onChooseAnotherProject ? <button type="button" className={CONTROL} onClick={() => {
+          if (controller.canRecoverInitialSetup()) onChooseAnotherProject();
+        }}>{COPY.chooseAnotherProject}</button> : null}
+      </> : null}
+      <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+    </div>
   </section>;
   if (view.phase === 'saved-review') return <section className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
     <h2 className="text-[13px] font-medium">{COPY.recovered}</h2><p>{COPY.recoveryScope}</p>
@@ -151,6 +164,8 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
   const hosted = useHostedAccess();
   const [binding, setBinding] = useState<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController }> | null>(null);
   const controller = binding?.runtime === runtime ? binding.controller : retainedControllers.get(runtime) ?? null;
+  const foreground = useRef<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController | null }> | null>(null);
+  const [libraryReadRevision, setLibraryReadRevision] = useState(0);
   const [projects, setProjects] = useState<readonly LibraryProject[]>([]);
   const [projectId, setProjectId] = useState(''); const [exampleRefId, setExampleRefId] = useState('');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
@@ -158,13 +173,32 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
     projectSyncAuthorityProjection(state, projectId, hosted.userId)
   ));
   useEffect(() => {
-    if (controller) return;
-    let cancelled = false; setLoadState('loading'); setProjectId(''); setExampleRefId('');
-    void loadProjectsStrict().then(values => { if (!cancelled) { setProjects(values); setLoadState('ready'); } },
-      () => { if (!cancelled) { setProjects([]); setLoadState('unavailable'); } });
-    return () => { cancelled = true; };
-  }, [controller, runtime]);
-  if (controller) return <SeriesWorkspace controller={controller} onReturn={onReturn} />;
+    const owned = { runtime, controller }; foreground.current = owned;
+    let cancelled = false;
+    if (!controller) {
+      setLoadState('loading'); setProjectId(''); setExampleRefId('');
+      void loadProjectsStrict().then(values => {
+        if (!cancelled && foreground.current === owned) { setProjects(values); setLoadState('ready'); }
+      }, () => {
+        if (!cancelled && foreground.current === owned) { setProjects([]); setLoadState('unavailable'); }
+      });
+    }
+    return () => { cancelled = true; if (foreground.current === owned) foreground.current = null; };
+  }, [controller, runtime, libraryReadRevision]);
+  const returnToPhoto = () => { foreground.current = null; onReturn(); };
+  const canRecoverController = () => controller !== null && foreground.current?.runtime === runtime
+    && foreground.current.controller === controller && retainedControllers.get(runtime) === controller
+    && controller.canRecoverInitialSetup(runtime);
+  if (controller) return <SeriesWorkspace controller={controller} onReturn={returnToPhoto} onRetryProjectRead={() => {
+    if (canRecoverController()) void controller.retryProjectRead();
+  }} onChooseAnotherProject={() => {
+    if (!canRecoverController()) return;
+    foreground.current = null;
+    retainedControllers.delete(runtime); controller.dispose();
+    setBinding(current => current?.runtime === runtime && current.controller === controller ? null : current);
+    setLoadState('loading'); setProjectId(''); setExampleRefId('');
+    setLibraryReadRevision(value => value + 1);
+  }} />;
   const project = projects.find(item => item.id === projectId);
   const projectHasAccountBoundBackup = (candidateProjectId: string): boolean => (
     projectSyncAuthorityProjection(useLibraryStore.getState(), candidateProjectId, hosted.userId) !== 'local-only'
@@ -173,7 +207,7 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
   return <section data-series-launch="true" className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
     <h2 className="text-[13px] font-medium">{COPY.chooseSavedExample}</h2>
     <p className="leading-5 text-secondary">{COPY.savedExampleConsequence}</p>
-    {loadState !== 'ready' ? <p role="status">{loadState === 'loading' ? COPY.loading : COPY.projectUnavailable}</p> : null}
+    {loadState !== 'ready' ? <p role="status">{loadState === 'loading' ? COPY.loading : COPY.libraryUnavailable}</p> : null}
     {loadState === 'ready' && projects.length === 0 ? <p>{COPY.noProjects}</p> : null}
     <label className="grid min-w-0 gap-1">{COPY.project}
       <select className={CONTROL} value={projectId} disabled={loadState !== 'ready'} onChange={event => { setProjectId(event.target.value); setExampleRefId(''); }}>
@@ -189,14 +223,19 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
     </label>
     <p className="text-secondary">{COPY.localSnapshotRequired}</p>
     <div className="flex flex-wrap gap-3">
+      {loadState === 'unavailable' ? <button type="button" className={CONTROL} onClick={() => {
+        if (foreground.current?.runtime !== runtime || foreground.current.controller !== null || retainedControllers.has(runtime)) return;
+        foreground.current = null; setLoadState('loading'); setLibraryReadRevision(value => value + 1);
+      }}>{COPY.retryLibraryRead}</button> : null}
       <button type="button" className={CONTROL} disabled={!valid} onClick={() => {
-        if (!valid) return;
+        if (!valid || foreground.current?.runtime !== runtime || foreground.current.controller !== null || retainedControllers.has(runtime)) return;
         const next = createSeriesReviewController({ runtime, projectId, exampleRefId,
           isAccountBoundBackup: projectHasAccountBoundBackup,
           ...(contextSelection?.projectId === projectId ? { contextSelection } : {}) });
+        foreground.current = { runtime, controller: next };
         retainedControllers.set(runtime, next); setBinding({ runtime, controller: next }); void next.load();
       }}>{COPY.openSeriesReview}</button>
-      <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+      <button type="button" className={CONTROL} onClick={returnToPhoto}>{COPY.cancel}</button>
     </div>
   </section>;
 }

@@ -58,7 +58,8 @@ export interface SeriesReviewControllerDeps {
 export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   let disposed = false; let generation = 0; let loading = true; let unavailable = false;
   let project: LibraryProject | null = null; let context: ProjectContextSelectionV1 | null = null;
-  let runtime = deps.runtime;
+  const originalRuntime = deps.runtime;
+  let runtime = originalRuntime;
   let snapshot = runtime.getSnapshot();
   let pendingRemaining: Runtime | null = null;
   let phase: SeriesReviewControllerView['phase'] = 'loading';
@@ -88,6 +89,21 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   const configuration = (): SeriesPreparationConfigurationV1 | null => context ? { projectId: deps.projectId, exampleRefId: deps.exampleRefId,
     targetRefIds: [...included], excludedRefIds: [...excluded], groups: groups.map(group => ({ ...group, targetRefIds: [...group.targetRefIds] })), contextSelection: context,
     colorIntents: included.flatMap(documentRefId => { const intent = colorIntents.get(documentRefId); return intent ? [{ documentRefId, intent }] : []; }) } : null;
+  const emptyInitialSetup = () => {
+    const live = runtime.getSnapshot();
+    return !disposed && runtime === originalRuntime && project === null && context === null
+      && pendingRemaining === null && savedChoices.size === 0 && included.length === 0 && excluded.length === 0
+      && groups.length === 0 && confirmed.length === 0 && selected.length === 0 && colorIntents.size === 0
+      && inspectedId === null && neutralPatch === null && !neutralConfirmed
+      && putBackTargetId === null && putBackReviewDigest === null && savedReviewId === null
+      && savedReviews.length === 0 && savedStatus === 'idle'
+      && !live.busy && !live.stopRequested && live.refusal === null && live.preparation === null
+      && live.manifest === null && live.journal === null && live.review === null && live.sourceInspection === null
+      && live.putBackReview === null && live.putBackJournals.length === 0
+      && Object.keys(live.previewUrls).length === 0 && live.remainingRefIds.length === 0;
+  };
+  const canRecoverInitialSetup = (expectedRuntime: Runtime = originalRuntime) => expectedRuntime === originalRuntime
+    && !loading && unavailable && phase === 'unavailable' && emptyInitialSetup();
   const editable = () => !disposed && !loading && !unavailable && !snapshot.busy && phase === 'setup';
   const build = (): SeriesReviewControllerView => {
     const showingPrepared = phase !== 'setup' && !!snapshot.preparation;
@@ -153,17 +169,19 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
     pendingRemaining = null; inspectedId = null; phase = 'review';
     unsubscribe = runtime.subscribe(onRuntimeChange);
   };
-  const load = async () => {
-    if (disposed) return;
+  const load = async (recovering = false) => {
+    if (disposed || recovering && !canRecoverInitialSetup()) return;
     const ownedGeneration = ++generation;
     loading = true; phase = 'loading'; message = null; emit();
     try {
       const [loaded, savedContext] = await Promise.all([(deps.readProject ?? loadProjectStrict)(deps.projectId), (deps.readContext ?? loadProjectContextV1)(deps.projectId)]);
-      if (disposed || ownedGeneration !== generation) return;
+      if (disposed || ownedGeneration !== generation || recovering && !emptyInitialSetup()) return;
       const example = loaded?.documents.find(ref => ref.id === deps.exampleRefId);
       if (!loaded || deps.isAccountBoundBackup(deps.projectId) || example?.source.kind !== 'snapshot' || savedContext.code !== 'ready' || savedContext.paused) {
+        if (recovering && !emptyInitialSetup()) return;
         unavailable = true; message = COPY.localSnapshotRequired; phase = 'unavailable'; return;
       }
+      if (recovering && !emptyInitialSetup()) return;
       project = loaded;
       context = deps.contextSelection ?? { projectId: loaded.id, expectedProjectRevision: savedContext.projectRevision, records: [], briefRevision: null };
       const candidates = loaded.documents.filter(ref => ref.id !== deps.exampleRefId);
@@ -171,8 +189,12 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       const anchor = candidates.find(ref => included.includes(ref.id) && ref.source.kind === 'snapshot');
       groups = included.length && anchor ? [{ groupId: 'lighting-group-1', anchorRefId: anchor.id, targetRefIds: [...included] }] : [];
       confirmed = []; unavailable = false; phase = snapshot.preparation ? 'review' : 'setup';
-    } catch { if (!disposed && ownedGeneration === generation) { unavailable = true; phase = 'unavailable'; message = COPY.projectUnavailable; } }
-    finally { if (!disposed && ownedGeneration === generation) { loading = false; emit(); } }
+    } catch { if (!disposed && ownedGeneration === generation && (!recovering || emptyInitialSetup())) { unavailable = true; phase = 'unavailable'; message = COPY.projectUnavailable; } }
+    finally { if (!disposed && ownedGeneration === generation) {
+      loading = false;
+      if (recovering && phase === 'loading') { unavailable = true; phase = 'unavailable'; message = COPY.projectUnavailable; }
+      emit();
+    } }
   };
   const refreshSaved = async () => {
     if (disposed || !project) return;
@@ -191,7 +213,9 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   return {
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    load,
+    load: () => load(),
+    canRecoverInitialSetup,
+    retryProjectRead: () => load(true),
     showActivity() { if (!loading && !unavailable) { phase = 'activity'; savedReviewId = null; emit(); void refreshSaved(); } },
     refreshSaved,
     showReview(seriesId?: string) {
