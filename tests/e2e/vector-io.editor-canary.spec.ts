@@ -20,7 +20,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 
 import { expect, test } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { exportPresetSaved } from '@/ui/dialogs/exportWorkspaceCopy';
+import { LAYERED_EXPORT_DIALOG_COPY } from '@/ui/dialogs/layeredExportCopy';
 
 import {
   canvasArtifact,
@@ -473,14 +475,31 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await layeredInterchangeItem.hover();
   const exportPhotoshopItem = page.getByRole('menuitem', { name: 'Export Photoshop (.psd)', exact: true });
   await expect(exportPhotoshopItem).toBeVisible();
+  await exportPhotoshopItem.click();
+  const layeredExportDialog = page.getByRole('dialog', { name: LAYERED_EXPORT_DIALOG_COPY.title, exact: true });
+  await expect(layeredExportDialog.getByRole('textbox', { name: LAYERED_EXPORT_DIALOG_COPY.fileName, exact: true })).toHaveValue('layered-import');
+  const downloadExport = layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.download, exact: true });
+  await expect(downloadExport).toHaveAttribute('aria-disabled', 'true');
+  await layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.prepare, exact: true }).click();
+  await expect(layeredExportDialog.getByRole('status')).toHaveText(LAYERED_EXPORT_DIALOG_COPY.ready);
+  await expect(downloadExport).toHaveAttribute('aria-disabled', 'false');
+  const preparedDetails = layeredExportDialog.locator('dl dd');
+  await expect(preparedDetails.nth(0)).toHaveText('layered-import' + LAYERED_EXPORT_DIALOG_COPY.capturedRevision(importedStatus.document!.revision));
+  await expect(preparedDetails.nth(1)).toHaveText('layered-import.psd');
+  await expect(preparedDetails.nth(2)).toHaveText(LAYERED_EXPORT_DIALOG_COPY.formatName('photoshop'));
+  await expect(preparedDetails.nth(3)).toHaveText(dimensionText(psd.width, psd.height));
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    exportPhotoshopItem.click(),
+    downloadExport.click(),
   ]);
   const exportedPath = testInfo.outputPath('layered-export.psd');
   await download.saveAs(exportedPath);
+  expect(await download.failure()).toBeNull();
   const exported = new Uint8Array(await readFile(exportedPath));
   expect(String.fromCharCode(...exported.subarray(0, 4))).toBe('8BPS');
+  await expect(layeredExportDialog.getByRole('status')).toHaveText(LAYERED_EXPORT_DIALOG_COPY.requested);
+  await layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.done, exact: true }).click();
+  await expect(layeredExportDialog).toBeHidden();
 
   await page.getByRole('tab', { name: sampleName ?? 'Layered sample project' }).click();
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe(sampleName);
