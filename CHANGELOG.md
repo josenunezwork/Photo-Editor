@@ -25,6 +25,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Move one or selected layers above, below or inside a chosen group from a searchable keyboard dialog. Browsing preserves selection; completed moves retain ordinary Undo.
 - Prepare OpenRaster or Photoshop exports, review the captured file and complete format warnings, then explicitly request its download. Later document edits leave prepared bytes unchanged.
 
+### Library working sets and command search (2026-10-03)
+
+- Keep selected Library documents across filters and sorting, see hidden selected counts, and apply Cull, export, ratings, flags or reviewed removal to the chosen set. Partial results retain exact failed targets for explicit retry.
+- Keep the inspected command stable as search results refresh. Resume a previous search explicitly, retain empty group scope, and receive a clear recovery action when the selected result disappears.
+
 ### Adjustment ownership and recovery (2026-10-03)
 
 - Effect gestures keep exact ownership through preview, completion and cancellation. Unrelated edits become an explicit recovery decision instead of being lost or folded into the gesture's Undo.
