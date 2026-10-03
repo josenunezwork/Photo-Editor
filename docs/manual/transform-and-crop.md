@@ -289,11 +289,17 @@ below, and the bar used to echo it in fragments cut mid-word.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
 - **Enter** applies the crop. **Esc** cancels it.
 
-**The floating crop and transform bars.** As soon as the crop box has area — during the first drag, not only after
+**The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
 number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
 (Enter)"*) and **Cancel crop** (tooltip *"Cancel crop (Esc)"*). Typing into the fields updates the
-live preview.
+live preview. Complete all four fields before applying: an unfinished value keeps the crop open
+and explains what needs attention, including when Enter is pressed from another field. The last
+valid preview remains visible while you finish typing.
+
+Enter or Space on **Cancel crop** cancels; on **Apply crop**, it applies once. Finishing or cancelling
+from the bar returns keyboard focus to the Canvas workspace when that preview exits. A geometry
+transaction can still report its own refusal or failure after the preview closes.
 
 On a touch device both buttons grow to 44 px so a finger can finish a crop without a keyboard; under
 a mouse they stay at their compact size. **Enter** and **Esc** are the only other ways out of a crop,

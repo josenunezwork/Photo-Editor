@@ -334,3 +334,7 @@ and all unrun acceptance; a local source-reviewed package is not a qualified or 
   prices are recorded in ADR0068 before import. Full field names, Boolean fixture results, completion
   handle and exact Canvas wiring/source-copy reader migrations are deferred. Native input/focus/
   speech/touch/layout, type/formal captures and emitted size remain unqualified.
+
+- F imported as `c165d80bf`; root updated Crop manual and Unreleased after source clearance.
+  B starts at `676e8f5c7` in isolated document-navigation checkout, after F and the root-owned C
+  option contract. Native `useDocumentIO` remains A-owned; B preserves the C scalar option.
