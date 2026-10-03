@@ -159,6 +159,7 @@ import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePres
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel } from './properties/saveLookCopy';
 import { EffectStackSearch } from './properties/EffectStackSearch';
 import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
+import { SelectedEffectStateControls } from './properties/SelectedEffectStateControls';
 import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel } from './properties/effectWorkspaceCopy';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
@@ -1147,6 +1148,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         />
         {selectedNode ? (
           <>
+            <SelectedEffectStateControls
+              eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
+              known={hasOp(selectedNode.type)}
+              label={hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type}
+              node={selectedNode}
+              onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
+              soloing={effectSoloActive}
+            />
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
               aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}

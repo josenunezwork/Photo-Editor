@@ -16,6 +16,15 @@ export const EFFECT_WORKSPACE_COPY = {
   strengthHelp: 'Restore effect strength to 100% and keep parameters and LUT references',
   fullResetHelp: 'Restore parameters and strength to defaults; this also clears any LUT reference',
   disabledHelp: 'Changes are retained while this effect is disabled. Enable it to see the result.',
+  selectedState: 'Selected effect state',
+  enableEffect: 'Enable Effect',
+  disableEffect: 'Disable Effect',
+  enabledInStack: 'Enabled in stack',
+  disabledInStack: 'Disabled in stack',
+  selectedSoloHelp: 'Solo temporarily shows this effect, including while it is disabled in the stack. Exit Solo to see the full stack with its stored enabled states.',
+  selectedTargetUnavailable: 'Select a uniquely identified effect in the current layer before changing its enabled state.',
+  selectedOperationUnavailable: 'This stored operation is unavailable. You can disable it, but enabling it requires a registered operation.',
+  selectedToggleUnconfirmed: 'The enabled-state change could not be confirmed. Inspect the current stack before deciding what to do next.',
   unknownMeta: 'Operation unavailable',
   lutUnavailableTooltip: 'This LUT asset is unavailable',
   reorderAction: 'Reorder effects',
@@ -39,6 +48,14 @@ export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'del
 
 export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
   return unavailable ? label + ' effect unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' effect';
+}
+
+export function selectedEffectToggleLabel(label: string, enabled: boolean): string {
+  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” effect';
+}
+
+export function selectedEffectToggleOutcomeLabel(label: string, enabled: boolean): string {
+  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” effect';
 }
 
 export function effectStackCountText(matching: number, total: number): string {

@@ -6,10 +6,10 @@ import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { stackMoveTarget } from '@/ui/panels/stackReorder';
 import { effectStackResults } from './effectStackBrowserModel';
-import { EFFECT_WORKSPACE_COPY, effectStackResultText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel } from './effectWorkspaceCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
 
-type ToolbarAction = 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength' | 'toggle';
+type ToolbarAction = 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength' | 'toggle' | 'selected-toggle';
 interface BrowserContext {
   readonly active: boolean;
   readonly documentId: string | null;
@@ -136,12 +136,62 @@ export function useEffectStackBrowser(context: BrowserContext) {
   }, [admit, currentOwner, requestFocus]);
 
   const mutate = useCallback((nodeId: string, action: ToolbarAction) => {
-    if (!admit()) return;
+    const selectedToggle = action === 'selected-toggle';
+    const gestureOwner = selectedToggle ? currentOwner() : null;
+    const gestureMatches = gestureOwner?.layer.effects.filter((effect) => effect.id === nodeId) ?? [];
+    const gestureNode = gestureMatches[0];
+    // Draft settlement can publish parameters and reenter; retain only the original toggle intent.
+    const selectedIntent = gestureOwner?.state.document && gestureNode ? {
+      documentId: gestureOwner.state.document.id,
+      replacementEpoch: gestureOwner.state.documentReplacementEpoch,
+      layerId: gestureOwner.layer.id,
+      nodeId,
+      enabled: gestureNode.enabled,
+    } : null;
+    if (selectedToggle) {
+      if (!selectedIntent || gestureMatches.length !== 1 || gestureOwner?.state.selectedEffectId !== nodeId
+        || contextRef.current.selectedNodeId !== nodeId) {
+        setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+        return;
+      }
+      try {
+        if (!admit()) return;
+      } catch {
+        undo.retire();
+        setMessage(EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed);
+        return;
+      }
+    } else if (!admit()) return;
     const owner = currentOwner();
-    if (!owner?.state.document) return;
+    if (!owner?.state.document) {
+      if (selectedToggle) {
+        undo.retire();
+        setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+      }
+      return;
+    }
     const index = owner.layer.effects.findIndex((node) => node.id === nodeId);
     const node = owner.layer.effects[index];
+    if (selectedToggle && (!selectedIntent || owner.state.document.id !== selectedIntent.documentId
+      || owner.state.documentReplacementEpoch !== selectedIntent.replacementEpoch || owner.layer.id !== selectedIntent.layerId
+      || !node || node.enabled !== selectedIntent.enabled || owner.state.selectedEffectId !== selectedIntent.nodeId
+      || contextRef.current.selectedNodeId !== selectedIntent.nodeId
+      || owner.layer.effects.filter((effect) => effect.id === nodeId).length !== 1)) {
+      undo.retire();
+      setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+      return;
+    }
     if (!node || (action !== 'toggle' && owner.state.selectedEffectId !== nodeId)) return;
+    if (selectedToggle && !node.enabled) {
+      if (node.disabledReason === 'missing-lut-asset') {
+        setMessage(EFFECT_WORKSPACE_COPY.missingLutHelp);
+        return;
+      }
+      if (!hasOp(node.type)) {
+        setMessage(EFFECT_WORKSPACE_COPY.selectedOperationUnavailable);
+        return;
+      }
+    }
     if ((action === 'reset' || action === 'duplicate') && !hasOp(node.type)) {
       setMessage(EFFECT_WORKSPACE_COPY.unavailableHelp);
       return;
@@ -156,17 +206,42 @@ export function useEffectStackBrowser(context: BrowserContext) {
       ? stackMoveTarget(owner.layer.effects.map((effect) => effect.id), index, action) : null;
     if ((action === 'up' || action === 'down') && !move) return;
     const nextId = (owner.layer.effects[index + 1] ?? owner.layer.effects[index - 1])?.id ?? null;
-    const expectedDocumentId = owner.state.document.id;
-    const expectedLayerId = owner.layer.id;
+    const expectedDocumentId = selectedIntent?.documentId ?? owner.state.document.id;
+    const expectedLayerId = selectedIntent?.layerId ?? owner.layer.id;
     const source = globalThis.document.activeElement;
     const epoch = focusEpoch.current;
     const label = hasOp(node.type) ? effectStackResults([node], '')[0]?.label ?? node.type : node.type;
-    const presentation = action === 'toggle' ? (node.enabled ? 'Disable ' : 'Enable ') + label
-      : effectWorkspaceActionLabel(action, label);
+    const presentation = action === 'selected-toggle' ? selectedEffectToggleOutcomeLabel(label, node.enabled)
+      : action === 'toggle' ? (node.enabled ? 'Disable ' : 'Enable ') + label
+        : effectWorkspaceActionLabel(action, label);
+    let selectedDispatched = false;
+    let selectedRefusal: string | null = null;
     try {
       const published = undo.observeMutation(() => {
         const live = useEditorStore.getState();
         const liveNode = findLayerById(live.document?.layers, expectedLayerId)?.effects.find((effect) => effect.id === nodeId);
+        if (selectedToggle) {
+          const liveOwner = currentOwner();
+          if (!selectedIntent || !liveOwner || live.document?.id !== selectedIntent.documentId
+            || live.documentReplacementEpoch !== selectedIntent.replacementEpoch || live.activeLayerId !== selectedIntent.layerId
+            || liveOwner.state !== live || live.selectedEffectId !== selectedIntent.nodeId || contextRef.current.selectedNodeId !== selectedIntent.nodeId
+            || !liveNode || liveNode.enabled !== selectedIntent.enabled
+            || liveOwner.layer.effects.filter((effect) => effect.id === nodeId).length !== 1) {
+            selectedRefusal = EFFECT_WORKSPACE_COPY.selectedTargetUnavailable;
+            return;
+          }
+          if (!liveNode.enabled && liveNode.disabledReason === 'missing-lut-asset') {
+            selectedRefusal = EFFECT_WORKSPACE_COPY.missingLutHelp;
+            return;
+          }
+          if (!liveNode.enabled && !hasOp(liveNode.type)) {
+            selectedRefusal = EFFECT_WORKSPACE_COPY.selectedOperationUnavailable;
+            return;
+          }
+          selectedDispatched = true;
+          live.toggleEffect(expectedLayerId, nodeId);
+          return;
+        }
         if (!liveNode || live.document?.id !== expectedDocumentId || live.activeLayerId !== expectedLayerId) return;
         if (action === 'up' || action === 'down') {
           if (move && queryRef.current.length === 0) live.reorderEffect(expectedLayerId, nodeId, move.targetId, move.position);
@@ -180,6 +255,18 @@ export function useEffectStackBrowser(context: BrowserContext) {
           if (current && (current.opacity ?? 1) !== 1) live.setEffectOpacity(expectedLayerId, nodeId, 1);
         } else live.toggleEffect(expectedLayerId, nodeId);
       }, presentation);
+      if (selectedToggle) {
+        const after = currentOwner();
+        const matches = after?.layer.effects.filter((effect) => effect.id === nodeId) ?? [];
+        if (!selectedDispatched || !published || !selectedIntent || !after || after.state.document?.id !== selectedIntent.documentId
+          || after.state.documentReplacementEpoch !== selectedIntent.replacementEpoch || after.layer.id !== selectedIntent.layerId
+          || after.state.selectedEffectId !== selectedIntent.nodeId || contextRef.current.selectedNodeId !== selectedIntent.nodeId
+          || matches.length !== 1 || matches[0]?.enabled !== !selectedIntent.enabled) {
+          undo.retire();
+          setMessage(selectedRefusal ?? EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed);
+        }
+        return;
+      }
       if (action !== 'delete' || !published) return;
       const after = currentOwner();
       if (!after || after.state.document?.id !== expectedDocumentId || after.layer.id !== expectedLayerId
@@ -191,7 +278,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
       requestFocus({ documentId: expectedDocumentId, layerId: expectedLayerId, nodeId: nextId, destination: nextId ? 'survivor' : 'add', source, epoch });
     } catch {
       undo.retire();
-      setMessage(EFFECT_WORKSPACE_COPY.actionFailed);
+      setMessage(selectedToggle ? EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed : EFFECT_WORKSPACE_COPY.actionFailed);
     }
   }, [admit, currentOwner, requestFocus, undo]);
 
