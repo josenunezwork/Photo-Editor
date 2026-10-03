@@ -19,6 +19,13 @@ function plan(document: ReturnType<typeof fixture>, input: unknown) { return bui
 function after(document: ReturnType<typeof fixture>, input: unknown) { const result = plan(document, input); if (!result.ok) throw new Error(result.reason); return result.after; }
 
 describe('agent layer-stack planner', () => {
+  it('refuses masked-group Ungroup on the typed route despite the editor review surface', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Masked group', width: 10, height: 10, hasMask: true });
+    const document = createDocument({ name: 'Masked', width: 10, height: 10, layers: [group] });
+    expect(buildAgentLayerStackPlanV1(document, bind(document, 'layer-1'), { layer: 'layer-1', action: 'ungroup' })).toEqual({ ok: false, reason: 'target-incompatible' });
+    expect(document.layers).toEqual([group]);
+  });
+
   it('exports the closed action and built-in preset lists', () => {
     expect(AGENT_LAYER_STACK_ACTIONS_V1).toEqual([
       'rename', 'set-lock', 'set-color-label', 'set-clipping', 'set-mask-enabled',

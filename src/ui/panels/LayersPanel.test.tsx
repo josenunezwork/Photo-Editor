@@ -16,6 +16,8 @@ import {
 import { TooltipProvider } from '@/ui/primitives';
 
 import { LayersPanel } from './LayersPanel';
+import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
+import { closeLayerUngroupReview, confirmLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
 const originalHasPointerCaptureDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture');
@@ -220,6 +222,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  closeLayerUngroupReview();
   useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(null);
   if (originalClipboardDescriptor) {
@@ -515,14 +518,9 @@ describe('LayersPanel document and row presentation', () => {
     await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
 
-    // The arrange buttons act on the unfiltered stack, so under a filter they
-    // moved a layer somewhere the user could not see it. The drag path already
-    // refused with this sentence; these two now reuse it rather than inventing
-    // a second one, and carry it as their accessible NAME, not only a tooltip.
-    // Two, not four: the boundary moves left the footer with round 7's
-    // layers-panel-1 and live at Layer ▸ Move to Boundary.
+    // Up, Down and the explicit Move dialog all require an unfiltered stack.
     const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
-    expect(refused).toHaveLength(2);
+    expect(refused).toHaveLength(3);
 
     for (const button of refused) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -876,6 +874,41 @@ describe('LayersPanel selection and direct row actions', () => {
 });
 
 describe('LayersPanel groups, filters, and rename', () => {
+  it('reviews one context group without mutating selected peers or History on Cancel', async () => {
+    const { group, child, hero } = installStandardDocument();
+    useEditorStore.getState().setLayerSelection([group.id, hero.id], group.id);
+    renderPanel();
+    const before = useEditorStore.getState();
+    await openContextMenu(group.name);
+    await openContextSubmenu('Groups');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup' }));
+    const review = useLayerUngroupReviewStore.getState().review;
+    expect(review).toMatchObject({ groupId: group.id, phase: 'review' });
+    expect(review?.origin?.panel.deref()?.contains(review.origin.filters.deref() ?? null)).toBe(true);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    expect(selectedIds()).toEqual(new Set([group.id, hero.id]));
+    act(() => closeLayerUngroupReview());
+    expect(layerById(child.id).parentId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([group.id, hero.id]));
+  });
+
+  it('retains the existing unselected-row activation before capturing Ungroup review', async () => {
+    const { group, child } = installStandardDocument();
+    renderPanel();
+    const history = useEditorStore.getState().history;
+    await openContextMenu(group.name);
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([group.id]));
+    await openContextSubmenu('Groups');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup' }));
+    expect(useEditorStore.getState().history).toBe(history);
+    act(() => confirmLayerUngroupReview());
+    expect(useLayerUngroupReviewStore.getState().review?.phase).toBe('applied');
+    expect(layerById(child.id).parentId).toBeNull();
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === group.id)).toBe(false);
+  });
+
   it('makes a filtered-out active target clear and recoverable without disabling its safe controls', async () => {
     installStandardDocument();
     const user = userEvent.setup();
@@ -883,14 +916,15 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
 
-    const status = screen.getByRole('status');
-    expect(status.textContent).toContain('1 selected layer is outside this filtered view.');
-    expect(status.textContent).toContain('Duplicate and Delete still include it.');
+    const notice = selectedLayersOutsideFilteredViewNotice(1);
+    const status = screen.getByText(notice.message).closest('[role="status"]');
+    expect(status).toBeDefined();
+    expect(status?.textContent).toContain(notice.message);
     expect(screen.getByRole('button', { name: 'Clear Filters' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-disabled')).not.toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(notice.message)).toBeNull();
     expect(row('Hero Glow')).toBeTruthy();
   });
 

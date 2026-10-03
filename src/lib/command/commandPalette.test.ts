@@ -762,12 +762,13 @@ describe('commandPaletteGroupFilterItems', () => {
     ]);
   });
 
-  it('falls back to all results when the active group is stale', () => {
+  it('retains an empty active group so the operator can clear the category filter', () => {
     const matches = rankPaletteCommands([command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' })], 'apply');
 
-    expect(commandPaletteGroupFilterItems(matches, 'Missing').map((item) => [item.label, item.active])).toEqual([
-      ['All', true],
-      ['Look Presets', false],
+    expect(commandPaletteGroupFilterItems(matches, 'Missing').map((item) => [item.label, item.active, item.count])).toEqual([
+      ['All', false, 1],
+      ['Look Presets', false, 1],
+      ['Missing', true, 0],
     ]);
   });
 

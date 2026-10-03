@@ -87,19 +87,22 @@
                 "label": "Export OpenRaster (.ora)",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               },
               {
                 "label": "Export OpenRaster — Flattened (.ora)",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               },
               {
                 "label": "Export Photoshop (.psd)",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               }
             ]
           },
@@ -1494,7 +1497,8 @@
               {
                 "label": "Ungroup Layer",
                 "disabled": true,
-                "disabledReason": "Select a group layer first"
+                "disabledReason": "Select a group layer first",
+                "opensDialog": true
               },
               {
                 "label": "Collapse All Groups",
@@ -2348,19 +2352,22 @@
                 "label": "Export OpenRaster (.ora)",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               },
               {
                 "label": "Export OpenRaster — Flattened (.ora)",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               },
               {
                 "label": "Export Photoshop (.psd)",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               }
             ]
           },
@@ -3755,7 +3762,8 @@
               {
                 "label": "Ungroup Layer",
                 "disabled": true,
-                "disabledReason": "Select a group layer first"
+                "disabledReason": "Select a group layer first",
+                "opensDialog": true
               },
               {
                 "label": "Collapse All Groups",
@@ -4597,17 +4605,20 @@
               {
                 "label": "Export OpenRaster (.ora)",
                 "disabled": false,
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               },
               {
                 "label": "Export OpenRaster — Flattened (.ora)",
                 "disabled": false,
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               },
               {
                 "label": "Export Photoshop (.psd)",
                 "disabled": false,
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "opensDialog": true
               }
             ]
           },
@@ -5978,7 +5989,8 @@
               {
                 "label": "Ungroup Layer",
                 "disabled": true,
-                "disabledReason": "Select a group layer first"
+                "disabledReason": "Select a group layer first",
+                "opensDialog": true
               },
               {
                 "label": "Collapse All Groups",

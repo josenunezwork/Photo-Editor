@@ -136,19 +136,15 @@ describe('MenuBar lazy dialog group', () => {
     await user.type(fileName, 'Retained draft');
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
 
-    // The second argument is the refusal reporter, and pinning it is the point: the
-    // dialog reports a refusal through this callback, and MenuBar used to drop it. A
-    // function of fewer parameters is assignable, so the omission type-checked and the
-    // whole refusal chain stayed dead while this assertion — which asked for the name
-    // alone — went on passing. Asking for both is strictly stronger than asking for one.
-    await waitFor(() => expect(saveProject).toHaveBeenCalledWith('Retained draft', expect.any(Function)));
+    // Save receives both the refusal reporter and the save-outcome observer.
+    await waitFor(() => expect(saveProject).toHaveBeenCalledWith('Retained draft', expect.any(Function), expect.any(Function)));
     expect(screen.getByRole('dialog', { name: 'Save Project As' })).toBe(dialog);
     expect((fileName as HTMLInputElement).value).toBe('Retained draft');
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save Project As' })).toBeNull());
     expect(saveProject).toHaveBeenCalledTimes(2);
-    expect(saveProject).toHaveBeenLastCalledWith('Retained draft', expect.any(Function));
+    expect(saveProject).toHaveBeenLastCalledWith('Retained draft', expect.any(Function), expect.any(Function));
   });
 
   it('keeps every dialog out of the DOM until one opens, then latches the group mounted after close', async () => {

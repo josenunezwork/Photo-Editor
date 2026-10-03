@@ -149,3 +149,12 @@ describe('registry closure', () => {
     expect(unknown).toEqual([]);
   });
 });
+
+describe('Ungroup parity boundary', () => {
+  it('retains the typed single-group route while the generic editor command requires review input', () => {
+    const id = 'editor.layer.ungroup-layer';
+    expect(agentCommandReachabilityV1(id)).toEqual({ surface: 'manage-layer-stack', op: 'ungroup' });
+    expect(agentCommandParityDecisionV1(id)?.tier).toBe('agent-run');
+    expect(PINNED_EDITOR_COMMANDS.find((command) => command.id === id)).toMatchObject({ requiresInput: true, requiresConfirmation: false, sideEffect: 'reversible-edit' });
+  });
+});

@@ -13,7 +13,7 @@
 // commands it registers, and asserts they still match
 // `editorCommandCatalogPin.ts` byte for byte. Any refactor of the inference or
 // of the menu definitions must keep this green.
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
@@ -81,7 +81,10 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
-import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommands';
+import { editorCommandDescriptor, executePreparedEditorCommand, prepareEditorCommandExecution } from '@/lib/automation/recipe/editorCommands';
+import { createDocument } from '@/model/Document';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { PINNED_EDITOR_COMMANDS, type PinnedEditorCommand } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import { useEditorStore } from '@/state/editorStore';
@@ -245,6 +248,7 @@ const BASELINE_WORKSPACE = {
 
 afterEach(() => {
   cleanup();
+  closeLayerUngroupReview();
   useEditorStore.setState({ ...BASELINE_WORKSPACE });
 
   if (resolveThemeMode(useEditorStore.getState().appearance.theme) === 'light') {
@@ -253,6 +257,29 @@ afterEach(() => {
 });
 
 describe('editor command catalog pin', () => {
+  it('requires human UI input for Ungroup and opens review without a headless mutation', async () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Ungroup input', width: 10, height: 10, layers: [child, group], activeLayerId: group.id }));
+    useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false });
+    registrations.length = 0;
+    render(<MenuBar />);
+    const sources = registrations.at(-1) ?? [];
+    const source = sources.find((entry) => editorCommandDescriptor(entry).id === 'editor.layer.ungroup-layer');
+    expect(source).toBeDefined();
+    expect(editorCommandDescriptor(source!)).toMatchObject({ id: 'editor.layer.ungroup-layer', requiresInput: true, sideEffect: 'reversible-edit', requiresConfirmation: false });
+    expect(editorCommandDescriptor(source!).parameters).toBeUndefined();
+    const before = useEditorStore.getState();
+    expect(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer' }).refusals).toContain('input-required');
+    expect(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', parameters: { layerId: group.id } }).refusals).toContain('params-not-declared');
+    await act(async () => {
+      await executePreparedEditorCommand(prepareEditorCommandExecution(sources, { id: 'editor.layer.ungroup-layer', allowUi: true }));
+    });
+    expect(useLayerUngroupReviewStore.getState().review).toMatchObject({ groupId: group.id, phase: 'review' });
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   it('registers exactly the pinned commands, with their pinned ids and side effects', async () => {
     const live = renderBaselineSurface();
 

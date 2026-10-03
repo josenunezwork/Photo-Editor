@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
+import { layerCssCopySuccess, layerHtmlCopySuccess, layerHtmlCssCopySuccess } from './layerCssCopy';
 
 import {
   layerClipboardPayload,
@@ -111,16 +112,16 @@ describe('layerCss', () => {
     const layer = createRasterLayer({ height: 50, name: 'Card Art', width: 100 });
 
     expect(layerCssClipboardPayload(layer)).toMatchObject({
-      successMessage: 'Copied layer CSS',
+      successMessage: layerCssCopySuccess(layer.name),
       text: layerCss(layer, '.card-art'),
     });
     expect(layerClipboardPayload('css', layer).text).toBe(layerCss(layer, '.card-art'));
     expect(layerClipboardPayload('html', layer)).toMatchObject({
-      successMessage: 'Copied layer HTML',
+      successMessage: layerHtmlCopySuccess(layer.name),
       text: layerHtml(layer),
     });
     expect(layerClipboardPayload('html-css', layer)).toMatchObject({
-      successMessage: 'Copied layer HTML and CSS',
+      successMessage: layerHtmlCssCopySuccess(layer.name),
       text: layerHtmlCss(layer),
     });
   });

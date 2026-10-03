@@ -69,7 +69,8 @@ export function LayerUngroupDialogHost() {
       view?.removeEventListener('blur', retire);
     };
   }, []);
-  useLayoutEffect(() => {
+  // Radix removes sibling aria-hidden during passive cleanup before this handoff checks visibility.
+  useEffect(() => {
     const claim = focusRef.current;
     focusRef.current = null;
     if (!claim || review !== null) return;
