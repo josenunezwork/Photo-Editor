@@ -36,6 +36,8 @@ import {
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
+import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import { projectSaveTabChangedReason } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -2314,10 +2316,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     requestedFileName?: string,
     expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
     onRefusal?: (reason: string) => void,
+    onOutcome?: ProjectSaveOutcomeObserver,
   ): Promise<boolean> => {
     const compositor = compositorRef.current;
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
+    let deliveredFileName: string | null = null;
+    let delivery: ProjectSaveOutcome['delivery'] | null = null;
+    let editorComplete = false;
+    let refusalReason: string | undefined;
     /**
      * Ordinary save refusals leave by this door. The toast is for the canvas;
      * `onRefusal` is for a modal surface sitting above the toast stack (the
@@ -2326,6 +2333,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
      * generic "not saved" that is sometimes simply untrue.
      */
     const refuse = (reason: string, tone: 'info' | 'error' = 'info'): false => {
+      refusalReason = reason;
       showToast(reason, tone);
       onRefusal?.(reason);
       return false;
@@ -2426,8 +2434,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         saveStage = 'create-writable';
         await writeFileHandle(writableHandle, archive);
+        deliveredFileName = fileName;
+        delivery = 'on-disk';
       } else {
-        downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
+        const blob = new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' });
+        deliveredFileName = fileName;
+        delivery = 'download-unconfirmed';
+        downloadBlob(blob, fileName);
+        delivery = 'download-requested';
       }
       saveStage = 'publish';
       rememberRecentFile(fileName, 'project');
@@ -2479,12 +2493,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
             : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`, 'success');
+          editorComplete = true;
           return true;
         } else {
-          return refuse(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`);
+          return refuse(projectSaveTabChangedReason(fileName, destination));
         }
       } else {
-        return refuse(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`);
+        return refuse(projectSaveTabChangedReason(fileName, destination));
       }
     } catch (error) {
       cleanupFailureReported = true;
@@ -2511,6 +2526,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!cleanupFailureReported) {
           cleanupFailureReported = true;
           const reason = errorMessage(error, 'The save finished, but the document transition could not be released. Review the document before saving again.');
+          refusalReason = reason;
           showToast(reason, 'error');
           try {
             onRefusal?.(reason);
@@ -2526,6 +2542,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (!cleanupFailureReported) {
             cleanupFailureReported = true;
             const reason = errorMessage(error, 'The save finished, but the editor save fence could not be released. Review the document before saving again.');
+            refusalReason = reason;
             showToast(reason, 'error');
             try {
               onRefusal?.(reason);
@@ -2537,6 +2554,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // This is intentionally the outermost local cleanup: an observable
           // busy-store subscriber may throw while releaseTabBusy projects false.
           saveInFlightRef.current.delete(savingTabId);
+          if (onOutcome && delivery && deliveredFileName !== null) {
+            const outcome: Readonly<ProjectSaveOutcome> = Object.freeze({
+              fileName: deliveredFileName,
+              delivery,
+              editorCompletion: editorComplete && !cleanupFailed ? 'complete' : 'needs-review',
+              ...(refusalReason === undefined ? {} : { reason: refusalReason }),
+            });
+            try {
+              onOutcome(outcome);
+            } catch {
+              // Observation follows every release and cannot change Save and Close authority.
+            }
+          }
         }
       }
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.

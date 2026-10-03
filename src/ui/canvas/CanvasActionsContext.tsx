@@ -1,4 +1,5 @@
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
+import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -312,12 +313,11 @@ export interface CanvasActions extends AutomationCanvasActions {
   createSample: () => Promise<boolean>;
   /**
    * `onRefusal` receives the sentence the save already computed for its toast.
-   * A caller that owns a modal surface — the toast stack is below the dialog
-   * overlay — can show that reason instead of a generic "not saved", which is
-   * sometimes false: a downloaded file whose tab moved during the save is on
-   * the user's disk. Optional, so the menu and the Cmd+S binding are unchanged.
+   * A modal can show that reason above the toast stack. `onOutcome` observes
+   * delivery after cleanup; browser arrival remains unconfirmed. Neither
+   * observer replaces the Boolean that gates Save and Close.
    */
-  saveProject: (fileName?: string, onRefusal?: (reason: string) => void) => Promise<boolean>;
+  saveProject: (fileName?: string, onRefusal?: (reason: string) => void, onOutcome?: ProjectSaveOutcomeObserver) => Promise<boolean>;
   exportOpenRaster: LayeredExportAction;
   exportFlattenedOpenRaster: LayeredExportAction;
   exportPhotoshop: LayeredExportAction;

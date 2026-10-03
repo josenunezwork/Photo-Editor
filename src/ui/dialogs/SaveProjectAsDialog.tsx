@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '@/lib/platform/errors';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
+import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -9,12 +10,14 @@ import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 
 export function SaveProjectAsDialog({
   fileName,
+  isCurrentVisit,
   onFileNameChange,
   onOpenChange,
   onSubmit,
   open,
 }: {
   fileName: string;
+  isCurrentVisit: () => boolean;
   onFileNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
   /**
@@ -23,61 +26,89 @@ export function SaveProjectAsDialog({
    * so without this the only sentence the user could read was the generic
    * fallback — which calls a downloaded file "not saved".
    */
-  onSubmit: (onRefusal: (reason: string) => void) => Promise<boolean>;
+  onSubmit: (onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => Promise<boolean>;
   open: boolean;
 }) {
   const fileNameInputRef = useRef<HTMLInputElement>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
-  const savingStatusRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(false);
+  const submissionRef = useRef<object | null>(null);
+  const terminalRef = useRef<Readonly<ProjectSaveOutcome> | null>(null);
+  const retiredRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<Readonly<ProjectSaveOutcome> | null>(null);
   const fileNamePreview = projectFileNamePreview(fileName);
 
-  useEffect(() => {
-    if (saving) {
-      savingStatusRef.current?.focus();
-    } else if (saveError) {
-      saveButtonRef.current?.focus();
-    }
-  }, [saveError, saving]);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setSaveError(null);
+    if (!nextOpen && !submissionRef.current && !retiredRef.current && isCurrentVisit()) {
+      retiredRef.current = true;
       onOpenChange(false);
     }
   };
 
   const restorePendingFocusAfterOutsideInteraction = () => {
-    const status = savingStatusRef.current;
-    const ownerDocument = status?.ownerDocument;
+    const button = saveButtonRef.current;
+    const ownerDocument = button?.ownerDocument;
 
-    if (saving && status && ownerDocument && ownerDocument.activeElement === ownerDocument.body) {
-      status.focus();
+    if (submissionRef.current && button?.isConnected && ownerDocument
+      && ownerDocument.activeElement === ownerDocument.body && isCurrentVisit()) {
+      button.focus();
     }
   };
 
   const submit = async () => {
-    if (saving) {
+    if (!open || !mountedRef.current || retiredRef.current || !isCurrentVisit() || submissionRef.current) {
+      return;
+    }
+    if (terminalRef.current) {
+      handleOpenChange(false);
       return;
     }
 
+    const submission = {};
+    submissionRef.current = submission;
+    const ownsSubmission = () => mountedRef.current && !retiredRef.current
+      && isCurrentVisit() && submissionRef.current === submission;
     setSaving(true);
     setSaveError(null);
     // The reason the save itself computed, preferred over the generic sentence.
     // Only the paths that genuinely report none fall back to it.
     let refusal: string | null = null;
+    const observation: { outcome: Readonly<ProjectSaveOutcome> | null } = { outcome: null };
 
     try {
-      if (await onSubmit((reason) => { refusal = reason; })) {
+      const complete = await onSubmit((reason) => {
+        if (ownsSubmission()) refusal = reason;
+      }, (receipt) => {
+        if (ownsSubmission() && observation.outcome === null) {
+          observation.outcome = receipt;
+          terminalRef.current = receipt;
+        }
+      });
+      if (!ownsSubmission()) return;
+      if (observation.outcome) {
+        setOutcome(observation.outcome);
+      } else if (complete) {
+        retiredRef.current = true;
         onOpenChange(false);
       } else {
         setSaveError(refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
       }
     } catch (error) {
-      setSaveError(errorMessage(error, refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
+      if (!ownsSubmission()) return;
+      if (observation.outcome) setOutcome(observation.outcome);
+      else setSaveError(errorMessage(error, refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
     } finally {
-      setSaving(false);
+      if (ownsSubmission()) {
+        submissionRef.current = null;
+        setSaving(false);
+      }
     }
   };
 
@@ -89,7 +120,7 @@ export function SaveProjectAsDialog({
       open={open}
       onOpenChange={handleOpenChange}
       showCloseButton={!saving}
-      title="Save Project As"
+      title={SAVE_PROJECT_AS_DIALOG_COPY.title}
     >
       <form
         aria-busy={saving}
@@ -100,14 +131,18 @@ export function SaveProjectAsDialog({
         }}
       >
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <label className="text-[11px] text-muted" htmlFor="save-project-file-name">File name</label>
+          <label className="text-[11px] text-muted" htmlFor="save-project-file-name">{SAVE_PROJECT_AS_DIALOG_COPY.fileName}</label>
           <div className="min-w-0">
             <input
               aria-describedby="save-project-file-name-preview"
               className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-              disabled={saving}
+              readOnly={saving || outcome !== null}
               id="save-project-file-name"
-              onChange={(event) => onFileNameChange(event.currentTarget.value)}
+              onChange={(event) => {
+                if (!submissionRef.current && !terminalRef.current && !retiredRef.current && isCurrentVisit()) {
+                  onFileNameChange(event.currentTarget.value);
+                }
+              }}
               ref={fileNameInputRef}
               value={fileName}
             />
@@ -125,32 +160,34 @@ export function SaveProjectAsDialog({
             {saveError}
           </div>
         ) : null}
-        {saving ? (
-          <div
-            className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary"
-            ref={savingStatusRef}
-            role="status"
-            tabIndex={-1}
-          >
-            {SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}
-          </div>
-        ) : null}
+        <div aria-atomic="true" role="status">
+          {saving ? <p className="text-[12px] text-secondary">{SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}</p> : null}
+          {outcome ? (
+            <div className="space-y-2 rounded border border-border bg-input px-3 py-2 text-[12px] text-primary">
+              <p className="break-words">{SAVE_PROJECT_AS_DIALOG_COPY.delivery(outcome)}</p>
+              {outcome.delivery !== 'on-disk' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat}</p> : null}
+              {outcome.editorCompletion === 'needs-review' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.needsReview}</p> : null}
+              {outcome.reason ? <p>{outcome.reason}</p> : null}
+              <p className="text-secondary">{SAVE_PROJECT_AS_DIALOG_COPY.newVisit}</p>
+            </div>
+          ) : null}
+        </div>
         <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-            disabled={saving}
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-40`}
+            aria-disabled={saving}
             onClick={() => handleOpenChange(false)}
             type="button"
           >
-            {SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
+            {outcome ? SAVE_PROJECT_AS_DIALOG_COPY.returnAction : SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
           </button>
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
-            disabled={saving}
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-wait aria-disabled:opacity-40`}
+            aria-disabled={saving}
             ref={saveButtonRef}
             type="submit"
           >
-            {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}
+            {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}
           </button>
         </div>
       </form>

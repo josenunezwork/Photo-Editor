@@ -637,6 +637,8 @@ export function MenuBar() {
   const [renameLayerDialogOpen, setRenameLayerDialogOpen] = useState(false);
   const [textLayerDialogOpen, setTextLayerDialogOpen] = useState(false);
   const [saveAsDialogOpen, setSaveAsDialogOpen] = useState(false);
+  const saveAsVisitRef = useRef(0);
+  const [saveAsVisit, setSaveAsVisit] = useState(0);
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
   const [clearHistoryDialogOpen, setClearHistoryDialogOpen] = useState(false);
   const [clearRecentDialogOpen, setClearRecentDialogOpen] = useState(false);
@@ -1306,6 +1308,8 @@ export function MenuBar() {
     }
 
     setSaveAsName(savedProjectName ?? projectFileNameDraft(currentDocument.name));
+    saveAsVisitRef.current += 1;
+    setSaveAsVisit(saveAsVisitRef.current);
     setSaveAsDialogOpen(true);
   }, [savedProjectName]);
 
@@ -4254,10 +4258,16 @@ export function MenuBar() {
             text={handoffFallbackText ?? ''}
           />
           <SaveProjectAsDialog
+            key={saveAsVisit}
             fileName={saveAsName}
+            isCurrentVisit={() => saveAsVisitRef.current === saveAsVisit}
             onFileNameChange={setSaveAsName}
-            onOpenChange={setSaveAsDialogOpen}
-            onSubmit={async (onRefusal) => actions ? actions.saveProject(saveAsName, onRefusal) : false}
+            onOpenChange={(open) => {
+              if (saveAsVisitRef.current !== saveAsVisit) return;
+              if (!open) saveAsVisitRef.current += 1;
+              setSaveAsDialogOpen(open);
+            }}
+            onSubmit={async (onRefusal, onOutcome) => actions ? actions.saveProject(saveAsName, onRefusal, onOutcome) : false}
             open={saveAsDialogOpen}
           />
           <PreferencesDialog

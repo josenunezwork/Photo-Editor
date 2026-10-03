@@ -8807,7 +8807,7 @@ export function CanvasView() {
       openPhotoshopFile: openPhotoshopInDocumentTab,
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
-      saveProject: (fileName, onRefusal) => saveProject(fileName, undefined, onRefusal),
+      saveProject: (fileName, onRefusal, onOutcome) => saveProject(fileName, undefined, onRefusal, onOutcome),
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,
