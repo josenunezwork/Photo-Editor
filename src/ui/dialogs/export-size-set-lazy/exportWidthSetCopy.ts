@@ -20,7 +20,7 @@ export const EXPORT_WIDTH_SET_COPY = {
   scale: 'Scale',
   filename: 'Full filename',
   queueOnly: 'Replace Size Queue changes export settings only. Export is a separate gesture. Saved presets store relative scales, so they do not retain fixed pixel widths.',
-  receipts: 'Earlier download receipts remain historical. Changed settings can require a new run; use the existing Restart All controls after reviewing them.',
+  receipts: 'Earlier download receipts remain historical. Changed settings can require a new run; review them before using Restart Selected.',
   comparison: 'Replacing the queue changes the active size and retires its held encoding comparison.',
   parse: 'Enter 1–8 positive integer widths separated only by commas or newlines.',
   textLimit: 'The width text exceeds 256 characters. Shorten it before reviewing.',

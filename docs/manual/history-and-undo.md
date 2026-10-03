@@ -271,17 +271,17 @@ budget, or its branch is discarded by a divergent edit, the snapshot goes with i
 
 ### How do I create one?
 
-1. Get to the state you want to mark — it is always the **current** state that gets marked.
-2. Press **New** in the Snapshots header. The tooltip reads *Create named snapshot at the current
-   history state*.
-3. The **Create History Snapshot** dialog shows the captured state and a pre-filled name such as
-   `Snapshot 3` (it skips names already in use). Edit **Name** and press **Create Snapshot**.
-   If the document or timeline changes while naming it, **Use Current State** explicitly refreshes
-   the captured state and keeps your name. Leaving or replacing the document retires the review.
+1. Press **New** in the Snapshots header. The tooltip reads *Name a retained history state*.
+2. The **Create History Snapshot** dialog starts with the current state and a pre-filled name such
+   as `Snapshot 3` (it skips names already in use). The **State** chooser also offers retained Undo
+   and Redo states, with their state number and command title. Choosing a state keeps the canvas
+   where it is; no preview or History replay runs.
+3. Edit **Name** and press **Create Snapshot**. If the document or timeline changes while naming,
+   **Refresh Retained States** keeps your name and follows the chosen state if it survives. If it
+   no longer exists, choose another explicitly. Leaving or replacing the document retires review.
 
-The dialog repeats the boundary in full: *This marks a state on the retained undo timeline, not a
-separate raster copy. If that state is trimmed or its branch is discarded, the snapshot is
-removed.*
+These names mark states retained for the current editor session. They hold no separate raster copy
+or recovery archive. If a state is trimmed or its branch is discarded, its snapshot is removed.
 
 On success a toast confirms: *Created history snapshot “Before regrade”.*
 

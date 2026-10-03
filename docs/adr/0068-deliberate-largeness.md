@@ -1269,3 +1269,38 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
   frame/pixel/Blob/URL/storage/provider action. One in-flight import per coordinator retains no visit
   payload. Specific composer pin precedes Agent UI pin within existing Agent-family accounting;
   source review, emitted/native acceptance and formal capture measurement remain separate.
+
+## UX264 source prices (2026-10-03)
+
+These manual inventories precede import. All executable measurements and runtime acceptance remain
+deferred by the owner; approved emitted and offline budgets are unchanged.
+
+- **Range-first color controls:** the protected NodeEditor mount reads seven locals plus its
+  component; forwarding admission adds effectBrowser. Its satellite mount reads seven locals plus
+  the component, and the complete NodeEditor reads eleven module bindings. New workflow cost is
+  one range state, one selector DOM ref and one composition ref, without a new effect or global
+  observation. The range-change callback reads six locals, entry renderer five locals/two modules,
+  indexed setter two. Extracted numeric update reads four locals/clampFinite and gesture mapping
+  three/clampFinite. Each render projects up to nine option objects, three/four parameter wrappers
+  and one layout; an edit copies at most nine numbers. Each visible entry inherits two states,
+  three refs and three effects in its numeric/scrub/slider wrappers. Select inherits one state,
+  seven refs, one ID, two effects and Radix portal/focus machinery. Existing Inspector admission,
+  native draft/History graphs, rendering and gesture resources remain. No new pixel/URL/storage
+  owner. Residency stays in the existing Properties graph.
+- **Selected export files:** eight inclusion booleans and one run queued-count scalar join the
+  existing model; projections are O(8). ExportDialog retains its seventeen states, ten refs, six
+  effects, three layouts, three memos and callback. submit reads31 locals (+1); Include All reads
+  two, row change three, and visit reset adds open/visit/setQueue. QueuePanel retains two refs/two
+  layouts. No new resource/lifecycle hooks; existing source observation, preview/comparison Blobs
+  and URLs,220ms preview timer, AbortController, focus frame, removal observer and departure
+  listeners remain costs. Inclusion changes no preview/comparison encoding key. Native encoding
+  memory, byte admission, delivery and Stop behavior remain inherited in the existing Export graph.
+- **Retained History state naming:** existing workflow one state/two refs/layout/store observer
+  gains O(N) scalar state options and weak selected command/History witnesses; at most four weak
+  references including existing owners. No strong command/document array is retained. Projection
+  and identity resolution traverse retained stacks; default History depth is not an absolute cap.
+  Launch reads eight external bindings and choice two. The added Select inherits one state/seven
+  refs/ID/two effects/six callbacks and Radix behavior. Existing name composition/Dialog focus,
+  bookmark storage/reconciliation/caps and native Return remain. No new listener/timer/readback/
+  thumbnail capture/Blob/URL/schema. Existing panel thumbnail work is unchanged and still costs
+  resources. Residency stays with the existing History panel/helper graph.

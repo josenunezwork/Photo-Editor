@@ -307,7 +307,14 @@ automatically change image quality or dimensions.
 
 ### The responsive size queue
 
-You can queue up to **8** output sizes, each producing its own file in one action.
+You can prepare up to **8** output sizes and choose which ones to export in one action.
+
+Each row has an inclusion checkbox independent of the row used for preview and size editing.
+**Include All** selects every prepared size. New visits, presets, width-set replacements and added
+rows begin included. The footer shows selected and queued counts; **Export N Selected Files** uses
+the selected subset. With none selected, export stays unavailable and explains what to choose.
+Unchecking a size keeps its settings and suffix. Full-queue filename resolution happens before
+selection, so exporting one row from a larger queue preserves the reviewed suffix and order.
 
 - **Scale %**, **Width**, and **Height** edit the currently selected queue row; width and height stay
   linked to the selected export scope, and editing one recomputes the scale. **Scale %** keeps a
@@ -331,7 +338,8 @@ You can queue up to **8** output sizes, each producing its own file in one actio
 - The counter reads `n/8`. At least one size always remains.
 
 Two queue rules are enforced before you can export: *"Each queued export must use a different
-scale."* and *"Each queued export must resolve to a unique file name."* An impossible target size
+scale."* and *"Each queued export must resolve to a unique file name."* These rules apply to the
+complete queue, including excluded sizes. An impossible target size
 reports the underlying limit instead (see "What can go wrong"). Invalid rows remain visible and
 editable, including duplicate scales or names. Removing or editing one row keeps the other rows
 and their suffixes intact; a duplicate is not silently folded into another row.
@@ -429,10 +437,11 @@ This File**. The choice prepares the remaining list; it does not start a downloa
 omitted files are excluded. Omission remains visible and does not claim delivery. Earlier uncertainty
 also remains visible after a later attempt because a duplicate may have been requested.
 
-Remaining uses the original settings and selected unfinished files while the exact reviewed source
-generation and settings still match. Changing either makes that route unavailable. **Restart All**
-uses current settings and a valid reviewed source, and warns that previously requested files may
-download again. Single-file, first-file and final-file failures retain the same recovery choices.
+Remaining uses the originally included, unfinished files while the exact reviewed source generation,
+settings and file inclusion still match. Changing them makes that route unavailable. **Restart
+Selected** uses the current subset, settings and a valid reviewed source, and warns that previously
+requested files may download again. Excluded queue sizes never appear as failed or unrequested
+files in that run's receipts. Single-file, first-file and final-file failures retain recovery choices.
 The dialog closes after ordinary complete success; warnings, omissions and historical uncertainty
 retain Export details for inspection. If export cannot start, the footer explains the refusal and
 the dialog stays open.

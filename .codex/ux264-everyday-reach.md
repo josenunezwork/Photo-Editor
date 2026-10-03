@@ -251,3 +251,17 @@ the remaining product ownership sets do not overlap. Root registers the new laye
 family across Vite pins/emission, chunk resolver, service-worker enumeration/exclusion and
 boot/source/precache/non-Agent budget policies. Existing caps remain unchanged. No test fixture
 or generated file is changed; routing readers and actual emitted/offline acceptance stay deferred.
+
+### First ownership returns
+
+C, E and F returned frozen local implementations and entered independent source review. Actual
+protected captures, inherited control lifetimes and resource costs are recorded in ADR0068 before
+import. C adds a local composition guard because existing Inspector admission does not track numeric
+composition, retaining generic fallback for partial/unsupported shapes. E's width-set projection
+accepts pre-seeding rows without flags, while editable rows require booleans; root updates the
+adjacent width-set recovery sentence from Restart All to Restart Selected. F follows weak command
+identity across explicit refresh and adopts the first command as an empty-baseline guard.
+
+Deferred reader debt includes export/restart labels and required queue/run fields, the History
+refresh expectation that previously moved to newer Current, and the already-stale dialog action
+count. No reader or new test material is changed. Existing UX255–UX263 acceptance remains pending.

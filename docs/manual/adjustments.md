@@ -413,14 +413,20 @@ Every numeric readout is a scrubby control: drag left/right to change the value 
 ×10 coarse steps, **Alt** for ×0.1 fine steps), double-click to reset that one parameter to its
 default, or focus it and use the arrow keys.
 
-Operations whose parameter is a set of bands render one slider per band with the band name:
+Three color adjustments group their controls by the selected range:
 
 - **Hue-Saturation** — Master, Red, Yellow, Green, Cyan, Blue, Magenta.
 - **Color Balance** — Shadows, Midtones, Highlights.
 - **Selective Color** — Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks.
 
-Each band has its own numeric field, named for the parameter and the band — for example *Color
-Balance Shadows value* — so a screen reader can tell the nine Selective Color fields apart.
+Choose **Color Range** or **Tonal Range**, then edit the three related parameters (four for Selective
+Color). Each numeric field names its parameter and range. Changing the range changes which controls
+are shown and creates no History entry. Active numeric or scrub edits must settle before the range
+changes; unfinished composition keeps its current fields.
+
+**All Ranges** keeps the effect-wide controls visible: Hue-Saturation's Overlap, Color Balance's
+Preserve Luminosity, and Selective Color's Method. Parameter edits continue to preview live and use
+ordinary Undo. Other array parameters keep their existing band-by-band controls.
 
 If an operation has no parameters (Invert, Linear Invert), the editor reads *"This node has no
 editable parameters."*
