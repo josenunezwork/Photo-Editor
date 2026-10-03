@@ -118,3 +118,102 @@ Target component <=8 ports where honest; actual costs recorded later. Root updat
 and architecture/Unreleased. Debt: Jobs recovery, focus, dependency/artifact readers; native digest/schema
 readers remain exact. Held reads, digest drift, unavailable records, modal exclusivity, focus/speech
 and emitted fit remain unrun.
+
+### C — Choose recovery checkpoints
+
+Evidence: UX251 RecoveryReviewDialog offers whole-list Restore All/Discard. Current native restoration
+accepts arrays in newest-first inventory order and can hit tab/memory caps before a wanted older
+checkpoint. Let users restore chosen checkpoints and retain unchosen ones for later review.
+
+Writer owns only src/ui/canvas/hooks/useRecoveryReview.ts,
+src/ui/canvas/overlay/RecoveryReviewDialog.tsx and src/ui/canvas/recoverySessionCopy.ts in
+agent-crop-workflow, branch codex/ux253-recovery. Root owns the minimal CanvasView JSX forwarding
+after A returns and is imported; C never edits CanvasView. No native restore/persistence/cleanup edits.
+
+Add checkboxes, Select All/Clear Selection/count and Restore Selected, fresh visit initially empty.
+Keep Restore All and explicitly name existing destructive action Discard All. Selection belongs to
+exact review/row identity; clear on new review/close/unmount. Capture selected eligible sessions once
+before await, keep stable pending controls and dispatch through existing native callback only.
+Completed selections disappear; failed selected rows remain checked; unchosen rows stay unchecked.
+Never count unchosen as failed. Restore return retained means failed attempts, not the entire offer
+inventory: merge unchosen controller offers with returned failures, exclude open/handled identities,
+deduplicate and preserve review order, also after thrown completion. Closed review never revives.
+
+Retention: keep unchosen payloads only in controller.offered during await; Close releases them at once.
+Only admitted chosen array may remain with native work. Metadata O(n); current writers cap24 but merged
+loader does not slice, so no unconditional reader bound24. No pixel/archive copies, module/dependency,
+timer/listener/subscription/schema. Native restoration, limits, Undo, precision, handled cache and
+checkpoint deletion unchanged. Selective discard is excluded: delete-by-tab lacks exact version
+freshness for every legacy offer. Root records actual priced hook/Canvas seam in ADR0068, updates four
+existing recovery manual sections, architecture's stale eight-tab/archive prose and Unreleased.
+Existing recovery dismissal/Hub/tab/gateway/partial-result readers plus new chosen-set acceptance are
+deferred; no test material now. Native retention, subset/partial outcomes, focus/speech/fit and emitted
+proof remain unrun.
+
+### D — Reviewed portable Looks
+
+Evidence: Properties Save Look captures IDs only and submits the live entire stack, silently excluding
+unsupported/LUT nodes; void save closes even if persistCustomPresets swallowed a storage refusal.
+Delete has equivalent reappearance risk. applyLookPreset announces success after a void native call
+without using the existing effect browser's publication proof.
+
+Sole writer owns src/ui/panels/PropertiesPanel.tsx, three new properties satellites
+useSaveLookWorkflow.ts, SaveLookWorkspace.tsx, saveLookCopy.ts, new src/lib/effect/lookPresetCapture.ts,
+src/state/slices/presetSlices.ts, src/engine/ops/presets.ts and only public type/composition wiring in
+src/state/editorStore.ts. Checkout agent-inspector-ux, branch codex/ux253-effects. Native effect draft,
+applyPresetDefinition and History/resource algorithms stay exact. Saved-selection native design is
+held separately and receives no overlapping writer grant.
+
+Use existing effectBrowser admission after blur settlement. Capture detached ordered portable params,
+node IDs/indices/strength/enabled; show excluded rows/reasons without cloning LUT/unsupported payloads.
+Default all portable nodes included; permit explicit subset without source reorder/mutation. Save exact
+reviewed capture. Same-owner source edits show stale guidance with explicit Refresh Capture; refresh
+selects all portable nodes from the new capture and says it replaced the selection. Permanent owner
+departure retires old presentation, including away/back. Preserve UX251 recovery and isolation gates.
+
+Typed save/delete outcomes publish only after successful existing-key storage write. Reserve one
+candidate identity across Retry; avoid duplicate append. After notification throw, use exact attempted
+candidate/list evidence; never roll back a newer list or assume no write. Refused/uncertain save retains
+name/subset/capture and honest explicit retry; failed Delete remains open. No stronger disk-durability
+claim than successful browser storage write. Successful result exposes actual ID/deduplicated label
+outside filtered chips; Show Saved Look explicitly reveals existing Looks and clears query, without
+audition/application. Apply uses existing admit + undo.observeMutation for truthful success/Undo.
+
+Keep existing portable {id,label,nodes}, key, loader, deterministic instantiation, native append/Undo,
+legacy saveCurrentLayerAsPreset compatibility and last-writer cross-window limitations. Capture is
+proportional supported params + metadata + included IDs, no strong Document/Command/pixels/LUT/GPU.
+Use weak owner witness and one scoped observer if needed, release on retirement. Existing lazy panel
+residency; no full manager/import/export/cross-layer binary semantics, new routing or budget changes.
+Root prices actual native/Properties seam and docs. Existing preset persistence, slices/store, panel
+Save Look/footer residency, audition/Undo/admission and public-surface readers require later migration;
+do not edit them. Storage failures/reentry/Retry, capture refresh/departure, focus/speech/emitted costs
+remain unverified. Snapshot API shape may be refined with a recorded source-backed explanation.
+
+### E — Fresh Library version recovery
+
+Evidence: UX246's always-mounted Restore ConfirmDialog retains the error from V after Cancel and
+shows it when opening W; new Confirm is its only reset. UX252 work reservation remains mandatory.
+Add a fresh target-owned confirmation and direct observational View Versions after refusal/uncertainty.
+
+Sole writer owns src/ui/projects/ProjectDetail.tsx, projectDetailCopy.ts and new
+ProjectVersionRestoreDialog.tsx. Checkout agent-reference-lifecycle, branch codex/ux253-versions.
+No libraryStore/DB/planner/chosen-set/shared Dialog changes. Capture scalar project/ref/version/title
+and existing immutable description. Mount only for explicit target; four typed ports target, restore,
+matching close, View Versions. Preserve alertdialog, safe initial Cancel, blocked outside/Escape,
+no X and pending disabled actions. Changed closes; no-op/missing says not restored while mounted;
+rejection says unconfirmed, may already have changed. Offer View Versions/Close, no direct automatic
+or same-visit mutation retry. Reopening an available version starts fresh.
+
+View Versions checks same current project and snapshot-backed ref, explicitly reveals filtered ref
+without clearing chosen IDs, opens existing controlled Versions popover including empty state.
+Unavailable/busy keeps truthful result. This observes current displayed cache, not a fresh durable
+read: no hydrateLibrary (maintenance side effects), new strict loader or rollback. Keep stable original
+Versions trigger for Close; guarded close restoration yields to connected Versions focus owner.
+Retire on unmount/navigation; admitted native restore may settle but cannot close a replacement visit.
+Use existing shared document-work reservation. One bounded navigation observer only if needed.
+
+Cost: small phase/attempt/lifetime state, popover-ID state/trigger ref and scalar target (five-version
+native list bound); no pixel/tile copies, schema/network/timer/persistence. Report actual captures;
+ProjectDetail outside ADR0068 seven. Root updates project-hub/Unreleased. Deferred Detail interaction/
+source/satellite, offline/culling and UX246 changed-mock readers preserve exact IDs/native semantics.
+Focus handoff/speech, publication throws, persistence timing and emitted proof remain unrun.
