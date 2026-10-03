@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
 
 import { parseZoomPercentInput } from '@/lib/shell/viewportZoom';
+import type { ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
+import type { Viewport } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 
 import { viewportZoomDraftCopy } from './viewportZoomDraftCopy';
@@ -11,7 +13,7 @@ interface ZoomDraftOptions {
   disabled: boolean;
   currentValue: string;
   parser: ZoomParser;
-  applyPercent: (percent: number) => void;
+  applyPercent: (percent: number) => ViewportZoomNavigationResult;
   onConfirmed?: (zoom: number) => void;
 }
 
@@ -21,11 +23,12 @@ interface ZoomDraft {
   readonly replacementEpoch: number;
   readonly zoom: number;
   readonly parser: ZoomParser;
-  readonly applyPercent: (percent: number) => void;
+  readonly applyPercent: (percent: number) => ViewportZoomNavigationResult;
   text: string;
   phase: 'editing' | 'settling';
   expectedZoom: number | null;
-  observedZoom: number;
+  observedViewport: Viewport;
+  viewportPublications: number;
   interrupted: boolean;
 }
 
@@ -66,9 +69,10 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
         && state.documentReplacementEpoch === draft.replacementEpoch;
       if (draft.phase === 'settling') {
         if (!sameDocument || optionsRef.current.disabled) draft.interrupted = true;
-        if (state.viewport.zoom !== draft.observedZoom) {
-          if (state.viewport.zoom !== draft.expectedZoom) draft.interrupted = true;
-          draft.observedZoom = state.viewport.zoom;
+        if (state.viewport !== draft.observedViewport) {
+          draft.viewportPublications += 1;
+          if (draft.viewportPublications > 1 || state.viewport.zoom !== draft.expectedZoom) draft.interrupted = true;
+          draft.observedViewport = state.viewport;
         }
         return;
       }
@@ -113,19 +117,22 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
     }
 
     const nextZoom = Math.min(64, Math.max(0.02, nextPercent / 100));
-    const viewportBeforeApply = useEditorStore.getState().viewport;
-    let applyThrew = false;
+    let result: ViewportZoomNavigationResult | null = null;
     draft.phase = 'settling';
     draft.expectedZoom = nextZoom;
-    // The native action can publish before a subscriber throws; its return is void.
+    draft.observedViewport = useEditorStore.getState().viewport;
+    draft.viewportPublications = 0;
     try {
-      draft.applyPercent(nextPercent);
+      result = draft.applyPercent(nextPercent);
     } catch {
-      applyThrew = true;
+      // An unexpected adapter failure does not authorize another settlement.
     }
     const stateAfterApply = useEditorStore.getState();
-    // zoomTo publishes a new viewport even for an equal zoom; a fence refusal does not.
-    const publicationConfirmed = !applyThrew || stateAfterApply.viewport !== viewportBeforeApply;
+    // The center-zoom adapter confirms camera publication; this observer rejects
+    // additional camera transitions, including an equal-zoom pan away and back.
+    const publicationConfirmed = result?.status === 'confirmed'
+      && stateAfterApply.viewport === result.viewport && draft.observedViewport === result.viewport
+      && draft.viewportPublications === 1;
     const confirmed = mountedRef.current && !optionsRef.current.disabled && !draft.interrupted
       && inputRef.current === input && input.isConnected && ownsDocument(draft)
       && publicationConfirmed && stateAfterApply.viewport.zoom === nextZoom;
@@ -155,7 +162,8 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
         text: input.value,
         phase: 'editing',
         expectedZoom: null,
-        observedZoom: state.viewport.zoom,
+        observedViewport: state.viewport,
+        viewportPublications: 0,
         interrupted: false,
       };
       draftRef.current = draft;

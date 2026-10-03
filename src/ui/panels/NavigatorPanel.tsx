@@ -17,7 +17,8 @@ import {
   type NavigatorPanDirection,
   type NavigatorRect,
 } from '@/lib/shell/navigator';
-import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
+import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
+import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -94,7 +95,6 @@ export function NavigatorPanel() {
   const documentHeight = useEditorStore((state) => state.document?.height ?? 0);
   const selectionBounds = useEditorStore((state) => state.document?.selection?.bounds ?? null);
   const activeLayer = useEditorStore((state) => activeLayerOf(state.document));
-  const zoomTo = useEditorStore((state) => state.zoomTo);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -290,8 +290,8 @@ export function NavigatorPanel() {
   }, []);
 
   const stepZoom = useCallback((direction: 'in' | 'out') => {
-    zoomTo(nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
-  }, [zoomTo]);
+    stepViewportZoomAtCenter(useEditorStore.getState, direction);
+  }, []);
 
   const fitTarget = useCallback((target: NavigatorRect | null) => {
     const { canvasSize: currentCanvasSize, document, setViewport } = useEditorStore.getState();
@@ -402,7 +402,7 @@ export function NavigatorPanel() {
               label="Canvas zoom"
               max={1}
               min={0}
-              onChange={(position) => zoomTo(sliderPositionToZoom(position))}
+              onChange={(position) => { zoomViewportAtCenter(useEditorStore.getState, sliderPositionToZoom(position)); }}
               step={0.001}
               tooltip="Drag to zoom (log scale)"
               value={hasDocument ? zoomToSliderPosition(viewport.zoom) : zoomToSliderPosition(1)}

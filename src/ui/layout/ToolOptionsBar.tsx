@@ -17,7 +17,8 @@ import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
+import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
+import { stepViewportZoomAtCenter, zoomViewportAtCenter, type ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import {
   bucketConnectivityToggleItems,
@@ -160,7 +161,6 @@ export function ToolOptionsBar() {
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const zoomTo = useEditorStore((state) => state.zoomTo);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
@@ -330,11 +330,7 @@ export function ToolOptionsBar() {
     setLayerRotation(activeLayer.id, degrees * DEG_TO_RAD);
   };
   const updateZoomPercent = (percent: number) => {
-    if (!Number.isFinite(percent)) {
-      return;
-    }
-
-    zoomTo(percent / 100);
+    return zoomViewportAtCenter(useEditorStore.getState, percent / 100);
   };
   const copyLastPickedColor = async () => {
     if (!lastPickedColor) {
@@ -1650,7 +1646,7 @@ function ViewportZoomControls({
   disabled: boolean;
   onActualSize: () => void;
   onFit: () => void;
-  onZoomChange: (percent: number) => void;
+  onZoomChange: (percent: number) => ViewportZoomNavigationResult;
   zoom: number;
 }) {
   const hasDocument = !disabled;
@@ -1681,7 +1677,7 @@ function ViewportZoomControls({
 
   return (
     <div className="flex items-center gap-2">
-      <ViewportIconButton disabled={disabled} label={zoomOutMeta.label} onClick={() => onZoomChange(nextZoomPercent(zoom, 'out'))} tooltip={zoomOutMeta.tooltip}>
+      <ViewportIconButton disabled={disabled} label={zoomOutMeta.label} onClick={() => { stepViewportZoomAtCenter(useEditorStore.getState, 'out'); }} tooltip={zoomOutMeta.tooltip}>
         <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
       </ViewportIconButton>
       <div className="w-[86px]">
@@ -1703,7 +1699,7 @@ function ViewportZoomControls({
           value={zoomDraft.value}
         />
       </div>
-      <ViewportIconButton disabled={disabled} label={zoomInMeta.label} onClick={() => onZoomChange(nextZoomPercent(zoom, 'in'))} tooltip={zoomInMeta.tooltip}>
+      <ViewportIconButton disabled={disabled} label={zoomInMeta.label} onClick={() => { stepViewportZoomAtCenter(useEditorStore.getState, 'in'); }} tooltip={zoomInMeta.tooltip}>
         <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
       </ViewportIconButton>
       <ViewportIconButton disabled={disabled} label={fitMeta.label} onClick={onFit} tooltip={fitMeta.tooltip}>

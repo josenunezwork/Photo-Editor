@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
-import { nextZoomPercent } from '@/lib/shell/viewportZoom';
+import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -882,13 +882,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (event.key === '+' || event.key === '=') {
-          store.zoomTo(nextZoomPercent(store.viewport.zoom, 'in') / 100);
+          stepViewportZoomAtCenter(useEditorStore.getState, 'in');
           event.preventDefault();
           return;
         }
 
         if (event.key === '-') {
-          store.zoomTo(nextZoomPercent(store.viewport.zoom, 'out') / 100);
+          stepViewportZoomAtCenter(useEditorStore.getState, 'out');
           event.preventDefault();
           return;
         }

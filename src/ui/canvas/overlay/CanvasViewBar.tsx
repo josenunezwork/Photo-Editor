@@ -11,7 +11,8 @@ import {
   canvasHudZoomInputMeta,
 } from '@/lib/shell/canvasHud';
 import { SHORTCUTS } from '@/lib/shell/keymap';
-import { formatZoomPercent, nextZoomPercent, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
@@ -47,7 +48,6 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
-  const zoomTo = useEditorStore((state) => state.zoomTo);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
@@ -59,15 +59,14 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
     disabled: !document,
     currentValue: formatZoomPercent(zoom),
     parser: 'whole-percent',
-    applyPercent: (percent) => zoomTo(percent / 100),
+    applyPercent: (percent) => zoomViewportAtCenter(useEditorStore.getState, percent / 100),
     onConfirmed: onZoomReadout,
   });
 
   const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
-    const nextZoom = nextZoomPercent(zoom, direction) / 100;
-    zoomTo(nextZoom);
-    onZoomReadout(nextZoom);
-  }, [onZoomReadout, zoom, zoomTo]);
+    const result = stepViewportZoomAtCenter(useEditorStore.getState, direction);
+    if (result.status === 'confirmed') onZoomReadout(result.zoom);
+  }, [onZoomReadout]);
 
   const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;

@@ -1,0 +1,73 @@
+import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
+import { hasMeasuredCanvas } from '@/state/slices/viewportSlice';
+
+import { nextZoomPercent, type ZoomStepDirection } from './viewportZoom';
+
+interface ZoomNavigationState {
+  readonly document: { readonly id: string } | null;
+  readonly documentReplacementEpoch: number;
+  readonly viewport: Viewport;
+  readonly canvasSize: CanvasSize;
+  readonly zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
+}
+
+export type ViewportZoomNavigationResult =
+  | { readonly status: 'confirmed'; readonly zoom: number; readonly viewport: Viewport }
+  | { readonly status: 'refused' | 'unconfirmed' };
+
+type ReadZoomNavigationState = () => ZoomNavigationState;
+
+/**
+ * Non-pointer zoom uses the live measured canvas center through native zoomAtPoint.
+ * Confirmation requires its exact camera and document publication; callers never retry
+ * or restore an older camera after refusal, notification failure or reentry.
+ */
+function applyCenterZoom(
+  readState: ReadZoomNavigationState,
+  before: ZoomNavigationState,
+  zoom: number,
+): ViewportZoomNavigationResult {
+  const { document, documentReplacementEpoch, viewport, canvasSize, zoomAtPoint } = before;
+  if (!document || !hasMeasuredCanvas(canvasSize) || !Number.isFinite(zoom)
+    || !Number.isFinite(viewport.zoom) || viewport.zoom <= 0
+    || !Number.isFinite(viewport.panX) || !Number.isFinite(viewport.panY)) {
+    return { status: 'refused' };
+  }
+
+  const nextZoom = Math.min(64, Math.max(0.02, zoom));
+  const centerX = canvasSize.width / 2;
+  const centerY = canvasSize.height / 2;
+  const panX = centerX - ((centerX - viewport.panX) / viewport.zoom) * nextZoom;
+  const panY = centerY - ((centerY - viewport.panY) / viewport.zoom) * nextZoom;
+  if (!Number.isFinite(panX) || !Number.isFinite(panY)) return { status: 'refused' };
+
+  try {
+    zoomAtPoint(centerX, centerY, nextZoom);
+  } catch {
+    // Store notification may throw after publication; inspect without compensation.
+  }
+  const after = readState();
+  const sameOwner = after.document === document
+    && after.documentReplacementEpoch === documentReplacementEpoch
+    && after.canvasSize === canvasSize;
+  if (sameOwner && after.viewport !== viewport && after.viewport.zoom === nextZoom
+    && after.viewport.panX === panX && after.viewport.panY === panY) {
+    return { status: 'confirmed', zoom: nextZoom, viewport: after.viewport };
+  }
+  return { status: sameOwner && after.viewport === viewport ? 'refused' : 'unconfirmed' };
+}
+
+export function zoomViewportAtCenter(
+  readState: ReadZoomNavigationState,
+  zoom: number,
+): ViewportZoomNavigationResult {
+  return applyCenterZoom(readState, readState(), zoom);
+}
+
+export function stepViewportZoomAtCenter(
+  readState: ReadZoomNavigationState,
+  direction: ZoomStepDirection,
+): ViewportZoomNavigationResult {
+  const state = readState();
+  return applyCenterZoom(readState, state, nextZoomPercent(state.viewport.zoom, direction) / 100);
+}

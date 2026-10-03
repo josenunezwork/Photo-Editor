@@ -109,7 +109,7 @@ import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
-import { nextZoomPercent } from '@/lib/shell/viewportZoom';
+import { stepViewportZoomAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -3286,8 +3286,8 @@ export function MenuBar() {
           // Read the live zoom at click time rather than closing over it: the
           // menu literal is memoized below, and a stale closure would step from
           // whatever zoom the menu was last built at.
-          { label: 'Zoom In', shortcut: SHORTCUTS.zoomIn, disabled: !hasDocument, onSelect: () => { const state = useEditorStore.getState(); state.zoomTo(nextZoomPercent(state.viewport.zoom, 'in') / 100); } },
-          { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => { const state = useEditorStore.getState(); state.zoomTo(nextZoomPercent(state.viewport.zoom, 'out') / 100); } },
+          { label: 'Zoom In', shortcut: SHORTCUTS.zoomIn, disabled: !hasDocument, onSelect: () => { stepViewportZoomAtCenter(useEditorStore.getState, 'in'); } },
+          { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => { stepViewportZoomAtCenter(useEditorStore.getState, 'out'); } },
           { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
           { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
           { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
