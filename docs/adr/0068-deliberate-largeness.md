@@ -1436,3 +1436,12 @@ automated closure accounting and emitted-size measurement remain owner-deferred.
   Existing hidden Context observation/previews/lifetimes remain. Host navigation7/forward1/mount4;
   Context chooser4/projection12/lookup1; satellite chooser4/lifetime3/projection8/currentness4/
   inspection7/registration2/focus3/open5. Existing Agent-family residency; bytes unmeasured.
+- **Straight native paint:** satellite1aggregate state/2refs/2layouts/7callbacks/1memo. At most
+  2scoped store observations own scalar anchor/candidate/preview with weak document/History/bridge.
+  No added global listener/DOMobserver/timer/frame/worker/storage/URL/pixel/GPU owner.
+  Canvas intake11locals into3portfields, overlay4, localblur/key-up1each, captureloss2(+1).
+  Native beginPaint8(+1), continue6 unchanged, finish12(+1), cancel4. Existing dispatch adds
+  pointerdown3, move/end/touchcancel/cursorclear1each and keyboard2. Native coverage allocation,
+  scratch/replay, drawable backup, symmetry and tilepairs/fullsnapshotfallback retain their costs.
+  Eager satellite emitted cost remains unmeasured. Exact command witness confirmation adds
+  native identity reads, with no additional pixel comparison/capture.

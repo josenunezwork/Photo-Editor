@@ -447,3 +447,22 @@ export manuals to describe exact criteria, retained color reuse and per-file for
   installation, discard on failed/uncertain/retired replacement. Never let it recreate storage.
   Record deletion-triggered full Jobs getAll/decode/sort/cache work;100checkpoint cap does not
   bound the full Jobs inventory. All correction acceptance remains deferred.
+
+### A — Straight paint implementation price
+
+Seven files returned frozen. Native command lookup follows synchronous store notifications;
+observer captures a candidate and settlement validates the returned witness against exact current
+document/top command. Participating paint focuses canvas after native inline-text settlement,
+then rechecks context/settings. Local blur/key-release hides preview; actual source/tab/presentation
+departure retires owner. Pointer leave/settings focus preserves the anchor. Out-of-document
+endpoints retire. Full-backup fallback retains native publication semantics without added pixel
+equality capture. Arbitrary segment placement remains mouse/pen only, explicitly unqualified for
+keyboard equivalence.
+
+Satellite1state/2refs/2layouts/7callbacks/1memo, at most2scopedstore observations while anchor or
+candidate exists, scalar geometry/ownership and weak native identities. No global listener/DOM
+observer/timer/frame/pixel/URL/storage/GPU addition. Canvas intake11locals through3ports,
+overlay4, blur/key-up1each, captureloss2(+1). beginPaint8(+1), continue6 unchanged, finish12(+1),
+cancel4. Existing dispatch adds pointerdown3, move/end/touchcancel/cursorclear1each, keyboard2.
+Native coverage/scratch/backup/symmetry/tilepairs or fullfallback remain. Eager bytes unmeasured;
+browser hide/return without a local blur stays explicit acceptance. Review pending.
