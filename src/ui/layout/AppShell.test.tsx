@@ -679,6 +679,7 @@ describe('AppShell narrow inspector drawer', () => {
   it("resets a closed drawer's stale automation context for generic panel reopens", async () => {
     setViewportWidth(600);
     useEditorStore.setState({
+      experienceMode: 'pro',
       hubOpen: false,
       showPanels: true,
       zenMode: false,
@@ -1524,7 +1525,7 @@ describe('AppShell editor-chrome Suspense seats', () => {
     ({ component, seat }) => {
       expect(APP_SHELL_SOURCE).toMatch(
         new RegExp(
-          `<Suspense fallback=\\{<EditorChromeSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component} />`,
+          `<Suspense fallback=\\{<EditorChromeSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
         ),
       );
     },

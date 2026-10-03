@@ -23,6 +23,7 @@ import {
   useAgentCanvasGateway,
   type AgentCanvasGatewayCommands,
 } from '@/ui/canvas/hooks/useAgentCanvasGateway';
+import { TooltipProvider } from '@/ui/primitives';
 import { DocumentTabStrip } from './DocumentTabStrip';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 
@@ -72,18 +73,18 @@ function ActionsBridge({ actions }: { actions: CanvasActions }) {
 
 function renderStrip(actions: CanvasActions) {
   return render(
-    <CanvasActionsProvider>
+    <TooltipProvider><CanvasActionsProvider>
       <ActionsBridge actions={actions} />
-    </CanvasActionsProvider>,
+    </CanvasActionsProvider></TooltipProvider>,
   );
 }
 
 function renderStrictStrip(actions: CanvasActions) {
   return render(
     <StrictMode>
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={actions} />
-      </CanvasActionsProvider>
+      </CanvasActionsProvider></TooltipProvider>
     </StrictMode>,
   );
 }
@@ -155,10 +156,10 @@ describe('DocumentTabStrip', () => {
     };
     const publisherRef = createRef<GatewayPublisherHandle>();
     render(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <GatewayPublisher commands={commands} initialState={initialState} ref={publisherRef} />
         <MemoizedDocumentTabStrip />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
 
     const pendingTab = await screen.findByRole('tab', { name: 'Pending title' });
@@ -239,9 +240,9 @@ describe('DocumentTabStrip', () => {
 
     const second = makeActions({ activeDocumentTabId: 'tab-b' });
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={second} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
     const newlyActive = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
     await waitFor(() => expect(newlyActive.getAttribute('aria-selected')).toBe('true'));
@@ -256,9 +257,9 @@ describe('DocumentTabStrip', () => {
 
     const externallySwitched = makeActions({ activeDocumentTabId: 'tab-b' });
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={externallySwitched} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Second draft, unsaved changes' }).getAttribute('aria-selected')).toBe('true'));
     expect(globalThis.document.activeElement).toBe(first);
@@ -303,9 +304,9 @@ describe('DocumentTabStrip', () => {
       documentTabs: [makeActions().documentTabs[0]!],
     });
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={afterCleanClose} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
     act(() => cleanCompletion.resolve());
     const first = await screen.findByRole('tab', { name: 'First draft' });
@@ -315,9 +316,9 @@ describe('DocumentTabStrip', () => {
     const closeDirty = vi.fn(() => dirtyCompletion.promise);
     const dirtyActions = makeActions({ activeDocumentTabId: 'tab-b', closeDocumentTab: closeDirty });
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={dirtyActions} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
     const dirtyClose = await screen.findByRole('button', { name: 'Close Second draft, unsaved changes' });
     dirtyClose.focus();
@@ -372,9 +373,9 @@ describe('DocumentTabStrip', () => {
     scrollIntoView.mockClear();
 
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-b' })} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
 
     const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
@@ -384,9 +385,9 @@ describe('DocumentTabStrip', () => {
 
     scrollIntoView.mockClear();
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-b' })} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
@@ -398,9 +399,9 @@ describe('DocumentTabStrip', () => {
     scrollIntoView.mockClear();
 
     view.rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-b' })} />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
 
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
@@ -443,10 +444,10 @@ describe('DocumentTabStrip', () => {
       renderPrecision: 'uint8',
     };
     const view = render(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <GatewayPublisher commands={commands} initialState={initialState} ref={publisherRef} />
         <MemoizedDocumentTabStrip />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
     await screen.findByRole('tab', { name: 'First draft' });
     const viewport = screen.getByRole('tablist', { name: 'Open document tabs' });
@@ -526,11 +527,11 @@ describe('DocumentTabStrip', () => {
     expect(screen.getByText('2 tabs · 2.0 MB live session')).not.toBeNull();
 
     rerender(
-      <CanvasActionsProvider>
+      <TooltipProvider><CanvasActionsProvider>
         <ActionsBridge
           actions={makeActions({ documentTabsMemoryLabel: '2 tabs · 214.6 MB live session' })}
         />
-      </CanvasActionsProvider>,
+      </CanvasActionsProvider></TooltipProvider>,
     );
 
     await screen.findByText('2 tabs · 214.6 MB live session');

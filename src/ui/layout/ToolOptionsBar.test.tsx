@@ -1370,14 +1370,18 @@ describe('preset and specialist controls', () => {
     expect(zoom.value).toBe('50');
 
     fireEvent.change(zoom, { target: { value: '1' } });
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
+    fireEvent.keyDown(zoom, { key: 'Enter' });
     expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
     expect(zoom.value).toBe('2');
 
     fireEvent.change(zoom, { target: { value: '10000' } });
+    fireEvent.blur(zoom);
     expect(useEditorStore.getState().viewport.zoom).toBe(64);
     expect(zoom.value).toBe('6400');
 
     fireEvent.change(zoom, { target: { value: '' } });
+    fireEvent.blur(zoom);
     expect(useEditorStore.getState().viewport.zoom).toBe(64);
     expect(zoom.value).toBe('6400');
 
